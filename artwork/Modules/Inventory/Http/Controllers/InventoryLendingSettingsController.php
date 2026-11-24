@@ -44,6 +44,9 @@ class InventoryLendingSettingsController extends Controller
         $this->settings->shop_primary_color = strtoupper($validated['shop_primary_color']);
         $this->settings->shop_secondary_color = strtoupper($validated['shop_secondary_color']);
         $this->settings->shop_font = $validated['shop_font'];
+        if (array_key_exists('shop_request_note', $validated)) {
+            $this->settings->shop_request_note = trim((string) $validated['shop_request_note']);
+        }
         if (array_key_exists('shop_request_retention_days', $validated)) {
             $this->settings->shop_request_retention_days = (int) $validated['shop_request_retention_days'];
         }

@@ -9,6 +9,7 @@
             </span>
             <h2 class="mt-4 font-lexend text-lg font-semibold text-text">{{ $t('Thank you, your request has been sent.') }}</h2>
             <p class="mt-2 text-sm text-text-muted">{{ $t('We will check the availability and get back to you by email.') }}</p>
+            <p class="mt-2 text-sm text-text-muted">{{ $t('A confirmation with your articles is on its way to your email address. Please also check the spam folder.') }}</p>
             <Link :href="route('shop.index')" class="shop-button shop-button-primary mt-6">{{ $t('Back to the overview') }}</Link>
         </div>
     </ShopLayout>

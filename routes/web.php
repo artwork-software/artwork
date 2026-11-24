@@ -3484,6 +3484,10 @@ Route::group(['middleware' => ['auth']], function (): void {
                 \Artwork\Modules\Inventory\Http\Controllers\InventoryShopRequestController::class,
                 'decline',
             ])->name('inventory.shop-requests.decline');
+            Route::post('/shop-requests/{inventoryShopRequest}/reopen', [
+                \Artwork\Modules\Inventory\Http\Controllers\InventoryShopRequestController::class,
+                'reopen',
+            ])->name('inventory.shop-requests.reopen');
         });
 
         //inventory.filter.store

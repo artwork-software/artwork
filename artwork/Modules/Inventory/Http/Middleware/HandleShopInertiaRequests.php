@@ -41,6 +41,7 @@ class HandleShopInertiaRequests extends Middleware
             'shop' => [
                 'title' => $this->catalogService->shopTitle(),
                 'intro_text' => $this->lendingSettings->shop_intro_text,
+                'request_note' => $this->lendingSettings->shop_request_note,
                 'primary_color' => $this->lendingSettings->shop_primary_color,
                 'secondary_color' => $this->lendingSettings->shop_secondary_color,
                 'font_family' => $this->lendingSettings->shopFontFamily(),

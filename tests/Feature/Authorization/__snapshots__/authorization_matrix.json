@@ -1009,6 +1009,7 @@
     "POST inventory/identifiers/labels": "forbidden",
     "POST inventory/identifiers/resolve": "validation",
     "POST inventory/shop-requests/{inventoryShopRequest}/decline": "forbidden",
+    "POST inventory/shop-requests/{inventoryShopRequest}/reopen": "forbidden",
     "POST inventory/update-grid-layout": "validation",
     "POST inventory/update-hide-images": "validation",
     "POST issue-of-material/bulk-delete": "forbidden",

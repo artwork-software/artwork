@@ -27,6 +27,8 @@ class UpdateInventoryShopSettingsRequest extends FormRequest
             'shop_secondary_color' => ['required', 'regex:/^#[0-9a-fA-F]{6}$/'],
             // 0 = bearbeitete Anfragen nie automatisch löschen
             'shop_request_retention_days' => ['sometimes', 'integer', 'min:0', 'max:3650'],
+            // Hinweise des Hauses zur Anfrage (Abholung, Kaution …): Warenkorb und Mails
+            'shop_request_note' => ['sometimes', 'nullable', 'string', 'max:2000'],
             'shop_font' => ['required', Rule::in(array_keys(InventoryLendingSettings::SHOP_FONTS))],
         ];
     }

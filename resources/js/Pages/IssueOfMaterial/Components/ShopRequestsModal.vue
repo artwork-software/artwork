@@ -79,6 +79,15 @@
                         <p class="mt-1 text-xs text-text-subtle">
                             {{ formatDate(request.handled_at) }}<template v-if="request.handled_by"> · {{ request.handled_by }}</template>
                         </p>
+                        <button
+                            v-if="request.status === 'declined'"
+                            type="button"
+                            class="mt-1 block w-full text-right text-accent-600 underline disabled:opacity-50"
+                            :disabled="busy"
+                            @click="reopen(request)"
+                        >
+                            {{ $t('Reopen request') }}
+                        </button>
                         <a
                             v-if="request.external_issue"
                             :href="route('extern-issue-of-material.index', { issue: request.external_issue.id })"
@@ -129,6 +138,14 @@
                         <span class="min-w-0 truncate">
                             {{ item.article.name }}
                             <span v-if="item.is_trashed" class="ml-1 text-xs text-danger">{{ $t('in the trash') }}</span>
+                            <!-- Engpass im angefragten Zeitraum: vor dem Übernehmen sichtbar -->
+                            <span
+                                v-else-if="item.available !== null && item.available !== undefined && item.available < item.quantity"
+                                class="ml-1 inline-flex items-center gap-1 rounded-full border border-warning-border bg-warning-surface px-1.5 py-0.5 text-xs font-medium text-warning"
+                            >
+                                <IconAlertTriangle class="size-3" stroke-width="2" aria-hidden="true" />
+                                {{ item.available === 0 ? $t('not available in this period') : $t('only {count} available in this period', { count: item.available }) }}
+                            </span>
                         </span>
                         <span class="shrink-0 tabular-nums text-text-muted">
                             {{ item.quantity }} ×
@@ -172,11 +189,14 @@ import BaseTextarea from '@/Artwork/Inputs/BaseTextarea.vue'
 import BaseChip from '@/Artwork/Chips/BaseChip.vue'
 import { useInstanceFormat } from '@/Composeables/InstanceFormat.js'
 import { failedRequestMessage, showAppToast } from '@/Helper/appToast'
+import { useTranslation } from '@/Composeables/Translation.js'
+import { IconAlertTriangle } from '@tabler/icons-vue'
 
 defineOptions({ name: 'ShopRequestsModal' })
 
 const emit = defineEmits(['close', 'convert', 'changed'])
 const { formatCurrency, formatDate } = useInstanceFormat()
+const $t = useTranslation()
 
 const views = [
     { value: 'open', label: 'Open' },
@@ -252,6 +272,21 @@ const decline = async () => {
             notify: declineForm.notify,
         })
         declining.value = null
+        await load()
+        emit('changed')
+    } catch (error) {
+        showAppToast('error', failedRequestMessage(error))
+    } finally {
+        busy.value = false
+    }
+}
+
+// versehentlich abgelehnt: zurück in die offenen Anfragen (eine bereits versandte Absage bleibt versandt)
+const reopen = async (request) => {
+    busy.value = true
+    try {
+        await axios.post(route('inventory.shop-requests.reopen', request.id))
+        showAppToast('success', $t('The request from {name} is open again.', { name: request.name }))
         await load()
         emit('changed')
     } catch (error) {

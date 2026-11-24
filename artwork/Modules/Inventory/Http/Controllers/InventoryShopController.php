@@ -89,8 +89,19 @@ class InventoryShopController extends Controller
 
         [$startDate, $endDate] = $this->catalogService->period($period['start_date'], $period['end_date']);
 
+        $related = $this->catalogService->related($visible);
+        InventoryArticle::preloadPropertyLookupsDeep([$related]);
+        $this->catalogService->preloadStock($related, $startDate, $endDate);
+
         return Inertia::render('Shop/Article', [
             'article' => $this->catalogService->toPublic($visible, $startDate, $endDate),
+            'related' => $related
+                ->map(fn (InventoryArticle $article): array => $this->catalogService->toPublic(
+                    $article,
+                    $startDate,
+                    $endDate
+                ))
+                ->values(),
             'period' => ['start_date' => $startDate, 'end_date' => $endDate],
             'hasExplicitPeriod' => $period['start_date'] !== null,
         ])->withViewData(['meta' => $this->meta(

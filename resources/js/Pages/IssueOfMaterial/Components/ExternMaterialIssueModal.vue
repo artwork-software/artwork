@@ -138,6 +138,15 @@
                         <BaseInput id="external_email" v-model="externMaterialIssueForm.external_email" :label="$t('External E-Mail')" type="email" />
                         <p class="text-xs text-danger mt-0.5" v-if="externMaterialIssueForm.errors.external_email">{{ externMaterialIssueForm.errors.external_email }}</p>
                     </div>
+                    <!-- Ausgabe aus einer Shop-Anfrage: die anfragende Person auf Wunsch über die Zusage informieren -->
+                    <div v-if="externMaterialIssueForm.shop_request_id" class="md:col-span-2">
+                        <BaseCheckbox
+                            id="notify_shop_requester"
+                            v-model="externMaterialIssueForm.notify_shop_requester"
+                            :label="$t('Inform the requester by e-mail that the request was accepted')"
+                            :description="$t('The e-mail lists the articles and the period of this issue. It goes to the address of the shop request.')"
+                        />
+                    </div>
                     <div>
                         <BaseInput id="external_phone" v-model="externMaterialIssueForm.external_phone" :label="$t('External Phone')" type="text" />
                         <p class="text-xs text-danger mt-0.5" v-if="externMaterialIssueForm.errors.external_phone">{{ externMaterialIssueForm.errors.external_phone }}</p>
@@ -549,6 +558,7 @@ import BaseInput from "@/Artwork/Inputs/BaseInput.vue";
 import RoomSearch from "@/Components/SearchBars/RoomSearch.vue";
 import UserSearch from "@/Components/SearchBars/UserSearch.vue";
 import BaseAlertComponent from "@/Components/Alerts/BaseAlertComponent.vue";
+import BaseCheckbox from "@/Artwork/Inputs/BaseCheckbox.vue";
 import BaseTextarea from "@/Artwork/Inputs/BaseTextarea.vue";
 import ArticleSearchFilterModal from "@/Pages/IssueOfMaterial/Components/ArticleSearchFilterModal.vue";
 import ProjectSearch from "@/Components/SearchBars/ProjectSearch.vue";
@@ -675,6 +685,7 @@ const externMaterialIssueForm = useForm({
     project_id: props.externMaterialIssue?.project_id || null,
     // Shop-Anfrage, aus der diese Ausgabe entsteht (gilt mit dem Speichern als erledigt)
     shop_request_id: props.externMaterialIssue?.shop_request_id ?? null,
+    notify_shop_requester: !!props.externMaterialIssue?.shop_request_id,
     price_mode: props.externMaterialIssue?.price_mode || defaultPriceMode.value,
     discount: props.externMaterialIssue?.discount_type
         ? {

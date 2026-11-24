@@ -52,7 +52,11 @@ class ExternalIssueService
                 }
             }
 
-            $this->convertShopRequest($data['shop_request_id'] ?? null, $issue);
+            $this->convertShopRequest(
+                $data['shop_request_id'] ?? null,
+                $issue,
+                (bool) ($data['notify_shop_requester'] ?? false)
+            );
 
             return $issue;
         });
@@ -220,7 +224,7 @@ class ExternalIssueService
     /**
      * Entsteht die Ausgabe aus einer offenen Shop-Anfrage, gilt diese damit als erledigt.
      */
-    private function convertShopRequest(mixed $shopRequestId, ExternalIssue $issue): void
+    private function convertShopRequest(mixed $shopRequestId, ExternalIssue $issue, bool $notifyRequester): void
     {
         if (!$shopRequestId) {
             return;
@@ -230,7 +234,12 @@ class ExternalIssueService
 
         if ($shopRequest) {
             $user = $this->auth->user();
-            $this->shopRequestService->markConverted($shopRequest, $issue, $user instanceof User ? $user : null);
+            $this->shopRequestService->markConverted(
+                $shopRequest,
+                $issue,
+                $user instanceof User ? $user : null,
+                $notifyRequester
+            );
         }
     }
 

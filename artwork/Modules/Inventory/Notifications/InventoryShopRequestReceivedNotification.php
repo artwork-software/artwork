@@ -4,6 +4,7 @@ namespace Artwork\Modules\Inventory\Notifications;
 
 use Artwork\Modules\Inventory\Models\InventoryShopRequest;
 use Artwork\Modules\Inventory\Models\InventoryShopRequestItem;
+use Artwork\Modules\Inventory\Settings\InventoryLendingSettings;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -48,6 +49,7 @@ class InventoryShopRequestReceivedNotification extends Notification implements S
                     'name' => (string) $item->article->name,
                     'quantity' => $item->quantity,
                 ])->values()->all(),
+            'note' => app(InventoryLendingSettings::class)->shop_request_note,
             'shopUrl' => route('shop.index'),
         ]);
     }

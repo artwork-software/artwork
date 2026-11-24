@@ -329,6 +329,18 @@
                             @focusout="saveShopSettings"
                         />
                     </div>
+                    <div class="max-w-3xl">
+                        <BaseTextarea
+                            id="shop_request_note"
+                            v-model="shopForm.shop_request_note"
+                            :label="$t('Notes on requests (optional)')"
+                            :maxlength="2000"
+                            @focusout="saveShopSettings"
+                        />
+                        <p class="mt-1 text-xs text-text-subtle">
+                            {{ $t('For example pick-up times, deposit or rental conditions. The text is shown above the request form and is part of the e-mails to requesters.') }}
+                        </p>
+                    </div>
                     <!-- Vorschau: zeigt Farben, Schrift und Texte sofort, auch vor dem Speichern -->
                     <ShopPreview
                         class="max-w-3xl"
@@ -544,6 +556,7 @@ const shopForm = useForm({
     shop_secondary_color: props.shopSettings.shop_secondary_color,
     shop_font: props.shopSettings.shop_font,
     shop_request_retention_days: props.shopSettings.shop_request_retention_days,
+    shop_request_note: props.shopSettings.shop_request_note,
 })
 
 const saveShopSettings = () => {

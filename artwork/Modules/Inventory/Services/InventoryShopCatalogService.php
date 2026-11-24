@@ -206,6 +206,27 @@ class InventoryShopCatalogService
         ]))->withQueryString();
     }
 
+    /**
+     * Weitere Artikel derselben Unterkategorie (sonst Kategorie) für die Artikelseite. Die Auswahl ist je
+     * Artikel fest, damit die Seite bei jedem Aufruf gleich aussieht.
+     *
+     * @return Collection<int, InventoryArticle>
+     */
+    public function related(InventoryArticle $article, int $limit = 4): Collection
+    {
+        return $this->visibleArticlesQuery()
+            ->with($this->publicRelations())
+            ->whereKeyNot($article->id)
+            ->when(
+                $article->inventory_sub_category_id,
+                fn (Builder $query) => $query->where('inventory_sub_category_id', $article->inventory_sub_category_id),
+                fn (Builder $query) => $query->where('inventory_category_id', $article->inventory_category_id)
+            )
+            ->inRandomOrder((string) $article->id)
+            ->limit($limit)
+            ->get();
+    }
+
     public function findVisible(int $articleId): ?InventoryArticle
     {
         return $this->visibleArticlesQuery()->with($this->publicRelations())->find($articleId);

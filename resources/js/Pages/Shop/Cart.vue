@@ -108,6 +108,9 @@
                         </ul>
                     </div>
 
+                    <!-- Hinweise des Hauses (Abholung, Kaution …) aus den Einstellungen -->
+                    <p v-if="shop.request_note" class="whitespace-pre-line break-words rounded-md border border-border-subtle bg-surface-sunken p-3 text-[13px] text-text">{{ shop.request_note }}</p>
+
                     <div>
                         <h3 class="shop-overline mb-2">{{ $t('Rental period') }}</h3>
                         <ShopPeriodFields
@@ -126,6 +129,13 @@
                     <BaseInput id="shop-request-phone" v-model="form.phone" type="tel" inputmode="tel" autocomplete="tel" :label="$t('Phone number (optional)')" without-translation :input-classes="SHOP_INPUT_CLASSES" :error="form.errors.phone ?? ''" />
                     <BaseInput id="shop-request-organization" v-model="form.organization" autocomplete="organization" :label="$t('Organisation (optional)')" without-translation :input-classes="SHOP_INPUT_CLASSES" :error="form.errors.organization ?? ''" />
                     <BaseTextarea id="shop-request-message" v-model="form.message" :label="$t('Message (optional)')" class="[&_textarea]:text-base! sm:[&_textarea]:text-sm!" />
+
+                    <BaseCheckbox
+                        id="shop-request-remember"
+                        v-model="rememberContact"
+                        :label="$t('Remember my contact details on this device')"
+                        :description="$t('They are stored only in this browser and filled in for the next request.')"
+                    />
 
                     <!-- Für Menschen unsichtbar und ohne Namen, der Autofill anlockt; ausgefüllt wird es nur von Bots -->
                     <div class="absolute -left-[9999px] size-px overflow-hidden" aria-hidden="true">
@@ -163,6 +173,8 @@ import ShopPrice from './Components/ShopPrice.vue'
 import ShopQuantityStepper from './Components/ShopQuantityStepper.vue'
 import { useShopCart } from './Composables/useShopCart.js'
 import { SHOP_INPUT_CLASSES } from './Composables/shopUi.js'
+import { loadContact, storeContact } from './Composables/shopContact.js'
+import BaseCheckbox from '@/Artwork/Inputs/BaseCheckbox.vue'
 import { useInstanceFormat } from '@/Composeables/InstanceFormat.js'
 import { useTranslation } from '@/Composeables/Translation.js'
 import { rentalDays } from '@/Pages/Inventory/Pricing/inventoryPricing.js'
@@ -184,11 +196,15 @@ const clientErrors = ref([])
 const formElement = ref(null)
 const errorBox = ref(null)
 
+// Kontaktangaben der letzten Anfrage, wenn die Person sie auf diesem Gerät merken ließ
+const rememberedContact = typeof window === 'undefined' ? null : loadContact(window.localStorage)
+const rememberContact = ref(rememberedContact !== null)
+
 const form = useForm({
-    name: '',
-    email: '',
-    phone: '',
-    organization: '',
+    name: rememberedContact?.name ?? '',
+    email: rememberedContact?.email ?? '',
+    phone: rememberedContact?.phone ?? '',
+    organization: rememberedContact?.organization ?? '',
     message: '',
     start_date: cart.value.start_date ?? '',
     end_date: cart.value.end_date ?? '',
@@ -316,7 +332,10 @@ const submit = () => {
     form.transform((data) => ({ ...data, items: rows.value.map((row) => ({ id: row.article.id, quantity: row.quantity })) }))
         .post(route('shop.requests.store'), {
             preserveScroll: true,
-            onSuccess: clear,
+            onSuccess: () => {
+                storeContact(window.localStorage, form, rememberContact.value)
+                clear()
+            },
             onError: showErrors,
         })
 }

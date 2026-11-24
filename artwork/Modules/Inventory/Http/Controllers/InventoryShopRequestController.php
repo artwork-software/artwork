@@ -3,6 +3,7 @@
 namespace Artwork\Modules\Inventory\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use Artwork\Modules\Inventory\Enums\InventoryShopRequestStatusEnum;
 use Artwork\Modules\Inventory\Models\InventoryArticle;
 use Artwork\Modules\Inventory\Models\InventoryShopRequest;
 use Artwork\Modules\Inventory\Models\InventoryShopRequestItem;
@@ -79,12 +80,39 @@ class InventoryShopRequestController extends Controller
                         'quantity' => $item->quantity,
                         'unit_price' => $item->unit_price !== null ? (float) $item->unit_price : null,
                         'is_trashed' => $item->article->trashed(),
+                        // offene Anfragen: wie viel im angefragten Zeitraum frei ist (Engpässe früh sehen)
+                        'available' => $archive ? null : $this->availableFor($request, $item),
                         'article' => $item->article,
                     ])->values(),
             ])->values(),
             'has_more' => $paginator?->hasMorePages() ?? false,
             'retention_days' => $this->settings->shop_request_retention_days,
         ]);
+    }
+
+    private function availableFor(InventoryShopRequest $request, InventoryShopRequestItem $item): ?int
+    {
+        if ($item->article->trashed() || !$request->start_date || !$request->end_date) {
+            return null;
+        }
+
+        return (int) $item->article->getAvailableStock(
+            $request->start_date->toDateString(),
+            $request->end_date->toDateString()
+        )['available'];
+    }
+
+    public function reopen(InventoryShopRequest $inventoryShopRequest): JsonResponse
+    {
+        abort_unless(
+            $inventoryShopRequest->status === InventoryShopRequestStatusEnum::Declined,
+            409,
+            __('Only declined requests can be reopened.')
+        );
+
+        $this->requestService->reopen($inventoryShopRequest);
+
+        return response()->json(status: 204);
     }
 
     public function count(): JsonResponse

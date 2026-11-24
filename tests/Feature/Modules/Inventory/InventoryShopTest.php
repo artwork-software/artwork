@@ -14,6 +14,7 @@ use Artwork\Modules\Inventory\Models\InventoryShopRequest;
 use Artwork\Modules\Inventory\Models\InventoryShopRequestItem;
 use Artwork\Modules\Inventory\Models\InventorySubCategory;
 use Artwork\Modules\Inventory\Notifications\InventoryArticleNotification;
+use Artwork\Modules\Inventory\Notifications\InventoryShopRequestAcceptedNotification;
 use Artwork\Modules\Inventory\Notifications\InventoryShopRequestDeclinedNotification;
 use Artwork\Modules\Inventory\Notifications\InventoryShopRequestReceivedNotification;
 use Artwork\Modules\Inventory\Services\InventoryShopRequestService;
@@ -563,6 +564,159 @@ final class InventoryShopTest extends FeatureTestCase
         $this->assertStringContainsString('Mara Lind', $render($plain));
         $this->assertStringNotContainsString('boese.example', $render($withLink));
         $this->assertStringNotContainsString('boese.example', $render($withDomain));
+    }
+
+    #[Test]
+    public function creatingAnIssueCanInformTheRequesterAboutTheAcceptance(): void
+    {
+        $this->configure(['shop_request_note' => 'Abholung dienstags 10 bis 14 Uhr.']);
+        $silent = $this->shopRequest();
+        $informed = $this->shopRequest(['email' => 'mara@example.test', 'name' => 'Mara Lind']);
+        $this->actingAsAdmin();
+        $payload = [
+            'material_value' => 0,
+            'issue_date' => '2026-12-10',
+            'return_date' => '2026-12-12',
+            'external_name' => 'Freie Bühne',
+            'articles' => [['id' => $this->costume->id, 'quantity' => 1]],
+        ];
+
+        $this->post(route('extern-issue-of-material.store'), $payload + [
+            'name' => 'Ohne Mail',
+            'shop_request_id' => $silent->id,
+        ])->assertSessionHasNoErrors();
+        Notification::assertNothingSent();
+
+        $this->post(route('extern-issue-of-material.store'), $payload + [
+            'name' => 'Mit Mail',
+            'shop_request_id' => $informed->id,
+            'notify_shop_requester' => true,
+        ])->assertSessionHasNoErrors();
+
+        Notification::assertSentOnDemand(
+            InventoryShopRequestAcceptedNotification::class,
+            function (InventoryShopRequestAcceptedNotification $notification, array $channels, object $notifiable) {
+                $mail = $notification->toMail($notifiable);
+                $text = (string) $mail->render();
+
+                return $channels === ['mail']
+                    && $notifiable->routes['mail'] === ['mara@example.test' => 'Mara Lind']
+                    && $notification->issue->name === 'Mit Mail'
+                    // die Mail nennt, was die Ausgabe enthält (1), nicht was angefragt war (2)
+                    && $mail->viewData['items'] === [['name' => 'Gehrock', 'quantity' => 1]]
+                    && str_contains($text, 'Abholung dienstags');
+            }
+        );
+
+        // ohne Anfrage ändert der Schalter nichts
+        $this->post(route('extern-issue-of-material.store'), $payload + [
+            'name' => 'Ohne Anfrage',
+            'notify_shop_requester' => true,
+        ])->assertSessionHasNoErrors();
+        Notification::assertSentOnDemandTimes(InventoryShopRequestAcceptedNotification::class, 1);
+    }
+
+    #[Test]
+    public function aDeclinedRequestCanBeReopened(): void
+    {
+        $declined = $this->shopRequest([
+            'status' => InventoryShopRequestStatusEnum::Declined,
+            'decline_reason' => 'Versehen',
+            'handled_at' => '2026-11-28 09:00:00',
+        ]);
+        $converted = $this->shopRequest(['status' => InventoryShopRequestStatusEnum::Converted]);
+        $open = $this->shopRequest();
+
+        $this->actingAsUserWith(PermissionEnum::INVENTORY_VIEW->value);
+        $this->postJson(route('inventory.shop-requests.reopen', $declined))->assertForbidden();
+
+        $this->actingAsUserWith(PermissionEnum::INVENTORY_DISPOSITION->value);
+        $this->postJson(route('inventory.shop-requests.reopen', $declined))->assertNoContent();
+
+        $declined->refresh();
+        $this->assertTrue($declined->isOpen());
+        $this->assertNull($declined->decline_reason);
+        $this->assertNull($declined->handled_at);
+
+        $this->postJson(route('inventory.shop-requests.reopen', $converted))->assertStatus(409);
+        $this->postJson(route('inventory.shop-requests.reopen', $open))->assertStatus(409);
+    }
+
+    #[Test]
+    public function openRequestsShowHowMuchIsFreeInTheRequestedPeriod(): void
+    {
+        $issue = ExternalIssue::factory()->create(['issue_date' => '2026-12-10', 'return_date' => '2026-12-12']);
+        $issue->articles()->attach($this->costume->id, ['quantity' => 1]);
+        $this->shopRequest(['start_date' => '2026-12-11', 'end_date' => '2026-12-11']);
+        $this->shopRequest(['start_date' => '2026-12-20', 'end_date' => '2026-12-21']);
+        $this->shopRequest([
+            'status' => InventoryShopRequestStatusEnum::Declined,
+            'handled_at' => '2026-11-28 09:00:00',
+        ]);
+        $this->actingAsUserWith(PermissionEnum::INVENTORY_DISPOSITION->value);
+
+        $this->getJson(route('inventory.shop-requests.index'))
+            ->assertOk()
+            ->assertJsonPath('requests.0.items.0.quantity', 2)
+            ->assertJsonPath('requests.0.items.0.available', 1)
+            ->assertJsonPath('requests.1.items.0.available', 2);
+        // im Archiv spielt die Verfügbarkeit keine Rolle mehr
+        $this->getJson(route('inventory.shop-requests.index', ['status' => 'handled']))
+            ->assertJsonPath('requests.0.items.0.available', null);
+    }
+
+    #[Test]
+    public function theNoteOfTheHouseReachesTheShopAndTheConfirmation(): void
+    {
+        $this->actingAsAdmin();
+        $this->patch(route('inventory-management.settings.general.update-shop'), [
+            'shop_enabled' => true,
+            'shop_primary_color' => '#AA3300',
+            'shop_secondary_color' => '#112233',
+            'shop_font' => 'serif',
+            'shop_request_note' => "  Abholung dienstags.\nKaution 50 €.  ",
+        ])->assertSessionHasNoErrors();
+        $this->assertSame(
+            "Abholung dienstags.\nKaution 50 €.",
+            app(InventoryLendingSettings::class)->refresh()->shop_request_note
+        );
+
+        auth()->logout();
+        $this->get(route('shop.cart'))->assertInertia(
+            fn ($page) => $page->where('shop.request_note', "Abholung dienstags.\nKaution 50 €.")
+        );
+
+        $mail = (new InventoryShopRequestReceivedNotification($this->shopRequest()))
+            ->toMail(new \Illuminate\Notifications\AnonymousNotifiable());
+        $this->assertStringContainsString('Kaution 50 €', (string) $mail->render());
+    }
+
+    #[Test]
+    public function theArticlePageSuggestsOtherVisibleArticlesOfTheSameCategory(): void
+    {
+        $subCategory = InventorySubCategory::factory()->create(['inventory_category_id' => $this->publicCategory->id]);
+        $this->article($this->publicCategory, 'Frack', 1);
+        $this->article($this->publicCategory, 'Zylinder', 1, [], $subCategory->id);
+        $hat = $this->article($this->publicCategory, 'Melone', 1, [], $subCategory->id);
+        $hidden = $this->article($this->publicCategory, 'Versteckt', 1, [], $subCategory->id);
+        $hidden->update(['show_in_shop' => false]);
+
+        $related = fn (int $id): array => array_column(
+            $this->get(route('shop.articles.show', $id))->assertOk()->viewData('page')['props']['related'],
+            'name'
+        );
+
+        // ohne Unterkategorie: die übrigen sichtbaren Artikel der Kategorie, nie der Artikel selbst
+        $names = $related($this->costume->id);
+        sort($names);
+        $this->assertSame(['Frack', 'Melone', 'Zylinder'], $names);
+        // mit Unterkategorie: nur deren Artikel
+        $this->assertSame(['Zylinder'], $related($hat->id));
+        $this->assertSame($related($this->costume->id), $related($this->costume->id));
+        $this->assertStringNotContainsString(
+            'Akkuschrauber',
+            (string) $this->get(route('shop.articles.show', $this->costume->id))->getContent()
+        );
     }
 
     #[Test]

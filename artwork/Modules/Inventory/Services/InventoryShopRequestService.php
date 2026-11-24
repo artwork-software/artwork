@@ -6,6 +6,7 @@ use Artwork\Modules\ExternalIssue\Models\ExternalIssue;
 use Artwork\Modules\Inventory\Enums\InventoryShopRequestStatusEnum;
 use Artwork\Modules\Inventory\Jobs\NotifyDispositionOfShopRequestJob;
 use Artwork\Modules\Inventory\Models\InventoryShopRequest;
+use Artwork\Modules\Inventory\Notifications\InventoryShopRequestAcceptedNotification;
 use Artwork\Modules\Inventory\Notifications\InventoryShopRequestDeclinedNotification;
 use Artwork\Modules\Inventory\Notifications\InventoryShopRequestReceivedNotification;
 use Artwork\Modules\Inventory\Settings\InventoryLendingSettings;
@@ -16,7 +17,8 @@ use Artwork\Modules\Role\Enums\RoleEnum;
 use Artwork\Modules\User\Models\User;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Notification;
+use Illuminate\Notifications\Notification;
+use Illuminate\Support\Facades\Notification as NotificationFacade;
 use Illuminate\Support\Str;
 
 class InventoryShopRequestService
@@ -126,19 +128,43 @@ class InventoryShopRequestService
      */
     private function mailRequester(
         InventoryShopRequest $request,
-        InventoryShopRequestReceivedNotification|InventoryShopRequestDeclinedNotification $notification
+        Notification $notification
     ): void {
-        Notification::route('mail', [$request->email => $request->name])
+        NotificationFacade::route('mail', [$request->email => $request->name])
             ->notify($notification->locale(app()->getLocale()));
     }
 
-    public function markConverted(InventoryShopRequest $request, ExternalIssue $issue, ?User $user): void
-    {
+    public function markConverted(
+        InventoryShopRequest $request,
+        ExternalIssue $issue,
+        ?User $user,
+        bool $notifyRequester = false
+    ): void {
         $request->update([
             'status' => InventoryShopRequestStatusEnum::Converted,
             'external_issue_id' => $issue->id,
             'handled_by_id' => $user?->id,
             'handled_at' => now(),
+        ]);
+
+        if ($notifyRequester) {
+            rescue(fn () => $this->mailRequester(
+                $request,
+                new InventoryShopRequestAcceptedNotification($request, $issue)
+            ));
+        }
+    }
+
+    /**
+     * Holt eine versehentlich abgelehnte Anfrage zurück in die offenen Anfragen.
+     */
+    public function reopen(InventoryShopRequest $request): void
+    {
+        $request->update([
+            'status' => InventoryShopRequestStatusEnum::Open,
+            'decline_reason' => null,
+            'handled_by_id' => null,
+            'handled_at' => null,
         ]);
     }
 

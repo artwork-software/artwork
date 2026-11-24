@@ -54,6 +54,7 @@ class GeneralSettingsController extends Controller
                 'shop_secondary_color' => $lendingSettings->shop_secondary_color,
                 'shop_font' => $lendingSettings->shop_font,
                 'shop_request_retention_days' => $lendingSettings->shop_request_retention_days,
+                'shop_request_note' => $lendingSettings->shop_request_note,
                 'available_fonts' => array_keys(InventoryLendingSettings::SHOP_FONTS),
                 // für die Vorschau neben den Farbfeldern
                 'font_families' => InventoryLendingSettings::SHOP_FONTS,

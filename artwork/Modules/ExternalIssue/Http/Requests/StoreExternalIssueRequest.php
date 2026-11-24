@@ -71,6 +71,7 @@ class StoreExternalIssueRequest extends FormRequest
             'articles.*.discount.value' => ['nullable', 'numeric', 'min:0', 'max:999999.99'],
             // Shop-Anfrage, aus der diese Ausgabe entsteht
             'shop_request_id' => ['nullable', 'integer', 'exists:inventory_shop_requests,id'],
+            'notify_shop_requester' => ['nullable', 'boolean'],
             'special_items_done' => 'boolean',
         ];
     }

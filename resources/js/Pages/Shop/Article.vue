@@ -107,6 +107,23 @@
             </div>
         </div>
 
+        <section v-if="related.length" class="mt-8" :aria-labelledby="'shop-related-heading'">
+            <h2 id="shop-related-heading" class="mb-3 font-lexend text-[15px] font-semibold text-text">
+                {{ article.sub_category || article.category
+                    ? $t('More from {category}', { category: article.sub_category || article.category })
+                    : $t('More articles') }}
+            </h2>
+            <div class="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-4">
+                <ShopArticleCard
+                    v-for="other in related"
+                    :key="other.id"
+                    :article="other"
+                    :period="hasExplicitPeriod ? period : {}"
+                    heading="h3"
+                />
+            </div>
+        </section>
+
         <ShopImageViewer
             v-if="viewerOpen"
             v-model:index="activeIndex"
@@ -124,6 +141,7 @@ import { Link, router } from '@inertiajs/vue3'
 import { IconCheck, IconChevronLeft, IconHanger, IconShoppingBagPlus, IconZoomIn } from '@tabler/icons-vue'
 import ShopLayout from './Layout/ShopLayout.vue'
 import ShopBand from './Layout/ShopBand.vue'
+import ShopArticleCard from './Components/ShopArticleCard.vue'
 import ShopAvailability from './Components/ShopAvailability.vue'
 import ShopImageViewer from './Components/ShopImageViewer.vue'
 import ShopPeriodFields from './Components/ShopPeriodFields.vue'
@@ -140,6 +158,7 @@ const props = defineProps({
     article: { type: Object, required: true },
     period: { type: Object, required: true },
     hasExplicitPeriod: { type: Boolean, default: false },
+    related: { type: Array, default: () => [] },
 })
 
 const $t = useTranslation()
@@ -175,7 +194,7 @@ const loadPeriod = (startDate, endDate) => {
     router.get(
         route('shop.articles.show', props.article.id),
         startDate ? { start_date: startDate, end_date: endDate } : {},
-        { preserveScroll: true, preserveState: true, replace: true, only: ['article', 'period', 'hasExplicitPeriod'] }
+        { preserveScroll: true, preserveState: true, replace: true, only: ['article', 'related', 'period', 'hasExplicitPeriod'] }
     )
 }
 const onPeriodChange = ({ start_date: startDate, end_date: endDate }) => {

@@ -17,9 +17,9 @@
             <p v-if="article.category" class="shop-overline truncate">
                 {{ [article.category, article.sub_category].filter(Boolean).join(' · ') }}
             </p>
-            <h2 class="break-words font-lexend text-sm font-semibold leading-snug text-text sm:text-[15px]">
+            <component :is="heading" class="break-words font-lexend text-sm font-semibold leading-snug text-text sm:text-[15px]">
                 <Link :href="articleUrl" class="hover:underline">{{ article.name }}</Link>
-            </h2>
+            </component>
             <ShopPrice :price="article.price" />
             <div><ShopAvailability :availability="article.availability" /></div>
             <div class="mt-auto pt-2">
@@ -53,6 +53,8 @@ import { useShopCart } from '../Composables/useShopCart.js'
 defineOptions({ name: 'ShopArticleCard' })
 
 const props = defineProps({
+    /** Überschriftenebene des Artikelnamens (h3 unter einer eigenen Abschnittsüberschrift) */
+    heading: { type: String, default: 'h2' },
     article: { type: Object, required: true },
     /** { start_date, end_date } des aktuell gewählten Zeitraums, falls gesetzt */
     period: { type: Object, default: () => ({}) },

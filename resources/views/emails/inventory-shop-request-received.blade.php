@@ -15,6 +15,10 @@
         @endforeach
     </ul>
 
+    @if($note)
+        <p style="font-weight: 300; margin-bottom: 1.5em; white-space: pre-line;">{{ $note }}</p>
+    @endif
+
     @component('mail::button', ['url' => $shopUrl])
         {{ __('Open the shop') }}
     @endcomponent

@@ -331,6 +331,8 @@
 
         <ArticlePriceBlock :pricing="article.pricing" />
 
+        <ArticleShopVisibility :article="article" />
+
         <InventoryIdentifierSection :article="article" />
 
         <ConfirmDeleteModal
@@ -356,6 +358,7 @@ import { ref, computed } from 'vue'
 import ConfirmDeleteModal from '@/Layouts/Components/ConfirmDeleteModal.vue'
 import InventoryIdentifierSection from '@/Pages/Inventory/Identifiers/InventoryIdentifierSection.vue'
 import ArticlePriceBlock from '@/Pages/Inventory/Pricing/ArticlePriceBlock.vue'
+import ArticleShopVisibility from '@/Pages/Inventory/Components/Article/ArticleShopVisibility.vue'
 import { can, is } from 'laravel-permission-to-vuejs'
 import { usePermission } from '@/Composeables/Permission.js'
 import { isCheckboxChecked } from '@/Helper/CheckboxValue.js'

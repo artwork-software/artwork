@@ -24,7 +24,7 @@
                     :aria-label="$t('Enlarge image')"
                     @click="viewerOpen = true"
                 >
-                    <img :src="'/storage/' + activeImage.image" :alt="article.name" class="size-full object-contain" />
+                    <img :src="'/storage/' + activeImage.image" :alt="imageAlt(activeImage)" class="size-full object-contain" />
                     <span class="absolute bottom-2.5 right-2.5 inline-flex size-10 items-center justify-center rounded-md border border-border-subtle bg-surface text-text-muted shadow-raised group-hover:text-text">
                         <IconZoomIn class="size-5" stroke-width="1.5" aria-hidden="true" />
                     </span>
@@ -37,13 +37,17 @@
                         v-for="(image, index) in article.images"
                         :key="image.image"
                         type="button"
-                        class="size-16 shrink-0 overflow-hidden rounded-md border-2 bg-surface-sunken sm:size-[72px]"
+                        class="relative size-16 shrink-0 overflow-hidden rounded-md border-2 bg-surface-sunken sm:size-[72px]"
                         :class="index === activeIndex ? 'border-[var(--shop-secondary)]' : 'border-transparent hover:border-border'"
-                        :aria-label="$t('Show image {number}', { number: index + 1 })"
+                        :aria-label="roleLabel(image) || $t('Show image {number}', { number: index + 1 })"
                         :aria-pressed="index === activeIndex"
                         @click="activeIndex = index"
                     >
                         <img :src="'/storage/' + image.thumbnail" alt="" loading="lazy" class="size-full object-cover" />
+                        <!-- Ansicht des Bilds (Vorderseite, Rückseite …), wenn sie gepflegt ist -->
+                        <span v-if="roleLabel(image)" class="absolute inset-x-0 bottom-0 truncate bg-black/60 px-1 py-0.5 text-center text-[10px] font-medium leading-tight text-white">
+                            {{ roleLabel(image) }}
+                        </span>
                     </button>
                 </div>
             </div>
@@ -108,6 +112,7 @@
             v-model:index="activeIndex"
             :images="article.images"
             :alt="article.name"
+            :captions="article.images.map(roleLabel)"
             @close="viewerOpen = false"
         />
     </ShopLayout>
@@ -125,6 +130,7 @@ import ShopPeriodFields from './Components/ShopPeriodFields.vue'
 import ShopPrice from './Components/ShopPrice.vue'
 import ShopQuantityStepper from './Components/ShopQuantityStepper.vue'
 import { useShopCart } from './Composables/useShopCart.js'
+import { IMAGE_ROLE_LABELS } from './Composables/shopUi.js'
 import { useInstanceFormat } from '@/Composeables/InstanceFormat.js'
 import { useTranslation } from '@/Composeables/Translation.js'
 
@@ -155,6 +161,9 @@ const periodHint = computed(() => {
         ? $t('For {date}.', { date: formatDate(props.period.start_date) })
         : $t('For the period {start} to {end}.', { start: formatDate(props.period.start_date), end: formatDate(props.period.end_date) })
 })
+
+const roleLabel = (image) => (image.role && IMAGE_ROLE_LABELS[image.role] ? $t(IMAGE_ROLE_LABELS[image.role]) : '')
+const imageAlt = (image) => (roleLabel(image) ? props.article.name + ', ' + roleLabel(image) : props.article.name)
 
 const addToCart = () => {
     add(props.article.id, quantity.value)

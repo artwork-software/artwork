@@ -378,9 +378,17 @@
                 :can-print-labels="canEditArticles && scanningEnabled"
                 :printing-labels="printingLabels"
                 @labels="printSelectedLabels"
+                :shop-enabled="shopEnabled"
+                @assign-codes="showBulkAssignCodes = true"
+                @shop="setShopVisibility"
                 @export="exportArticles(true)"
                 @delete="showBulkDeleteModal = true"
                 @clear="selectedIds = {}"
+            />
+            <InventoryBulkAssignCodesModal
+                v-if="showBulkAssignCodes"
+                :article-ids="selectedArticleIds"
+                @close="showBulkAssignCodes = false"
             />
             <InventoryBulkEditModal
                 v-if="bulkEditMode"
@@ -465,6 +473,7 @@ import IssueOfMaterialModal from "@/Pages/IssueOfMaterial/IssueOfMaterialModal.v
 import {useTranslation} from "@/Composeables/Translation.js";
 import {useInventoryPropertyDisplay} from "@/Composeables/InventoryPropertyDisplay.js";
 import InventoryBulkBar from "@/Pages/Inventory/LayoutComponents/InventoryBulkBar.vue";
+const InventoryBulkAssignCodesModal = defineAsyncComponent(() => import("@/Pages/Inventory/Identifiers/InventoryBulkAssignCodesModal.vue"));
 import InventoryBulkEditModal from "@/Pages/Inventory/LayoutComponents/InventoryBulkEditModal.vue";
 import ConfirmDeleteModal from "@/Layouts/Components/ConfirmDeleteModal.vue";
 import axios from "axios";
@@ -696,6 +705,26 @@ const printSelectedLabels = async () => {
 const reloadAfterBulkChange = () => {
     selectedIds.value = {}
     router.reload({ only: [...INVENTORY_FILTER_RELOAD_PROPS, 'articlesCount'], preserveScroll: true })
+}
+
+// Vorhandene Codes der Reihe nach zuordnen; die Auswahl bleibt für den Etikettendruck danach stehen
+const showBulkAssignCodes = ref(false)
+
+// Auswahl im öffentlichen Shop zeigen oder ausblenden (die Freigabe der Kategorie bleibt Voraussetzung)
+const shopEnabled = computed(() => !!usePage().props.inventoryShopEnabled)
+const setShopVisibility = async (visible) => {
+    try {
+        const { data } = await axios.post(route('inventory-management.articles.bulk-update'), {
+            ids: selectedArticleIds.value,
+            action: visible ? 'show_in_shop' : 'hide_in_shop',
+        })
+        showAppToast('success', visible
+            ? $t('{count} articles are shown in the shop.', { count: data.updated })
+            : $t('{count} articles are hidden in the shop.', { count: data.updated }))
+        reloadAfterBulkChange()
+    } catch (error) {
+        showAppToast('error', failedRequestMessage(error))
+    }
 }
 
 const bulkEditMode = ref(null)

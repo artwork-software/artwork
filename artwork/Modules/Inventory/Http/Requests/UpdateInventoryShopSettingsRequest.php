@@ -25,6 +25,8 @@ class UpdateInventoryShopSettingsRequest extends FormRequest
             // Nur sechsstellige Hex-Farben: der Wert landet als CSS-Variable in der öffentlichen Seite
             'shop_primary_color' => ['required', 'regex:/^#[0-9a-fA-F]{6}$/'],
             'shop_secondary_color' => ['required', 'regex:/^#[0-9a-fA-F]{6}$/'],
+            // 0 = bearbeitete Anfragen nie automatisch löschen
+            'shop_request_retention_days' => ['sometimes', 'integer', 'min:0', 'max:3650'],
             'shop_font' => ['required', Rule::in(array_keys(InventoryLendingSettings::SHOP_FONTS))],
         ];
     }

@@ -7,6 +7,7 @@ use Artwork\Modules\Inventory\Models\InventoryArticle;
 use Artwork\Modules\Inventory\Models\InventoryShopRequest;
 use Artwork\Modules\Inventory\Models\InventoryShopRequestItem;
 use Artwork\Modules\Inventory\Services\InventoryShopRequestService;
+use Artwork\Modules\Inventory\Settings\InventoryLendingSettings;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -15,23 +16,40 @@ use Illuminate\Http\Request;
  */
 class InventoryShopRequestController extends Controller
 {
-    public function __construct(private readonly InventoryShopRequestService $requestService)
-    {
+    private const ARCHIVE_PER_PAGE = 20;
+
+    public function __construct(
+        private readonly InventoryShopRequestService $requestService,
+        private readonly InventoryLendingSettings $settings,
+    ) {
     }
 
-    public function index(): JsonResponse
+    /**
+     * Offene Anfragen vollständig (sie werden zu Ausgaben), bearbeitete als Archiv seitenweise.
+     */
+    public function index(Request $request): JsonResponse
     {
-        $requests = InventoryShopRequest::query()
-            ->open()
-            ->with([
-                'items.article.category',
-                'items.article.subCategory',
-                'items.article.properties',
-                'items.article.statusValues',
-                'items.article.images' => fn ($query) => $query->orderBy('is_main_image', 'desc')->orderBy('id'),
-            ])
-            ->orderBy('created_at')
-            ->get();
+        $archive = $request->query('status') === 'handled';
+
+        $query = InventoryShopRequest::query()->with([
+            'items.article.category',
+            'items.article.subCategory',
+            'items.article.properties',
+            'items.article.statusValues',
+            'items.article.images' => fn ($query) => $query->orderBy('is_main_image', 'desc')->orderBy('id'),
+        ]);
+
+        if ($archive) {
+            $paginator = $query->handled()
+                ->with(['externalIssue:id,name', 'handledBy:id,first_name,last_name'])
+                ->orderByDesc('handled_at')
+                ->orderByDesc('id')
+                ->paginate(self::ARCHIVE_PER_PAGE);
+            $requests = $paginator->getCollection();
+        } else {
+            $paginator = null;
+            $requests = $query->open()->orderBy('created_at')->get();
+        }
 
         InventoryArticle::preloadPropertyLookupsDeep(
             [$requests->flatMap(fn (InventoryShopRequest $request) => $request->items->pluck('article')->filter())]
@@ -48,6 +66,13 @@ class InventoryShopRequestController extends Controller
                 'start_date' => $request->start_date?->toDateString(),
                 'end_date' => $request->end_date?->toDateString(),
                 'created_at' => $request->created_at?->toIso8601String(),
+                'status' => $request->status->value,
+                'decline_reason' => $request->decline_reason,
+                'handled_at' => $request->handled_at?->toIso8601String(),
+                'handled_by' => $archive ? $request->handledBy?->full_name : null,
+                'external_issue' => $archive && $request->externalIssue
+                    ? ['id' => $request->externalIssue->id, 'name' => $request->externalIssue->name]
+                    : null,
                 'items' => $request->items
                     ->filter(fn (InventoryShopRequestItem $item): bool => $item->article !== null)
                     ->map(fn (InventoryShopRequestItem $item): array => [
@@ -57,6 +82,8 @@ class InventoryShopRequestController extends Controller
                         'article' => $item->article,
                     ])->values(),
             ])->values(),
+            'has_more' => $paginator?->hasMorePages() ?? false,
+            'retention_days' => $this->settings->shop_request_retention_days,
         ]);
     }
 
@@ -69,7 +96,17 @@ class InventoryShopRequestController extends Controller
     {
         abort_unless($inventoryShopRequest->isOpen(), 409, __('This request has already been handled.'));
 
-        $this->requestService->decline($inventoryShopRequest, $request->user());
+        $validated = $request->validate([
+            'reason' => ['nullable', 'string', 'max:2000'],
+            'notify' => ['nullable', 'boolean'],
+        ]);
+
+        $this->requestService->decline(
+            $inventoryShopRequest,
+            $request->user(),
+            $validated['reason'] ?? null,
+            (bool) ($validated['notify'] ?? false)
+        );
 
         return response()->json(status: 204);
     }

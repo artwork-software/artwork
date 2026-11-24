@@ -145,6 +145,7 @@ import BaseUIButton from '@/Artwork/Buttons/BaseUIButton.vue'
 import ConfirmDeleteModal from '@/Layouts/Components/ConfirmDeleteModal.vue'
 import InventoryScanField from './InventoryScanField.vue'
 import { useInventoryIdentifiers } from './useInventoryIdentifiers.js'
+import { identifierOwners } from './identifierOwners.js'
 import { usePermission } from '@/Composeables/Permission.js'
 import { useTranslation } from '@/Composeables/Translation.js'
 import { failedRequestMessage, showAppToast } from '@/Helper/appToast'
@@ -172,27 +173,7 @@ const identifierToDelete = ref(null)
 const canEdit = computed(() => can('inventory.create_edit') || hasAdminRole())
 
 // Bei Artikeln mit Einzelstücken trägt jedes Stück seine eigenen Codes, sonst der Artikel selbst
-const owners = computed(() => {
-    const pieces = payload.value.detailed_articles ?? []
-    if (props.article.is_detailed_quantity && pieces.length) {
-        return pieces.map((piece) => ({
-            key: 'detailed_article-' + piece.id,
-            ownerType: 'detailed_article',
-            ownerId: piece.id,
-            label: piece.name || props.article.name,
-            inventoryNumber: piece.inventory_number,
-            identifiers: piece.identifiers,
-        }))
-    }
-    return [{
-        key: 'article-' + props.article.id,
-        ownerType: 'article',
-        ownerId: props.article.id,
-        label: props.article.name,
-        inventoryNumber: props.article.inventory_number,
-        identifiers: payload.value.article ?? [],
-    }]
-})
+const owners = computed(() => identifierOwners(props.article, payload.value))
 
 const allIdentifierIds = computed(() => owners.value.flatMap((owner) => owner.identifiers.map((i) => i.id)))
 const hasAnyIdentifier = computed(() => allIdentifierIds.value.length > 0)

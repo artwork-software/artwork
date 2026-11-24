@@ -6,6 +6,7 @@ use Artwork\Core\FileHandling\Upload\SafeUploadFile;
 use App\Rules\InventoryArticleImageDimensions;
 use App\Rules\InventoryPropertyFileValue;
 use Artwork\Modules\GeneralSettings\Models\GeneralSettings;
+use Artwork\Modules\Inventory\Enums\InventoryArticleImageRoleEnum;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -27,6 +28,11 @@ class UpdateInventoryArticleRequest extends FormRequest
             'inventory_category_id' => ['required', 'integer', 'exists:inventory_categories,id'],
             'inventory_sub_category_id' => ['nullable', 'integer', 'exists:inventory_sub_categories,id'],
             'price_override' => ['nullable', 'numeric', 'min:0', 'max:999999.99'],
+            'show_in_shop' => ['nullable', 'boolean'],
+            'new_image_roles' => ['nullable', 'array'],
+            'new_image_roles.*' => ['nullable', Rule::in(InventoryArticleImageRoleEnum::values())],
+            'image_roles' => ['nullable', 'array'],
+            'image_roles.*' => ['nullable', Rule::in(InventoryArticleImageRoleEnum::values())],
             'quantity' => ['required', 'integer', 'min:0'],
             'is_detailed_quantity' => ['required', 'boolean'],
 

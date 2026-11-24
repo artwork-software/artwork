@@ -3,7 +3,9 @@
 namespace Tests\Feature\Modules\Inventory;
 
 use Artwork\Modules\ExternalIssue\Models\ExternalIssue;
+use Artwork\Modules\Inventory\Enums\InventoryArticleImageRoleEnum;
 use Artwork\Modules\Inventory\Enums\InventoryShopRequestStatusEnum;
+use Artwork\Modules\Inventory\Jobs\NotifyDispositionOfShopRequestJob;
 use Artwork\Modules\Inventory\Models\InventoryArticle;
 use Artwork\Modules\Inventory\Models\InventoryArticleProperties;
 use Artwork\Modules\Inventory\Models\InventoryCategory;
@@ -12,11 +14,15 @@ use Artwork\Modules\Inventory\Models\InventoryShopRequest;
 use Artwork\Modules\Inventory\Models\InventoryShopRequestItem;
 use Artwork\Modules\Inventory\Models\InventorySubCategory;
 use Artwork\Modules\Inventory\Notifications\InventoryArticleNotification;
+use Artwork\Modules\Inventory\Notifications\InventoryShopRequestDeclinedNotification;
+use Artwork\Modules\Inventory\Notifications\InventoryShopRequestReceivedNotification;
+use Artwork\Modules\Inventory\Services\InventoryShopRequestService;
 use Artwork\Modules\Inventory\Settings\InventoryLendingSettings;
 use Artwork\Modules\ModuleSettings\Models\ModuleSettings;
 use Artwork\Modules\Permission\Enums\PermissionEnum;
 use Artwork\Modules\User\Models\User;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Notification;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Feature\FeatureTestCase;
@@ -298,8 +304,29 @@ final class InventoryShopTest extends FeatureTestCase
         $this->assertSame(2, $request->items[0]->quantity);
         $this->assertSame('18.00', $request->items[0]->unit_price);
 
+        // Die Disposition erfährt es im Hintergrund, das Absenden wartet nicht darauf
+        Notification::assertNotSentTo($disposition, InventoryArticleNotification::class);
+        Bus::assertDispatched(
+            NotifyDispositionOfShopRequestJob::class,
+            fn (NotifyDispositionOfShopRequestJob $job): bool => $job->shopRequest->is($request)
+        );
+        (new NotifyDispositionOfShopRequestJob($request))->handle(app(InventoryShopRequestService::class));
+
         Notification::assertSentTo($disposition, InventoryArticleNotification::class);
         Notification::assertNotSentTo($uninvolved, InventoryArticleNotification::class);
+
+        // Die anfragende Person bekommt eine Eingangsbestätigung mit ihren Artikeln
+        Notification::assertSentOnDemand(
+            InventoryShopRequestReceivedNotification::class,
+            function (InventoryShopRequestReceivedNotification $notification, array $channels, object $notifiable) {
+                $mail = $notification->toMail($notifiable);
+
+                return $channels === ['mail']
+                    && $notifiable->routes['mail'] === ['mara@example.test' => 'Mara Lind']
+                    && $mail->viewData['items'] === [['name' => 'Gehrock', 'quantity' => 2]]
+                    && str_contains((string) $mail->render(), 'Gehrock');
+            }
+        );
 
         $this->get(route('shop.requests.sent'))->assertOk()->assertInertia(
             fn ($page) => $page->component('Shop/RequestSent')
@@ -491,6 +518,350 @@ final class InventoryShopTest extends FeatureTestCase
         $this->assertTrue($this->storage->fresh()->show_in_shop);
         $this->assertFalse(InventoryCategory::factory()->create()->fresh()->show_in_shop);
         $this->assertFalse(InventoryArticleProperties::factory()->create()->fresh()->show_in_shop);
+    }
+
+    #[Test]
+    public function decliningInformsTheRequesterOnlyOnDemandAndKeepsTheReason(): void
+    {
+        $silent = $this->shopRequest();
+        $informed = $this->shopRequest(['email' => 'mara@example.test', 'name' => 'Mara Lind']);
+        $this->actingAsUserWith(PermissionEnum::INVENTORY_DISPOSITION->value);
+
+        $this->postJson(route('inventory.shop-requests.decline', $silent))->assertNoContent();
+        Notification::assertNothingSent();
+
+        $this->postJson(route('inventory.shop-requests.decline', $informed), [
+            'reason' => "  In diesem Zeitraum ist alles vergeben.\n",
+            'notify' => true,
+        ])->assertNoContent();
+
+        $this->assertSame('In diesem Zeitraum ist alles vergeben.', $informed->fresh()->decline_reason);
+        Notification::assertSentOnDemand(
+            InventoryShopRequestDeclinedNotification::class,
+            function (InventoryShopRequestDeclinedNotification $notification, array $channels, object $notifiable) {
+                return $channels === ['mail']
+                    && $notifiable->routes['mail'] === ['mara@example.test' => 'Mara Lind']
+                    && str_contains((string) $notification->toMail($notifiable)->render(), 'alles vergeben');
+            }
+        );
+
+        $this->postJson(route('inventory.shop-requests.decline', $this->shopRequest()), [
+            'reason' => str_repeat('x', 2001),
+        ])->assertJsonValidationErrors('reason');
+    }
+
+    #[Test]
+    public function aLinkInTheNameIsNotRepeatedInTheMail(): void
+    {
+        $plain = $this->shopRequest(['name' => 'Mara Lind']);
+        $withLink = $this->shopRequest(['name' => 'Gewinn auf https://boese.example/jetzt']);
+        $withDomain = $this->shopRequest(['name' => 'boese.example/jetzt klicken']);
+        $render = fn (InventoryShopRequest $request): string => (string) (new InventoryShopRequestReceivedNotification(
+            $request
+        ))->toMail(new \Illuminate\Notifications\AnonymousNotifiable())->render();
+
+        $this->assertStringContainsString('Mara Lind', $render($plain));
+        $this->assertStringNotContainsString('boese.example', $render($withLink));
+        $this->assertStringNotContainsString('boese.example', $render($withDomain));
+    }
+
+    #[Test]
+    public function handledRequestsStayInTheArchiveWithTheirIssue(): void
+    {
+        $issue = ExternalIssue::factory()->create(['name' => 'Ausgabe Freie Bühne']);
+        $admin = $this->actingAsAdmin();
+        $this->shopRequest();
+        $older = $this->shopRequest([
+            'status' => InventoryShopRequestStatusEnum::Declined,
+            'decline_reason' => 'Ausgebucht',
+            'handled_at' => '2026-11-20 09:00:00',
+        ]);
+        $newer = $this->shopRequest([
+            'status' => InventoryShopRequestStatusEnum::Converted,
+            'external_issue_id' => $issue->id,
+            'handled_by_id' => $admin->id,
+            'handled_at' => '2026-11-28 09:00:00',
+        ]);
+
+        $this->getJson(route('inventory.shop-requests.index', ['status' => 'handled']))
+            ->assertOk()
+            ->assertJsonCount(2, 'requests')
+            ->assertJsonPath('requests.0.id', $newer->id)
+            ->assertJsonPath('requests.0.status', 'converted')
+            ->assertJsonPath('requests.0.external_issue.name', 'Ausgabe Freie Bühne')
+            ->assertJsonPath('requests.0.handled_by', $admin->full_name)
+            ->assertJsonPath('requests.1.id', $older->id)
+            ->assertJsonPath('requests.1.decline_reason', 'Ausgebucht')
+            ->assertJsonPath('has_more', false)
+            ->assertJsonPath('retention_days', 365);
+
+        // die offene Liste bleibt, wie sie war
+        $this->getJson(route('inventory.shop-requests.index'))->assertJsonCount(1, 'requests');
+    }
+
+    #[Test]
+    public function handledRequestsAreDeletedAfterTheRetentionPeriod(): void
+    {
+        $this->configure(['shop_request_retention_days' => 30]);
+        $expired = $this->shopRequest([
+            'status' => InventoryShopRequestStatusEnum::Declined,
+            'handled_at' => '2026-10-20 09:00:00',
+        ]);
+        $recent = $this->shopRequest([
+            'status' => InventoryShopRequestStatusEnum::Converted,
+            'handled_at' => '2026-11-20 09:00:00',
+        ]);
+        // offene Anfragen bleiben, egal wie alt
+        $open = $this->shopRequest(['created_at' => '2026-01-01 09:00:00']);
+
+        $this->artisan('inventory:prune-shop-requests')->assertSuccessful();
+
+        $this->assertModelMissing($expired);
+        $this->assertSame(
+            0,
+            InventoryShopRequestItem::query()->where('inventory_shop_request_id', $expired->id)->count()
+        );
+        $this->assertModelExists($recent);
+        $this->assertModelExists($open);
+
+        // 0 Tage: nie automatisch löschen
+        $this->configure(['shop_request_retention_days' => 0]);
+        Carbon::setTestNow('2030-01-01 10:00:00');
+        $this->artisan('inventory:prune-shop-requests')->assertSuccessful();
+        $this->assertModelExists($recent);
+    }
+
+    #[Test]
+    public function aSingleArticleCanBeTakenOutOfTheShop(): void
+    {
+        $hidden = $this->article($this->publicCategory, 'Frack in Reparatur', 1);
+        $admin = $this->actingAsAdmin();
+
+        $this->postJson(route('inventory-management.articles.bulk-update'), [
+            'ids' => [$hidden->id],
+            'action' => 'hide_in_shop',
+        ])->assertOk()->assertJsonPath('updated', 1);
+        $this->assertFalse($hidden->fresh()->show_in_shop);
+        $this->assertTrue($this->costume->fresh()->show_in_shop);
+
+        auth()->logout();
+        $this->get(route('shop.index'))->assertInertia(fn ($page) => $page->has('articles.data', 1));
+        $this->get(route('shop.articles.show', $hidden->id))->assertNotFound();
+        $this->postJson(route('shop.cart.items'), ['ids' => [$hidden->id, $this->costume->id]])
+            ->assertJsonCount(1, 'articles');
+        $this->post(route('shop.requests.store'), $this->requestPayload([
+            'items' => [['id' => $hidden->id, 'quantity' => 1]],
+        ]))->assertSessionHasErrors('items');
+
+        $this->actingAs($admin);
+        $this->postJson(route('inventory-management.articles.bulk-update'), [
+            'ids' => [$hidden->id],
+            'action' => 'show_in_shop',
+        ])->assertOk();
+        $this->assertTrue($hidden->fresh()->show_in_shop);
+    }
+
+    #[Test]
+    public function theArticleFormSavesTheShopSwitch(): void
+    {
+        $this->actingAsAdmin();
+        $payload = [
+            'name' => 'Gehrock',
+            'inventory_category_id' => $this->publicCategory->id,
+            'quantity' => 2,
+            'is_detailed_quantity' => false,
+        ];
+
+        $this->patch(route('inventory-management.articles.update', $this->costume), $payload + ['show_in_shop' => 0])
+            ->assertSessionHasNoErrors();
+        $this->assertFalse($this->costume->fresh()->show_in_shop);
+
+        // ein Formular ohne das Feld (z. B. Schnellbearbeitung) ändert nichts daran
+        $this->patch(route('inventory-management.articles.update', $this->costume), $payload)
+            ->assertSessionHasNoErrors();
+        $this->assertFalse($this->costume->fresh()->show_in_shop);
+
+        $this->post(
+            route('inventory-management.articles.store'),
+            ['name' => 'Neu', 'main_image_index' => 0] + $payload
+        )->assertSessionHasNoErrors();
+        $this->assertTrue(InventoryArticle::query()->where('name', 'Neu')->sole()->show_in_shop);
+    }
+
+    #[Test]
+    public function numberPropertiesFilterByRange(): void
+    {
+        $chest = InventoryArticleProperties::factory()->create([
+            'name' => 'Brustumfang',
+            'type' => 'number',
+            'show_in_shop' => true,
+            'is_filterable' => true,
+        ]);
+        $internalNumber = InventoryArticleProperties::factory()->create([
+            'type' => 'number',
+            'show_in_shop' => false,
+            'is_filterable' => true,
+        ]);
+        $this->costume->properties()->attach($chest->id, ['value' => '96']);
+        $this->costume->properties()->attach($internalNumber->id, ['value' => '5']);
+        $wide = $this->article($this->publicCategory, 'Mantel', 1, [$chest->id => '112,5']);
+        $this->article($this->publicCategory, 'Weste', 1, [$chest->id => 'unbekannt']);
+        // Werte nicht sichtbarer Artikel bestimmen die Grenzen nicht mit
+        $this->article($this->internalCategory, 'Kiste', 1, [$chest->id => '900']);
+
+        $page = fn (array $query): array => $this->get(route('shop.index', $query))->assertOk()
+            ->viewData('page')['props'];
+        $names = fn (array $query): array => array_column($page($query)['articles']['data'], 'name');
+
+        $filters = collect($page([])['filterableProperties'])->keyBy('id');
+        $this->assertSame('range', $filters[$chest->id]['kind']);
+        $this->assertSame(96.0, (float) $filters[$chest->id]['min']);
+        $this->assertSame(112.5, (float) $filters[$chest->id]['max']);
+        $this->assertSame('selection', $filters[$this->size->id]['kind']);
+        $this->assertFalse($filters->has($internalNumber->id));
+
+        $this->assertSame(['Gehrock'], $names(['ranges' => [$chest->id => ['max' => '100']]]));
+        $this->assertSame(['Mantel'], $names(['ranges' => [$chest->id => ['min' => '100', 'max' => '112.5']]]));
+        // vertauschter Bereich wird gedreht
+        $this->assertSame(['Gehrock', 'Mantel'], $names(['ranges' => [$chest->id => ['min' => '120', 'max' => '90']]]));
+        // Unbrauchbares und nicht freigegebene Eigenschaften sind kein Filter
+        $this->assertCount(3, $names(['ranges' => [$chest->id => ['min' => 'abc']]]));
+        $this->assertCount(3, $names(['ranges' => [$internalNumber->id => ['min' => '1', 'max' => '9']]]));
+        $this->assertCount(3, $names(['ranges' => 'kaputt']));
+        $this->assertTrue($wide->exists);
+    }
+
+    #[Test]
+    public function theCatalogSortsByNewestAndCanShowOnlyAvailableArticles(): void
+    {
+        $older = $this->article($this->publicCategory, 'Zylinder', 1);
+        $older->forceFill(['created_at' => '2026-11-01 10:00:00'])->saveQuietly();
+        $this->costume->forceFill(['created_at' => '2026-11-15 10:00:00'])->saveQuietly();
+        $newest = $this->article($this->publicCategory, 'Abendkleid', 1);
+        $newest->forceFill(['created_at' => '2026-11-30 10:00:00'])->saveQuietly();
+
+        $issue = ExternalIssue::factory()->create(['issue_date' => '2026-12-10', 'return_date' => '2026-12-12']);
+        $issue->articles()->attach($older->id, ['quantity' => 1]);
+
+        $page = fn (array $query): array => $this->get(route('shop.index', $query))->assertOk()
+            ->viewData('page')['props'];
+        $names = fn (array $query): array => array_column($page($query)['articles']['data'], 'name');
+
+        $this->assertSame(['Abendkleid', 'Gehrock', 'Zylinder'], $names([]));
+        $this->assertSame(['Abendkleid', 'Gehrock', 'Zylinder'], $names(['sort' => 'kaputt']));
+        $this->assertSame(['Abendkleid', 'Gehrock', 'Zylinder'], $names(['sort' => 'newest']));
+        $older->forceFill(['created_at' => '2026-12-01 09:00:00'])->saveQuietly();
+        $this->assertSame(['Zylinder', 'Abendkleid', 'Gehrock'], $names(['sort' => 'newest']));
+
+        // heute ist alles da, im Zeitraum der Ausgabe fehlt der Zylinder
+        $this->assertCount(3, $names(['available' => '1']));
+        $period = ['start_date' => '2026-12-11', 'end_date' => '2026-12-11'];
+        $available = $page($period + ['available' => '1', 'sort' => 'newest']);
+        $this->assertSame(['Abendkleid', 'Gehrock'], array_column($available['articles']['data'], 'name'));
+        $this->assertSame(2, $available['articles']['total']);
+        $this->assertTrue($available['filters']['only_available']);
+        $this->assertSame('newest', $available['filters']['sort']);
+        $this->assertCount(3, $names($period));
+    }
+
+    #[Test]
+    public function imagesAreOrderedByMainImageAndView(): void
+    {
+        $image = fn (array $attributes) => $this->costume->images()->create($attributes + [
+            'thumbnail' => null,
+            'is_main_image' => false,
+            'order' => 0,
+        ]);
+        $detail = $image(['image' => 'inventory/detail.jpg', 'role' => InventoryArticleImageRoleEnum::Detail]);
+        $none = $image(['image' => 'inventory/ohne.jpg']);
+        $back = $image(['image' => 'inventory/ruecken.jpg', 'role' => InventoryArticleImageRoleEnum::Back]);
+        $main = $image(['image' => 'inventory/haupt.jpg', 'is_main_image' => true]);
+        $front = $image(['image' => 'inventory/front.jpg', 'role' => InventoryArticleImageRoleEnum::Front]);
+
+        $this->get(route('shop.articles.show', $this->costume->id))->assertInertia(fn ($page) => $page
+            ->where('article.images.0.image', 'inventory/haupt.jpg')
+            ->where('article.images.1.image', 'inventory/front.jpg')
+            ->where('article.images.1.role', 'front')
+            ->where('article.images.2.image', 'inventory/ruecken.jpg')
+            ->where('article.images.3.image', 'inventory/detail.jpg')
+            ->where('article.images.4.image', 'inventory/ohne.jpg')
+            ->where('article.images.4.role', null));
+
+        $this->actingAsAdmin();
+        $this->patch(route('inventory-management.articles.update', $this->costume), [
+            'name' => 'Gehrock',
+            'inventory_category_id' => $this->publicCategory->id,
+            'quantity' => 2,
+            'is_detailed_quantity' => false,
+            'image_roles' => [$none->id => 'side', $detail->id => '', 999999 => 'front'],
+        ])->assertSessionHasNoErrors();
+
+        $this->assertSame(InventoryArticleImageRoleEnum::Side, $none->fresh()->role);
+        $this->assertNull($detail->fresh()->role);
+        $this->assertSame(InventoryArticleImageRoleEnum::Back, $back->fresh()->role);
+        $this->assertTrue($main->fresh()->is_main_image);
+        $this->assertSame(InventoryArticleImageRoleEnum::Front, $front->fresh()->role);
+
+        $this->patch(route('inventory-management.articles.update', $this->costume), [
+            'name' => 'Gehrock',
+            'inventory_category_id' => $this->publicCategory->id,
+            'quantity' => 2,
+            'is_detailed_quantity' => false,
+            'image_roles' => [$none->id => 'oben'],
+        ])->assertSessionHasErrors('image_roles.' . $none->id);
+    }
+
+    #[Test]
+    public function shopPagesCarryMetaDataForSharedLinks(): void
+    {
+        $this->configure(['shop_title' => 'Fundus Testhaus', 'shop_intro_text' => "Kostüme\nund  Requisiten leihen."]);
+        $this->costume->update(['description' => 'Schwarzer Gehrock <b>mit</b> Samtkragen.']);
+        $this->costume->images()->create([
+            'image' => 'inventory/haupt.jpg',
+            'thumbnail' => null,
+            'is_main_image' => true,
+            'order' => 0,
+        ]);
+
+        $this->get(route('shop.index', ['search' => 'geh']))
+            ->assertOk()
+            ->assertSee('<meta name="description" content="Kostüme und Requisiten leihen.">', false)
+            ->assertSee('<meta property="og:title" content="Fundus Testhaus">', false)
+            ->assertSee('<link rel="canonical" href="' . route('shop.index') . '">', false)
+            ->assertDontSee('noindex', false);
+
+        $this->get(route('shop.articles.show', $this->costume->id))
+            ->assertOk()
+            ->assertSee('<meta property="og:title" content="Gehrock · Fundus Testhaus">', false)
+            ->assertSee('content="Schwarzer Gehrock &lt;b&gt;mit&lt;/b&gt; Samtkragen."', false)
+            ->assertSee('/storage/inventory/haupt.jpg">', false);
+
+        $this->get(route('shop.cart'))->assertOk()->assertSee('<meta name="robots" content="noindex">', false);
+        $this->get(route('shop.articles.show', $this->tool->id))
+            ->assertNotFound()
+            ->assertSee('noindex', false)
+            ->assertDontSee('Akkuschrauber', false);
+    }
+
+    #[Test]
+    public function theRetentionPeriodIsPartOfTheShopSettings(): void
+    {
+        $this->actingAsAdmin();
+        $payload = [
+            'shop_enabled' => true,
+            'shop_primary_color' => '#AA3300',
+            'shop_secondary_color' => '#112233',
+            'shop_font' => 'serif',
+        ];
+
+        $this->patch(route('inventory-management.settings.general.update-shop'), $payload + [
+            'shop_request_retention_days' => 90,
+        ])->assertSessionHasNoErrors();
+        $this->assertSame(90, app(InventoryLendingSettings::class)->refresh()->shop_request_retention_days);
+
+        $this->patch(route('inventory-management.settings.general.update-shop'), $payload + [
+            'shop_request_retention_days' => -1,
+        ])->assertSessionHasErrors('shop_request_retention_days');
     }
 
     /**

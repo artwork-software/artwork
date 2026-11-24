@@ -53,7 +53,12 @@ class GeneralSettingsController extends Controller
                 'shop_primary_color' => $lendingSettings->shop_primary_color,
                 'shop_secondary_color' => $lendingSettings->shop_secondary_color,
                 'shop_font' => $lendingSettings->shop_font,
+                'shop_request_retention_days' => $lendingSettings->shop_request_retention_days,
                 'available_fonts' => array_keys(InventoryLendingSettings::SHOP_FONTS),
+                // für die Vorschau neben den Farbfeldern
+                'font_families' => InventoryLendingSettings::SHOP_FONTS,
+                'default_title' => $generalSettings->business_name
+                    ?: ($generalSettings->page_title ?: config('app.name')),
                 'shop_url' => route('shop.index'),
                 // 0 freigegebene Kategorien = leerer Shop: die Einstellungsseite weist darauf hin
                 'released_category_count' => \Artwork\Modules\Inventory\Models\InventoryCategory::query()

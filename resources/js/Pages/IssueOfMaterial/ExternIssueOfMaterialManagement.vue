@@ -125,8 +125,8 @@
                         <button v-for="option in returnStateOptions" :key="option.value ?? 'all'"
                                 type="button"
                                 class="rounded-md px-2.5 py-1 text-xs transition"
-                                :class="filters.return_state === option.value ? 'bg-accent-50 font-semibold text-accent-700' : 'text-text-muted hover:bg-surface-sunken'"
-                                :aria-pressed="filters.return_state === option.value"
+                                :class="isReturnStateActive(option.value) ? 'bg-accent-50 font-semibold text-accent-700' : 'text-text-muted hover:bg-surface-sunken'"
+                                :aria-pressed="isReturnStateActive(option.value)"
                                 :title="option.value === 'overdue' ? $t('Shows issues whose return date has passed and for which no return has been entered.') : null"
                                 @click="filters.return_state = option.value">
                             {{ $t(option.label) }}
@@ -196,7 +196,9 @@
                         selectable
                         :selected="selectedIds[issueOfMaterial.id] === true"
                         :first-project-tab-id="first_project_tab_id"
+                        :auto-open-return="autoReturnIssueId === issueOfMaterial.id"
                         @toggle-select="toggleSelected(issueOfMaterial.id, $event)"
+                        @return-opened="autoReturnIssueId = null"
                     />
                 </template>
                 <div v-else class="mt-6">
@@ -255,7 +257,7 @@ import IssueTabs from "@/Pages/IssueOfMaterial/Components/IssueTabs.vue";
 import IssueOfMaterialModal from "@/Pages/IssueOfMaterial/IssueOfMaterialModal.vue";
 import SingleExternMaterialIssue from "@/Pages/IssueOfMaterial/Components/SingleExternMaterialIssue.vue";
 import { router, usePage } from "@inertiajs/vue3";
-import { computed, onMounted, provide, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from "vue";
 import { can, is } from "laravel-permission-to-vuejs";
 import {IconAlertTriangle, IconCirclePlus, IconFilter, IconFilterOff, IconMenu4, IconShoppingBag, IconX} from "@tabler/icons-vue";
 import axios from "axios";
@@ -344,12 +346,45 @@ const filterIssueByArticleIds = () => {
     });
 };
 watch(articleNamesForFilter, () => filterIssueByArticleIds(), { deep: true });
-const filterOpenIssuesByScannedArticle = (resolved) => {
-    if (filters.value.return_state !== 'open' && filters.value.return_state !== 'overdue') {
-        filters.value.return_state = 'open';
+// Rückgabe per Scan: Die Liste zeigt die offenen Ausgaben mit dem gescannten Stück. Steckt es in genau einer,
+// öffnet sich deren Rückgabe direkt, bei mehreren bleibt die Auswahl in der Liste.
+const scannedReturnArticleId = ref(null);
+const autoReturnIssueId = ref(null);
+let scannedReturnTimeout = null;
+const openReturnForScannedArticle = () => {
+    const articleId = scannedReturnArticleId.value;
+    const filtered = (props.articlesInFilter ?? []).map(article => Number(article.id));
+    if (articleId === null || filtered.length !== 1 || filtered[0] !== articleId) {
+        return;
     }
-    addArticleNameToFilter({ id: resolved.article.id, name: resolved.article.name });
+    const openIssues = (props.issues?.data ?? []).filter(issue => !issue.received_by && issue.counts_as_returned !== true);
+    if (openIssues.length === 1 && props.issues.data.length === 1) {
+        autoReturnIssueId.value = openIssues[0].id;
+        scannedReturnArticleId.value = null;
+    }
 };
+const filterOpenIssuesByScannedArticle = (resolved) => {
+    scannedReturnArticleId.value = Number(resolved.article.id);
+    autoReturnIssueId.value = null;
+    // die Filter laden die Liste neu; kommt keine eindeutige Ausgabe heraus, verfällt der Wunsch
+    clearTimeout(scannedReturnTimeout);
+    scannedReturnTimeout = setTimeout(() => { scannedReturnArticleId.value = null; }, 8000);
+
+    // alle noch nicht zurückgegebenen Ausgaben, auch überfällige: das Stück kommt oft verspätet zurück
+    if (!['open', 'overdue', 'unreturned'].includes(filters.value.return_state)) {
+        filters.value.return_state = 'unreturned';
+    }
+    const alreadyFiltered = articleNamesForFilter.value.length === 1
+        && Number(articleNamesForFilter.value[0].id) === scannedReturnArticleId.value;
+    if (alreadyFiltered) {
+        openReturnForScannedArticle();
+    } else {
+        // nur das gescannte Stück: frühere Artikel-Filter würden die Ausgabe verdecken
+        articleNamesForFilter.value = [{ id: resolved.article.id, name: resolved.article.name }];
+    }
+};
+watch(() => props.issues, openReturnForScannedArticle);
+onBeforeUnmount(() => clearTimeout(scannedReturnTimeout));
 
 // Filter-Status
 const initial = page.props.urlParameters ?? {};
@@ -365,6 +400,9 @@ const filters = ref({
     q: initial.q ?? ""
 });
 
+// "unreturned" (nach einem Scan) umfasst ausgegebene und überfällige Ausgaben: beide Knöpfe sind dann markiert
+const isReturnStateActive = (value) => filters.value.return_state === value
+    || (filters.value.return_state === 'unreturned' && (value === 'open' || value === 'overdue'));
 const returnStateOptions = [
     { value: null, label: 'All' },
     { value: 'open', label: 'Issued' },

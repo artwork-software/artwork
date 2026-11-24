@@ -36,6 +36,8 @@ class InventoryLendingSettings extends Settings
 
     public string $shop_intro_text = '';
 
+    public int $shop_request_retention_days = 365;
+
     /** Schriften des Shops: Schlüssel => CSS-Schriftfamilie (ohne Nachladen fremder Schriftdateien). */
     public const SHOP_FONTS = [
         'default' => '',

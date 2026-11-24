@@ -15,7 +15,10 @@
             @touchend.passive="onTouchEnd"
         >
             <div class="flex items-center justify-between p-3 text-white">
-                <span class="text-sm tabular-nums">{{ index + 1 }} / {{ images.length }}</span>
+                <span class="text-sm tabular-nums">
+                    {{ index + 1 }} / {{ images.length }}
+                    <template v-if="captions[index]"> · {{ captions[index] }}</template>
+                </span>
                 <button
                     type="button"
                     class="inline-flex size-11 items-center justify-center rounded-full hover:bg-white/15"
@@ -26,7 +29,7 @@
                 </button>
             </div>
             <div class="relative flex min-h-0 grow items-center justify-center px-2 pb-4" @click.self="close">
-                <img :src="'/storage/' + images[index].image" :alt="alt" class="max-h-full max-w-full object-contain" />
+                <img :src="'/storage/' + images[index].image" :alt="captions[index] ? alt + ', ' + captions[index] : alt" class="max-h-full max-w-full object-contain" />
                 <template v-if="images.length > 1">
                     <button
                         type="button"
@@ -60,6 +63,8 @@ const props = defineProps({
     images: { type: Array, required: true },
     index: { type: Number, required: true },
     alt: { type: String, default: '' },
+    /** Beschriftung je Bild (Ansicht), gleiche Reihenfolge wie images; leer = keine */
+    captions: { type: Array, default: () => [] },
 })
 
 const emit = defineEmits(['close', 'update:index'])

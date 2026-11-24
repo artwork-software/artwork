@@ -21,6 +21,7 @@ use Artwork\Core\Console\Commands\TrackShiftKpisCommand;
 use Artwork\Core\Console\Commands\MarkPayableOvertimeCommand;
 use Artwork\Core\Console\Commands\PurgeTrashCommand;
 use Artwork\Modules\Crm\Console\Commands\CleanupCrmImportFilesCommand;
+use Artwork\Modules\Inventory\Console\Commands\PruneInventoryShopRequestsCommand;
 use Artwork\Core\Console\Commands\SendNotificationsEmailSummariesCommand;
 use Artwork\Core\Console\Commands\SendScheduledNotificationsCommand;
 use Artwork\Modules\ExternalAccess\Console\Commands\CleanupExpiredLoginTokensCommand;
@@ -104,6 +105,7 @@ class Kernel extends ConsoleKernel
             ->runInBackground();
         $schedule->command(RemoveExpiredInvitationsCommand::class)->dailyAt('01:00')->runInBackground();
         $schedule->command(CleanupCrmImportFilesCommand::class)->dailyAt('02:00')->runInBackground();
+        $schedule->command(PruneInventoryShopRequestsCommand::class)->dailyAt('02:15')->runInBackground();
         $schedule->command(RemoveDatabaseNotificationsCommand::class)
             ->dailyAt('01:00')
             ->runInBackground();

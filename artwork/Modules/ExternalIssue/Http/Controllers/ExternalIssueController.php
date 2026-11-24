@@ -144,7 +144,7 @@ class ExternalIssueController extends Controller
     /**
      * Werte des Rückgabe-Filters (Parameter `return_state`).
      */
-    private const RETURN_STATES = ['open', 'overdue', 'returned'];
+    private const RETURN_STATES = ['open', 'overdue', 'unreturned', 'returned'];
 
     /**
      * IDs aus einem Parameter, der als Liste oder kommagetrennt ankommt.
@@ -203,6 +203,8 @@ class ExternalIssueController extends Controller
                 ->where(function ($open) use ($today): void {
                     $open->whereNull('return_date')->orWhereDate('return_date', '>=', $today);
                 }))
+            // noch nicht zurück, ob fällig oder nicht: für die Rückgabe per Scan (das Stück kommt oft verspätet)
+            ->when($returnState === 'unreturned', fn ($query) => $query->notReturned())
             ->when($returnState === 'returned', fn ($query) => $query
                 ->whereNotIn('external_issues.id', ExternalIssue::query()->notReturned()->select('external_issues.id')))
             // Nur Ausgaben mit noch offenen Sonderartikeln

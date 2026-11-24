@@ -3,14 +3,18 @@
 namespace Artwork\Modules\Inventory\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use Artwork\Modules\GeneralSettings\Models\GeneralSettings;
 use Artwork\Modules\Inventory\Http\Requests\StoreInventoryShopRequestRequest;
 use Artwork\Modules\Inventory\Models\InventoryArticle;
 use Artwork\Modules\Inventory\Services\InventoryShopCatalogService;
 use Artwork\Modules\Inventory\Services\InventoryShopRequestService;
+use Artwork\Modules\Inventory\Settings\InventoryLendingSettings;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Redirect;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
@@ -23,6 +27,8 @@ class InventoryShopController extends Controller
     public function __construct(
         private readonly InventoryShopCatalogService $catalogService,
         private readonly InventoryShopRequestService $requestService,
+        private readonly InventoryLendingSettings $lendingSettings,
+        private readonly GeneralSettings $generalSettings,
     ) {
     }
 
@@ -31,12 +37,7 @@ class InventoryShopController extends Controller
         $filters = $this->catalogFilters($request);
         [$startDate, $endDate] = $this->catalogService->period($filters['start_date'], $filters['end_date']);
 
-        $articles = $this->catalogService->paginate(
-            $filters['search'],
-            $filters['category'],
-            $filters['sub_category'],
-            $filters['properties']
-        );
+        $articles = $this->catalogService->paginate($filters, $startDate, $endDate);
         // Raum-/Hersteller-Namen und die Ausgaben des Zeitraums gebündelt vorladen statt je Artikel
         InventoryArticle::preloadPropertyLookupsDeep([$articles]);
         $this->catalogService->preloadStock($articles->items(), $startDate, $endDate);
@@ -53,12 +54,7 @@ class InventoryShopController extends Controller
                     ->map(static fn ($subCategory): array => ['id' => $subCategory->id, 'name' => $subCategory->name])
                     ->values(),
             ])->values(),
-            'filterableProperties' => $this->catalogService->filterableProperties()
-                ->map(static fn ($property): array => [
-                    'id' => $property->id,
-                    'name' => $property->name,
-                    'values' => array_values($property->select_values ?? []),
-                ])->values(),
+            'filterableProperties' => $this->catalogService->publicFilters(),
             'filters' => [
                 'search' => $filters['search'],
                 'category' => $filters['category'],
@@ -67,9 +63,18 @@ class InventoryShopController extends Controller
                 'start_date' => $filters['start_date'] ? $startDate : null,
                 'end_date' => $filters['start_date'] ? $endDate : null,
                 'properties' => (object) $filters['properties'],
+                'ranges' => (object) $filters['ranges'],
+                'sort' => $filters['sort'],
+                'only_available' => $filters['only_available'],
             ],
             'period' => ['start_date' => $startDate, 'end_date' => $endDate],
-        ]);
+        ])->withViewData(['meta' => $this->meta(
+            $this->catalogService->shopTitle(),
+            $this->lendingSettings->shop_intro_text
+                ?: __('Browse the articles, collect them in the cart and send a request.'),
+            $this->generalSettings->banner_path ?: $this->generalSettings->big_logo_path,
+            route('shop.index')
+        )]);
     }
 
     public function show(Request $request, int $article): Response|SymfonyResponse
@@ -88,7 +93,29 @@ class InventoryShopController extends Controller
             'article' => $this->catalogService->toPublic($visible, $startDate, $endDate),
             'period' => ['start_date' => $startDate, 'end_date' => $endDate],
             'hasExplicitPeriod' => $period['start_date'] !== null,
-        ]);
+        ])->withViewData(['meta' => $this->meta(
+            $visible->name . ' · ' . $this->catalogService->shopTitle(),
+            $visible->description
+                ?: implode(' · ', array_filter([$visible->category?->name, $visible->subCategory?->name])),
+            $visible->images->first()?->image,
+            route('shop.articles.show', ['article' => $visible->id])
+        )]);
+    }
+
+    /**
+     * Angaben für Suchmaschinen und die Vorschau geteilter Links. Die Seite selbst entsteht erst im Browser,
+     * diese Zeilen stehen schon in der Antwort des Servers.
+     *
+     * @return array{title: string, description: string, image: string|null, url: string}
+     */
+    private function meta(string $title, ?string $description, ?string $imagePath, string $url): array
+    {
+        return [
+            'title' => $title,
+            'description' => Str::limit(trim((string) preg_replace('/\s+/u', ' ', (string) $description)), 160),
+            'image' => $imagePath ? url(Storage::disk('public')->url($imagePath)) : null,
+            'url' => $url,
+        ];
     }
 
     /**
@@ -97,7 +124,8 @@ class InventoryShopController extends Controller
      *
      * @return array{
      *     search: string, category: int|null, sub_category: int|null,
-     *     start_date: string|null, end_date: string|null, properties: array<int, string>
+     *     start_date: string|null, end_date: string|null, properties: array<int, string>,
+     *     ranges: array<int, array{min: float|null, max: float|null}>, sort: string, only_available: bool
      * }
      */
     private function catalogFilters(Request $request): array
@@ -114,13 +142,34 @@ class InventoryShopController extends Controller
 
         // nur Eigenschaften, die im Shop als Filter angeboten werden: ein alter Link mit einer inzwischen
         // gesperrten Eigenschaft soll keinen unsichtbaren Filter setzen
-        $filterableIds = $this->catalogService->filterableProperties()->pluck('id')->all();
+        $filterable = $this->catalogService->filterableProperties()->keyBy('id');
         $properties = [];
         $rawProperties = $request->query('properties');
         foreach (is_array($rawProperties) ? array_slice($rawProperties, 0, 20, true) : [] as $propertyId => $value) {
-            if (in_array($id($propertyId), $filterableIds, true) && $string($value) !== '') {
+            $property = $filterable->get($id($propertyId));
+            if ($property && $this->catalogService->isSelection($property) && $string($value) !== '') {
                 $properties[(int) $propertyId] = mb_substr($string($value), 0, 255);
             }
+        }
+
+        // Zahlenfelder: von/bis; ein vertauschter Bereich wird gedreht statt nichts zu finden
+        $number = static fn (mixed $value): ?float => is_scalar($value)
+            && preg_match('/^-?\d{1,9}([.,]\d{1,4})?$/', trim((string) $value)) === 1
+                ? (float) str_replace(',', '.', trim((string) $value))
+                : null;
+        $ranges = [];
+        $rawRanges = $request->query('ranges');
+        foreach (is_array($rawRanges) ? array_slice($rawRanges, 0, 20, true) : [] as $propertyId => $range) {
+            $property = $filterable->get($id($propertyId));
+            $min = is_array($range) ? $number($range['min'] ?? null) : null;
+            $max = is_array($range) ? $number($range['max'] ?? null) : null;
+            if (!$property || $this->catalogService->isSelection($property) || ($min === null && $max === null)) {
+                continue;
+            }
+            if ($min !== null && $max !== null && $min > $max) {
+                [$min, $max] = [$max, $min];
+            }
+            $ranges[(int) $propertyId] = ['min' => $min, 'max' => $max];
         }
 
         $startDate = $date($request->query('start_date'));
@@ -141,6 +190,11 @@ class InventoryShopController extends Controller
             'start_date' => $startDate,
             'end_date' => $startDate !== null ? $date($request->query('end_date')) : null,
             'properties' => $properties,
+            'ranges' => $ranges,
+            'sort' => $request->query('sort') === InventoryShopCatalogService::SORT_NEWEST
+                ? InventoryShopCatalogService::SORT_NEWEST
+                : InventoryShopCatalogService::SORT_NAME,
+            'only_available' => $request->query('available') === '1',
         ];
     }
 

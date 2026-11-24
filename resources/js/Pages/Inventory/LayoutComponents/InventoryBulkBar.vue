@@ -1,6 +1,6 @@
 <template>
     <!-- Leiste für die Mehrfachauswahl in der Artikelübersicht -->
-    <div v-if="count > 0" class="pointer-events-none fixed inset-x-0 bottom-6 z-40 flex justify-center px-4">
+    <div v-if="count > 0" class="pointer-events-none fixed inset-x-0 bottom-6 z-40 flex justify-center pl-4 pr-4 md:pl-20">
         <div class="pointer-events-auto flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-surface-inverse py-2.5 pl-4 pr-2 text-sm text-white shadow-lg">
             <span class="text-white/70 tabular-nums">{{ $t('{count} selected', { count }) }}</span>
             <template v-if="canEdit">
@@ -21,6 +21,20 @@
                 <IconPrinter class="size-4" />
                 {{ $t('Print labels') }}
             </button>
+            <button v-if="canPrintLabels" type="button" :class="buttonClass" @click="$emit('assign-codes')">
+                <IconScan class="size-4" />
+                {{ $t('Assign codes') }}
+            </button>
+            <template v-if="canEdit && shopEnabled">
+                <button type="button" :class="buttonClass" @click="$emit('shop', true)">
+                    <IconEye class="size-4" />
+                    {{ $t('Show in shop') }}
+                </button>
+                <button type="button" :class="buttonClass" @click="$emit('shop', false)">
+                    <IconEyeOff class="size-4" />
+                    {{ $t('Hide in shop') }}
+                </button>
+            </template>
             <button type="button" :class="buttonClass" @click="$emit('export')">
                 <IconFileSpreadsheet class="size-4" />
                 {{ $t('Export') }}
@@ -38,7 +52,7 @@
 </template>
 
 <script setup>
-import { IconCategory, IconFileSpreadsheet, IconPrinter, IconTagMinus, IconTagPlus, IconTrash, IconX } from '@tabler/icons-vue'
+import { IconCategory, IconEye, IconEyeOff, IconFileSpreadsheet, IconPrinter, IconScan, IconTagMinus, IconTagPlus, IconTrash, IconX } from '@tabler/icons-vue'
 
 defineOptions({ name: 'InventoryBulkBar' })
 
@@ -49,9 +63,10 @@ defineProps({
     canDelete: { type: Boolean, default: false },
     canPrintLabels: { type: Boolean, default: false },
     printingLabels: { type: Boolean, default: false },
+    shopEnabled: { type: Boolean, default: false },
 })
 
-defineEmits(['edit', 'export', 'labels', 'delete', 'clear'])
+defineEmits(['edit', 'export', 'labels', 'assign-codes', 'shop', 'delete', 'clear'])
 
 const buttonClass = 'inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-3 py-1 font-semibold hover:bg-white/25'
 </script>

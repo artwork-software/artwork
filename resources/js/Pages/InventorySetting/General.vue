@@ -329,6 +329,31 @@
                             @focusout="saveShopSettings"
                         />
                     </div>
+                    <!-- Vorschau: zeigt Farben, Schrift und Texte sofort, auch vor dem Speichern -->
+                    <ShopPreview
+                        class="max-w-3xl"
+                        :title="shopForm.shop_title || shopSettings.default_title"
+                        :intro-text="shopForm.shop_intro_text"
+                        :primary-color="shopForm.shop_primary_color"
+                        :secondary-color="shopForm.shop_secondary_color"
+                        :font-family="shopSettings.font_families[shopForm.shop_font] ?? ''"
+                    />
+                    <div class="max-w-xs">
+                        <BaseInput
+                            id="shop_request_retention_days"
+                            v-model="shopForm.shop_request_retention_days"
+                            type="number"
+                            min="0"
+                            max="3650"
+                            :label="$t('Delete handled requests after (days)')"
+                            without-translation
+                            :error="shopForm.errors.shop_request_retention_days ?? ''"
+                            @change="saveShopSettings"
+                        />
+                        <p class="mt-1 text-xs text-text-subtle">
+                            {{ $t('Handled requests are deleted with their contact data after this period. 0 keeps them permanently.') }}
+                        </p>
+                    </div>
                     <p class="text-xs text-text-subtle">
                         {{ $t('The logo comes from the branding settings. Imprint and privacy links come from the general settings.') }}
                     </p>
@@ -349,6 +374,7 @@ import BaseUIButton from "@/Artwork/Buttons/BaseUIButton.vue";
 import BaseAlertComponent from "@/Components/Alerts/BaseAlertComponent.vue";
 import BaseTextarea from "@/Artwork/Inputs/BaseTextarea.vue";
 import ShopColorInput from "@/Pages/InventorySetting/Components/ShopColorInput.vue";
+import ShopPreview from "@/Pages/InventorySetting/Components/ShopPreview.vue";
 import PropertyValuePriceInput from "@/Pages/InventorySetting/Components/PropertyValuePriceInput.vue";
 import {useForm} from "@inertiajs/vue3";
 import {computed} from "vue";
@@ -517,6 +543,7 @@ const shopForm = useForm({
     shop_primary_color: props.shopSettings.shop_primary_color,
     shop_secondary_color: props.shopSettings.shop_secondary_color,
     shop_font: props.shopSettings.shop_font,
+    shop_request_retention_days: props.shopSettings.shop_request_retention_days,
 })
 
 const saveShopSettings = () => {

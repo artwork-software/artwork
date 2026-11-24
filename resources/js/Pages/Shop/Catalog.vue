@@ -86,24 +86,62 @@
                         </ul>
                     </nav>
 
-                    <fieldset v-for="property in filterableProperties" :key="property.id" class="p-4">
-                        <legend class="shop-overline float-left mb-2.5 w-full">{{ property.name }}</legend>
-                        <div class="flex clear-both flex-wrap gap-1.5">
-                            <button
-                                v-for="value in property.values"
-                                :key="value"
-                                type="button"
-                                class="min-h-11 rounded-full border px-3.5 text-sm font-medium sm:min-h-[26px] sm:px-2.5 sm:text-[11.5px]"
-                                :class="filters.properties[property.id] === value
-                                    ? 'shop-selected'
-                                    : 'border-border-subtle bg-surface-sunken text-text-muted hover:border-border'"
-                                :aria-pressed="filters.properties[property.id] === value"
-                                @click="toggleProperty(property.id, value)"
-                            >
-                                {{ value }}
-                            </button>
-                        </div>
-                    </fieldset>
+                    <section class="flex min-h-11 items-center px-4 py-2 sm:py-3">
+                        <BaseCheckbox
+                            id="shop-only-available"
+                            :model-value="filters.only_available"
+                            :label="$t('Only available articles')"
+                            @change="applyFilters({ available: $event ? '1' : null })"
+                        />
+                    </section>
+
+                    <template v-for="property in filterableProperties" :key="property.id">
+                        <fieldset v-if="property.kind === 'selection'" class="p-4">
+                            <legend class="shop-overline float-left mb-2.5 w-full">{{ property.name }}</legend>
+                            <div class="flex clear-both flex-wrap gap-1.5">
+                                <button
+                                    v-for="value in property.values"
+                                    :key="value"
+                                    type="button"
+                                    class="min-h-11 rounded-full border px-3.5 text-sm font-medium sm:min-h-[26px] sm:px-2.5 sm:text-[11.5px]"
+                                    :class="filters.properties[property.id] === value
+                                        ? 'shop-selected'
+                                        : 'border-border-subtle bg-surface-sunken text-text-muted hover:border-border'"
+                                    :aria-pressed="filters.properties[property.id] === value"
+                                    @click="toggleProperty(property.id, value)"
+                                >
+                                    {{ value }}
+                                </button>
+                            </div>
+                        </fieldset>
+                        <!-- Zahlenfelder (Maße): Bereich von/bis, die vorhandenen Werte stehen als Anhaltspunkt im Feld -->
+                        <fieldset v-else class="p-4">
+                            <legend class="shop-overline float-left mb-2.5 w-full">{{ property.name }}</legend>
+                            <form class="clear-both flex items-end gap-2" @submit.prevent="applyRange(property)">
+                                <BaseInput
+                                    :id="'shop-range-min-' + property.id"
+                                    v-model="rangeInputs[property.id].min"
+                                    inputmode="decimal"
+                                    :label="$t('from')"
+                                    without-translation
+                                    :placeholder="formatNumber(property.min)"
+                                    :input-classes="SHOP_INPUT_CLASSES"
+                                    @change="applyRange(property)"
+                                />
+                                <BaseInput
+                                    :id="'shop-range-max-' + property.id"
+                                    v-model="rangeInputs[property.id].max"
+                                    inputmode="decimal"
+                                    :label="$t('to')"
+                                    without-translation
+                                    :placeholder="formatNumber(property.max)"
+                                    :input-classes="SHOP_INPUT_CLASSES"
+                                    @change="applyRange(property)"
+                                />
+                                <button type="submit" class="sr-only">{{ $t('Apply') }}</button>
+                            </form>
+                        </fieldset>
+                    </template>
 
                     <div class="p-4 lg:hidden">
                         <button type="button" class="shop-button shop-button-primary w-full" @click="showResults">
@@ -133,6 +171,20 @@
                     <button v-if="activeChips.length > 1" type="button" class="shop-link inline-flex min-h-11 items-center text-sm sm:min-h-0 sm:text-xs" @click="resetFilters">
                         {{ $t('Reset filters') }}
                     </button>
+                    <!-- Sortierung: zwei Knöpfe statt eines Auswahlfelds, beide Möglichkeiten sind sofort sichtbar -->
+                    <div class="ml-auto inline-flex rounded-md border border-border-subtle bg-surface p-0.5" role="group" :aria-label="$t('Sort order')">
+                        <button
+                            v-for="option in sortOptions"
+                            :key="option.value"
+                            type="button"
+                            class="min-h-10 rounded px-3 text-sm sm:min-h-7 sm:px-2.5 sm:text-xs"
+                            :class="filters.sort === option.value ? 'shop-selected font-medium' : 'text-text-muted hover:bg-surface-hover'"
+                            :aria-pressed="filters.sort === option.value"
+                            @click="applyFilters({ sort: option.value === 'name' ? null : option.value })"
+                        >
+                            {{ $t(option.label) }}
+                        </button>
+                    </div>
                 </div>
 
                 <div
@@ -173,16 +225,17 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { Link, router, usePage } from '@inertiajs/vue3'
 import { IconAdjustmentsHorizontal, IconChevronLeft, IconChevronRight, IconHanger, IconSearch, IconX } from '@tabler/icons-vue'
 import BaseInput from '@/Artwork/Inputs/BaseInput.vue'
+import BaseCheckbox from '@/Artwork/Inputs/BaseCheckbox.vue'
 import ShopLayout from './Layout/ShopLayout.vue'
 import ShopBand from './Layout/ShopBand.vue'
 import ShopArticleCard from './Components/ShopArticleCard.vue'
 import ShopPeriodFields from './Components/ShopPeriodFields.vue'
 import { useShopCart } from './Composables/useShopCart.js'
-import { SHOP_BAND_INPUT_CLASSES, activeFilterCount } from './Composables/shopUi.js'
+import { SHOP_BAND_INPUT_CLASSES, SHOP_INPUT_CLASSES, activeFilterCount, normalizeRange, rangeLabel } from './Composables/shopUi.js'
 import { useInstanceFormat } from '@/Composeables/InstanceFormat.js'
 import { useTranslation } from '@/Composeables/Translation.js'
 
@@ -197,7 +250,9 @@ const props = defineProps({
 })
 
 const $t = useTranslation()
-const { formatDate } = useInstanceFormat()
+const { formatDate, formatNumber: formatInstanceNumber } = useInstanceFormat()
+// Maße nur mit den Nachkommastellen, die sie haben: 96 statt 96,00, aber 112,5
+const formatNumber = (value) => formatInstanceNumber(value, Math.min(2, (String(Number(value)).split('.')[1] ?? '').length))
 const shop = computed(() => usePage().props.shop)
 const { cart, setPeriod } = useShopCart()
 
@@ -217,6 +272,9 @@ const currentQuery = (changes = {}) => {
         start_date: props.filters.start_date,
         end_date: props.filters.end_date,
         properties: { ...props.filters.properties },
+        ranges: { ...props.filters.ranges },
+        sort: props.filters.sort === 'name' ? null : props.filters.sort,
+        available: props.filters.only_available ? '1' : null,
         ...changes,
     }
     // leere Werte nicht in die Adresse schreiben
@@ -247,13 +305,55 @@ const toggleProperty = (propertyId, value) => {
     applyFilters({ properties })
 }
 
+// Zahlenfilter: Eingaben je Eigenschaft; Zurück/Vor im Browser und entfernte Marken führen die Felder nach
+const rangeInputs = reactive({})
+const syncRangeInputs = () => {
+    for (const property of props.filterableProperties) {
+        if (property.kind === 'range') {
+            const range = props.filters.ranges[property.id] ?? {}
+            rangeInputs[property.id] = { min: range.min ?? '', max: range.max ?? '' }
+        }
+    }
+}
+syncRangeInputs()
+watch(() => [props.filters.ranges, props.filterableProperties], syncRangeInputs)
+
+const applyRange = (property) => {
+    const ranges = { ...props.filters.ranges }
+    const range = normalizeRange(rangeInputs[property.id].min, rangeInputs[property.id].max)
+    if (range) {
+        ranges[property.id] = range
+    } else {
+        delete ranges[property.id]
+    }
+    // unverändert (z. B. Feld nur verlassen): nicht neu laden
+    if (JSON.stringify(ranges) !== JSON.stringify(props.filters.ranges)) {
+        applyFilters({ ranges })
+    } else {
+        syncRangeInputs()
+    }
+}
+const removeRange = (propertyId) => {
+    const ranges = { ...props.filters.ranges }
+    delete ranges[propertyId]
+    applyFilters({ ranges })
+}
+
+const sortOptions = [
+    { value: 'name', label: 'A to Z' },
+    { value: 'newest', label: 'Newest first' },
+]
+
 const filterCount = computed(() => activeFilterCount(props.filters))
 const hasActiveFilters = computed(() => filterCount.value > 0 || !!props.filters.search)
 
 const resetFilters = () => {
     search.value = ''
     setPeriod('', '')
-    applyFilters({ search: '', category: null, sub_category: null, properties: {}, start_date: null, end_date: null })
+    applyFilters({
+        search: '', category: null, sub_category: null, properties: {}, ranges: {}, available: null,
+        start_date: null, end_date: null,
+    })
 }
 
 const activeChips = computed(() => {
@@ -283,6 +383,13 @@ const activeChips = computed(() => {
             remove: () => applyFilters({ category: null, sub_category: null }),
         })
     }
+    if (props.filters.only_available) {
+        chips.push({
+            key: 'available',
+            label: $t('Only available articles'),
+            remove: () => applyFilters({ available: null }),
+        })
+    }
     for (const property of props.filterableProperties) {
         const value = props.filters.properties[property.id]
         if (value !== undefined) {
@@ -290,6 +397,14 @@ const activeChips = computed(() => {
                 key: 'property-' + property.id,
                 label: property.name + ': ' + value,
                 remove: () => toggleProperty(property.id, value),
+            })
+        }
+        const range = props.filters.ranges[property.id]
+        if (range) {
+            chips.push({
+                key: 'range-' + property.id,
+                label: property.name + ': ' + rangeLabel(range, formatNumber, { from: $t('from'), to: $t('to') }),
+                remove: () => removeRange(property.id),
             })
         }
     }

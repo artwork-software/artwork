@@ -5,6 +5,7 @@ namespace Artwork\Modules\Inventory\Services;
 use Artwork\Modules\Inventory\Models\InventoryArticle;
 use Artwork\Modules\Inventory\Models\InventoryArticleProperties;
 use Artwork\Modules\Inventory\Models\InventoryCategory;
+use Artwork\Modules\GeneralSettings\Models\GeneralSettings;
 use Artwork\Modules\Inventory\Settings\InventoryLendingSettings;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
@@ -22,7 +23,22 @@ class InventoryShopCatalogService
     /** Typen, deren Werte nie nach außen gehen (Dateipfade). */
     private const HIDDEN_PROPERTY_TYPES = ['file'];
 
-    private const FILTERABLE_PROPERTY_TYPES = ['selection', 'select'];
+    private const SELECTION_PROPERTY_TYPES = ['selection', 'select'];
+
+    /** Zahlenfelder (Maße, Konfektionsgröße als Zahl) werden als Bereich von/bis gefiltert. */
+    private const RANGE_PROPERTY_TYPES = ['number'];
+
+    public const SORT_NAME = 'name';
+
+    public const SORT_NEWEST = 'newest';
+
+    /** Für "nur Verfügbares" wird die Verfügbarkeit in Blöcken dieser Größe berechnet. */
+    private const AVAILABILITY_CHUNK = 500;
+
+    /** Als Zahl lesbare Werte einer Eigenschaft; Komma und Punkt als Dezimaltrenner. */
+    private const NUMERIC_VALUE_SQL = "CAST(REPLACE(inventory_property_values.value, ',', '.') AS DECIMAL(15,4))";
+
+    private const NUMERIC_VALUE_PATTERN = '^-?[0-9]+([.,][0-9]+)?$';
 
     /** @var Collection<int, InventoryCategory>|null je Anfrage einmal geladen */
     private ?Collection $visibleCategories = null;
@@ -54,20 +70,33 @@ class InventoryShopCatalogService
     public function visibleArticlesQuery(): Builder
     {
         return InventoryArticle::query()
+            ->where('inventory_articles.show_in_shop', true)
             ->whereHas('category', fn (Builder $query) => $query->where('show_in_shop', true));
     }
 
     /**
-     * @param array<int|string, mixed> $propertyFilters Eigenschafts-ID => gewählte Antwort
+     * Name des Shops: der eigene Titel, sonst der Name des Hauses.
+     */
+    public function shopTitle(): string
+    {
+        $general = app(GeneralSettings::class);
+
+        return $this->settings->shop_title
+            ?: ($general->business_name ?: ($general->page_title ?: (string) config('app.name')));
+    }
+
+    /**
+     * @param array{
+     *     search?: string|null, category?: int|null, sub_category?: int|null,
+     *     properties?: array<int, string>, ranges?: array<int, array{min: float|null, max: float|null}>,
+     *     sort?: string, only_available?: bool
+     * } $filters
      * @return LengthAwarePaginator<int, InventoryArticle>
      */
-    public function paginate(
-        ?string $search,
-        ?int $categoryId,
-        ?int $subCategoryId,
-        array $propertyFilters = []
-    ): LengthAwarePaginator {
-        $query = $this->visibleArticlesQuery()->with($this->publicRelations());
+    public function paginate(array $filters, string $startDate, string $endDate): LengthAwarePaginator
+    {
+        $query = $this->visibleArticlesQuery();
+        $search = $filters['search'] ?? null;
 
         if ($search !== null && trim($search) !== '') {
             $pattern = '%' . addcslashes(trim($search), '%_\\') . '%';
@@ -76,18 +105,20 @@ class InventoryShopCatalogService
             });
         }
 
-        if ($categoryId) {
-            $query->where('inventory_category_id', $categoryId);
+        if ($filters['category'] ?? null) {
+            $query->where('inventory_category_id', $filters['category']);
         }
 
-        if ($subCategoryId) {
-            $query->where('inventory_sub_category_id', $subCategoryId);
+        if ($filters['sub_category'] ?? null) {
+            $query->where('inventory_sub_category_id', $filters['sub_category']);
         }
 
-        $filterableIds = $this->filterableProperties()->pluck('id')->all();
+        $filterable = $this->filterableProperties()->keyBy('id');
 
-        foreach ($propertyFilters as $propertyId => $value) {
-            if (!is_scalar($value) || (string) $value === '' || !in_array((int) $propertyId, $filterableIds, true)) {
+        foreach ($filters['properties'] ?? [] as $propertyId => $value) {
+            $property = $filterable->get((int) $propertyId);
+
+            if (!$property || !$this->isSelection($property) || !is_scalar($value) || (string) $value === '') {
                 continue;
             }
 
@@ -97,7 +128,82 @@ class InventoryShopCatalogService
             });
         }
 
-        return $query->orderBy('name')->orderBy('id')->paginate(self::PER_PAGE)->withQueryString();
+        foreach ($filters['ranges'] ?? [] as $propertyId => $range) {
+            $property = $filterable->get((int) $propertyId);
+            $min = $range['min'] ?? null;
+            $max = $range['max'] ?? null;
+
+            if (!$property || $this->isSelection($property) || ($min === null && $max === null)) {
+                continue;
+            }
+
+            $query->whereHas('properties', function (Builder $inner) use ($propertyId, $min, $max): void {
+                $inner->where('inventory_article_properties.id', (int) $propertyId)
+                    ->where('inventory_property_values.value', 'regexp', self::NUMERIC_VALUE_PATTERN);
+
+                if ($min !== null) {
+                    $inner->whereRaw(self::NUMERIC_VALUE_SQL . ' >= ?', [$min]);
+                }
+                if ($max !== null) {
+                    $inner->whereRaw(self::NUMERIC_VALUE_SQL . ' <= ?', [$max]);
+                }
+            });
+        }
+
+        if (($filters['sort'] ?? self::SORT_NAME) === self::SORT_NEWEST) {
+            $query->orderByDesc('inventory_articles.created_at')->orderByDesc('inventory_articles.id');
+        } else {
+            $query->orderBy('name')->orderBy('id');
+        }
+
+        if ($filters['only_available'] ?? false) {
+            return $this->paginateAvailable($query, $startDate, $endDate);
+        }
+
+        return $query->with($this->publicRelations())->paginate(self::PER_PAGE)->withQueryString();
+    }
+
+    /**
+     * "Nur Verfügbares": Die Verfügbarkeit hängt von Ausgaben, Status und Einzelstücken ab und lässt sich
+     * nicht in einer Abfrage ausdrücken. Deshalb werden alle Treffer schlank geladen, blockweise bewertet
+     * und erst die Artikel der gezeigten Seite vollständig geladen.
+     *
+     * @param Builder<InventoryArticle> $query
+     * @return LengthAwarePaginator<int, InventoryArticle>
+     */
+    private function paginateAvailable(Builder $query, string $startDate, string $endDate): LengthAwarePaginator
+    {
+        $orderedIds = (clone $query)->pluck('inventory_articles.id');
+        $availableIds = [];
+
+        foreach ($orderedIds->chunk(self::AVAILABILITY_CHUNK) as $chunk) {
+            $articles = InventoryArticle::query()
+                ->whereIn('id', $chunk)
+                ->with(['statusValues', 'detailedArticleQuantities'])
+                ->get(['id', 'quantity', 'is_detailed_quantity']);
+            $this->preloadStock($articles, $startDate, $endDate);
+
+            foreach ($articles as $article) {
+                if ($article->getAvailableStock($startDate, $endDate)['available'] > 0) {
+                    $availableIds[$article->id] = true;
+                }
+            }
+        }
+
+        $ids = $orderedIds->filter(static fn (int $id): bool => isset($availableIds[$id]))->values();
+        $page = LengthAwarePaginator::resolveCurrentPage();
+        $pageIds = $ids->forPage($page, self::PER_PAGE)->values();
+        $position = $pageIds->flip();
+        $items = InventoryArticle::query()
+            ->whereIn('id', $pageIds)
+            ->with($this->publicRelations())
+            ->get()
+            ->sortBy(static fn (InventoryArticle $article): int => $position[$article->id])
+            ->values();
+
+        return (new LengthAwarePaginator($items, $ids->count(), self::PER_PAGE, $page, [
+            'path' => LengthAwarePaginator::resolveCurrentPath(),
+        ]))->withQueryString();
     }
 
     public function findVisible(int $articleId): ?InventoryArticle
@@ -106,7 +212,7 @@ class InventoryShopCatalogService
     }
 
     /**
-     * Freigegebene Auswahl-Eigenschaften als Filter im Shop.
+     * Freigegebene Auswahl- und Zahlen-Eigenschaften als Filter im Shop.
      *
      * @return Collection<int, InventoryArticleProperties>
      */
@@ -115,9 +221,72 @@ class InventoryShopCatalogService
         return $this->filterableProperties ??= InventoryArticleProperties::query()
             ->where('show_in_shop', true)
             ->where('is_filterable', true)
-            ->whereIn('type', self::FILTERABLE_PROPERTY_TYPES)
+            ->whereIn('type', [...self::SELECTION_PROPERTY_TYPES, ...self::RANGE_PROPERTY_TYPES])
             ->ordered()
             ->get(['id', 'name', 'type', 'select_values']);
+    }
+
+    public function isSelection(InventoryArticleProperties $property): bool
+    {
+        return in_array($property->type, self::SELECTION_PROPERTY_TYPES, true);
+    }
+
+    /**
+     * Filter in der Form, in der die Übersicht sie anbietet. Zahlenfelder bringen den kleinsten und größten
+     * Wert der sichtbaren Artikel mit (als Anhaltspunkt in den Eingabefeldern).
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function publicFilters(): array
+    {
+        $properties = $this->filterableProperties();
+        $rangeIds = $properties->reject(fn ($property): bool => $this->isSelection($property))->pluck('id');
+        $morphClass = (new InventoryArticle())->getMorphClass();
+        $bounds = $rangeIds->isEmpty() ? collect() : $this->visibleArticlesQuery()
+            ->join('inventory_property_values', function ($join) use ($morphClass): void {
+                $join->on('inventory_property_values.inventory_propertyable_id', '=', 'inventory_articles.id')
+                    ->where('inventory_property_values.inventory_propertyable_type', $morphClass);
+            })
+            ->whereIn('inventory_property_values.inventory_article_property_id', $rangeIds)
+            ->where('inventory_property_values.value', 'regexp', self::NUMERIC_VALUE_PATTERN)
+            ->groupBy('inventory_property_values.inventory_article_property_id')
+            ->toBase()
+            ->selectRaw(
+                'inventory_property_values.inventory_article_property_id as property_id, '
+                . 'MIN(' . self::NUMERIC_VALUE_SQL . ') as min_value, '
+                . 'MAX(' . self::NUMERIC_VALUE_SQL . ') as max_value'
+            )
+            ->get()
+            ->keyBy('property_id');
+
+        $filters = [];
+
+        foreach ($properties as $property) {
+            if ($this->isSelection($property)) {
+                $filters[] = [
+                    'id' => $property->id,
+                    'name' => $property->name,
+                    'kind' => 'selection',
+                    'values' => array_values($property->select_values ?? []),
+                ];
+                continue;
+            }
+
+            $bound = $bounds->get($property->id);
+
+            // ohne einen einzigen Zahlenwert gäbe es nichts zu filtern
+            if ($bound !== null) {
+                $filters[] = [
+                    'id' => $property->id,
+                    'name' => $property->name,
+                    'kind' => 'range',
+                    'min' => (float) $bound->min_value,
+                    'max' => (float) $bound->max_value,
+                ];
+            }
+        }
+
+        return $filters;
     }
 
     /**
@@ -162,6 +331,7 @@ class InventoryShopCatalogService
             'images' => $article->images->map(static fn ($image): array => [
                 'image' => $image->image,
                 'thumbnail' => $image->thumbnail ?: $image->image,
+                'role' => $image->role?->value,
             ])->values()->all(),
             'properties' => $this->publicProperties($article),
             'price' => $this->publicPrice($article),
@@ -257,7 +427,7 @@ class InventoryShopCatalogService
             'properties',
             'statusValues',
             'detailedArticleQuantities.status',
-            'images' => fn ($query) => $query->orderBy('is_main_image', 'desc')->orderBy('id'),
+            'images' => fn ($query) => $query->inDisplayOrder(),
         ];
     }
 

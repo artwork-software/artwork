@@ -188,7 +188,7 @@ import EnterExternalIssueReturnModal from "@/Pages/IssueOfMaterial/Components/En
 import IssuePdfPreviewModal from "@/Pages/IssueOfMaterial/Components/IssuePdfPreviewModal.vue";
 import ExternalMaterialIssueDetailModal from "@/Pages/IssueOfMaterial/Components/ExternalMaterialIssueDetailModal.vue";
 import { IconAlertTriangle, IconCheck, IconEdit, IconEye, IconPrinter, IconReceiptRefund, IconTrash } from "@tabler/icons-vue";
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { Link, router, usePage } from "@inertiajs/vue3";
 import { usePermission } from "@/Composeables/Permission.js";
 
@@ -217,10 +217,12 @@ const props = defineProps({
     // Auswahlkästchen nur auf der Listenseite mit Sammelleiste, nicht im Projekt-Tab
     selectable: { type: Boolean, default: false },
     selected: { type: Boolean, default: false },
-    firstProjectTabId: { type: [Number, String], default: null }
+    firstProjectTabId: { type: [Number, String], default: null },
+    // Rückgabe direkt öffnen (Scan auf der Listenseite hat genau diese Ausgabe gefunden)
+    autoOpenReturn: { type: Boolean, default: false }
 });
 
-defineEmits(['toggle-select']);
+const emit = defineEmits(['toggle-select', 'return-opened']);
 
 const showIssueOfMaterialModal = ref(false);
 const showIssueOfMaterialConfirmDeleteModal = ref(false);
@@ -229,6 +231,15 @@ const showIssueOfMaterialDetailModal = ref(false);
 
 // Spiegelt ExternalIssueController::authorizeReturnHandling — sonst endet der Submit in einem stummen 403
 const { can, hasAdminRole } = usePermission(usePage().props);
+watch(() => props.autoOpenReturn, (open) => {
+    if (!open) {
+        return;
+    }
+    if (!props.externMaterialIssue.received_by && canEnterReturn.value) {
+        showEnterExternalIssueReturnModal.value = true;
+    }
+    emit('return-opened');
+}, { flush: 'post' });
 const canEnterReturn = computed(() => {
     const currentUserId = usePage().props.auth?.user?.id ?? usePage().props.user?.id ?? null;
     return hasAdminRole()

@@ -166,12 +166,20 @@ class InventoryArticleController extends Controller
         $articles = $this->selectedArticles($request);
 
         $validated = $request->validate([
-            'action' => ['required', 'in:category,add_tags,remove_tags'],
+            'action' => ['required', 'in:category,add_tags,remove_tags,show_in_shop,hide_in_shop'],
             'inventory_category_id' => ['required_if:action,category', 'integer', 'exists:inventory_categories,id'],
             'inventory_sub_category_id' => ['nullable', 'integer', 'exists:inventory_sub_categories,id'],
-            'tag_ids' => ['required_unless:action,category', 'array', 'min:1'],
+            'tag_ids' => ['required_if:action,add_tags,remove_tags', 'array', 'min:1'],
             'tag_ids.*' => ['integer', 'distinct', 'exists:inventory_tags,id'],
         ]);
+
+        if (in_array($validated['action'], ['show_in_shop', 'hide_in_shop'], true)) {
+            InventoryArticle::query()
+                ->whereIn('id', $articles->modelKeys())
+                ->update(['show_in_shop' => $validated['action'] === 'show_in_shop']);
+
+            return response()->json(['updated' => $articles->count()]);
+        }
 
         if ($validated['action'] === 'category') {
             $subCategoryId = $validated['inventory_sub_category_id'] ?? null;

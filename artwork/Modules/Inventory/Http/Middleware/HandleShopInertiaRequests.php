@@ -4,6 +4,7 @@ namespace Artwork\Modules\Inventory\Http\Middleware;
 
 use Artwork\Modules\GeneralSettings\Models\GeneralSettings;
 use Artwork\Modules\GeneralSettings\Services\InstanceFormatter;
+use Artwork\Modules\Inventory\Services\InventoryShopCatalogService;
 use Artwork\Modules\Inventory\Settings\InventoryLendingSettings;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -19,6 +20,7 @@ class HandleShopInertiaRequests extends Middleware
         private readonly GeneralSettings $generalSettings,
         private readonly InventoryLendingSettings $lendingSettings,
         private readonly InstanceFormatter $formatter,
+        private readonly InventoryShopCatalogService $catalogService,
     ) {
     }
 
@@ -34,11 +36,10 @@ class HandleShopInertiaRequests extends Middleware
     {
         $storage = Storage::disk('public');
         $logoUrl = static fn (?string $path): ?string => $path ? $storage->url($path) : null;
-        $name = $this->generalSettings->business_name ?: ($this->generalSettings->page_title ?: config('app.name'));
 
         return array_merge(parent::share($request), [
             'shop' => [
-                'title' => $this->lendingSettings->shop_title ?: $name,
+                'title' => $this->catalogService->shopTitle(),
                 'intro_text' => $this->lendingSettings->shop_intro_text,
                 'primary_color' => $this->lendingSettings->shop_primary_color,
                 'secondary_color' => $this->lendingSettings->shop_secondary_color,

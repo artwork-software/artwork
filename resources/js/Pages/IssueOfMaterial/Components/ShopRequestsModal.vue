@@ -5,12 +5,32 @@
         modal-size="sm:max-w-3xl"
         @close="$emit('close')"
     >
+        <div class="mb-4 inline-flex rounded-lg border border-border-subtle bg-surface p-0.5" role="tablist">
+            <button
+                v-for="option in views"
+                :key="option.value"
+                type="button"
+                role="tab"
+                class="rounded-md px-3 py-1 text-sm"
+                :class="view === option.value ? 'bg-accent-50 font-semibold text-accent-700' : 'text-text-muted hover:bg-surface-sunken'"
+                :aria-selected="view === option.value"
+                @click="switchView(option.value)"
+            >
+                {{ $t(option.label) }}
+            </button>
+        </div>
+
         <div v-if="loading" class="space-y-3 animate-pulse" aria-hidden="true">
             <div class="h-24 rounded-lg bg-surface-sunken"></div>
             <div class="h-24 rounded-lg bg-surface-sunken"></div>
         </div>
 
-        <BaseAlertComponent v-else-if="!requests.length" type="info" message="There are no open requests." use-translation />
+        <BaseAlertComponent
+            v-else-if="!requests.length"
+            type="info"
+            :message="view === 'open' ? 'There are no open requests.' : 'No request has been handled yet.'"
+            use-translation
+        />
 
         <ul v-else class="space-y-4">
             <li v-for="request in requests" :key="request.id" class="rounded-lg border border-border-subtle bg-surface p-4">
@@ -29,7 +49,8 @@
                             <span class="text-text-subtle">· {{ $t('received on {date}', { date: formatDate(request.created_at) }) }}</span>
                         </p>
                     </div>
-                    <div class="flex shrink-0 gap-2">
+
+                    <div v-if="request.status === 'open'" class="flex shrink-0 gap-2">
                         <BaseUIButton
                             type="button"
                             variant="ghost"
@@ -38,7 +59,7 @@
                             label="Decline"
                             use-translation
                             :disabled="busy"
-                            @click="requestToDecline = request"
+                            @click="startDecline(request)"
                         />
                         <BaseUIButton
                             type="button"
@@ -51,9 +72,57 @@
                             @click="$emit('convert', request)"
                         />
                     </div>
+                    <div v-else class="shrink-0 text-right text-sm">
+                        <BaseChip :variant="request.status === 'converted' ? 'success' : 'neutral'">
+                            {{ request.status === 'converted' ? $t('Issue created') : $t('Request declined') }}
+                        </BaseChip>
+                        <p class="mt-1 text-xs text-text-subtle">
+                            {{ formatDate(request.handled_at) }}<template v-if="request.handled_by"> · {{ request.handled_by }}</template>
+                        </p>
+                        <a
+                            v-if="request.external_issue"
+                            :href="route('extern-issue-of-material.index', { issue: request.external_issue.id })"
+                            class="mt-1 inline-block text-accent-600 underline"
+                        >
+                            {{ request.external_issue.name }}
+                        </a>
+                    </div>
                 </div>
 
+                <!-- Ablehnen: Begründung und Mail an die anfragende Person, direkt an der Anfrage -->
+                <form
+                    v-if="declining?.id === request.id"
+                    class="mt-3 space-y-3 rounded-md border border-border-subtle bg-surface-sunken p-3"
+                    @submit.prevent="decline"
+                >
+                    <BaseCheckbox
+                        :id="'shop-request-decline-notify-' + request.id"
+                        v-model="declineForm.notify"
+                        :label="$t('Inform {email} by e-mail', { email: request.email })"
+                    />
+                    <BaseTextarea
+                        :id="'shop-request-decline-reason-' + request.id"
+                        v-model="declineForm.reason"
+                        label="Reason (optional)"
+                        :maxlength="2000"
+                        rows="3"
+                    />
+                    <p class="text-xs text-text-muted">
+                        {{ declineForm.notify
+                            ? $t('The reason is part of the e-mail and stays visible in the archive.')
+                            : $t('The person is not informed. The reason stays visible in the archive.') }}
+                    </p>
+                    <div class="flex justify-end gap-2">
+                        <BaseUIButton type="button" variant="ghost" is-small hide-icon label="Cancel" use-translation :disabled="busy" @click="declining = null" />
+                        <BaseUIButton type="submit" variant="danger" is-small icon="IconX" label="Decline request" use-translation :processing="busy" :disabled="busy" />
+                    </div>
+                </form>
+
                 <p v-if="request.message" class="mt-3 whitespace-pre-line rounded-md bg-surface-sunken p-3 text-sm text-text">{{ request.message }}</p>
+                <p v-if="request.decline_reason" class="mt-3 whitespace-pre-line rounded-md border border-border-subtle p-3 text-sm text-text">
+                    <span class="block text-xs font-semibold text-text-muted">{{ $t('Reason for declining') }}</span>
+                    {{ request.decline_reason }}
+                </p>
 
                 <ul class="mt-3 divide-y divide-border-subtle text-sm">
                     <li v-for="item in request.items" :key="item.article.id" class="flex items-center justify-between gap-3 py-1.5">
@@ -70,24 +139,37 @@
             </li>
         </ul>
 
-        <ConfirmDeleteModal
-            v-if="requestToDecline"
-            :title="$t('Decline request')"
-            :description="$t('The request from {name} is removed from the open requests. The person is not informed automatically.', { name: requestToDecline.name })"
-            z-index="999999"
-            @closed="requestToDecline = null"
-            @delete="decline"
-        />
+        <div v-if="view === 'handled' && !loading" class="mt-4 flex flex-wrap items-center justify-between gap-3">
+            <p class="text-xs text-text-muted">
+                {{ retentionDays > 0
+                    ? $t('Handled requests and their contact data are deleted automatically after {days} days.', { days: retentionDays })
+                    : $t('Handled requests are kept until they are deleted manually. A retention period can be set in the inventory settings.') }}
+            </p>
+            <BaseUIButton
+                v-if="hasMore"
+                type="button"
+                variant="ghost"
+                is-small
+                hide-icon
+                label="Load more"
+                use-translation
+                :processing="loadingMore"
+                :disabled="loadingMore"
+                @click="loadMore"
+            />
+        </div>
     </ArtworkBaseModal>
 </template>
 
 <script setup>
-import { onMounted, ref } from 'vue'
+import { onMounted, reactive, ref } from 'vue'
 import axios from 'axios'
 import ArtworkBaseModal from '@/Artwork/Modals/ArtworkBaseModal.vue'
 import BaseAlertComponent from '@/Components/Alerts/BaseAlertComponent.vue'
 import BaseUIButton from '@/Artwork/Buttons/BaseUIButton.vue'
-import ConfirmDeleteModal from '@/Layouts/Components/ConfirmDeleteModal.vue'
+import BaseCheckbox from '@/Artwork/Inputs/BaseCheckbox.vue'
+import BaseTextarea from '@/Artwork/Inputs/BaseTextarea.vue'
+import BaseChip from '@/Artwork/Chips/BaseChip.vue'
 import { useInstanceFormat } from '@/Composeables/InstanceFormat.js'
 import { failedRequestMessage, showAppToast } from '@/Helper/appToast'
 
@@ -96,15 +178,34 @@ defineOptions({ name: 'ShopRequestsModal' })
 const emit = defineEmits(['close', 'convert', 'changed'])
 const { formatCurrency, formatDate } = useInstanceFormat()
 
+const views = [
+    { value: 'open', label: 'Open' },
+    { value: 'handled', label: 'Handled' },
+]
+
+const view = ref('open')
 const loading = ref(true)
+const loadingMore = ref(false)
 const busy = ref(false)
 const requests = ref([])
-const requestToDecline = ref(null)
+const hasMore = ref(false)
+const retentionDays = ref(0)
+const page = ref(1)
+const declining = ref(null)
+const declineForm = reactive({ reason: '', notify: true })
+
+const fetchRequests = async () => {
+    const params = view.value === 'handled' ? { status: 'handled', page: page.value } : {}
+    const { data } = await axios.get(route('inventory.shop-requests.index', params))
+    hasMore.value = data.has_more
+    retentionDays.value = data.retention_days
+    return data.requests
+}
 
 const load = async () => {
+    page.value = 1
     try {
-        const { data } = await axios.get(route('inventory.shop-requests.index'))
-        requests.value = data.requests
+        requests.value = await fetchRequests()
     } catch (error) {
         showAppToast('error', failedRequestMessage(error, 'The requests could not be loaded.'))
     } finally {
@@ -112,14 +213,49 @@ const load = async () => {
     }
 }
 
+const loadMore = async () => {
+    loadingMore.value = true
+    page.value += 1
+    try {
+        requests.value = [...requests.value, ...(await fetchRequests())]
+    } catch (error) {
+        page.value -= 1
+        showAppToast('error', failedRequestMessage(error, 'The requests could not be loaded.'))
+    } finally {
+        loadingMore.value = false
+    }
+}
+
+const switchView = (value) => {
+    if (view.value === value) {
+        return
+    }
+    view.value = value
+    declining.value = null
+    loading.value = true
+    requests.value = []
+    load()
+}
+
+const startDecline = (request) => {
+    declineForm.reason = ''
+    declineForm.notify = true
+    declining.value = request
+}
+
 const decline = async () => {
-    const request = requestToDecline.value
-    requestToDecline.value = null
+    const request = declining.value
     busy.value = true
     try {
-        await axios.post(route('inventory.shop-requests.decline', request.id))
+        await axios.post(route('inventory.shop-requests.decline', request.id), {
+            reason: declineForm.reason,
+            notify: declineForm.notify,
+        })
+        declining.value = null
         await load()
         emit('changed')
+    } catch (error) {
+        showAppToast('error', failedRequestMessage(error))
     } finally {
         busy.value = false
     }

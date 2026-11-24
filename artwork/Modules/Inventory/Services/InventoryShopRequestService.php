@@ -4,7 +4,10 @@ namespace Artwork\Modules\Inventory\Services;
 
 use Artwork\Modules\ExternalIssue\Models\ExternalIssue;
 use Artwork\Modules\Inventory\Enums\InventoryShopRequestStatusEnum;
+use Artwork\Modules\Inventory\Jobs\NotifyDispositionOfShopRequestJob;
 use Artwork\Modules\Inventory\Models\InventoryShopRequest;
+use Artwork\Modules\Inventory\Notifications\InventoryShopRequestDeclinedNotification;
+use Artwork\Modules\Inventory\Notifications\InventoryShopRequestReceivedNotification;
 use Artwork\Modules\Inventory\Settings\InventoryLendingSettings;
 use Artwork\Modules\Notification\Enums\NotificationEnum;
 use Artwork\Modules\Notification\Services\NotificationService;
@@ -13,6 +16,7 @@ use Artwork\Modules\Role\Enums\RoleEnum;
 use Artwork\Modules\User\Models\User;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 
 class InventoryShopRequestService
@@ -68,19 +72,64 @@ class InventoryShopRequestService
             return $request;
         });
 
-        // Die Anfrage ist gespeichert: ein Fehler beim Benachrichtigen darf sie nicht scheitern lassen
-        rescue(fn () => $this->notifyDisposition($request));
+        // Die Anfrage ist gespeichert: ein Fehler beim Benachrichtigen darf sie nicht scheitern lassen.
+        // Beides läuft über die Warteschlange, das Absenden wartet nicht darauf.
+        rescue(static fn () => NotifyDispositionOfShopRequestJob::dispatch($request));
+        rescue(fn () => $this->mailRequester($request, new InventoryShopRequestReceivedNotification($request)));
 
         return $request;
     }
 
-    public function decline(InventoryShopRequest $request, ?User $user): void
-    {
+    /**
+     * Lehnt eine Anfrage ab. Die anfragende Person erfährt davon nur, wenn es ausdrücklich gewünscht ist.
+     */
+    public function decline(
+        InventoryShopRequest $request,
+        ?User $user,
+        ?string $reason = null,
+        bool $notifyRequester = false
+    ): void {
+        $reason = $reason !== null && trim($reason) !== '' ? trim($reason) : null;
+
         $request->update([
             'status' => InventoryShopRequestStatusEnum::Declined,
+            'decline_reason' => $reason,
             'handled_by_id' => $user?->id,
             'handled_at' => now(),
         ]);
+
+        if ($notifyRequester) {
+            rescue(fn () => $this->mailRequester($request, new InventoryShopRequestDeclinedNotification($request)));
+        }
+    }
+
+    /**
+     * Löscht bearbeitete Anfragen samt Kontaktdaten nach Ablauf der Aufbewahrungsfrist.
+     * Offene Anfragen bleiben, eine Frist von 0 Tagen schaltet das Löschen ab.
+     */
+    public function pruneHandled(): int
+    {
+        $days = $this->settings->shop_request_retention_days;
+
+        if ($days <= 0) {
+            return 0;
+        }
+
+        return InventoryShopRequest::query()
+            ->where('status', '!=', InventoryShopRequestStatusEnum::Open)
+            ->where('handled_at', '<', now()->subDays($days))
+            ->delete();
+    }
+
+    /**
+     * Mail in der Sprache, in der die Anfrage gestellt bzw. bearbeitet wird: ein Queue-Worker hätte sonst seine eigene.
+     */
+    private function mailRequester(
+        InventoryShopRequest $request,
+        InventoryShopRequestReceivedNotification|InventoryShopRequestDeclinedNotification $notification
+    ): void {
+        Notification::route('mail', [$request->email => $request->name])
+            ->notify($notification->locale(app()->getLocale()));
     }
 
     public function markConverted(InventoryShopRequest $request, ExternalIssue $issue, ?User $user): void
@@ -96,7 +145,7 @@ class InventoryShopRequestService
     /**
      * Wer Material disponieren darf (und Admins), erfährt von der neuen Anfrage.
      */
-    private function notifyDisposition(InventoryShopRequest $request): void
+    public function notifyDisposition(InventoryShopRequest $request): void
     {
         $notificationService = app(NotificationService::class);
         $itemCount = $request->items()->count();

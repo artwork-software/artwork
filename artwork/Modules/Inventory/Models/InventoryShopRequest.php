@@ -21,6 +21,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property \Illuminate\Support\Carbon|null $start_date
  * @property \Illuminate\Support\Carbon|null $end_date
  * @property InventoryShopRequestStatusEnum $status
+ * @property string|null $decline_reason
  * @property int|null $external_issue_id
  * @property int|null $handled_by_id
  * @property \Illuminate\Support\Carbon|null $handled_at
@@ -38,6 +39,7 @@ class InventoryShopRequest extends Model
         'start_date',
         'end_date',
         'status',
+        'decline_reason',
         'external_issue_id',
         'handled_by_id',
         'handled_at',
@@ -90,6 +92,14 @@ class InventoryShopRequest extends Model
     public function scopeOpen(Builder $query): void
     {
         $query->where('status', InventoryShopRequestStatusEnum::Open);
+    }
+
+    /**
+     * @param Builder<InventoryShopRequest> $query
+     */
+    public function scopeHandled(Builder $query): void
+    {
+        $query->where('status', '!=', InventoryShopRequestStatusEnum::Open);
     }
 
     public function isOpen(): bool

@@ -46,6 +46,7 @@ use Illuminate\Database\Eloquent\Relations\MorphToMany;
  * @uses \Artwork\Modules\Inventory\Models\InventoryArticleFactory
  * @property-read InventoryCategory|null $category
  * @property-read InventorySubCategory|null $subCategory
+ * @property bool $show_in_shop
  */
 class InventoryArticle extends Model
 {
@@ -62,13 +63,20 @@ class InventoryArticle extends Model
         'inventory_sub_category_id',
         'quantity',
         'price_override',
+        'show_in_shop',
         'is_detailed_quantity',
         'external_id',
         'inventory_number',
     ];
 
+    /** Spiegelt den Standardwert der Spalte: ein frisch angelegter Artikel kennt ihn sonst erst nach dem Neuladen. */
+    protected $attributes = [
+        'show_in_shop' => true,
+    ];
+
     protected $casts = [
         'is_detailed_quantity' => 'boolean',
+        'show_in_shop' => 'boolean',
         'quantity' => 'integer',
         'price_override' => 'decimal:2',
         'inventory_category_id' => 'integer',

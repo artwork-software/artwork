@@ -18,6 +18,8 @@
                         {{ shop.title }}
                     </span>
                 </Link>
+                <div class="flex shrink-0 items-center gap-2">
+                <ShopLanguageSwitch />
                 <Link
                     :href="route('shop.cart')"
                     class="shop-button shop-button-primary shrink-0"
@@ -27,6 +29,7 @@
                     <span class="hidden sm:inline">{{ $t('Cart') }}</span>
                     <span v-if="count > 0" class="shop-counter" aria-hidden="true">{{ count }}</span>
                 </Link>
+                </div>
             </div>
         </header>
 
@@ -50,6 +53,7 @@
 import { computed } from 'vue'
 import { Head, Link, usePage } from '@inertiajs/vue3'
 import { IconShoppingBag } from '@tabler/icons-vue'
+import ShopLanguageSwitch from '../Components/ShopLanguageSwitch.vue'
 import { useShopCart } from '../Composables/useShopCart.js'
 import { readableTextColor } from '../Composables/shopUi.js'
 

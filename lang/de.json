@@ -10421,5 +10421,13 @@
     "Your request to :shop has been accepted": "Ihre Anfrage an :shop wurde angenommen",
     "we have accepted your request. The following articles are reserved for you for the period :period.": "wir haben Ihre Anfrage angenommen. Die folgenden Artikel sind für den Zeitraum :period für Sie reserviert.",
     "Rental price: :total": "Verleihpreis: :total",
-    "Only declined requests can be reopened.": "Nur abgelehnte Anfragen lassen sich wieder öffnen."
+    "Only declined requests can be reopened.": "Nur abgelehnte Anfragen lassen sich wieder öffnen.",
+    "The availability could not be loaded.": "Die Verfügbarkeit konnte nicht geladen werden.",
+    "Availability in {month}": "Verfügbarkeit im {month}",
+    "partly booked": "teilweise vergeben",
+    "booked": "vergeben",
+    "{count} of {total} available": "{count} von {total} verfügbar",
+    "Now tap the last day of the rental, or leave it at one day.": "Jetzt den letzten Tag der Ausleihe antippen, oder es bei einem Tag belassen.",
+    "Tap the first and then the last day to choose the rental period.": "Ersten und dann letzten Tag antippen, um den Ausleihzeitraum zu wählen.",
+    "Language: {language}": "Sprache: {language}"
 }

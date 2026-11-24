@@ -10421,5 +10421,13 @@
     "Your request to :shop has been accepted": "Your request to :shop has been accepted",
     "we have accepted your request. The following articles are reserved for you for the period :period.": "we have accepted your request. The following articles are reserved for you for the period :period.",
     "Rental price: :total": "Rental price: :total",
-    "Only declined requests can be reopened.": "Only declined requests can be reopened."
+    "Only declined requests can be reopened.": "Only declined requests can be reopened.",
+    "The availability could not be loaded.": "The availability could not be loaded.",
+    "Availability in {month}": "Availability in {month}",
+    "partly booked": "partly booked",
+    "booked": "booked",
+    "{count} of {total} available": "{count} of {total} available",
+    "Now tap the last day of the rental, or leave it at one day.": "Now tap the last day of the rental, or leave it at one day.",
+    "Tap the first and then the last day to choose the rental period.": "Tap the first and then the last day to choose the rental period.",
+    "Language: {language}": "Language: {language}"
 }

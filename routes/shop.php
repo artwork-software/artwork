@@ -13,6 +13,11 @@ Route::middleware('shop')->prefix('shop')->name('shop.')->group(function (): voi
         Route::get('/articles/{article}', [InventoryShopController::class, 'show'])
             ->whereNumber('article')
             ->name('articles.show');
+        // Verfügbarkeit eines Artikels je Tag eines Monats (Kalender auf der Artikelseite)
+        Route::get('/articles/{article}/availability', [InventoryShopController::class, 'availability'])
+            ->whereNumber('article')
+            ->name('articles.availability');
+        Route::post('/locale', [InventoryShopController::class, 'locale'])->name('locale');
         Route::get('/cart', [InventoryShopController::class, 'cart'])->name('cart');
         Route::post('/cart/items', [InventoryShopController::class, 'cartItems'])->name('cart.items');
         Route::get('/requests/sent', [InventoryShopController::class, 'requestSent'])->name('requests.sent');

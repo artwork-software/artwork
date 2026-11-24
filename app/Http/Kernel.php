@@ -138,6 +138,7 @@ class Kernel extends HttpKernel
             SubstituteBindings::class,
             \Artwork\Modules\Inventory\Http\Middleware\HandleShopInertiaRequests::class,
             Localization::class,
+            \Artwork\Modules\Inventory\Http\Middleware\SetShopLocale::class,
         ],
 
         'external.guest' => [

@@ -28,6 +28,9 @@ class InventoryShopCatalogService
     /** Zahlenfelder (Maße, Konfektionsgröße als Zahl) werden als Bereich von/bis gefiltert. */
     private const RANGE_PROPERTY_TYPES = ['number'];
 
+    /** So viele Monate ab dem laufenden zeigt der Verfügbarkeitskalender. */
+    public const CALENDAR_MONTHS = 14;
+
     public const SORT_NAME = 'name';
 
     public const SORT_NEWEST = 'newest';
@@ -331,6 +334,50 @@ class InventoryShopCatalogService
                 $query->where('issue_date', '<=', $end)->reservedOnOrAfter($start);
             },
         ]);
+    }
+
+    /**
+     * Erster und letzter Monat (Y-m), den der Verfügbarkeitskalender zeigt: ab heute, ein gutes Jahr voraus.
+     *
+     * @return array{0: string, 1: string}
+     */
+    public function calendarRange(): array
+    {
+        $today = Carbon::today();
+
+        return [
+            $today->format('Y-m'),
+            $today->copy()->startOfMonth()->addMonths(self::CALENDAR_MONTHS - 1)->format('Y-m'),
+        ];
+    }
+
+    /**
+     * Verfügbarkeit je Tag eines Monats. Die Ausgaben des Monats werden einmal geladen, die Tage daraus
+     * berechnet. Vergangene Tage tragen null: für sie lässt sich nichts mehr anfragen.
+     *
+     * @return array<int, array{date: string, available: int|null}>
+     */
+    public function monthAvailability(InventoryArticle $article, string $month): array
+    {
+        $first = Carbon::createFromFormat('!Y-m', $month);
+        $last = $first->copy()->endOfMonth()->startOfDay();
+        $today = Carbon::today();
+        $from = $first->lt($today) ? $today->copy() : $first->copy();
+
+        if ($from->lte($last)) {
+            $this->preloadStock([$article], $from->toDateString(), $last->toDateString());
+        }
+
+        $days = [];
+        for ($day = $first->copy(); $day->lte($last); $day->addDay()) {
+            $date = $day->toDateString();
+            $days[] = [
+                'date' => $date,
+                'available' => $day->lt($today) ? null : (int) $article->getAvailableStock($date, $date)['available'],
+            ];
+        }
+
+        return $days;
     }
 
     /**

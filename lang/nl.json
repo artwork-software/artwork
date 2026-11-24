@@ -10268,5 +10268,13 @@
     "Your request to :shop has been accepted": "Uw aanvraag aan :shop is geaccepteerd",
     "we have accepted your request. The following articles are reserved for you for the period :period.": "wij hebben uw aanvraag geaccepteerd. De volgende artikelen zijn voor de periode :period voor u gereserveerd.",
     "Rental price: :total": "Huurprijs: :total",
-    "Only declined requests can be reopened.": "Alleen afgewezen aanvragen kunnen worden heropend."
+    "Only declined requests can be reopened.": "Alleen afgewezen aanvragen kunnen worden heropend.",
+    "The availability could not be loaded.": "De beschikbaarheid kon niet worden geladen.",
+    "Availability in {month}": "Beschikbaarheid in {month}",
+    "partly booked": "gedeeltelijk bezet",
+    "booked": "bezet",
+    "{count} of {total} available": "{count} van {total} beschikbaar",
+    "Now tap the last day of the rental, or leave it at one day.": "Tik nu de laatste dag van de huur aan, of laat het bij één dag.",
+    "Tap the first and then the last day to choose the rental period.": "Tik de eerste en daarna de laatste dag aan om de huurperiode te kiezen.",
+    "Language: {language}": "Taal: {language}"
 }

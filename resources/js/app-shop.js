@@ -60,6 +60,25 @@ createInertiaApp({
         i18n.global.setLocaleMessage(initialLocale, await loadLocaleMessages(initialLocale))
         loadFallbackMessages(i18n, loadLocaleMessages, i18n.global.fallbackLocale.value)
 
+        // Sprachwahl im Shop: Texte nachladen, umschalten und die Wahl am Server merken (Sitzung und Cookie),
+        // ohne die Seite neu zu laden: ein ausgefülltes Anfrageformular bleibt erhalten
+        app.provide('shopSwitchLocale', async (locale) => {
+            if (!i18n.global.availableLocales.includes(locale)) {
+                try {
+                    i18n.global.setLocaleMessage(locale, await loadLocaleMessages(locale))
+                } catch (error) {
+                    return
+                }
+            }
+            i18n.global.locale.value = locale
+            document.documentElement.lang = locale
+            try {
+                await axios.post(route('shop.locale'), { locale })
+            } catch (error) {
+                // ohne gemerkte Wahl gilt die Sprache bis zum nächsten Laden der Seite
+            }
+        })
+
         app.use(i18n)
         app.use(PrimeVue, {
             theme: { preset: Aura, options: { darkModeSelector: '.fake-dark-selector' } },

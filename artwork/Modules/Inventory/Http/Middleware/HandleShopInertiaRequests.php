@@ -2,6 +2,7 @@
 
 namespace Artwork\Modules\Inventory\Http\Middleware;
 
+use Artwork\Core\Localization\SupportedLocales;
 use Artwork\Modules\GeneralSettings\Models\GeneralSettings;
 use Artwork\Modules\GeneralSettings\Services\InstanceFormatter;
 use Artwork\Modules\Inventory\Services\InventoryShopCatalogService;
@@ -52,7 +53,9 @@ class HandleShopInertiaRequests extends Middleware
                 'privacy_link' => $this->generalSettings->privacy_link ?? null,
             ],
             'instanceFormat' => $this->formatter->toFrontend(),
-            'locale' => app()->getLocale(),
+            // erst beim Rendern auswerten: die Sprache wird nach dieser Middleware bestimmt
+            'locale' => static fn (): string => app()->getLocale(),
+            'supportedLocales' => static fn (): array => SupportedLocales::toFrontend(),
         ]);
     }
 }

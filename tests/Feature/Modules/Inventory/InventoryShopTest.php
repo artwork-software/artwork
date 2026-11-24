@@ -720,6 +720,120 @@ final class InventoryShopTest extends FeatureTestCase
     }
 
     #[Test]
+    public function theCalendarShowsTheAvailabilityOfEveryDayOfAMonth(): void
+    {
+        $issue = ExternalIssue::factory()->create(['issue_date' => '2026-12-10', 'return_date' => '2026-12-12']);
+        $issue->articles()->attach($this->costume->id, ['quantity' => 1]);
+        $second = ExternalIssue::factory()->create(['issue_date' => '2026-12-12', 'return_date' => '2026-12-14']);
+        $second->articles()->attach($this->costume->id, ['quantity' => 1]);
+
+        $response = $this->getJson(route('shop.articles.availability', ['article' => $this->costume->id]))
+            ->assertOk()
+            ->assertJsonPath('month', '2026-12')
+            ->assertJsonPath('first_month', '2026-12')
+            ->assertJsonPath('last_month', '2028-01')
+            ->assertJsonPath('total', 2)
+            ->assertJsonCount(31, 'days');
+        $days = collect($response->json('days'))->pluck('available', 'date');
+
+        $this->assertSame(2, $days['2026-12-01']);
+        $this->assertSame(2, $days['2026-12-09']);
+        $this->assertSame(1, $days['2026-12-10']);
+        // am 12. überschneiden sich beide Ausgaben
+        $this->assertSame(0, $days['2026-12-12']);
+        $this->assertSame(1, $days['2026-12-14']);
+        $this->assertSame(2, $days['2026-12-15']);
+
+        // jeder Tag stimmt mit der Angabe der Artikelseite für diesen Tag überein
+        foreach (['2026-12-11', '2026-12-12', '2026-12-13', '2026-12-20'] as $date) {
+            $this->get(route('shop.articles.show', [
+                'article' => $this->costume->id,
+                'start_date' => $date,
+                'end_date' => $date,
+            ]))->assertInertia(fn ($page) => $page->where('article.availability.available', $days[$date]));
+        }
+
+        $this->getJson(route('shop.articles.availability', ['article' => $this->costume->id, 'month' => '2027-02']))
+            ->assertJsonPath('month', '2027-02')
+            ->assertJsonCount(28, 'days')
+            ->assertJsonPath('days.0.available', 2);
+        // außerhalb des Bereichs und Unbrauchbares: laufender Monat
+        foreach (['2026-11', '2028-02', 'kaputt', '2026-13'] as $month) {
+            $this->getJson(route('shop.articles.availability', ['article' => $this->costume->id, 'month' => $month]))
+                ->assertJsonPath('month', '2026-12');
+        }
+        $this->getJson(route('shop.articles.availability', ['article' => $this->tool->id]))->assertNotFound();
+    }
+
+    #[Test]
+    public function pastDaysOfTheCalendarCarryNoAvailabilityAndOverdueIssuesBlockToday(): void
+    {
+        Carbon::setTestNow('2026-12-15 10:00:00');
+        $overdue = ExternalIssue::factory()->create(['issue_date' => '2026-12-01', 'return_date' => '2026-12-05']);
+        $overdue->articles()->attach($this->costume->id, ['quantity' => 2]);
+
+        $days = collect($this->getJson(route('shop.articles.availability', ['article' => $this->costume->id]))
+            ->assertOk()
+            ->json('days'))->pluck('available', 'date');
+
+        $this->assertNull($days['2026-12-14']);
+        // nicht zurückgegebenes Material ist heute nicht verfügbar, genau wie auf der Artikelseite
+        $this->get(route('shop.articles.show', $this->costume->id))->assertInertia(
+            fn ($page) => $page->where('article.availability.available', $days['2026-12-15'])
+        );
+        $this->assertSame(0, $days['2026-12-15']);
+    }
+
+    #[Test]
+    public function theShopLanguageCanBeChosenAndIsKept(): void
+    {
+        $this->get(route('shop.index'))->assertInertia(fn ($page) => $page
+            ->where('locale', app()->getLocale())
+            ->has('supportedLocales.0.code')
+            ->has('supportedLocales.0.name'));
+
+        $this->postJson(route('shop.locale'), ['locale' => 'nl'])
+            ->assertOk()
+            ->assertJsonPath('locale', 'nl')
+            ->assertCookie('shop_locale', 'nl');
+        $this->get(route('shop.index'))
+            ->assertInertia(fn ($page) => $page->where('locale', 'nl'))
+            ->assertSee('<html lang="nl">', false);
+
+        $this->postJson(route('shop.locale'), ['locale' => 'de'])->assertOk();
+        $this->get(route('shop.cart'))->assertSee('<html lang="de">', false);
+
+        $this->postJson(route('shop.locale'), ['locale' => 'xx'])->assertJsonValidationErrors('locale');
+        $this->postJson(route('shop.locale'), [])->assertJsonValidationErrors('locale');
+        $this->get(route('shop.index'))->assertInertia(fn ($page) => $page->where('locale', 'de'));
+    }
+
+    #[Test]
+    public function theChosenShopLanguageWinsOverTheAccountLanguageOnlyInTheShop(): void
+    {
+        $user = $this->actingAsAdmin();
+        $user->forceFill(['language' => 'de'])->save();
+
+        $this->postJson(route('shop.locale'), ['locale' => 'en'])->assertOk();
+
+        $this->get(route('shop.index'))->assertInertia(fn ($page) => $page->where('locale', 'en'));
+        $this->assertSame('de', $user->fresh()->language);
+    }
+
+    #[Test]
+    public function mailsToRequestersUseTheLanguageChosenInTheShop(): void
+    {
+        $this->postJson(route('shop.locale'), ['locale' => 'nl'])->assertOk();
+        $this->post(route('shop.requests.store'), $this->requestPayload())
+            ->assertRedirect(route('shop.requests.sent'));
+
+        Notification::assertSentOnDemand(
+            InventoryShopRequestReceivedNotification::class,
+            fn (InventoryShopRequestReceivedNotification $notification): bool => $notification->locale === 'nl'
+        );
+    }
+
+    #[Test]
     public function handledRequestsStayInTheArchiveWithTheirIssue(): void
     {
         $issue = ExternalIssue::factory()->create(['name' => 'Ausgabe Freie Bühne']);

@@ -3,7 +3,9 @@
 namespace Artwork\Modules\Inventory\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use Artwork\Core\Localization\SupportedLocales;
 use Artwork\Modules\GeneralSettings\Models\GeneralSettings;
+use Artwork\Modules\Inventory\Http\Middleware\SetShopLocale;
 use Artwork\Modules\Inventory\Http\Requests\StoreInventoryShopRequestRequest;
 use Artwork\Modules\Inventory\Models\InventoryArticle;
 use Artwork\Modules\Inventory\Services\InventoryShopCatalogService;
@@ -15,6 +17,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Redirect;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
@@ -207,6 +210,47 @@ class InventoryShopController extends Controller
                 : InventoryShopCatalogService::SORT_NAME,
             'only_available' => $request->query('available') === '1',
         ];
+    }
+
+    /**
+     * Verfügbarkeit je Tag für den Kalender der Artikelseite. Monate außerhalb des gezeigten Bereichs und
+     * unbrauchbare Angaben fallen auf den laufenden Monat zurück.
+     */
+    public function availability(Request $request, int $article): JsonResponse
+    {
+        $visible = $this->catalogService->findVisible($article);
+        abort_if($visible === null, 404);
+
+        [$firstMonth, $lastMonth] = $this->catalogService->calendarRange();
+        $month = $request->query('month');
+        $month = is_string($month) && preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $month) === 1
+            && $month >= $firstMonth && $month <= $lastMonth
+                ? $month
+                : $firstMonth;
+
+        return response()->json([
+            'month' => $month,
+            'first_month' => $firstMonth,
+            'last_month' => $lastMonth,
+            'total' => (int) $visible->readyQuantity(),
+            'days' => $this->catalogService->monthAvailability($visible, $month),
+        ]);
+    }
+
+    /**
+     * Sprache des Shops wählen. Gilt nur im Shop, in der Sitzung und per Cookie auch beim nächsten Besuch.
+     */
+    public function locale(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'locale' => ['required', 'string', Rule::in(SupportedLocales::codes())],
+        ]);
+
+        $request->session()->put(SetShopLocale::KEY, $validated['locale']);
+
+        return response()
+            ->json(['locale' => $validated['locale']])
+            ->withCookie(cookie()->forever(SetShopLocale::KEY, $validated['locale']));
     }
 
     public function cart(): Response

@@ -70,6 +70,16 @@
                                 @change="onPeriodChange"
                             />
                         </div>
+                        <!-- Kalender: zeigt je Tag, ob der Artikel frei ist; ein Tipp auf Tage wählt den Zeitraum -->
+                        <div class="border-t border-border-hairline pt-4">
+                            <h3 class="shop-overline mb-1">{{ $t('Availability') }}</h3>
+                            <ShopAvailabilityCalendar
+                                :article-id="article.id"
+                                :start-date="hasExplicitPeriod ? period.start_date : ''"
+                                :end-date="hasExplicitPeriod ? period.end_date : ''"
+                                @change="onPeriodChange"
+                            />
+                        </div>
                         <div class="transition-opacity duration-150 motion-reduce:transition-none" :class="loading ? 'opacity-50' : ''" aria-live="polite">
                             <ShopAvailability :availability="article.availability" />
                             <p class="mt-1 text-xs text-text-muted">{{ periodHint }}</p>
@@ -143,6 +153,7 @@ import ShopLayout from './Layout/ShopLayout.vue'
 import ShopBand from './Layout/ShopBand.vue'
 import ShopArticleCard from './Components/ShopArticleCard.vue'
 import ShopAvailability from './Components/ShopAvailability.vue'
+import ShopAvailabilityCalendar from './Components/ShopAvailabilityCalendar.vue'
 import ShopImageViewer from './Components/ShopImageViewer.vue'
 import ShopPeriodFields from './Components/ShopPeriodFields.vue'
 import ShopPrice from './Components/ShopPrice.vue'

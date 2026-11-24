@@ -22,6 +22,8 @@ class UpdateInventoryPricingSettingsRequest extends FormRequest
         return [
             'pricing_enabled' => ['required', 'boolean'],
             'price_mode' => ['required', Rule::enum(InventoryPriceModeEnum::class)],
+            // Satz unter der Summe der Abrechnung, z. B. zur Umsatzsteuer oder zur Zahlungsweise
+            'statement_note' => ['sometimes', 'nullable', 'string', 'max:1000'],
             'discount_templates' => ['present', 'array', 'max:50'],
             'discount_templates.*.id' => ['nullable', 'string', 'max:64'],
             'discount_templates.*.name' => ['required', 'string', 'max:100', 'distinct'],

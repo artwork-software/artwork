@@ -24,7 +24,8 @@ class StoreInventoryShopRequestRequest extends FormRequest
     {
         return [
             'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'email', 'max:255'],
+            // freiwillig: wer vor Ort an der Kasse steht, braucht keine Bestätigung per E-Mail
+            'email' => ['nullable', 'email', 'max:255'],
             'phone' => ['nullable', 'string', 'max:50'],
             'organization' => ['nullable', 'string', 'max:255'],
             'message' => ['nullable', 'string', 'max:5000'],

@@ -20,6 +20,17 @@
                 </Link>
                 <div class="flex shrink-0 items-center gap-2">
                 <ShopLanguageSwitch />
+                <!-- Vor Ort im Fundus: Code am Stück mit der Kamera scannen und in den Warenkorb legen -->
+                <button
+                    v-if="scanTypes.length"
+                    type="button"
+                    class="shop-button shop-button-accent px-2.5!"
+                    :aria-label="$t('Scan code')"
+                    @click="scanOpen = true"
+                >
+                    <IconScan class="size-[18px]" stroke-width="1.5" aria-hidden="true" />
+                    <span class="hidden sm:inline">{{ $t('Scan code') }}</span>
+                </button>
                 <Link
                     :href="route('shop.cart')"
                     class="shop-button shop-button-primary shrink-0"
@@ -37,6 +48,8 @@
             <slot />
         </main>
 
+        <ShopScanModal v-if="scanOpen" :types="scanTypes" @close="scanOpen = false" />
+
         <footer class="border-t border-border-subtle bg-surface">
             <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-4 text-xs text-text-muted sm:px-6">
                 <span class="font-lexend font-medium text-text">{{ shop.title }}</span>
@@ -50,9 +63,9 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, defineAsyncComponent, ref } from 'vue'
 import { Head, Link, usePage } from '@inertiajs/vue3'
-import { IconShoppingBag } from '@tabler/icons-vue'
+import { IconScan, IconShoppingBag } from '@tabler/icons-vue'
 import ShopLanguageSwitch from '../Components/ShopLanguageSwitch.vue'
 import { useShopCart } from '../Composables/useShopCart.js'
 import { readableTextColor } from '../Composables/shopUi.js'
@@ -65,6 +78,11 @@ defineProps({
 
 const shop = computed(() => usePage().props.shop)
 const { count } = useShopCart()
+
+// Scanner erst laden, wenn er gebraucht wird (Kamera und Code-Erkennung sind groß)
+const ShopScanModal = defineAsyncComponent(() => import('../Components/ShopScanModal.vue'))
+const scanTypes = computed(() => shop.value.scan_types ?? [])
+const scanOpen = ref(false)
 
 // Farben und Schrift aus den Shop-Einstellungen als CSS-Variablen für alle Shop-Seiten.
 // Die Textfarbe auf den Markenfarben wird berechnet, damit auch helle Farben lesbar bleiben.

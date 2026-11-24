@@ -8,6 +8,8 @@ use Artwork\Core\FileHandling\Naming\StoredFileName;
 use Artwork\Modules\ExternalIssue\Exports\ExternalIssueListExport;
 use Artwork\Modules\ExternalIssue\Http\Requests\StoreExternalIssueRequest;
 use Artwork\Modules\ExternalIssue\Http\Requests\UpdateExternalIssueRequest;
+use Artwork\Modules\Inventory\Settings\InventoryLendingSettings;
+use Artwork\Modules\GeneralSettings\Models\GeneralSettings;
 use Artwork\Modules\ExternalIssue\Models\ExternalIssue;
 use Artwork\Modules\ExternalIssue\Models\ExternalIssueFile;
 use Artwork\Modules\ExternalIssue\Services\ExternalIssueService;
@@ -394,6 +396,94 @@ class ExternalIssueController extends Controller
                 HeaderUtils::DISPOSITION_INLINE,
                 'externe-materialausgaben-' . now()->format('Y-m-d') . '.pdf'
             ),
+        ]);
+    }
+
+    /**
+     * Abrechnung einer Ausleihe als PDF: Empfänger, Positionen, Rabatte und Summe. Keine Rechnung
+     * (keine Nummer, kein Steuerausweis); ein Hinweis unter der Summe kommt aus den Einstellungen.
+     */
+    public function statement(
+        ExternalIssue $externalIssue,
+        InventoryLendingSettings $lendingSettings,
+        GeneralSettings $generalSettings
+    ): \Illuminate\Http\Response {
+        $this->authorize('view', $externalIssue);
+        abort_unless($lendingSettings->pricing_enabled, 404);
+
+        $externalIssue->load(['articles']);
+
+        $pdf = SnappyPdf::loadView('pdf.external_issue_statement', [
+            'issue' => $externalIssue,
+            'note' => $lendingSettings->statement_note,
+            'sender' => [
+                'name' => $generalSettings->letterhead_name ?: $generalSettings->business_name,
+                'street' => $generalSettings->letterhead_street,
+                'zip_code' => $generalSettings->letterhead_zip_code,
+                'city' => $generalSettings->letterhead_city,
+                'email' => $generalSettings->letterhead_email ?: $generalSettings->business_email,
+            ],
+        ]);
+
+        return response($pdf->output(), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'inline; filename="Abrechnung_Nr_' . $externalIssue->id . '.pdf"',
+        ]);
+    }
+
+    /**
+     * Verleihübersicht: jede Position, die noch nicht zurück ist, mit Empfänger, Rückgabetermin und Preis.
+     */
+    public function lentOverview(InventoryLendingSettings $lendingSettings): JsonResponse
+    {
+        $this->authorize('viewAny', ExternalIssue::class);
+
+        $issues = ExternalIssue::query()
+            ->notReturned()
+            ->with(['articles' => fn ($query) => $query->withTrashed()->select([
+                'inventory_articles.id',
+                'inventory_articles.name',
+                'inventory_articles.inventory_number',
+            ])])
+            ->orderBy('return_date')
+            ->orderBy('id')
+            ->get();
+
+        $rows = [];
+        foreach ($issues as $issue) {
+            $positions = $lendingSettings->pricing_enabled
+                ? collect($issue->pricing['positions'] ?? [])->keyBy('article_id')
+                : collect();
+
+            foreach ($issue->articles as $article) {
+                $rows[] = [
+                    'issue_id' => $issue->id,
+                    'issue_name' => $issue->name,
+                    'article_id' => $article->id,
+                    'article_name' => $article->name,
+                    'inventory_number' => $article->inventory_number,
+                    'quantity' => (int) $article->getRelationValue('pivot')->quantity,
+                    'external_name' => $issue->external_name,
+                    'external_email' => $issue->external_email,
+                    'external_phone' => $issue->external_phone,
+                    'issue_date' => $issue->issue_date?->toDateString(),
+                    'return_date' => $issue->return_date?->toDateString(),
+                    'overdue' => $issue->overdue_unreturned,
+                    'price' => $positions->get($article->id)['total'] ?? null,
+                ];
+            }
+        }
+
+        return response()->json([
+            'rows' => $rows,
+            'issue_count' => $issues->count(),
+            'pricing_enabled' => $lendingSettings->pricing_enabled,
+            // Summe der Ausgaben (mit Ausgabe-Rabatt), nicht der Positionen
+            'total' => $lendingSettings->pricing_enabled
+                ? round($issues->sum(
+                    fn (ExternalIssue $issue): float => (float) ($issue->pricing['total'] ?? 0)
+                ), 2)
+                : null,
         ]);
     }
 

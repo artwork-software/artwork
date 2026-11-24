@@ -125,7 +125,7 @@
                     </div>
                     <h3 class="shop-overline border-t border-border-hairline pt-4">{{ $t('Contact') }}</h3>
                     <BaseInput id="shop-request-name" v-model="form.name" required autocomplete="name" :label="$t('Name')" without-translation :input-classes="SHOP_INPUT_CLASSES" :error="form.errors.name ?? ''" />
-                    <BaseInput id="shop-request-email" v-model="form.email" type="email" inputmode="email" required autocomplete="email" :label="$t('Email')" without-translation :input-classes="SHOP_INPUT_CLASSES" :error="form.errors.email ?? ''" />
+                    <BaseInput id="shop-request-email" v-model="form.email" type="email" inputmode="email" autocomplete="email" :label="$t('Email (optional, for the confirmation)')" without-translation :input-classes="SHOP_INPUT_CLASSES" :error="form.errors.email ?? ''" />
                     <BaseInput id="shop-request-phone" v-model="form.phone" type="tel" inputmode="tel" autocomplete="tel" :label="$t('Phone number (optional)')" without-translation :input-classes="SHOP_INPUT_CLASSES" :error="form.errors.phone ?? ''" />
                     <BaseInput id="shop-request-organization" v-model="form.organization" autocomplete="organization" :label="$t('Organisation (optional)')" without-translation :input-classes="SHOP_INPUT_CLASSES" :error="form.errors.organization ?? ''" />
                     <BaseTextarea id="shop-request-message" v-model="form.message" :label="$t('Message (optional)')" class="[&_textarea]:text-base! sm:[&_textarea]:text-sm!" />
@@ -314,7 +314,8 @@ const validateLocally = () => {
     if (!form.name.trim()) {
         messages.push($t('Please enter your name.'))
     }
-    if (!/^\S+@\S+\.\S+$/.test(form.email.trim())) {
+    // die E-Mail ist freiwillig; wer eine angibt, soll sich nicht vertippen
+    if (form.email.trim() && !/^\S+@\S+\.\S+$/.test(form.email.trim())) {
         messages.push($t('Please enter a valid email address.'))
     }
     clientErrors.value = messages

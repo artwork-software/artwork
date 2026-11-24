@@ -22,6 +22,9 @@ class InventoryLendingSettingsController extends Controller
 
         $this->settings->pricing_enabled = (bool) $validated['pricing_enabled'];
         $this->settings->price_mode = $validated['price_mode'];
+        if (array_key_exists('statement_note', $validated)) {
+            $this->settings->statement_note = trim((string) $validated['statement_note']);
+        }
         // Eine Vorlage behält ihre ID, damit spätere Auswertungen sie wiedererkennen
         $this->settings->discount_templates = array_values(array_map(static fn (array $template): array => [
             'id' => ($template['id'] ?? null) ?: (string) Str::ulid(),

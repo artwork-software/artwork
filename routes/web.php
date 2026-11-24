@@ -4160,6 +4160,8 @@ Route::group(['middleware' => ['auth']], function (): void {
         Route::get('/search/for-copy', 'searchForCopy')->name('extern-issue-of-material.search-for-copy');
         Route::get('/export', 'export')->name('extern-issue-of-material.export');
         Route::get('/print-many', 'printMany')->name('extern-issue-of-material.print-many');
+        Route::get('/lent-overview', 'lentOverview')->name('extern-issue-of-material.lent-overview');
+        Route::get('/statement/{externalIssue}', 'statement')->name('extern-issue-of-material.statement');
         Route::post('/bulk-delete', 'bulkDestroy')->name('extern-issue-of-material.bulk-delete');
         Route::post('/store', 'store')->name('extern-issue-of-material.store');
         Route::match(['patch', 'post'], '/{externalIssue}/update', 'update')->name('extern-issue-of-material.update');

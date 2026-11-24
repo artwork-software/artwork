@@ -20,6 +20,19 @@
             </button>
         </div>
 
+        <!-- An der Kasse: Anfrage nach Nummer oder Name finden -->
+        <div v-if="requests.length > 3 || search" class="mb-4 max-w-xs">
+            <BaseInput
+                id="shop-requests-search"
+                v-model="search"
+                type="search"
+                :label="$t('Search')"
+                :show-label="false"
+                without-translation
+                :placeholder="$t('Request number or name')"
+            />
+        </div>
+
         <div v-if="loading" class="space-y-3 animate-pulse" aria-hidden="true">
             <div class="h-24 rounded-lg bg-surface-sunken"></div>
             <div class="h-24 rounded-lg bg-surface-sunken"></div>
@@ -33,15 +46,18 @@
         />
 
         <ul v-else class="space-y-4">
-            <li v-for="request in requests" :key="request.id" class="rounded-lg border border-border-subtle bg-surface p-4">
+            <li v-if="!visibleRequests.length" class="text-sm text-text-muted">{{ $t('No request matches the search.') }}</li>
+            <li v-for="request in visibleRequests" :key="request.id" class="rounded-lg border border-border-subtle bg-surface p-4">
                 <div class="flex flex-wrap items-start justify-between gap-3">
                     <div class="min-w-0">
                         <p class="font-semibold text-text">
+                            <span class="mr-1.5 rounded-md bg-surface-sunken px-1.5 py-0.5 font-mono text-xs font-medium tabular-nums text-text-muted">{{ $t('No. {number}', { number: request.id }) }}</span>
                             {{ request.name }}
                             <span v-if="request.organization" class="font-normal text-text-muted">· {{ request.organization }}</span>
                         </p>
                         <p class="text-sm text-text-muted">
-                            <a :href="'mailto:' + request.email" class="underline">{{ request.email }}</a>
+                            <a v-if="request.email" :href="'mailto:' + request.email" class="underline">{{ request.email }}</a>
+                            <span v-else>{{ $t('no e-mail address') }}</span>
                             <template v-if="request.phone"> · {{ request.phone }}</template>
                         </p>
                         <p class="mt-1 text-sm text-text">
@@ -105,6 +121,7 @@
                     @submit.prevent="decline"
                 >
                     <BaseCheckbox
+                        v-if="request.email"
                         :id="'shop-request-decline-notify-' + request.id"
                         v-model="declineForm.notify"
                         :label="$t('Inform {email} by e-mail', { email: request.email })"
@@ -117,7 +134,7 @@
                         rows="3"
                     />
                     <p class="text-xs text-text-muted">
-                        {{ declineForm.notify
+                        {{ declineForm.notify && request.email
                             ? $t('The reason is part of the e-mail and stays visible in the archive.')
                             : $t('The person is not informed. The reason stays visible in the archive.') }}
                     </p>
@@ -179,12 +196,14 @@
 </template>
 
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import axios from 'axios'
 import ArtworkBaseModal from '@/Artwork/Modals/ArtworkBaseModal.vue'
 import BaseAlertComponent from '@/Components/Alerts/BaseAlertComponent.vue'
 import BaseUIButton from '@/Artwork/Buttons/BaseUIButton.vue'
 import BaseCheckbox from '@/Artwork/Inputs/BaseCheckbox.vue'
+import BaseInput from '@/Artwork/Inputs/BaseInput.vue'
+import { filterShopRequests } from './lentOverviewTools.js'
 import BaseTextarea from '@/Artwork/Inputs/BaseTextarea.vue'
 import BaseChip from '@/Artwork/Chips/BaseChip.vue'
 import { useInstanceFormat } from '@/Composeables/InstanceFormat.js'
@@ -212,6 +231,8 @@ const hasMore = ref(false)
 const retentionDays = ref(0)
 const page = ref(1)
 const declining = ref(null)
+const search = ref('')
+const visibleRequests = computed(() => filterShopRequests(requests.value, search.value))
 const declineForm = reactive({ reason: '', notify: true })
 
 const fetchRequests = async () => {
@@ -259,7 +280,7 @@ const switchView = (value) => {
 
 const startDecline = (request) => {
     declineForm.reason = ''
-    declineForm.notify = true
+    declineForm.notify = Boolean(request.email)
     declining.value = request
 }
 

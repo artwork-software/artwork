@@ -8,6 +8,7 @@ use Artwork\Modules\GeneralSettings\Models\GeneralSettings;
 use Artwork\Modules\Inventory\Http\Middleware\SetShopLocale;
 use Artwork\Modules\Inventory\Http\Requests\StoreInventoryShopRequestRequest;
 use Artwork\Modules\Inventory\Models\InventoryArticle;
+use Artwork\Modules\Inventory\Services\InventoryIdentifierService;
 use Artwork\Modules\Inventory\Services\InventoryShopCatalogService;
 use Artwork\Modules\Inventory\Services\InventoryShopRequestService;
 use Artwork\Modules\Inventory\Settings\InventoryLendingSettings;
@@ -304,11 +305,48 @@ class InventoryShopController extends Controller
             }
         }
 
-        return Redirect::route('shop.requests.sent');
+        // Nummer und Angaben der Anfrage einmalig für die Bestätigungsseite: an der Kasse nennt man die Nummer
+        return Redirect::route('shop.requests.sent')->with('shop_request_sent', isset($created) ? [
+            'number' => $created->id,
+            'name' => $created->name,
+            'has_email' => $created->email !== null,
+        ] : null);
     }
 
-    public function requestSent(): Response
+    public function requestSent(Request $request): Response
     {
-        return Inertia::render('Shop/RequestSent');
+        return Inertia::render('Shop/RequestSent', [
+            'sent' => $request->session()->get('shop_request_sent'),
+        ]);
+    }
+
+    /**
+     * Code am Stück mit der Kamera des Telefons gescannt: liefert den Artikel, wenn er im Shop steht.
+     * Nur echte Kennungen zählen (keine Inventarnummern), und jede andere Eingabe bekommt dieselbe Antwort:
+     * über den Scan lässt sich nichts über nicht freigegebene Artikel herausfinden.
+     */
+    public function scan(Request $request, InventoryIdentifierService $identifierService): JsonResponse
+    {
+        $validated = $request->validate([
+            'content' => ['required', 'string', 'max:2000'],
+            'start_date' => ['nullable', 'date_format:Y-m-d'],
+            'end_date' => ['nullable', 'date_format:Y-m-d'],
+        ]);
+
+        $resolved = $identifierService->resolve($validated['content'], true);
+        $visible = $resolved ? $this->catalogService->findVisible($resolved['article']->id) : null;
+
+        if ($visible === null) {
+            return response()->json(['message' => __('No article of the shop belongs to this code.')], 404);
+        }
+
+        [$startDate, $endDate] = $this->catalogService->period(
+            $validated['start_date'] ?? null,
+            $validated['end_date'] ?? null
+        );
+        InventoryArticle::preloadPropertyLookupsDeep([[$visible]]);
+        $this->catalogService->preloadStock([$visible], $startDate, $endDate);
+
+        return response()->json(['article' => $this->catalogService->toPublic($visible, $startDate, $endDate)]);
     }
 }

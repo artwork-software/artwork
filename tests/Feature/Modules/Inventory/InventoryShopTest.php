@@ -834,6 +834,65 @@ final class InventoryShopTest extends FeatureTestCase
     }
 
     #[Test]
+    public function aScannedCodeAddsOnlyVisibleArticlesInTheShop(): void
+    {
+        InventoryIdentifier::factory()->forOwner($this->costume)->adopted('KOSTUEM-1')->create();
+        InventoryIdentifier::factory()->forOwner($this->tool)->adopted('WERKZEUG-1')->create();
+
+        $this->postJson(route('shop.scan'), ['content' => 'KOSTUEM-1'])
+            ->assertOk()
+            ->assertJsonPath('article.id', $this->costume->id)
+            ->assertJsonPath('article.name', 'Gehrock')
+            ->assertJsonPath('article.availability.available', 2)
+            ->assertJsonMissingPath('article.inventory_number');
+        // ein Code mit Adresse (so steht er auf dem Etikett) führt zum selben Artikel
+        $this->postJson(route('shop.scan'), [
+            'content' => route('inventory.identifiers.open', ['code' => 'KOSTUEM-1']),
+        ])->assertOk()->assertJsonPath('article.id', $this->costume->id);
+
+        // nicht freigegeben, unbekannt, Inventarnummer: immer dieselbe Antwort
+        $hidden = $this->postJson(route('shop.scan'), ['content' => 'WERKZEUG-1'])->assertNotFound();
+        $unknown = $this->postJson(route('shop.scan'), ['content' => 'GIBT-ES-NICHT'])->assertNotFound();
+        $number = $this->postJson(route('shop.scan'), ['content' => $this->costume->inventory_number])
+            ->assertNotFound();
+        $this->assertSame($unknown->getContent(), $hidden->getContent());
+        $this->assertSame($unknown->getContent(), $number->getContent());
+
+        $this->postJson(route('shop.scan'), [])->assertJsonValidationErrors('content');
+        $this->get(route('shop.index'))->assertInertia(fn ($page) => $page->where('shop.scan_types', []));
+        $this->configure(['identifier_types_enabled' => ['data_matrix']]);
+        $this->get(route('shop.index'))->assertInertia(
+            fn ($page) => $page->where('shop.scan_types', ['data_matrix'])
+        );
+    }
+
+    #[Test]
+    public function aRequestOnSiteNeedsNoEmailAndShowsItsNumberOnce(): void
+    {
+        $this->post(route('shop.requests.store'), $this->requestPayload(['email' => '']))
+            ->assertRedirect(route('shop.requests.sent'));
+
+        $request = InventoryShopRequest::query()->sole();
+        $this->assertNull($request->email);
+        Notification::assertNothingSent();
+
+        $this->get(route('shop.requests.sent'))->assertInertia(fn ($page) => $page
+            ->where('sent.number', $request->id)
+            ->where('sent.name', 'Mara Lind')
+            ->where('sent.has_email', false));
+        // beim erneuten Laden ist die Nummer weg: die Seite verrät sie niemandem, der sie später öffnet
+        $this->get(route('shop.requests.sent'))->assertInertia(fn ($page) => $page->where('sent', null));
+
+        $this->post(route('shop.requests.store'), $this->requestPayload(['email' => 'keine-adresse']))
+            ->assertSessionHasErrors('email');
+
+        // Ablehnen und Zusage mit Mail-Wunsch scheitern ohne Adresse nicht
+        $this->actingAsUserWith(PermissionEnum::INVENTORY_DISPOSITION->value);
+        $this->postJson(route('inventory.shop-requests.decline', $request), ['notify' => true])->assertNoContent();
+        Notification::assertNothingSent();
+    }
+
+    #[Test]
     public function handledRequestsStayInTheArchiveWithTheirIssue(): void
     {
         $issue = ExternalIssue::factory()->create(['name' => 'Ausgabe Freie Bühne']);

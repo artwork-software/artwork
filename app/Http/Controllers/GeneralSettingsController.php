@@ -70,6 +70,7 @@ class GeneralSettingsController extends Controller
                 'pricing_enabled' => $lendingSettings->pricing_enabled,
                 'price_mode' => $lendingSettings->priceMode()->value,
                 'discount_templates' => $lendingSettings->discountTemplates(),
+                'statement_note' => $lendingSettings->statement_note,
             ],
             'identifierSettings' => [
                 'identifier_types_enabled' => array_map(

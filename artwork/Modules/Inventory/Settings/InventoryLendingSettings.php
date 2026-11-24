@@ -24,6 +24,8 @@ class InventoryLendingSettings extends Settings
 
     public array $discount_templates = [];
 
+    public string $statement_note = '';
+
     public bool $shop_enabled = false;
 
     public string $shop_primary_color = '#222831';

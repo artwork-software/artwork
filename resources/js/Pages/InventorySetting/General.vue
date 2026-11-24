@@ -190,6 +190,18 @@
                         </p>
                     </div>
 
+                    <div class="max-w-3xl">
+                        <BaseTextarea
+                            id="statement_note"
+                            v-model="pricingForm.statement_note"
+                            :label="$t('Note below the sum of the statement (optional)')"
+                            :maxlength="1000"
+                            @focusout="savePricingSettings"
+                        />
+                        <p class="mt-1 text-xs text-text-subtle">
+                            {{ $t('For example "All prices include 19 % VAT" or the terms of payment. The statement is a PDF per external material issue, without invoice number.') }}
+                        </p>
+                    </div>
                     <div>
                         <h4 class="font-lexend text-sm font-semibold text-text mb-1">{{ $t('Discount templates') }}</h4>
                         <p class="text-xs text-text-subtle mb-3">
@@ -521,6 +533,7 @@ const pricingForm = useForm({
     pricing_enabled: props.pricingSettings.pricing_enabled,
     price_mode: props.pricingSettings.price_mode,
     discount_templates: props.pricingSettings.discount_templates.map((template) => ({ ...template })),
+    statement_note: props.pricingSettings.statement_note ?? '',
 })
 
 const savePricingSettings = () => {

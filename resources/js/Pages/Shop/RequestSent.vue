@@ -8,8 +8,18 @@
                 <IconCheck class="size-6" stroke-width="2" aria-hidden="true" />
             </span>
             <h2 class="mt-4 font-lexend text-lg font-semibold text-text">{{ $t('Thank you, your request has been sent.') }}</h2>
-            <p class="mt-2 text-sm text-text-muted">{{ $t('We will check the availability and get back to you by email.') }}</p>
-            <p class="mt-2 text-sm text-text-muted">{{ $t('A confirmation with your articles is on its way to your email address. Please also check the spam folder.') }}</p>
+            <!-- Nummer der Anfrage: an der Kasse genügt es, sie zu nennen oder zu zeigen -->
+            <div v-if="sent" class="mx-auto mt-4 max-w-xs rounded-lg border border-border-subtle bg-surface-sunken px-4 py-3">
+                <p class="shop-overline">{{ $t('Your request number') }}</p>
+                <p class="font-lexend text-3xl font-semibold tabular-nums text-text">{{ sent.number }}</p>
+                <p class="text-xs text-text-muted">{{ sent.name }}</p>
+            </div>
+            <p class="mt-3 text-sm text-text-muted">
+                {{ sent
+                    ? $t('Show this number at the desk if you are on site. We check the availability and prepare your rental.')
+                    : $t('We will check the availability and get back to you by email.') }}
+            </p>
+            <p v-if="!sent || sent.has_email" class="mt-2 text-sm text-text-muted">{{ $t('A confirmation with your articles is on its way to your email address. Please also check the spam folder.') }}</p>
             <Link :href="route('shop.index')" class="shop-button shop-button-primary mt-6">{{ $t('Back to the overview') }}</Link>
         </div>
     </ShopLayout>
@@ -22,4 +32,9 @@ import ShopLayout from './Layout/ShopLayout.vue'
 import ShopBand from './Layout/ShopBand.vue'
 
 defineOptions({ name: 'ShopRequestSent' })
+
+defineProps({
+    /** { number, name, has_email } direkt nach dem Absenden, sonst null */
+    sent: { type: Object, default: null },
+})
 </script>

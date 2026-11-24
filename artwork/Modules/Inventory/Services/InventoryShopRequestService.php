@@ -53,7 +53,7 @@ class InventoryShopRequestService
         $request = DB::transaction(function () use ($data, $articles, $quantities): InventoryShopRequest {
             $request = InventoryShopRequest::create([
                 'name' => $data['name'],
-                'email' => $data['email'],
+                'email' => ($data['email'] ?? null) ?: null,
                 'phone' => $data['phone'] ?? null,
                 'organization' => $data['organization'] ?? null,
                 'message' => $data['message'] ?? null,
@@ -130,6 +130,11 @@ class InventoryShopRequestService
         InventoryShopRequest $request,
         Notification $notification
     ): void {
+        // ohne E-Mail-Adresse (Anfrage vor Ort) gibt es nichts zu senden
+        if (!$request->email) {
+            return;
+        }
+
         NotificationFacade::route('mail', [$request->email => $request->name])
             ->notify($notification->locale(app()->getLocale()));
     }

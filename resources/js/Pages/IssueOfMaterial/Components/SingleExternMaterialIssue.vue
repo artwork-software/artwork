@@ -51,6 +51,10 @@
         <!-- Materialwert -->
         <div class="col-span-1 text-xs text-text-muted">
             {{ numberFmt(externMaterialIssue.material_value) }}
+            <!-- Leihpreis der Ausgabe (mit Rabatten), wenn Preise hinterlegt sind -->
+            <span v-if="externMaterialIssue.pricing" class="mt-0.5 block font-medium text-text" :title="$t('Rental price')">
+                {{ numberFmt(externMaterialIssue.pricing.total) }}
+            </span>
         </div>
 
         <!-- Zeitraum -->
@@ -129,6 +133,7 @@
                 <BaseMenu white-menu-background has-no-offset menu-width="w-fit">
                     <BaseMenuItem white-menu-background :title="$t('View details')" :icon="IconEye" @click="showIssueOfMaterialDetailModal = true" />
                     <BaseMenuItem white-menu-background :title="$t('Edit')" :icon="IconEdit" @click="showIssueOfMaterialModal = true" />
+                    <BaseMenuItem white-menu-background :title="$t('Statement (PDF)')" :icon="IconReceipt" @click="openStatement" v-if="externMaterialIssue.pricing" />
                     <BaseMenuItem white-menu-background :title="$t('Enter return')" :icon="IconReceiptRefund" @click="showEnterExternalIssueReturnModal = true" v-if="!externMaterialIssue.received_by && canEnterReturn" />
                     <BaseMenuItem white-menu-background :title="$t('Special items closed')" :icon="IconCheck" @click="setSpecialItemsDone" v-if="checkIfStatusOrHasAnySpecialItem" />
                     <BaseMenuItem white-menu-background :title="$t('Delete')" :icon="IconTrash" @click="showIssueOfMaterialConfirmDeleteModal = true" />
@@ -187,7 +192,7 @@ import ConfirmDeleteModal from "@/Layouts/Components/ConfirmDeleteModal.vue";
 import EnterExternalIssueReturnModal from "@/Pages/IssueOfMaterial/Components/EnterExternalIssueReturnModal.vue";
 import IssuePdfPreviewModal from "@/Pages/IssueOfMaterial/Components/IssuePdfPreviewModal.vue";
 import ExternalMaterialIssueDetailModal from "@/Pages/IssueOfMaterial/Components/ExternalMaterialIssueDetailModal.vue";
-import { IconAlertTriangle, IconCheck, IconEdit, IconEye, IconPrinter, IconReceiptRefund, IconTrash } from "@tabler/icons-vue";
+import { IconAlertTriangle, IconCheck, IconEdit, IconEye, IconPrinter, IconReceipt, IconReceiptRefund, IconTrash } from "@tabler/icons-vue";
 import { computed, onMounted, ref, watch } from "vue";
 import { Link, router, usePage } from "@inertiajs/vue3";
 import { usePermission } from "@/Composeables/Permission.js";
@@ -313,6 +318,11 @@ const isOverdue = computed(() => {
 
 // Erst Vorschau, final erstellt+angehängt wird im Modal (Abnahme MAT-03 Ref. 1.14)
 const showPrintPreview = ref(false);
+// Abrechnung der Ausleihe als PDF in einem neuen Tab (wird nicht an die Ausgabe gehängt)
+const openStatement = () => {
+    window.open(route('extern-issue-of-material.statement', props.externMaterialIssue.id), '_blank', 'noopener');
+};
+
 const printExternal = () => {
     showPrintPreview.value = true;
 };

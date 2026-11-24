@@ -9,6 +9,7 @@ use Artwork\Modules\Inventory\Models\InventoryArticleProperties;
 use Artwork\Modules\Inventory\Services\InventoryPriceCalculator;
 use Artwork\Modules\Inventory\Settings\InventoryLendingSettings;
 use Artwork\Modules\Permission\Enums\PermissionEnum;
+use Illuminate\Support\Carbon;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Feature\FeatureTestCase;
 
@@ -51,6 +52,13 @@ final class InventoryPricingTest extends FeatureTestCase
             'type' => 'checkbox',
             'value_prices' => [['value' => '1', 'type' => 'amount', 'amount' => 4.5]],
         ]);
+    }
+
+    protected function tearDown(): void
+    {
+        Carbon::setTestNow();
+
+        parent::tearDown();
     }
 
     #[Test]
@@ -269,6 +277,140 @@ final class InventoryPricingTest extends FeatureTestCase
 
         $this->assertStringNotContainsString('Stammkundschaft', $withoutPrices);
         $this->assertStringContainsString('Gehrock', $withoutPrices);
+    }
+
+    #[Test]
+    public function theStatementListsPositionsDiscountsAndTheAmountDue(): void
+    {
+        $this->configure(['statement_note' => 'Alle Preise inkl. 19 % MwSt.']);
+        $article = $this->articleWith([$this->priceCategory->id => 'PK 1'], ['name' => 'Gehrock']);
+        $this->actingAsAdmin();
+        $this->post(route('extern-issue-of-material.store'), $this->issuePayload([
+            'price_mode' => 'per_day',
+            'external_address' => "Theaterplatz 1\n12345 Musterstadt",
+            'discount' => ['name' => 'Stammkundschaft', 'type' => 'percent', 'value' => 10],
+            'articles' => [['id' => $article->id, 'quantity' => 2, 'unit_price' => 12]],
+        ]));
+        $issue = ExternalIssue::query()->with('articles')->sole();
+
+        $html = view('pdf.external_issue_statement', [
+            'issue' => $issue,
+            'note' => 'Alle Preise inkl. 19 % MwSt.',
+            'sender' => [
+                'name' => 'Fundus',
+                'street' => 'Weg 1',
+                'zip_code' => '80331',
+                'city' => 'München',
+                'email' => '',
+            ],
+        ])->render();
+
+        // 2 Stück x 12 € x 3 Tage = 72 €, abzüglich 10 % = 64,80 €
+        $this->assertStringContainsString('Stadttheater', $html);
+        $this->assertStringContainsString('12345 Musterstadt', $html);
+        $this->assertStringContainsString('Gehrock', $html);
+        $this->assertStringContainsString('72,00', $html);
+        $this->assertStringContainsString('Stammkundschaft', $html);
+        $this->assertStringContainsString('64,80', $html);
+        $this->assertStringContainsString('Alle Preise inkl. 19 % MwSt.', $html);
+        $this->assertStringContainsString('Fundus · Weg 1 · 80331 München', $html);
+
+        $response = $this->get(route('extern-issue-of-material.statement', $issue))->assertOk();
+        $this->assertSame('application/pdf', $response->headers->get('content-type'));
+        $this->assertStringStartsWith('%PDF', (string) $response->getContent());
+        // die Abrechnung wird nicht als Datei an die Ausgabe gehängt
+        $this->assertSame(0, $issue->files()->count());
+
+        $this->configure(['pricing_enabled' => false]);
+        $this->get(route('extern-issue-of-material.statement', $issue))->assertNotFound();
+    }
+
+    #[Test]
+    public function theStatementNeedsAccessToTheIssue(): void
+    {
+        $article = $this->articleWith([$this->priceCategory->id => 'PK 1']);
+        $this->actingAsAdmin();
+        $this->post(route('extern-issue-of-material.store'), $this->issuePayload([
+            'articles' => [['id' => $article->id, 'quantity' => 1]],
+        ]));
+        $issue = ExternalIssue::query()->sole();
+
+        $this->actingAsUserWith(PermissionEnum::INVENTORY_VIEW->value);
+        $this->get(route('extern-issue-of-material.statement', $issue))->assertForbidden();
+        $this->getJson(route('extern-issue-of-material.lent-overview'))->assertForbidden();
+    }
+
+    #[Test]
+    public function theLentOverviewListsEveryPositionThatIsNotBackYet(): void
+    {
+        Carbon::setTestNow('2026-12-11 10:00:00');
+        $coat = $this->articleWith([$this->priceCategory->id => 'PK 1'], ['name' => 'Gehrock']);
+        $hat = $this->articleWith([$this->priceCategory->id => 'PK 2'], ['name' => 'Zylinder']);
+        $admin = $this->actingAsAdmin();
+
+        $this->post(route('extern-issue-of-material.store'), $this->issuePayload([
+            'name' => 'Läuft',
+            'discount' => ['name' => 'Anprobe', 'type' => 'amount', 'value' => 5],
+            'articles' => [
+                ['id' => $coat->id, 'quantity' => 2, 'unit_price' => 10],
+                ['id' => $hat->id, 'quantity' => 1, 'unit_price' => 25.5],
+            ],
+        ]));
+        $this->post(route('extern-issue-of-material.store'), $this->issuePayload([
+            'name' => 'Überfällig',
+            'external_name' => 'Freie Bühne',
+            'issue_date' => '2026-12-01',
+            'return_date' => '2026-12-05',
+            'articles' => [['id' => $hat->id, 'quantity' => 1, 'unit_price' => 25.5]],
+        ]));
+        $this->post(route('extern-issue-of-material.store'), $this->issuePayload([
+            'name' => 'Zurück',
+            'articles' => [['id' => $coat->id, 'quantity' => 1, 'unit_price' => 10]],
+        ]));
+        ExternalIssue::query()->where('name', 'Zurück')->sole()->update([
+            'return_status' => ExternalIssue::RETURN_STATUS_RETURNED,
+            'received_by_id' => $admin->id,
+        ]);
+
+        $response = $this->getJson(route('extern-issue-of-material.lent-overview'))
+            ->assertOk()
+            ->assertJsonCount(3, 'rows')
+            ->assertJsonPath('issue_count', 2)
+            ->assertJsonPath('pricing_enabled', true)
+            // früheste Rückgabe zuerst
+            ->assertJsonPath('rows.0.issue_name', 'Überfällig')
+            ->assertJsonPath('rows.0.external_name', 'Freie Bühne')
+            ->assertJsonPath('rows.0.article_name', 'Zylinder')
+            ->assertJsonPath('rows.0.return_date', '2026-12-05')
+            ->assertJsonPath('rows.0.overdue', true)
+            ->assertJsonPath('rows.1.overdue', false);
+        $rows = collect($response->json('rows'));
+        $this->assertEqualsWithDelta(25.5, $rows[0]['price'], 0.001);
+        $this->assertEqualsWithDelta(20.0, $rows->firstWhere('article_name', 'Gehrock')['price'], 0.001);
+        // Summe der Ausgaben mit Ausgabe-Rabatt: (20 + 25,50 − 5) + 25,50
+        $this->assertEqualsWithDelta(66.0, $response->json('total'), 0.001);
+
+        $this->configure(['pricing_enabled' => false]);
+        $this->getJson(route('extern-issue-of-material.lent-overview'))
+            ->assertJsonPath('rows.0.price', null)
+            ->assertJsonPath('total', null);
+    }
+
+    #[Test]
+    public function theStatementNoteIsPartOfThePricingSettings(): void
+    {
+        $this->actingAsAdmin();
+        $payload = ['pricing_enabled' => true, 'price_mode' => 'flat', 'discount_templates' => []];
+
+        $this->patch(route('inventory-management.settings.general.update-pricing'), $payload + [
+            'statement_note' => '  Zahlbar bei Abholung.  ',
+        ])->assertSessionHasNoErrors();
+        $this->assertSame('Zahlbar bei Abholung.', app(InventoryLendingSettings::class)->refresh()->statement_note);
+
+        // ein Formular ohne das Feld lässt den Hinweis stehen
+        $this->patch(route('inventory-management.settings.general.update-pricing'), $payload)
+            ->assertSessionHasNoErrors();
+        $this->assertSame('Zahlbar bei Abholung.', app(InventoryLendingSettings::class)->refresh()->statement_note);
     }
 
     #[Test]

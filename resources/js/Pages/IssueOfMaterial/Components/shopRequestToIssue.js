@@ -9,6 +9,8 @@ export function shopRequestToIssue(request, label) {
 
     return {
         shop_request_id: request.id,
+        // ohne E-Mail-Adresse (Anfrage vor Ort) lässt sich keine Zusage verschicken
+        shop_request_has_email: Boolean(request.email),
         name: `${label}: ${recipient}`,
         material_value: 0,
         issue_date: request.start_date ?? '',

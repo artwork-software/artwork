@@ -18,6 +18,8 @@ Route::middleware('shop')->prefix('shop')->name('shop.')->group(function (): voi
             ->whereNumber('article')
             ->name('articles.availability');
         Route::post('/locale', [InventoryShopController::class, 'locale'])->name('locale');
+        // Code am Stück scannen (Kamera des Telefons)
+        Route::post('/scan', [InventoryShopController::class, 'scan'])->name('scan');
         Route::get('/cart', [InventoryShopController::class, 'cart'])->name('cart');
         Route::post('/cart/items', [InventoryShopController::class, 'cartItems'])->name('cart.items');
         Route::get('/requests/sent', [InventoryShopController::class, 'requestSent'])->name('requests.sent');

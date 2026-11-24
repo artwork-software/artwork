@@ -139,7 +139,7 @@
                         <p class="text-xs text-danger mt-0.5" v-if="externMaterialIssueForm.errors.external_email">{{ externMaterialIssueForm.errors.external_email }}</p>
                     </div>
                     <!-- Ausgabe aus einer Shop-Anfrage: die anfragende Person auf Wunsch über die Zusage informieren -->
-                    <div v-if="externMaterialIssueForm.shop_request_id" class="md:col-span-2">
+                    <div v-if="externMaterialIssueForm.shop_request_id && externMaterialIssue?.shop_request_has_email" class="md:col-span-2">
                         <BaseCheckbox
                             id="notify_shop_requester"
                             v-model="externMaterialIssueForm.notify_shop_requester"
@@ -685,7 +685,7 @@ const externMaterialIssueForm = useForm({
     project_id: props.externMaterialIssue?.project_id || null,
     // Shop-Anfrage, aus der diese Ausgabe entsteht (gilt mit dem Speichern als erledigt)
     shop_request_id: props.externMaterialIssue?.shop_request_id ?? null,
-    notify_shop_requester: !!props.externMaterialIssue?.shop_request_id,
+    notify_shop_requester: !!props.externMaterialIssue?.shop_request_id && !!props.externMaterialIssue?.shop_request_has_email,
     price_mode: props.externMaterialIssue?.price_mode || defaultPriceMode.value,
     discount: props.externMaterialIssue?.discount_type
         ? {

@@ -25,6 +25,8 @@ test('a shop request pre-fills recipient, period and articles of a new issue', (
     assert.equal(issue.name, 'Shop-Anfrage: Freie Bühne')
     assert.equal(issue.external_name, 'Freie Bühne (Mara Lind)')
     assert.equal(issue.external_email, 'mara@example.test')
+    assert.equal(issue.shop_request_has_email, true)
+    assert.equal(shopRequestToIssue({ ...request, email: null }, 'Shop-Anfrage').shop_request_has_email, false)
     assert.equal(issue.issue_date, '2027-01-10')
     assert.equal(issue.return_date, '2027-01-14')
 })

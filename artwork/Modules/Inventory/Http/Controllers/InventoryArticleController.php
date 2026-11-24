@@ -295,6 +295,19 @@ class InventoryArticleController extends Controller
         $this->inventoryArticleService->restore($article);
     }
 
+    /**
+     * Ein Artikel in Listenform, damit das Artikel-Detail auch ohne geladene Liste geöffnet werden kann
+     * (Scan, Link aus einem Code).
+     */
+    public function detail(int $inventoryArticle): \Illuminate\Http\JsonResponse
+    {
+        $article = $this->inventoryArticleService->findForDetail($inventoryArticle);
+
+        abort_if($article === null, 404);
+
+        return response()->json($article);
+    }
+
     public function availableStock(InventoryArticle $inventoryArticle, string $startDate, string $endDate)
     {
        // get all available stock for the given article

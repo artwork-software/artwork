@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use Artwork\Modules\GeneralSettings\Http\Requests\UpdateBudgetAccountManagementGlobalRequest;
 use Artwork\Modules\GeneralSettings\Models\GeneralSettings;
 use Artwork\Modules\GeneralSettings\Services\GeneralSettingsService;
+use Artwork\Modules\Inventory\Enums\InventoryIdentifierTypeEnum;
+use Artwork\Modules\Inventory\Settings\InventoryLendingSettings;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -33,6 +35,7 @@ class GeneralSettingsController extends Controller
     public function inventoryGeneral(): \Inertia\Response
     {
         $generalSettings = app(GeneralSettings::class);
+        $lendingSettings = app(InventoryLendingSettings::class);
 
         return Inertia::render('InventorySetting/General', [
             'inventoryDetailedArticlesAlwaysQuantityOne' =>
@@ -43,6 +46,37 @@ class GeneralSettingsController extends Controller
                 $generalSettings->inventory_number_prefix,
             'inventoryArticleImageMaxSizeMb' =>
                 $generalSettings->inventory_article_image_max_size_mb,
+            'shopSettings' => [
+                'shop_enabled' => $lendingSettings->shop_enabled,
+                'shop_title' => $lendingSettings->shop_title,
+                'shop_intro_text' => $lendingSettings->shop_intro_text,
+                'shop_primary_color' => $lendingSettings->shop_primary_color,
+                'shop_secondary_color' => $lendingSettings->shop_secondary_color,
+                'shop_font' => $lendingSettings->shop_font,
+                'available_fonts' => array_keys(InventoryLendingSettings::SHOP_FONTS),
+                'shop_url' => route('shop.index'),
+                // 0 freigegebene Kategorien = leerer Shop: die Einstellungsseite weist darauf hin
+                'released_category_count' => \Artwork\Modules\Inventory\Models\InventoryCategory::query()
+                    ->where('show_in_shop', true)
+                    ->count(),
+            ],
+            'pricingSettings' => [
+                'pricing_enabled' => $lendingSettings->pricing_enabled,
+                'price_mode' => $lendingSettings->priceMode()->value,
+                'discount_templates' => $lendingSettings->discountTemplates(),
+            ],
+            'identifierSettings' => [
+                'identifier_types_enabled' => array_map(
+                    fn (InventoryIdentifierTypeEnum $type): string => $type->value,
+                    $lendingSettings->enabledIdentifierTypes()
+                ),
+                'identifier_default_content_mode' => $lendingSettings->defaultContentMode()->value,
+                'label_layout' => $lendingSettings->labelLayout(),
+                'available_types' => array_map(
+                    fn (InventoryIdentifierTypeEnum $type): string => $type->value,
+                    InventoryIdentifierTypeEnum::implemented()
+                ),
+            ],
         ]);
     }
 

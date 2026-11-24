@@ -49,6 +49,7 @@
         "symfony/event-dispatcher": "^v8",
         "symfony/http-client": "^v8",
         "symfony/mailgun-mailer": "^v8",
+        "tecnickcom/tc-lib-barcode": "^2.17",
         "tightenco/ziggy": "^2.6"
     },
     "require-dev": {

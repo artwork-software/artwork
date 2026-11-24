@@ -186,6 +186,12 @@
                             <ToolTipComponent @click="showCopyIssueModal = true" :icon="IconCopy" :tooltip-text="$t('Copy material from another material issue')" icon-size="size-7" tooltip-width="w-fit whitespace-nowrap" position="top" />
                             <InventoryFunctionBarFilter @close="reloadArticlesWithNewFilter" />
                         </div>
+                        <InventoryScanField
+                            id="issueArticleScan"
+                            :show-label="false"
+                            width-class="w-full"
+                            @resolved="addScannedArticle"
+                        />
                         <div class="flex items-center justify-between gap-3">
                             <h3 class="font-semibold flex items-center gap-2">
                                 <span class="inline-block size-2 rounded-full bg-accent-600"></span>
@@ -571,6 +577,8 @@ import ToolTipComponent from "@/Components/ToolTips/ToolTipComponent.vue";
 import SelectMaterialSetModal from "@/Pages/IssueOfMaterial/Components/SelectMaterialSetModal.vue";
 import CopyFromMaterialIssueModal from "@/Pages/IssueOfMaterial/Components/CopyFromMaterialIssueModal.vue";
 import InventoryFunctionBarFilter from "@/Artwork/Filter/InventoryFunctionBarFilter.vue";
+import InventoryScanField from "@/Pages/Inventory/Identifiers/InventoryScanField.vue";
+import {useIssueScan} from "@/Pages/Inventory/Identifiers/useIssueScan.js";
 import ArticleDetailModal from "@/Pages/Inventory/Components/Article/Modals/ArticleDetailModal.vue";
 import ArticleUsageModal from "@/Pages/Inventory/Components/Planning/ArticleUsageModal.vue";
 import Galleria from "primevue/galleria";
@@ -1359,6 +1367,8 @@ const addArticleToIssue = (article) => {
     // after add check the available stock
     checkAvailableStock();
 };
+
+const { addScannedArticle } = useIssueScan(addArticleToIssue);
 
 // Single source of truth for loading the "Found Articles" list. ALWAYS sends the
 // current search term + date window, so paging (reset:false) stays filtered just

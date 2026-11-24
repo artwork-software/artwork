@@ -43,6 +43,7 @@ class StoreInventoryArticleRequest extends FormRequest
                 'max:' . $maxImageSizeKb,
                 new InventoryArticleImageDimensions(),
             ],
+            'price_override' => ['nullable', 'numeric', 'min:0', 'max:999999.99'],
             'quantity' => ['required', 'integer', 'min:0'],
             'is_detailed_quantity' => ['nullable', 'boolean'],
             'detailed_article_quantities' => ['nullable', 'array', 'list'],

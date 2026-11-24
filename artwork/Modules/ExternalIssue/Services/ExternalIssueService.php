@@ -6,7 +6,12 @@ use Artwork\Core\FileHandling\StoredFilePath;
 use Artwork\Core\FileHandling\Naming\StoredFileName;
 use Artwork\Modules\ExternalIssue\Models\ExternalIssue;
 use Artwork\Modules\ExternalIssue\Models\ExternalIssueFile;
+use Artwork\Modules\Inventory\Models\InventoryArticle;
+use Artwork\Modules\Inventory\Models\InventoryShopRequest;
 use Artwork\Modules\Inventory\Services\InventoryArticleService;
+use Artwork\Modules\Inventory\Services\InventoryPriceCalculator;
+use Artwork\Modules\Inventory\Services\InventoryShopRequestService;
+use Artwork\Modules\Inventory\Settings\InventoryLendingSettings;
 use Artwork\Modules\Notification\Enums\NotificationEnum;
 use Artwork\Modules\User\Models\User;
 use Illuminate\Auth\AuthManager;
@@ -21,13 +26,16 @@ class ExternalIssueService
     public function __construct(
         protected readonly InventoryArticleService $articleService,
         protected readonly AuthManager $auth,
+        private readonly InventoryLendingSettings $lendingSettings,
+        private readonly InventoryPriceCalculator $priceCalculator,
+        private readonly InventoryShopRequestService $shopRequestService,
     ) {
     }
 
     public function store(array $data, array $files = []): ExternalIssue
     {
         $issue = DB::transaction(function () use ($data, $files): ExternalIssue {
-            $issue = ExternalIssue::create($data);
+            $issue = ExternalIssue::create($this->withIssuePricing($data));
 
             if (!empty($files)) {
                 $this->handleFiles($issue, $files);
@@ -43,6 +51,8 @@ class ExternalIssueService
                     $issue->specialItems()->create($item);
                 }
             }
+
+            $this->convertShopRequest($data['shop_request_id'] ?? null, $issue);
 
             return $issue;
         });
@@ -94,7 +104,7 @@ class ExternalIssueService
         }
 
         DB::transaction(function () use ($issue, $data, $files): void {
-            $issue->update($data);
+            $issue->update($this->withIssuePricing($data));
 
             if (!empty($files)) {
                 $this->handleFiles($issue, $files);
@@ -192,7 +202,7 @@ class ExternalIssueService
     protected function syncArticles(ExternalIssue $issue, array $articles): void
     {
         $syncData = collect($articles)->mapWithKeys(fn($a) => [
-            $a['id'] => ['quantity' => $a['quantity']],
+            $a['id'] => ['quantity' => $a['quantity']] + $this->positionPricing($a),
         ])->toArray();
 
         $issue->articles()->sync($syncData);
@@ -205,6 +215,89 @@ class ExternalIssueService
                 $this->articleService->checkAndNotifyOverbooking($articleFounded);
             }
         }
+    }
+
+    /**
+     * Entsteht die Ausgabe aus einer offenen Shop-Anfrage, gilt diese damit als erledigt.
+     */
+    private function convertShopRequest(mixed $shopRequestId, ExternalIssue $issue): void
+    {
+        if (!$shopRequestId) {
+            return;
+        }
+
+        $shopRequest = InventoryShopRequest::query()->open()->find((int) $shopRequestId);
+
+        if ($shopRequest) {
+            $user = $this->auth->user();
+            $this->shopRequestService->markConverted($shopRequest, $issue, $user instanceof User ? $user : null);
+        }
+    }
+
+    /**
+     * Preisfelder einer Position. Der Preisvorschlag kommt immer vom Server (aktueller Preis des
+     * Artikels), damit die Abweichungswarnung nicht vom Formular abhängt.
+     *
+     * @param array<string, mixed> $position
+     * @return array<string, mixed>
+     */
+    private function positionPricing(array $position): array
+    {
+        if (!$this->lendingSettings->pricing_enabled) {
+            return [];
+        }
+
+        $unitPrice = $position['unit_price'] ?? null;
+        $article = InventoryArticle::withTrashed()->with('properties')->find($position['id']);
+        $suggested = $article ? $this->priceCalculator->forArticle($article) : null;
+
+        return [
+            'unit_price' => $unitPrice === null || $unitPrice === '' ? null : round((float) $unitPrice, 2),
+            'suggested_unit_price' => $suggested && $suggested['has_price'] ? $suggested['effective'] : null,
+        ] + $this->discountColumns($position['discount'] ?? null);
+    }
+
+    /**
+     * @param array<string, mixed>|null $discount
+     * @return array{discount_name: string|null, discount_type: string|null, discount_value: float|null}
+     */
+    private function discountColumns(?array $discount): array
+    {
+        $value = $discount['value'] ?? null;
+
+        if ($value === null || $value === '' || (float) $value <= 0) {
+            return ['discount_name' => null, 'discount_type' => null, 'discount_value' => null];
+        }
+
+        $type = ($discount['type'] ?? 'percent') === 'amount' ? 'amount' : 'percent';
+
+        return [
+            'discount_name' => isset($discount['name']) ? (string) $discount['name'] : null,
+            'discount_type' => $type,
+            'discount_value' => round($type === 'percent' ? min(100.0, (float) $value) : (float) $value, 2),
+        ];
+    }
+
+    /**
+     * Preisart und Rabatt der ganzen Ausgabe als Spaltenwerte.
+     *
+     * @param array<string, mixed> $data
+     * @return array<string, mixed>
+     */
+    private function withIssuePricing(array $data): array
+    {
+        if (!$this->lendingSettings->pricing_enabled) {
+            unset($data['price_mode'], $data['discount']);
+
+            return $data;
+        }
+
+        if (array_key_exists('discount', $data)) {
+            $data = array_merge($data, $this->discountColumns($data['discount']));
+            unset($data['discount']);
+        }
+
+        return $data;
     }
 
     public function deleteFile(ExternalIssueFile $file): void

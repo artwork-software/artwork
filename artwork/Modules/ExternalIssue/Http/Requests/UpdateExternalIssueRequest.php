@@ -67,6 +67,20 @@ class UpdateExternalIssueRequest extends FormRequest
                         ->orWhereIn('id', $this->attachedArticleIds())),
             ],
             'articles.*.quantity' => 'required|integer|min:1',
+            // Verleihpreise (nur wirksam, wenn die Preisermittlung eingeschaltet ist)
+            'price_mode' => ['nullable', \Illuminate\Validation\Rule::in(['per_day', 'flat'])],
+            'discount' => ['nullable', 'array'],
+            'discount.name' => ['nullable', 'string', 'max:255'],
+            'discount.type' => ['required_with:discount.value', \Illuminate\Validation\Rule::in(['amount', 'percent'])],
+            'discount.value' => ['nullable', 'numeric', 'min:0', 'max:999999.99'],
+            'articles.*.unit_price' => ['nullable', 'numeric', 'min:0', 'max:999999.99'],
+            'articles.*.discount' => ['nullable', 'array'],
+            'articles.*.discount.name' => ['nullable', 'string', 'max:255'],
+            'articles.*.discount.type' => [
+                'required_with:articles.*.discount.value',
+                \Illuminate\Validation\Rule::in(['amount', 'percent']),
+            ],
+            'articles.*.discount.value' => ['nullable', 'numeric', 'min:0', 'max:999999.99'],
             'special_items_done' => 'boolean',
         ];
     }

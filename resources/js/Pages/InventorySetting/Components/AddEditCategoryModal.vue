@@ -12,7 +12,15 @@
                 label="Category Name"
                 required
                 :error="categoryForm.errors.name"
+                class="mb-4"
+            />
+
+            <BaseCheckbox
+                id="category-show-in-shop"
+                v-model="categoryForm.show_in_shop"
                 class="mb-8"
+                :label="$t('Show articles of this category in the public shop')"
+                :description="$t('Only articles of categories with this switch appear in the shop. Which properties customers see is set per property.')"
             />
 
             <div class="mb-3">
@@ -405,6 +413,7 @@ const emit = defineEmits(['close'])
 const categoryForm = useForm({
     id: props.category?.id ?? null,
     name: props.category?.name ?? '',
+    show_in_shop: Boolean(props.category?.show_in_shop),
     properties: [],
     subcategories: props.category?.subcategories ?? [],
 })

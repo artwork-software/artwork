@@ -60,6 +60,7 @@ class HandleInertiaRequests extends Middleware
         }
 
         $generalSettings = app(GeneralSettings::class);
+        $lendingSettings = app(\Artwork\Modules\Inventory\Settings\InventoryLendingSettings::class);
         $generalCalendarSettings = app(GeneralCalendarSettings::class);
         $eventSettings = app(EventSettings::class);
         // "Termine immer direkt buchbar": keine Raumanfragen, keine Verifizierung (Menü/Seiten/Dialoge)
@@ -305,6 +306,25 @@ class HandleInertiaRequests extends Middleware
                 'inventoryShowInventoryNumberAsName' => $generalSettings->inventory_show_inventory_number_as_name,
                 'inventoryNumberPrefix' => $generalSettings->inventory_number_prefix,
                 'inventoryArticleImageMaxSizeMb' => $generalSettings->inventory_article_image_max_size_mb,
+                // Öffentlicher Shop eingeschaltet: steuert die Liste der Shop-Anfragen in der Materialausgabe
+                'inventoryShopEnabled' => $user ? $lendingSettings->shop_enabled : null,
+                // Verleihpreise: Schalter, Standard-Preisart und Rabattvorlagen für Artikel und externe Ausgabe
+                'inventoryPricing' => $user ? [
+                    'enabled' => $lendingSettings->pricing_enabled,
+                    'price_mode' => $lendingSettings->priceMode()->value,
+                    'discount_templates' => $lendingSettings->pricing_enabled
+                        ? $lendingSettings->discountTemplates()
+                        : [],
+                ] : null,
+                // Eingeschaltete Kennungsverfahren (Data Matrix …): steuert Scan-Felder und Etikettendruck
+                'inventoryIdentifiers' => $user ? [
+                    'types' => array_map(
+                        static fn (\Artwork\Modules\Inventory\Enums\InventoryIdentifierTypeEnum $type): string
+                            => $type->value,
+                        $lendingSettings->enabledIdentifierTypes()
+                    ),
+                    'default_content_mode' => $lendingSettings->defaultContentMode()->value,
+                ] : null,
                 'show_hints' => Auth::guest() ? false : false,
                 'rolesArray' => $rolesArray,
                 'permissionsArray' => $permissionsArray,

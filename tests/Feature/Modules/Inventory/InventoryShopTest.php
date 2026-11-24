@@ -1,0 +1,567 @@
+<?php
+
+namespace Tests\Feature\Modules\Inventory;
+
+use Artwork\Modules\ExternalIssue\Models\ExternalIssue;
+use Artwork\Modules\Inventory\Enums\InventoryShopRequestStatusEnum;
+use Artwork\Modules\Inventory\Models\InventoryArticle;
+use Artwork\Modules\Inventory\Models\InventoryArticleProperties;
+use Artwork\Modules\Inventory\Models\InventoryCategory;
+use Artwork\Modules\Inventory\Models\InventoryIdentifier;
+use Artwork\Modules\Inventory\Models\InventoryShopRequest;
+use Artwork\Modules\Inventory\Models\InventoryShopRequestItem;
+use Artwork\Modules\Inventory\Models\InventorySubCategory;
+use Artwork\Modules\Inventory\Notifications\InventoryArticleNotification;
+use Artwork\Modules\Inventory\Settings\InventoryLendingSettings;
+use Artwork\Modules\ModuleSettings\Models\ModuleSettings;
+use Artwork\Modules\Permission\Enums\PermissionEnum;
+use Artwork\Modules\User\Models\User;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Notification;
+use PHPUnit\Framework\Attributes\Test;
+use Tests\Feature\FeatureTestCase;
+
+/**
+ * Öffentlicher Shop: Außensicht ohne Login, Warenkorb-Anfrage und die Übernahme in eine Ausgabe.
+ */
+final class InventoryShopTest extends FeatureTestCase
+{
+    private InventoryCategory $publicCategory;
+    private InventoryCategory $internalCategory;
+    private InventoryArticle $costume;
+    private InventoryArticle $tool;
+    private InventoryArticleProperties $size;
+    private InventoryArticleProperties $storage;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Carbon::setTestNow('2026-12-01 10:00:00');
+
+        $moduleSettings = app(ModuleSettings::class);
+        $moduleSettings->inventory = true;
+        $moduleSettings->save();
+        $this->configure(['shop_enabled' => true, 'pricing_enabled' => false, 'identifier_types_enabled' => []]);
+
+        $this->publicCategory = InventoryCategory::factory()->create(['name' => 'Kostüme', 'show_in_shop' => true]);
+        $this->internalCategory = InventoryCategory::factory()->create(['name' => 'Werkzeug', 'show_in_shop' => false]);
+        $this->size = InventoryArticleProperties::factory()->create([
+            'name' => 'Größe',
+            'type' => 'selection',
+            'select_values' => ['S', 'M'],
+            'show_in_shop' => true,
+            'is_filterable' => true,
+        ]);
+        $this->storage = InventoryArticleProperties::factory()->create([
+            'name' => 'Lagerplatz',
+            'type' => 'text',
+            'show_in_shop' => false,
+        ]);
+
+        $this->costume = $this->article($this->publicCategory, 'Gehrock', 2, [
+            $this->size->id => 'M',
+            $this->storage->id => 'Regal 7',
+        ]);
+        $this->tool = $this->article($this->internalCategory, 'Akkuschrauber', 3);
+    }
+
+    protected function tearDown(): void
+    {
+        Carbon::setTestNow();
+
+        parent::tearDown();
+    }
+
+    #[Test]
+    public function withTheShopSwitchedOffNoShopAddressExists(): void
+    {
+        $this->configure(['shop_enabled' => false]);
+
+        $this->get(route('shop.index'))->assertNotFound();
+        $this->get(route('shop.articles.show', $this->costume->id))->assertNotFound();
+        $this->get(route('shop.cart'))->assertNotFound();
+        $this->postJson(route('shop.cart.items'), ['ids' => [$this->costume->id]])->assertNotFound();
+        $this->post(route('shop.requests.store'), $this->requestPayload())->assertNotFound();
+        $this->assertSame(0, InventoryShopRequest::query()->count());
+    }
+
+    #[Test]
+    public function guestsSeeOnlyArticlesOfReleasedCategoriesAndOnlyReleasedProperties(): void
+    {
+        $response = $this->get(route('shop.index'))->assertOk();
+
+        $response->assertInertia(fn ($page) => $page
+            ->component('Shop/Catalog')
+            ->has('articles.data', 1)
+            ->where('articles.data.0.name', 'Gehrock')
+            ->where('articles.data.0.properties.0.name', 'Größe')
+            ->where('articles.data.0.properties.0.value', 'M')
+            ->has('articles.data.0.properties', 1)
+            ->where('articles.data.0.availability.available', 2)
+            ->where('articles.data.0.price', null)
+            ->where('categories.0.name', 'Kostüme')
+            ->has('categories', 1)
+            ->where('filterableProperties.0.values', ['S', 'M'])
+            ->missing('articles.data.0.inventory_number')
+            ->missing('auth')
+            ->missing('permissionsArray')
+            ->missing('rolesArray'));
+
+        $content = $response->getContent();
+        $this->assertStringNotContainsString('Akkuschrauber', $content);
+        $this->assertStringNotContainsString('Regal 7', $content);
+        $this->assertStringNotContainsString('Lagerplatz', $content);
+    }
+
+    #[Test]
+    public function theCatalogCanBeSearchedAndFiltered(): void
+    {
+        $subCategory = InventorySubCategory::factory()->create(['inventory_category_id' => $this->publicCategory->id]);
+        $hat = $this->article($this->publicCategory, 'Zylinder', 1, [$this->size->id => 'S'], $subCategory->id);
+
+        $names = fn (array $query): array => $this->get(route('shop.index', $query))
+            ->assertOk()
+            ->viewData('page')['props']['articles']['data'];
+
+        $this->assertSame(['Zylinder'], array_column($names(['search' => 'zylin']), 'name'));
+        $this->assertSame(['Zylinder'], array_column($names(['sub_category' => $subCategory->id]), 'name'));
+        $this->assertSame(['Gehrock'], array_column($names(['properties' => [$this->size->id => 'M']]), 'name'));
+        $this->assertCount(2, $names(['category' => $this->publicCategory->id]));
+        // eine Kategorie außerhalb des Shops ist kein Filter: es bleibt bei allen sichtbaren Artikeln
+        $this->assertCount(2, $names(['category' => $this->internalCategory->id]));
+        $this->assertCount(2, $names(['category' => $this->publicCategory->id, 'sub_category' => 999999]));
+        // nicht freigegebene Eigenschaften sind kein Filter: der Wert darf nichts verraten
+        $this->assertCount(2, $names(['properties' => [$this->storage->id => 'Regal 7']]));
+        $this->assertCount(0, $names(['search' => 'Regal 7']));
+        $this->assertTrue($hat->exists);
+    }
+
+    #[Test]
+    public function theArticlePageExistsOnlyForVisibleArticles(): void
+    {
+        $this->get(route('shop.articles.show', $this->costume->id))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Shop/Article')
+                ->where('article.name', 'Gehrock')
+                ->where('hasExplicitPeriod', false));
+
+        $this->get(route('shop.articles.show', $this->tool->id))->assertNotFound();
+
+        $this->costume->delete();
+        $this->get(route('shop.articles.show', $this->costume->id))->assertNotFound();
+        $this->get(route('shop.articles.show', 999999))->assertNotFound();
+    }
+
+    #[Test]
+    public function availabilityFollowsTheChosenPeriod(): void
+    {
+        $issue = ExternalIssue::factory()->create([
+            'issue_date' => '2026-12-10',
+            'return_date' => '2026-12-12',
+        ]);
+        $issue->articles()->attach($this->costume->id, ['quantity' => 2]);
+
+        $available = fn (array $query): int => $this->get(route('shop.articles.show', ['article' => $this->costume->id] + $query))
+            ->assertOk()
+            ->viewData('page')['props']['article']['availability']['available'];
+
+        $this->assertSame(2, $available([]));
+        $this->assertSame(0, $available(['start_date' => '2026-12-11', 'end_date' => '2026-12-11']));
+        $this->assertSame(0, $available(['start_date' => '2026-12-05', 'end_date' => '2026-12-10']));
+        $this->assertSame(2, $available(['start_date' => '2026-12-14', 'end_date' => '2026-12-16']));
+        // ein Ende vor dem Beginn wird wie ein einzelner Tag behandelt statt einen Fehler zu werfen
+        $this->assertSame(0, $available(['start_date' => '2026-12-11', 'end_date' => '2026-12-01']));
+    }
+
+    #[Test]
+    public function aLinkWithUnusableValuesStillShowsTheCatalog(): void
+    {
+        $this->get(route('shop.index', [
+            'start_date' => 'morgen',
+            'end_date' => '2026-02-31',
+            'category' => 'abc',
+            'search' => ['feld'],
+            'properties' => 'kaputt',
+        ]))->assertOk()->assertInertia(fn ($page) => $page
+            ->has('articles.data', 1)
+            ->where('filters.start_date', null)
+            ->where('filters.category', null)
+            ->where('filters.search', ''));
+
+        $this->get(route('shop.articles.show', ['article' => $this->costume->id, 'start_date' => '31.12.2026']))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page->where('hasExplicitPeriod', false));
+
+        // ein Ende vor dem Beginn zählt als einzelner Tag und kommt auch so zurück
+        $this->get(route('shop.index', ['start_date' => '2026-12-11', 'end_date' => '2026-12-01']))
+            ->assertInertia(fn ($page) => $page
+                ->where('filters.start_date', '2026-12-11')
+                ->where('filters.end_date', '2026-12-11'));
+    }
+
+    #[Test]
+    public function aMissingArticleShowsTheShopsOwnNotFoundPage(): void
+    {
+        $this->get(route('shop.articles.show', 999999))
+            ->assertNotFound()
+            ->assertInertia(fn ($page) => $page->component('Shop/NotFound')->has('shop.title'));
+    }
+
+    #[Test]
+    public function theCatalogDoesNotQueryTheDatabasePerArticle(): void
+    {
+        $countQueries = function (): int {
+            \Illuminate\Support\Facades\DB::flushQueryLog();
+            \Illuminate\Support\Facades\DB::enableQueryLog();
+            $this->get(route('shop.index'))->assertOk();
+            \Illuminate\Support\Facades\DB::disableQueryLog();
+
+            return count(\Illuminate\Support\Facades\DB::getQueryLog());
+        };
+
+        // erster Aufruf lädt einmalig Einstellungen in den Speicher und zählt deshalb nicht
+        $countQueries();
+        $withOneArticle = $countQueries();
+        for ($i = 1; $i <= 8; $i++) {
+            $this->article($this->publicCategory, 'Kostüm ' . $i, 1, [$this->size->id => 'S']);
+        }
+
+        $this->assertSame($withOneArticle, $countQueries(), 'Die Zahl der Abfragen darf nicht mit den Artikeln wachsen');
+    }
+
+    #[Test]
+    public function aFilterOnAPropertyThatIsNotOfferedIsIgnored(): void
+    {
+        $this->get(route('shop.index', ['properties' => [$this->storage->id => 'Regal 7', 999999 => 'x']]))
+            ->assertInertia(fn ($page) => $page->where('filters.properties', []));
+    }
+
+    #[Test]
+    public function pricesAppearOnlyWhilePricingIsEnabled(): void
+    {
+        $priceCategory = InventoryArticleProperties::factory()->create([
+            'type' => 'selection',
+            'select_values' => ['PK 1'],
+            'value_prices' => [['value' => 'PK 1', 'type' => 'amount', 'amount' => 18]],
+            'show_in_shop' => false,
+        ]);
+        $this->costume->properties()->attach($priceCategory->id, ['value' => 'PK 1']);
+        $this->configure(['pricing_enabled' => true, 'price_mode' => 'per_day']);
+
+        $this->get(route('shop.articles.show', $this->costume->id))
+            ->assertInertia(fn ($page) => $page
+                ->where('article.price.amount', 18)
+                ->where('article.price.mode', 'per_day')
+                // die Preiskategorie selbst ist nicht freigegeben und bleibt unsichtbar
+                ->has('article.properties', 1));
+    }
+
+    #[Test]
+    public function theCartEndpointReturnsOnlyVisibleArticles(): void
+    {
+        $this->postJson(route('shop.cart.items'), [
+            'ids' => [$this->costume->id, $this->tool->id, 999999],
+            'start_date' => '2026-12-10',
+            'end_date' => '2026-12-12',
+        ])->assertOk()->assertJsonCount(1, 'articles')->assertJsonPath('articles.0.name', 'Gehrock');
+    }
+
+    #[Test]
+    public function aRequestIsStoredWithItsArticlesAndThePeopleInChargeAreNotified(): void
+    {
+        $this->configure(['pricing_enabled' => true]);
+        $priceCategory = InventoryArticleProperties::factory()->create([
+            'type' => 'selection',
+            'select_values' => ['PK 1'],
+            'value_prices' => [['value' => 'PK 1', 'type' => 'amount', 'amount' => 18]],
+        ]);
+        $this->costume->properties()->attach($priceCategory->id, ['value' => 'PK 1']);
+        $disposition = User::factory()->create();
+        $disposition->givePermissionTo(PermissionEnum::INVENTORY_DISPOSITION->value);
+        $uninvolved = User::factory()->create();
+
+        $this->post(route('shop.requests.store'), $this->requestPayload([
+            'items' => [
+                ['id' => $this->costume->id, 'quantity' => 2],
+                // nicht im Shop sichtbar: wird übergangen
+                ['id' => $this->tool->id, 'quantity' => 1],
+            ],
+        ]))->assertRedirect(route('shop.requests.sent'));
+
+        $request = InventoryShopRequest::query()->with('items')->sole();
+        $this->assertSame('Mara Lind', $request->name);
+        $this->assertSame('2026-12-10', $request->start_date->toDateString());
+        $this->assertTrue($request->isOpen());
+        $this->assertCount(1, $request->items);
+        $this->assertSame($this->costume->id, $request->items[0]->inventory_article_id);
+        $this->assertSame(2, $request->items[0]->quantity);
+        $this->assertSame('18.00', $request->items[0]->unit_price);
+
+        Notification::assertSentTo($disposition, InventoryArticleNotification::class);
+        Notification::assertNotSentTo($uninvolved, InventoryArticleNotification::class);
+
+        $this->get(route('shop.requests.sent'))->assertOk()->assertInertia(
+            fn ($page) => $page->component('Shop/RequestSent')
+        );
+    }
+
+    #[Test]
+    public function aFilledHoneypotLooksLikeSuccessButStoresNothing(): void
+    {
+        $this->post(route('shop.requests.store'), $this->requestPayload(['website' => 'https://spam.example']))
+            ->assertRedirect(route('shop.requests.sent'));
+
+        $this->assertSame(0, InventoryShopRequest::query()->count());
+        Notification::assertNothingSent();
+    }
+
+    #[Test]
+    public function invalidRequestsAreRejected(): void
+    {
+        $this->post(route('shop.requests.store'), $this->requestPayload([
+            'name' => '',
+            'email' => 'keine-adresse',
+            'start_date' => '2026-11-30',
+            'end_date' => '2026-11-29',
+            'items' => [],
+        ]))->assertSessionHasErrors(['name', 'email', 'start_date', 'end_date', 'items']);
+
+        $this->post(route('shop.requests.store'), $this->requestPayload([
+            'items' => [['id' => $this->costume->id, 'quantity' => 0]],
+        ]))->assertSessionHasErrors('items.0.quantity');
+
+        // nur Artikel, die der Shop nicht zeigt
+        $this->post(route('shop.requests.store'), $this->requestPayload([
+            'items' => [['id' => $this->tool->id, 'quantity' => 1]],
+        ]))->assertSessionHasErrors('items');
+
+        $this->assertSame(0, InventoryShopRequest::query()->count());
+    }
+
+    #[Test]
+    public function requestsAreRateLimitedPerAddress(): void
+    {
+        for ($attempt = 1; $attempt <= 5; $attempt++) {
+            $this->post(route('shop.requests.store'), $this->requestPayload())
+                ->assertRedirect(route('shop.requests.sent'));
+        }
+
+        $this->post(route('shop.requests.store'), $this->requestPayload())->assertStatus(429);
+        $this->assertSame(5, InventoryShopRequest::query()->count());
+    }
+
+    #[Test]
+    public function openRequestsAreListedForDispositionAndCanBeDeclined(): void
+    {
+        $open = $this->shopRequest();
+        $this->shopRequest(['status' => InventoryShopRequestStatusEnum::Declined]);
+
+        $this->actingAsUserWith(PermissionEnum::INVENTORY_VIEW->value);
+        $this->getJson(route('inventory.shop-requests.index'))->assertForbidden();
+        $this->postJson(route('inventory.shop-requests.decline', $open))->assertForbidden();
+
+        $user = $this->actingAsUserWith(PermissionEnum::INVENTORY_DISPOSITION->value);
+        $this->getJson(route('inventory.shop-requests.count'))->assertOk()->assertJsonPath('count', 1);
+        $this->getJson(route('inventory.shop-requests.index'))
+            ->assertOk()
+            ->assertJsonCount(1, 'requests')
+            ->assertJsonPath('requests.0.id', $open->id)
+            ->assertJsonPath('requests.0.items.0.article.name', 'Gehrock')
+            ->assertJsonPath('requests.0.items.0.quantity', 2);
+
+        $this->postJson(route('inventory.shop-requests.decline', $open))->assertNoContent();
+        $this->assertSame(InventoryShopRequestStatusEnum::Declined, $open->fresh()->status);
+        $this->assertSame($user->id, $open->fresh()->handled_by_id);
+
+        $this->postJson(route('inventory.shop-requests.decline', $open))->assertStatus(409);
+    }
+
+    #[Test]
+    public function creatingAnIssueFromARequestMarksItAsHandled(): void
+    {
+        $shopRequest = $this->shopRequest();
+        $admin = $this->actingAsAdmin();
+
+        $this->post(route('extern-issue-of-material.store'), [
+            'name' => 'Shop-Anfrage: Freie Bühne',
+            'material_value' => 0,
+            'issue_date' => '2026-12-10',
+            'return_date' => '2026-12-12',
+            'external_name' => 'Freie Bühne',
+            'articles' => [['id' => $this->costume->id, 'quantity' => 2]],
+            'shop_request_id' => $shopRequest->id,
+        ])->assertSessionHasNoErrors();
+
+        $issue = ExternalIssue::query()->sole();
+        $shopRequest->refresh();
+        $this->assertSame(InventoryShopRequestStatusEnum::Converted, $shopRequest->status);
+        $this->assertSame($issue->id, $shopRequest->external_issue_id);
+        $this->assertSame($admin->id, $shopRequest->handled_by_id);
+    }
+
+    #[Test]
+    public function aRequestThatWasAlreadyHandledIsNotLinkedAgain(): void
+    {
+        $declined = $this->shopRequest(['status' => InventoryShopRequestStatusEnum::Declined]);
+        $this->actingAsAdmin();
+
+        $this->post(route('extern-issue-of-material.store'), [
+            'name' => 'Ausgabe',
+            'material_value' => 0,
+            'issue_date' => '2026-12-10',
+            'return_date' => '2026-12-12',
+            'external_name' => 'Freie Bühne',
+            'shop_request_id' => $declined->id,
+        ])->assertSessionHasNoErrors();
+
+        $this->assertSame(InventoryShopRequestStatusEnum::Declined, $declined->fresh()->status);
+        $this->assertNull($declined->fresh()->external_issue_id);
+    }
+
+    #[Test]
+    public function aScannedCodeLeadsGuestsToTheShopOnlyForVisibleArticles(): void
+    {
+        InventoryIdentifier::factory()->forOwner($this->costume)->adopted('KOSTUEM-1')->create();
+        InventoryIdentifier::factory()->forOwner($this->tool)->adopted('WERKZEUG-1')->create();
+
+        $this->get(route('inventory.identifiers.open', ['code' => 'KOSTUEM-1']))
+            ->assertRedirect(route('shop.articles.show', ['article' => $this->costume->id]));
+        $this->get(route('inventory.identifiers.open', ['code' => 'WERKZEUG-1']))->assertRedirect(route('login'));
+        // Gäste bekommen für unbekannte Codes und für Inventarnummern dieselbe Antwort: nichts lässt sich abfragen
+        $this->get(route('inventory.identifiers.open', ['code' => 'GIBT-ES-NICHT']))->assertRedirect(route('login'));
+        $this->get(route('inventory.identifiers.open', ['code' => $this->costume->inventory_number]))
+            ->assertRedirect(route('login'));
+
+        $this->configure(['shop_enabled' => false]);
+        $this->get(route('inventory.identifiers.open', ['code' => 'KOSTUEM-1']))->assertRedirect(route('login'));
+    }
+
+    #[Test]
+    public function shopSettingsAreValidatedAndSaved(): void
+    {
+        $this->actingAsUserWith(PermissionEnum::INVENTORY_SETTINGS->value);
+        $payload = [
+            'shop_enabled' => true,
+            'shop_title' => 'Fundus',
+            'shop_intro_text' => 'Willkommen',
+            'shop_primary_color' => '#aa3300',
+            'shop_secondary_color' => '#112233',
+            'shop_font' => 'serif',
+        ];
+
+        $this->patch(route('inventory-management.settings.general.update-shop'), $payload)->assertSessionHasNoErrors();
+
+        $settings = app(InventoryLendingSettings::class)->refresh();
+        $this->assertSame('#AA3300', $settings->shop_primary_color);
+        $this->assertSame('serif', $settings->shop_font);
+
+        $this->get(route('shop.index'))->assertInertia(fn ($page) => $page
+            ->where('shop.title', 'Fundus')
+            ->where('shop.primary_color', '#AA3300')
+            ->where('shop.intro_text', 'Willkommen'));
+
+        // der Farbwert landet als CSS-Variable in der öffentlichen Seite: nur Hex-Farben
+        $this->patch(route('inventory-management.settings.general.update-shop'), array_merge($payload, [
+            'shop_primary_color' => 'red; background:url(//evil.example)',
+            'shop_font' => 'Comic Sans',
+        ]))->assertSessionHasErrors(['shop_primary_color', 'shop_font']);
+
+        $this->actingAsUserWith(PermissionEnum::INVENTORY_CREATE_EDIT->value);
+        $this->patch(route('inventory-management.settings.general.update-shop'), $payload)->assertForbidden();
+    }
+
+    #[Test]
+    public function categoriesAndPropertiesAreReleasedForTheShopInTheirSettings(): void
+    {
+        $this->actingAsAdmin();
+
+        $this->patch(route('inventory-management.settings.properties.update', $this->storage), [
+            'id' => $this->storage->id,
+            'name' => 'Lagerplatz',
+            'type' => 'text',
+            'is_filterable' => false,
+            'show_in_list' => false,
+            'show_in_shop' => true,
+            'is_required' => false,
+            'across_articles' => false,
+            'individual_value' => false,
+        ])->assertSessionHasNoErrors();
+
+        $this->assertTrue($this->storage->fresh()->show_in_shop);
+        $this->assertFalse(InventoryCategory::factory()->create()->fresh()->show_in_shop);
+        $this->assertFalse(InventoryArticleProperties::factory()->create()->fresh()->show_in_shop);
+    }
+
+    /**
+     * @param array<int, string> $propertyValues
+     */
+    private function article(
+        InventoryCategory $category,
+        string $name,
+        int $quantity,
+        array $propertyValues = [],
+        ?int $subCategoryId = null
+    ): InventoryArticle {
+        $article = InventoryArticle::factory()->create([
+            'name' => $name,
+            'quantity' => $quantity,
+            'inventory_category_id' => $category->id,
+            'inventory_sub_category_id' => $subCategoryId,
+            'is_detailed_quantity' => false,
+        ]);
+
+        foreach ($propertyValues as $propertyId => $value) {
+            $article->properties()->attach($propertyId, ['value' => $value]);
+        }
+
+        return $article;
+    }
+
+    /**
+     * @param array<string, mixed> $attributes
+     */
+    private function shopRequest(array $attributes = []): InventoryShopRequest
+    {
+        $request = InventoryShopRequest::factory()->create($attributes);
+        InventoryShopRequestItem::factory()->create([
+            'inventory_shop_request_id' => $request->id,
+            'inventory_article_id' => $this->costume->id,
+            'quantity' => 2,
+        ]);
+
+        return $request;
+    }
+
+    /**
+     * @param array<string, mixed> $overrides
+     * @return array<string, mixed>
+     */
+    private function requestPayload(array $overrides = []): array
+    {
+        return array_merge([
+            'name' => 'Mara Lind',
+            'email' => 'mara@example.test',
+            'phone' => '0123 456',
+            'organization' => 'Freie Bühne',
+            'message' => 'Für unsere Premiere.',
+            'start_date' => '2026-12-10',
+            'end_date' => '2026-12-12',
+            'items' => [['id' => $this->costume->id, 'quantity' => 2]],
+        ], $overrides);
+    }
+
+    /**
+     * @param array<string, mixed> $values
+     */
+    private function configure(array $values): void
+    {
+        $settings = app(InventoryLendingSettings::class);
+
+        foreach ($values as $key => $value) {
+            $settings->{$key} = $value;
+        }
+
+        $settings->save();
+    }
+}

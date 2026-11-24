@@ -35,6 +35,7 @@
         "@tiptap/vue-3": "^3.31.4",
         "@vuepic/vue-datepicker": "^11.0.3",
         "axios": "1.20.0",
+        "barcode-detector": "^3.2.4",
         "chart.js": "^4.5.1",
         "dayjs": "^1.11.18",
         "eventsource-parser": "^4.1.0",

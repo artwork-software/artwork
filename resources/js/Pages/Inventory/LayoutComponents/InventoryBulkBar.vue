@@ -17,6 +17,10 @@
                     {{ $t('Remove tags') }}
                 </button>
             </template>
+            <button v-if="canPrintLabels" type="button" :class="[buttonClass, 'disabled:opacity-50']" :disabled="printingLabels" @click="$emit('labels')">
+                <IconPrinter class="size-4" />
+                {{ $t('Print labels') }}
+            </button>
             <button type="button" :class="buttonClass" @click="$emit('export')">
                 <IconFileSpreadsheet class="size-4" />
                 {{ $t('Export') }}
@@ -34,7 +38,7 @@
 </template>
 
 <script setup>
-import { IconCategory, IconFileSpreadsheet, IconTagMinus, IconTagPlus, IconTrash, IconX } from '@tabler/icons-vue'
+import { IconCategory, IconFileSpreadsheet, IconPrinter, IconTagMinus, IconTagPlus, IconTrash, IconX } from '@tabler/icons-vue'
 
 defineOptions({ name: 'InventoryBulkBar' })
 
@@ -43,9 +47,11 @@ defineProps({
     processing: { type: Boolean, default: false },
     canEdit: { type: Boolean, default: false },
     canDelete: { type: Boolean, default: false },
+    canPrintLabels: { type: Boolean, default: false },
+    printingLabels: { type: Boolean, default: false },
 })
 
-defineEmits(['edit', 'export', 'delete', 'clear'])
+defineEmits(['edit', 'export', 'labels', 'delete', 'clear'])
 
 const buttonClass = 'inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-3 py-1 font-semibold hover:bg-white/25'
 </script>

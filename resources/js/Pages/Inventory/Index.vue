@@ -40,6 +40,8 @@
                         />
                     </div>
 
+                    <InventoryScanField on-band @resolved="onScanResolved" />
+
                     <div class="grow"></div>
 
                     <div class="flex items-center gap-x-4 h-8">
@@ -355,12 +357,27 @@
                 :manufacturers="props.manufacturers"
             />
 
+            <ArticleDetailModal
+                v-if="scannedArticle && !showScannedArticleEdit"
+                :article="scannedArticle"
+                @close="scannedArticle = null"
+                @openArticleEditModal="showScannedArticleEdit = true"
+            />
+            <AddEditArticleModal
+                v-if="scannedArticle && showScannedArticleEdit"
+                :article="scannedArticle"
+                @close="closeScannedArticle"
+            />
+
             <InventoryBulkBar
                 :count="selectedCount"
                 :processing="bulkDeleting"
                 :can-edit="canEditArticles"
                 :can-delete="canDeleteArticles"
                 @edit="bulkEditMode = $event"
+                :can-print-labels="canEditArticles && scanningEnabled"
+                :printing-labels="printingLabels"
+                @labels="printSelectedLabels"
                 @export="exportArticles(true)"
                 @delete="showBulkDeleteModal = true"
                 @clear="selectedIds = {}"
@@ -426,7 +443,7 @@ import InventoryBreadcrumbComponent from "@/Pages/Inventory/LayoutComponents/Inv
 import InventoryEmptyProductsAlertComponent
     from "@/Pages/Inventory/LayoutComponents/InventoryEmptyProductsAlertComponent.vue";
 import InventorySingleArticleInGrid from "@/Pages/Inventory/GridComponents/InventorySingleArticleInGrid.vue";
-import {computed, nextTick, ref, watch, provide, defineAsyncComponent} from "vue";
+import {computed, nextTick, onMounted, ref, watch, provide, defineAsyncComponent} from "vue";
 import debounce from "lodash.debounce";
 import BaseInput from "@/Artwork/Inputs/BaseInput.vue";
 import ArtworkBaseListbox from "@/Artwork/Listbox/ArtworkBaseListbox.vue";
@@ -451,7 +468,9 @@ import InventoryBulkBar from "@/Pages/Inventory/LayoutComponents/InventoryBulkBa
 import InventoryBulkEditModal from "@/Pages/Inventory/LayoutComponents/InventoryBulkEditModal.vue";
 import ConfirmDeleteModal from "@/Layouts/Components/ConfirmDeleteModal.vue";
 import axios from "axios";
-import {toastValidationFailure} from "@/Helper/appToast";
+import {failedRequestMessage, showAppToast, toastValidationFailure} from "@/Helper/appToast";
+import InventoryScanField from "@/Pages/Inventory/Identifiers/InventoryScanField.vue";
+import {useInventoryIdentifiers} from "@/Pages/Inventory/Identifiers/useInventoryIdentifiers.js";
 import {allIssuesSelected, togglePageSelection} from "@/Pages/IssueOfMaterial/Components/issueListTools.js";
 import {
     INVENTORY_SORT_OPTIONS,
@@ -634,6 +653,46 @@ const selectPage = (checked) => {
     selectedIds.value = togglePageSelection(props.articles?.data, selectedIds.value, checked)
 }
 
+/**
+ * Scan in der Übersicht und Link aus einem Code (?open_article=…): öffnet das Artikel-Detail,
+ * auch wenn der Artikel nicht auf der geladenen Seite steht.
+ */
+const { scanningEnabled, printLabels } = useInventoryIdentifiers()
+const scannedArticle = ref(null)
+const showScannedArticleEdit = ref(false)
+const openArticleById = async (articleId) => {
+    try {
+        const { data } = await axios.get(route('inventory.articles.detail', articleId))
+        showScannedArticleEdit.value = false
+        scannedArticle.value = data
+    } catch (error) {
+        showAppToast('error', failedRequestMessage(error, 'The article could not be opened.'))
+    }
+}
+const onScanResolved = (resolved) => openArticleById(resolved.article.id)
+const closeScannedArticle = () => {
+    showScannedArticleEdit.value = false
+    scannedArticle.value = null
+}
+onMounted(() => {
+    const articleId = Number(usePage().props?.urlParameters?.open_article)
+    if (Number.isInteger(articleId) && articleId > 0) {
+        openArticleById(articleId)
+    }
+})
+
+const printingLabels = ref(false)
+const printSelectedLabels = async () => {
+    printingLabels.value = true
+    try {
+        await printLabels({ article_ids: selectedArticleIds.value })
+    } catch (error) {
+        showAppToast('error', $t('The labels could not be created.'))
+    } finally {
+        printingLabels.value = false
+    }
+}
+
 const reloadAfterBulkChange = () => {
     selectedIds.value = {}
     router.reload({ only: [...INVENTORY_FILTER_RELOAD_PROPS, 'articlesCount'], preserveScroll: true })
@@ -779,6 +838,10 @@ const onResetFromEmptyState = () => {
     clearSearchLocal()
     resetAllFilters()
 }
+
+const ArticleDetailModal = defineAsyncComponent({
+    loader: () => import('@/Pages/Inventory/Components/Article/Modals/ArticleDetailModal.vue'),
+})
 
 const AddEditArticleModal = defineAsyncComponent({
     loader: () => import('@/Pages/Inventory/Components/Article/Modals/AddEditArticleModal.vue'),

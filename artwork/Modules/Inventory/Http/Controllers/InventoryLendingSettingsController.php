@@ -1,0 +1,51 @@
+<?php
+
+namespace Artwork\Modules\Inventory\Http\Controllers;
+
+use App\Http\Controllers\Controller;
+use Artwork\Modules\Inventory\Http\Requests\UpdateInventoryPricingSettingsRequest;
+use Artwork\Modules\Inventory\Http\Requests\UpdateInventoryShopSettingsRequest;
+use Artwork\Modules\Inventory\Settings\InventoryLendingSettings;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Support\Facades\Redirect;
+use Illuminate\Support\Str;
+
+class InventoryLendingSettingsController extends Controller
+{
+    public function __construct(private readonly InventoryLendingSettings $settings)
+    {
+    }
+
+    public function updatePricing(UpdateInventoryPricingSettingsRequest $request): RedirectResponse
+    {
+        $validated = $request->validated();
+
+        $this->settings->pricing_enabled = (bool) $validated['pricing_enabled'];
+        $this->settings->price_mode = $validated['price_mode'];
+        // Eine Vorlage behält ihre ID, damit spätere Auswertungen sie wiedererkennen
+        $this->settings->discount_templates = array_values(array_map(static fn (array $template): array => [
+            'id' => ($template['id'] ?? null) ?: (string) Str::ulid(),
+            'name' => $template['name'],
+            'type' => $template['type'],
+            'value' => round((float) $template['value'], 2),
+        ], $validated['discount_templates']));
+        $this->settings->save();
+
+        return Redirect::back();
+    }
+
+    public function updateShop(UpdateInventoryShopSettingsRequest $request): RedirectResponse
+    {
+        $validated = $request->validated();
+
+        $this->settings->shop_enabled = (bool) $validated['shop_enabled'];
+        $this->settings->shop_title = (string) ($validated['shop_title'] ?? '');
+        $this->settings->shop_intro_text = (string) ($validated['shop_intro_text'] ?? '');
+        $this->settings->shop_primary_color = strtoupper($validated['shop_primary_color']);
+        $this->settings->shop_secondary_color = strtoupper($validated['shop_secondary_color']);
+        $this->settings->shop_font = $validated['shop_font'];
+        $this->settings->save();
+
+        return Redirect::back();
+    }
+}

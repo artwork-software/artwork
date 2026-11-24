@@ -1,0 +1,44 @@
+<?php
+
+namespace Artwork\Modules\Inventory\Http\Requests;
+
+use Illuminate\Foundation\Http\FormRequest;
+
+/**
+ * Anfrage aus dem öffentlichen Shop (ohne Anmeldung).
+ */
+class StoreInventoryShopRequestRequest extends FormRequest
+{
+    /** Verstecktes Feld: Menschen lassen es leer, einfache Bots füllen es aus. */
+    public const HONEYPOT_FIELD = 'website';
+
+    public function authorize(): bool
+    {
+        return true;
+    }
+
+    /**
+     * @return array<string, array<int, mixed>>
+     */
+    public function rules(): array
+    {
+        return [
+            'name' => ['required', 'string', 'max:255'],
+            'email' => ['required', 'email', 'max:255'],
+            'phone' => ['nullable', 'string', 'max:50'],
+            'organization' => ['nullable', 'string', 'max:255'],
+            'message' => ['nullable', 'string', 'max:5000'],
+            'start_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:today'],
+            'end_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:start_date'],
+            'items' => ['required', 'array', 'min:1', 'max:100'],
+            'items.*.id' => ['required', 'integer', 'distinct'],
+            'items.*.quantity' => ['required', 'integer', 'min:1', 'max:999'],
+            self::HONEYPOT_FIELD => ['nullable', 'string', 'max:255'],
+        ];
+    }
+
+    public function isLikelyBot(): bool
+    {
+        return $this->filled(self::HONEYPOT_FIELD);
+    }
+}

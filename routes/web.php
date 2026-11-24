@@ -164,6 +164,7 @@ use Artwork\Modules\Inventory\Http\Controllers\InventoryArticleController;
 use Artwork\Modules\Inventory\Http\Controllers\InventoryArticlePropertiesController;
 use Artwork\Modules\Inventory\Http\Controllers\InventoryArticleStatusController;
 use Artwork\Modules\Inventory\Http\Controllers\InventoryCategoryController;
+use Artwork\Modules\Inventory\Http\Controllers\InventoryIdentifierController;
 use Artwork\Modules\Inventory\Http\Controllers\InventorySubCategoryController;
 use Artwork\Modules\Inventory\Http\Controllers\InventoryTagController;
 use Artwork\Modules\Inventory\Http\Controllers\InventoryTagGroupController;
@@ -249,6 +250,13 @@ Route::post('/users/invitations/accept', [InvitationController::class, 'createUs
     ->name('invitation.accept');
 
 Route::get('/reset-password', [UserController::class, 'resetPassword'])->name('reset_user_password');
+
+// Ziel gescannter Inventar-Codes mit Adresse. Ohne Login erreichbar, weil die Handykamera den Link
+// direkt öffnet; der Controller entscheidet nach Anmeldung und Recht, wohin es geht.
+Route::get('/i/{code}', [InventoryIdentifierController::class, 'open'])
+    ->where('code', '[^/]+')
+    ->middleware('throttle:120,1')
+    ->name('inventory.identifiers.open');
 
 // OIDC / SSO Login (guest) - Authorization-Code-Flow gegen einen Identity Provider
 Route::middleware(['guest', 'throttle:20,1'])->group(function (): void {
@@ -3441,6 +3449,43 @@ Route::group(['middleware' => ['auth']], function (): void {
             ->middleware('can:' . PermissionEnum::INVENTORY_DELETE->value)
             ->name('articles.restore');
 
+        Route::get('/articles/{inventoryArticle}/detail', [InventoryArticleController::class, 'detail'])
+            ->whereNumber('inventoryArticle')
+            ->name('inventory.articles.detail');
+
+        // Kennungen (Data Matrix, später QR-Code/Barcode/RFID). Lesen und Auflösen bleiben offen wie die
+        // übrigen Artikel-Endpunkte; Anlegen, Löschen und Drucken brauchen das Bearbeiten-Recht.
+        Route::get('/articles/{inventoryArticle}/identifiers', [InventoryIdentifierController::class, 'index'])
+            ->name('inventory.identifiers.index');
+        Route::post('/identifiers/resolve', [InventoryIdentifierController::class, 'resolve'])
+            ->middleware('throttle:240,1')
+            ->name('inventory.identifiers.resolve');
+        Route::post('/identifiers', [InventoryIdentifierController::class, 'store'])
+            ->middleware('can:' . PermissionEnum::INVENTORY_CREATE_EDIT->value)
+            ->name('inventory.identifiers.store');
+        Route::delete('/identifiers/{inventoryIdentifier}', [InventoryIdentifierController::class, 'destroy'])
+            ->middleware('can:' . PermissionEnum::INVENTORY_CREATE_EDIT->value)
+            ->name('inventory.identifiers.destroy');
+        Route::post('/identifiers/labels', [InventoryIdentifierController::class, 'labels'])
+            ->middleware('can:' . PermissionEnum::INVENTORY_CREATE_EDIT->value)
+            ->name('inventory.identifiers.labels');
+
+        // Anfragen aus dem öffentlichen Shop: ansehen, in eine Ausgabe übernehmen oder ablehnen
+        Route::middleware('can:' . PermissionEnum::INVENTORY_DISPOSITION->value)->group(function (): void {
+            Route::get('/shop-requests', [
+                \Artwork\Modules\Inventory\Http\Controllers\InventoryShopRequestController::class,
+                'index',
+            ])->name('inventory.shop-requests.index');
+            Route::get('/shop-requests/count', [
+                \Artwork\Modules\Inventory\Http\Controllers\InventoryShopRequestController::class,
+                'count',
+            ])->name('inventory.shop-requests.count');
+            Route::post('/shop-requests/{inventoryShopRequest}/decline', [
+                \Artwork\Modules\Inventory\Http\Controllers\InventoryShopRequestController::class,
+                'decline',
+            ])->name('inventory.shop-requests.decline');
+        });
+
         //inventory.filter.store
         Route::post('/filter/store', [InventoryUserFilterController::class, 'store'])
             ->name('inventory.filter.store');
@@ -3783,6 +3828,21 @@ Route::group(['middleware' => ['auth']], function (): void {
                     'updateInventoryArticleImageMaxSize',
                 ])
                 ->name('inventory-management.settings.general.update-article-image-max-size');
+
+                Route::patch('/general/identifiers', [InventoryIdentifierController::class, 'updateSettings'])
+                ->name('inventory-management.settings.general.update-identifiers');
+
+                Route::patch('/general/shop', [
+                    \Artwork\Modules\Inventory\Http\Controllers\InventoryLendingSettingsController::class,
+                    'updateShop',
+                ])
+                ->name('inventory-management.settings.general.update-shop');
+
+                Route::patch('/general/pricing', [
+                    \Artwork\Modules\Inventory\Http\Controllers\InventoryLendingSettingsController::class,
+                    'updatePricing',
+                ])
+                ->name('inventory-management.settings.general.update-pricing');
 
                 Route::get('/categories', [InventoryCategoryController::class, 'settings'])
                 ->name('inventory-management.settings.category');

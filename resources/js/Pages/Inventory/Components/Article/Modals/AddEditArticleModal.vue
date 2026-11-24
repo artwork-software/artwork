@@ -87,6 +87,27 @@
                         />
                         <p v-if="fieldStatus.description === 'success'" class="text-xs text-success mt-1">{{ $t('Change saved successfully') }}</p>
                     </div>
+
+                    <!-- Verleihpreis: leer = Preis aus den Eigenschaften, ein Wert überschreibt ihn -->
+                    <div v-if="pricingEnabled" class="col-span-full md:col-span-2">
+                        <BaseInput
+                            id="price_override"
+                            v-model="articleForm.price_override"
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            :label="$t('Rental price (manual)')"
+                            without-translation
+                            :placeholder="calculatedPriceLabel"
+                            :error="articleForm.errors.price_override ?? ''"
+                        />
+                        <p v-if="priceOverrideDeviates" class="mt-1 flex items-start gap-1.5 text-xs text-warning">
+                            {{ $t('The price differs from the price of the properties ({price}).', { price: calculatedPriceLabel }) }}
+                        </p>
+                        <p v-else class="mt-1 text-xs text-text-subtle">
+                            {{ $t('Leave empty to use the price that results from the properties. It is saved with the Save button.') }}
+                        </p>
+                    </div>
                 </div>
             </div>
 
@@ -1205,6 +1226,9 @@
 </template>
 
 <script setup>
+import { useInventoryPricing } from '@/Pages/Inventory/Pricing/useInventoryPricing.js'
+import { deviatesFromSuggestion } from '@/Pages/Inventory/Pricing/inventoryPricing.js'
+import { useInstanceFormat } from '@/Composeables/InstanceFormat.js'
 
 import axios from 'axios'
 import {useForm, usePage, router} from '@inertiajs/vue3'
@@ -1333,12 +1357,20 @@ const booleanValue = isCheckboxChecked
 
 const findSelectValues = (propId) => properties?.find?.(p => p.id === propId)?.select_values ?? []
 
+// Verleihpreis: Vergleichswert ist der Preis aus den Eigenschaften zum Zeitpunkt des Öffnens
+const { pricingEnabled } = useInventoryPricing()
+const { formatCurrency: formatPriceCurrency } = useInstanceFormat()
+const calculatedPrice = props.article?.pricing?.lines?.length ? props.article.pricing.calculated : null
+const calculatedPriceLabel = calculatedPrice !== null ? formatPriceCurrency(calculatedPrice) : ''
+const priceOverrideDeviates = computed(() => deviatesFromSuggestion(articleForm.price_override, calculatedPrice))
+
 const articleForm = useForm({
     name: props.article?.name ?? '',
     description: props.article?.description ?? '',
     inventory_category_id: props.article?.inventory_category_id ?? null,
     inventory_sub_category_id: props.article?.inventory_sub_category_id ?? null,
     quantity: props.article?.quantity ?? 0,
+    price_override: props.article?.price_override ?? '',
     statusValues: statusList.map(s => ({
         id: s.id,
         name: s.name,

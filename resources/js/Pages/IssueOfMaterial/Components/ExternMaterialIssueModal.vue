@@ -192,6 +192,12 @@
                             <ToolTipComponent @click="showCopyIssueModal = true" :icon="IconCopy" :tooltip-text="$t('Copy material from another material issue')" icon-size="size-7" tooltip-width="w-fit whitespace-nowrap" position="top" />
                             <InventoryFunctionBarFilter @close="reloadArticlesWithNewFilter" />
                         </div>
+                        <InventoryScanField
+                            id="issueArticleScan"
+                            :show-label="false"
+                            width-class="w-full"
+                            @resolved="addScannedArticle"
+                        />
                         <div class="flex items-center justify-between gap-3">
                             <h3 class="font-semibold flex items-center gap-2">
                                 <span class="inline-block size-2 rounded-full bg-accent-600"></span>
@@ -275,7 +281,8 @@
                                 </button>
                             </div>
                             <div v-if="externMaterialIssueForm.articles.length > 0" class="divide-y divide-border-subtle/80">
-                                <div v-for="(article, index) in externMaterialIssueForm.articles" :key="index" :data-article-row="index" class="flex flex-col gap-3 py-3 2xl:flex-row 2xl:items-center 2xl:justify-between">
+                                <div v-for="(article, index) in externMaterialIssueForm.articles" :key="index" :data-article-row="index" class="space-y-2 py-3">
+                                  <div class="flex flex-col gap-3 2xl:flex-row 2xl:items-center 2xl:justify-between">
                                     <div class="flex w-full items-start gap-4">
                                         <!-- Single preview with zoom overlay -->
                                         <div v-if="article?.images?.length" class="shrink-0">
@@ -321,6 +328,15 @@
                                             <component :is="IconTrash" class="h-5 w-5" stroke-width="1.5" />
                                         </button>
                                     </div>
+                                  </div>
+                                    <IssuePositionPricing
+                                        v-if="pricingEnabled"
+                                        :article="article"
+                                        :index="index"
+                                        :price-mode="externMaterialIssueForm.price_mode"
+                                        :line="pricingTotals.lines[index]"
+                                        :error="externMaterialIssueForm.errors['articles.' + index + '.unit_price'] ?? ''"
+                                    />
                                 </div>
                             </div>
                             <div v-else>
@@ -330,6 +346,13 @@
                     </div>
                 </div>
                 <!-- /50-50 Raster -->
+
+                <IssuePricingSummary
+                    v-if="pricingEnabled && externMaterialIssueForm.articles.length > 0"
+                    v-model:price-mode="externMaterialIssueForm.price_mode"
+                    v-model:discount="externMaterialIssueForm.discount"
+                    :totals="pricingTotals"
+                />
 
                 <!-- Sekundär: Sonderartikel (volle Breite) -->
                 <div class="space-y-6">
@@ -539,6 +562,12 @@ import SelectMaterialSetModal from "@/Pages/IssueOfMaterial/Components/SelectMat
 import ApplyMaterialSetConfirmModal from "@/Pages/IssueOfMaterial/Components/ApplyMaterialSetConfirmModal.vue";
 import CopyFromMaterialIssueModal from "@/Pages/IssueOfMaterial/Components/CopyFromMaterialIssueModal.vue";
 import InventoryFunctionBarFilter from "@/Artwork/Filter/InventoryFunctionBarFilter.vue";
+import InventoryScanField from "@/Pages/Inventory/Identifiers/InventoryScanField.vue";
+import IssuePositionPricing from "@/Pages/Inventory/Pricing/IssuePositionPricing.vue";
+import IssuePricingSummary from "@/Pages/Inventory/Pricing/IssuePricingSummary.vue";
+import {useInventoryPricing} from "@/Pages/Inventory/Pricing/useInventoryPricing.js";
+import {issueTotals} from "@/Pages/Inventory/Pricing/inventoryPricing.js";
+import {useIssueScan} from "@/Pages/Inventory/Identifiers/useIssueScan.js";
 import axios from "axios";
 import ArticleUsageModal from "@/Pages/Inventory/Components/Planning/ArticleUsageModal.vue";
 import ArticleDetailModal from "@/Pages/Inventory/Components/Article/Modals/ArticleDetailModal.vue";
@@ -606,10 +635,25 @@ const mapArticlesWithQuantity = (articles) => {
         ...article,
         // Map pivot.quantity to quantity for form binding
         quantity: article.pivot?.quantity || article.quantity || 1,
+        // gespeicherter Verleihpreis und Rabatt der Position
+        unit_price: article.pivot?.unit_price ?? null,
+        discount: article.pivot?.discount_type
+            ? { name: article.pivot.discount_name, type: article.pivot.discount_type, value: Number(article.pivot.discount_value) }
+            : null,
         // Preserve pivot data for reference
         pivot: article.pivot
     }));
 };
+
+/**
+ * Verleihpreise: neue Positionen übernehmen den aktuellen Preis des Artikels als Vorschlag.
+ */
+const { pricingEnabled, defaultPriceMode } = useInventoryPricing()
+const priceFieldsFor = (article) => ({
+    unit_price: pricingEnabled.value && article?.pricing?.has_price ? article.pricing.effective : null,
+    discount: null,
+    pricing: article?.pricing ?? null,
+})
 
 const externMaterialIssueForm = useForm({
     id: props.externMaterialIssue.id ?? null,
@@ -628,8 +672,25 @@ const externMaterialIssueForm = useForm({
     special_items: props.externMaterialIssue?.special_items || [],
     special_items_done: props.externMaterialIssue?.special_items_done || false,
     issued_by_id: props.externMaterialIssue?.issued_by_id || null,
-    project_id: props.externMaterialIssue?.project_id || null
+    project_id: props.externMaterialIssue?.project_id || null,
+    // Shop-Anfrage, aus der diese Ausgabe entsteht (gilt mit dem Speichern als erledigt)
+    shop_request_id: props.externMaterialIssue?.shop_request_id ?? null,
+    price_mode: props.externMaterialIssue?.price_mode || defaultPriceMode.value,
+    discount: props.externMaterialIssue?.discount_type
+        ? {
+            name: props.externMaterialIssue.discount_name,
+            type: props.externMaterialIssue.discount_type,
+            value: Number(props.externMaterialIssue.discount_value),
+        }
+        : null,
 })
+
+const pricingTotals = computed(() => issueTotals(externMaterialIssueForm.articles, {
+    priceMode: externMaterialIssueForm.price_mode,
+    issueDate: externMaterialIssueForm.issue_date,
+    returnDate: externMaterialIssueForm.return_date,
+    discount: externMaterialIssueForm.discount,
+}))
 
 const selectedProject = ref(
     props.externMaterialIssue?.project
@@ -902,6 +963,7 @@ const addArticleToIssue = (article) => {
             name: article.name,
             description: article.description,
             quantity: 1,
+            ...priceFieldsFor(article),
             availableStock: 0,
             availableStockRequestIsLoading: true,
             detailedArticleQuantities:
@@ -928,6 +990,8 @@ const addArticleToIssue = (article) => {
     // after add check the available stock
     checkAvailableStock();
 };
+
+const { addScannedArticle } = useIssueScan(addArticleToIssue);
 
 // Set-Anwendung mit Rückfrage: Überschneiden sich Set-Artikel mit bereits gewählten,
 // entscheidet der Nutzer im Modal, ob die Set-Mengen addiert werden.
@@ -966,6 +1030,7 @@ const applyMaterialSetToIssue = (materialSet, additive) => {
                 name: item.article.name,
                 description: item.article.description,
                 quantity: item.quantity || 1,
+                ...priceFieldsFor(item.article),
                 availableStock: 0,
                 availableStockRequestIsLoading: true,
             })
@@ -1004,6 +1069,7 @@ const addArticlesFromCopiedIssue = (issue) => {
                 name: article.name,
                 description: article.description,
                 quantity: copiedQuantity,
+                ...priceFieldsFor(article),
                 availableStock: 0,
                 availableStockRequestIsLoading: true,
                 detailedArticleQuantities: article.detailed_article_quantities || [],
@@ -1145,7 +1211,8 @@ const dirtyComparableState = () => JSON.stringify({
     issuedBy: issueBy.value?.id ?? null,
     specialItems: (externMaterialIssueForm.special_items ?? []).map((s) => [s.name, s.quantity]),
     specialItemsDone: externMaterialIssueForm.special_items_done,
-    articles: (externMaterialIssueForm.articles ?? []).map((a) => [a.id, Number(a.quantity)]),
+    articles: (externMaterialIssueForm.articles ?? []).map((a) => [a.id, Number(a.quantity), a.unit_price ?? null, a.discount ?? null]),
+    pricing: [externMaterialIssueForm.price_mode, externMaterialIssueForm.discount],
     newFiles: externMaterialIssueForm.files.length,
     existingFiles: (externMaterialIssueForm.existing_files ?? []).length,
 })
@@ -1383,6 +1450,7 @@ function mapBasketArticleToIssueArticle(ba) {
         quantity: Number(ba?.quantity ?? 1),                 // Menge aus dem Basket
         total_quantity: art.quantity,                        // Gesamtbestand für Detailmodal
         is_detailed_quantity: art.is_detailed_quantity,
+        ...priceFieldsFor(art),
         availableStock: 0,
         availableStockRequestIsLoading: true,
         detailed_article_quantities: art.detailed_article_quantities ?? [],

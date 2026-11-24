@@ -125,6 +125,21 @@ class Kernel extends HttpKernel
             Localization::class,
         ],
 
+        // Öffentlicher Shop des Inventars: ohne Anmeldung und ohne die internen geteilten Daten
+        // (HandleInertiaRequests). Die Sitzung dient nur dem CSRF-Schutz des Anfrageformulars.
+        'shop' => [
+            \Artwork\Modules\Inventory\Http\Middleware\EnsureInventoryShopEnabled::class,
+            SecurityHeaders::class,
+            EncryptCookies::class,
+            AddQueuedCookiesToResponse::class,
+            StartSession::class,
+            ShareErrorsFromSession::class,
+            VerifyCsrfToken::class,
+            SubstituteBindings::class,
+            \Artwork\Modules\Inventory\Http\Middleware\HandleShopInertiaRequests::class,
+            Localization::class,
+        ],
+
         'external.guest' => [
             \Artwork\Modules\ExternalAccess\Http\Middleware\EnsureExternalAccessEnabled::class,
             SecurityHeaders::class,

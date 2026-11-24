@@ -24,6 +24,8 @@ class UpdateInventoryCategoryRequest extends FormRequest
         return [
             'id' => ['required', 'integer', 'exists:inventory_categories,id'],
             'name' => ['required', 'string', 'max:55'],
+            // Artikel der Kategorie im öffentlichen Shop zeigen
+            'show_in_shop' => ['sometimes', 'boolean'],
             'properties' => ['nullable', 'array'],
             'properties.*.id' => ['required', 'exists:inventory_article_properties,id'],
             'properties.*.defaultValue' => ['nullable'],

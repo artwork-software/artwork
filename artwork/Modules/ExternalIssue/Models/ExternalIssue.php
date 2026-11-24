@@ -48,11 +48,12 @@ class ExternalIssue extends Model
         'material_value', 'issued_by_id', 'received_by_id', 'project_id',
         'issue_date', 'return_date', 'return_remarks', 'return_status', 'return_notification_sent_at',
         'external_name', 'external_address', 'external_email', 'external_phone', 'special_items_done',
-        'name'
+        'name', 'price_mode', 'discount_name', 'discount_type', 'discount_value',
     ];
 
     protected $casts = [
         'material_value' => 'decimal:2',
+        'discount_value' => 'decimal:2',
         'issued_by_id' => 'integer',
         'received_by_id' => 'integer',
         'project_id' => 'integer',
@@ -67,7 +68,28 @@ class ExternalIssue extends Model
         'return_date_formatted',
         'counts_as_returned',
         'overdue_unreturned',
+        'pricing',
     ];
+
+    /** Pivot-Spalten einer Position: Menge sowie Verleihpreis und Rabatt. */
+    public const ARTICLE_PIVOT_COLUMNS = [
+        'quantity', 'unit_price', 'suggested_unit_price', 'discount_name', 'discount_type', 'discount_value',
+    ];
+
+    /**
+     * Verleihpreise der Ausgabe; null ohne geladene Artikel, ohne Preise oder bei abgeschalteter
+     * Preisermittlung. Lädt bewusst nichts nach, damit Listen keine Abfrage je Zeile auslösen.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function getPricingAttribute(): ?array
+    {
+        if (!$this->relationLoaded('articles')) {
+            return null;
+        }
+
+        return app(\Artwork\Modules\ExternalIssue\Services\ExternalIssuePriceCalculator::class)->forIssue($this);
+    }
 
     /**
      * @return BelongsTo<User, $this>
@@ -114,7 +136,7 @@ class ExternalIssue extends Model
             // Artikel im Papierkorb bleiben Teil der Ausgabe (Entscheidung 05.10.2026); vorher
             // verschwanden sie aus der Anzeige und das nächste Speichern löste die Verknüpfung.
             ->withTrashed()
-            ->withPivot('quantity')
+            ->withPivot(self::ARTICLE_PIVOT_COLUMNS)
             ->withTimestamps();
     }
 

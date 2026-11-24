@@ -51,6 +51,40 @@ class InventoryArticleService
      * @return LengthAwarePaginator
      * @throws \JsonException
      */
+    /**
+     * Ein einzelner Artikel in derselben Form wie ein Eintrag der Artikelliste, etwa für das
+     * Artikel-Detail nach einem Scan.
+     */
+    public function findForDetail(int $articleId): ?InventoryArticle
+    {
+        return InventoryArticle::query()
+            ->with([
+                'category.properties',
+                'subCategory.properties',
+                'properties',
+                'images' => function ($query): void {
+                    $query->orderBy('is_main_image', 'desc')->orderBy('id');
+                },
+                'statusValues',
+                'detailedArticleQuantities.status',
+                'detailedArticleQuantities.properties',
+                'tags',
+                'tags.allowedUsers',
+                'tags.allowedDepartments',
+            ])
+            ->find($articleId);
+    }
+
+    /**
+     * Von Hand gesetzter Verleihpreis aus dem Formular; ein leeres Feld entfernt ihn.
+     */
+    private function priceOverrideFrom(\Illuminate\Http\Request $request): ?float
+    {
+        $value = $request->input('price_override');
+
+        return $value === null || $value === '' ? null : round((float) $value, 2);
+    }
+
     public function getArticleList(
         ?InventoryCategory $category = null,
         ?InventorySubCategory $subCategory = null,
@@ -531,6 +565,7 @@ class InventoryArticleService
                     : null,
                 'quantity' => $this->resolveArticleQuantity($request),
                 'is_detailed_quantity' => $request->boolean('is_detailed_quantity'),
+                'price_override' => $this->priceOverrideFrom($request),
             ]);
 
             $this->assignInventoryNumber($article);
@@ -625,6 +660,11 @@ class InventoryArticleService
                     ->exists()
             ) {
                 $data['inventory_sub_category_id'] = null;
+            }
+
+            // Nur ändern, wenn das Formular den Preis mitschickt (leer = Preis aus den Eigenschaften)
+            if ($request->has('price_override')) {
+                $data['price_override'] = $this->priceOverrideFrom($request);
             }
 
             $this->articleRepository->update($article, $data);

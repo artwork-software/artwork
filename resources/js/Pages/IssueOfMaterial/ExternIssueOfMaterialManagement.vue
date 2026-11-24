@@ -18,6 +18,18 @@
                         classes-button="select-none size-[30px] min-h-0 p-0 inline-flex items-center justify-center rounded-md bg-white/8 hover:bg-white/16 cursor-pointer transition-[background-color] duration-150 ease-out"
                         @click="exportIssues()"
                     />
+                    <BaseUIButton
+                        v-if="shopRequestsAvailable"
+                        on-band
+                        hide-icon
+                        @click="showShopRequestsModal = true"
+                    >
+                        <component :is="IconShoppingBag" stroke-width="1" class="size-5" />
+                        {{ $t('Shop requests') }}
+                        <span v-if="openShopRequestCount > 0" class="ml-1 inline-flex min-w-5 items-center justify-center rounded-full bg-accent-500 px-1.5 text-xs font-semibold tabular-nums text-white">
+                            {{ openShopRequestCount }}
+                        </span>
+                    </BaseUIButton>
                     <BaseUIButton variant="primary" on-band hide-icon @click="openIssueOfMaterialModal">
                         <component :is="IconCirclePlus" stroke-width="1" class="size-5" />
                         {{ $t('New issue of material') }}
@@ -64,6 +76,13 @@
                     compact
                     class="w-full sm:w-52"
                     @article-selected="addArticleNameToFilter"
+                />
+                <!-- Rückgabe per Scan: zeigt die offenen Ausgaben, in denen das gescannte Stück steckt -->
+                <InventoryScanField
+                    id="extern-issue-filter-scan"
+                    :show-label="false"
+                    width-class="w-full sm:w-44"
+                    @resolved="filterOpenIssuesByScannedArticle"
                 />
                 <button
                     type="button"
@@ -211,8 +230,17 @@
         <issue-of-material-modal
             v-if="showIssueOfMaterialModal"
             :issue-of-material="null"
+            :extern-material-issue="issueFromShopRequest ?? undefined"
             :is-extern-or-intern="true"
-            @close="showIssueOfMaterialModal = false"
+            @close="closeIssueOfMaterialModal"
+            @saved="loadOpenShopRequestCount"
+        />
+
+        <ShopRequestsModal
+            v-if="showShopRequestsModal"
+            @close="showShopRequestsModal = false"
+            @changed="loadOpenShopRequestCount"
+            @convert="createIssueFromShopRequest"
         />
     </AppLayout>
 </template>
@@ -227,9 +255,9 @@ import IssueTabs from "@/Pages/IssueOfMaterial/Components/IssueTabs.vue";
 import IssueOfMaterialModal from "@/Pages/IssueOfMaterial/IssueOfMaterialModal.vue";
 import SingleExternMaterialIssue from "@/Pages/IssueOfMaterial/Components/SingleExternMaterialIssue.vue";
 import { router, usePage } from "@inertiajs/vue3";
-import { computed, provide, ref, watch } from "vue";
+import { computed, onMounted, provide, ref, watch } from "vue";
 import { can, is } from "laravel-permission-to-vuejs";
-import {IconAlertTriangle, IconCirclePlus, IconFilter, IconFilterOff, IconMenu4, IconX} from "@tabler/icons-vue";
+import {IconAlertTriangle, IconCirclePlus, IconFilter, IconFilterOff, IconMenu4, IconShoppingBag, IconX} from "@tabler/icons-vue";
 import axios from "axios";
 import {toastValidationFailure} from "@/Helper/appToast";
 import ToolTipComponent from "@/Components/ToolTips/ToolTipComponent.vue";
@@ -245,6 +273,10 @@ import {
 import ToolbarHeader from "@/Artwork/Toolbar/ToolbarHeader.vue";
 import SearchableSelect from "@/Artwork/Listbox/SearchableSelect.vue";
 import BaseInput from "@/Artwork/Inputs/BaseInput.vue";
+import InventoryScanField from "@/Pages/Inventory/Identifiers/InventoryScanField.vue";
+import ShopRequestsModal from "@/Pages/IssueOfMaterial/Components/ShopRequestsModal.vue";
+import {shopRequestToIssue} from "@/Pages/IssueOfMaterial/Components/shopRequestToIssue.js";
+import {useTranslation} from "@/Composeables/Translation.js";
 import IssueDateRangeFilter from "@/Pages/IssueOfMaterial/Components/IssueDateRangeFilter.vue";
 
 const props = defineProps({
@@ -258,10 +290,41 @@ const props = defineProps({
 provide("materialSets", props.materialSets);
 
 const page = usePage();
+const $t = useTranslation();
 const users = computed(() => page.props.users ?? []); // angenommen via Inertia geteilt
 
 const showIssueOfMaterialModal = ref(false);
 const openIssueOfMaterialModal = () => { showIssueOfMaterialModal.value = true; };
+const closeIssueOfMaterialModal = () => {
+    showIssueOfMaterialModal.value = false;
+    issueFromShopRequest.value = null;
+};
+
+/**
+ * Anfragen aus dem öffentlichen Shop: Liste öffnen und aus einer Anfrage eine vorbelegte Ausgabe bauen.
+ */
+const shopRequestsAvailable = computed(() => !!page.props.inventoryShopEnabled
+    && (can('inventory.disposition') || is('artwork admin')));
+const showShopRequestsModal = ref(page.props.urlParameters?.shop_requests === '1' && shopRequestsAvailable.value);
+const openShopRequestCount = ref(0);
+const issueFromShopRequest = ref(null);
+const loadOpenShopRequestCount = async () => {
+    if (!shopRequestsAvailable.value) {
+        return;
+    }
+    try {
+        const { data } = await axios.get(route('inventory.shop-requests.count'), { skipErrorToast: true });
+        openShopRequestCount.value = data.count;
+    } catch (error) {
+        // die Zahl ist nur ein Hinweis; die Liste selbst meldet Fehler
+    }
+};
+const createIssueFromShopRequest = (request) => {
+    issueFromShopRequest.value = shopRequestToIssue(request, $t('Shop request'));
+    showShopRequestsModal.value = false;
+    showIssueOfMaterialModal.value = true;
+};
+onMounted(loadOpenShopRequestCount);
 
 // Artikel-Filter (Chips)
 const articleNamesForFilter = ref(props.articlesInFilter ?? []);
@@ -281,6 +344,12 @@ const filterIssueByArticleIds = () => {
     });
 };
 watch(articleNamesForFilter, () => filterIssueByArticleIds(), { deep: true });
+const filterOpenIssuesByScannedArticle = (resolved) => {
+    if (filters.value.return_state !== 'open' && filters.value.return_state !== 'overdue') {
+        filters.value.return_state = 'open';
+    }
+    addArticleNameToFilter({ id: resolved.article.id, name: resolved.article.name });
+};
 
 // Filter-Status
 const initial = page.props.urlParameters ?? {};

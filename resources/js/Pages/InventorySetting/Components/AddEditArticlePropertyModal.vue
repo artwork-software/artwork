@@ -48,25 +48,46 @@
                             :label="$t('Selection value {index}', {index: index + 1})"
                             without-translation
                         />
+                        <PropertyValuePriceInput
+                            v-if="pricingEnabled"
+                            :id="'property-select-price-' + index"
+                            v-model="selectionPrices[index]"
+                            class="shrink-0"
+                        />
                         <BaseUIButton
                             variant="ghost"
                             size="sm"
                             icon="IconX"
                             label="Remove"
                             class="shrink-0"
-                            @click="propertyForm.select_values.splice(index, 1)"
+                            @click="removeSelectValue(index)"
                         />
                     </div>
 
-                    <div class="flex justify-end">
+                    <div class="flex items-center justify-between gap-4">
+                        <p v-if="pricingEnabled" class="text-xs text-text-subtle">
+                            {{ $t('Rental price per answer: a fixed amount or a percentage, positive or negative. Amounts of all properties are added up, percentages apply to that sum. Leave empty for no price.') }}
+                        </p>
                         <BaseUIButton
                             variant="ghost"
                             size="sm"
                             icon="IconCirclePlus"
                             label="Selection Add value"
-                            @click="propertyForm.select_values.push('')"
+                            class="ml-auto shrink-0"
+                            @click="addSelectValue"
                         />
                     </div>
+                </div>
+
+                <div v-if="pricingEnabled && selectedType?.type === 'checkbox'" class="col-span-full">
+                    <PropertyValuePriceInput
+                        id="property-checkbox-price"
+                        v-model="checkboxPrice"
+                        :label="$t('Rental price when checked')"
+                    />
+                    <p class="mt-1 text-xs text-text-subtle">
+                        {{ $t('A fixed amount or a percentage, positive or negative. Leave empty for no price.') }}
+                    </p>
                 </div>
 
                 <div
@@ -112,7 +133,8 @@
 
 <script setup>
 import {computed, ref} from 'vue'
-import {useForm} from '@inertiajs/vue3'
+import {useForm, usePage} from '@inertiajs/vue3'
+import PropertyValuePriceInput from '@/Pages/InventorySetting/Components/PropertyValuePriceInput.vue'
 import ArtworkBaseModal from '@/Artwork/Modals/ArtworkBaseModal.vue'
 import ArtworkBaseListbox from '@/Artwork/Listbox/ArtworkBaseListbox.vue'
 import BaseInput from '@/Artwork/Inputs/BaseInput.vue'
@@ -148,6 +170,7 @@ const types = [
 const checkboxOptions = [
     {field: 'is_filterable', label: 'Filterable', tooltip: 'Should it be possible to filter by this property?'},
     {field: 'show_in_list', label: 'Show in article overview', tooltip: 'Should this property be shown in the article overview?'},
+    {field: 'show_in_shop', label: 'Show in the public shop', tooltip: 'Should this property be visible to customers on the article page of the public shop? Internal information should stay switched off.'},
     {field: 'is_required', label: 'Value required', tooltip: 'Does this value have to be provided when creating an article?'},
     {
         field: 'across_articles',
@@ -175,11 +198,51 @@ const propertyForm = useForm({
     type: props.property?.type ?? types[0].type,
     is_filterable: Boolean(props.property?.is_filterable),
     show_in_list: Boolean(props.property?.show_in_list),
+    show_in_shop: Boolean(props.property?.show_in_shop),
     is_required: Boolean(props.property?.is_required),
     across_articles: Boolean(props.property?.across_articles),
     individual_value: Boolean(props.property?.individual_value),
     select_values: Array.isArray(props.property?.select_values) ? [...props.property.select_values] : [],
+    value_prices: [],
 })
+
+/**
+ * Verleihpreise je Antwort. Die Preise laufen parallel zu select_values (gleicher Index) und werden
+ * erst beim Speichern zur Liste { value, type, amount } zusammengesetzt.
+ */
+const pricingEnabled = computed(() => usePage().props.inventoryPricing?.enabled ?? false)
+const emptyPrice = () => ({type: 'amount', amount: ''})
+const storedPrices = Array.isArray(props.property?.value_prices) ? props.property.value_prices : []
+const priceFor = (value) => {
+    const stored = storedPrices.find((rule) => String(rule.value) === String(value))
+    return stored ? {type: stored.type, amount: stored.amount} : emptyPrice()
+}
+const selectionPrices = ref(propertyForm.select_values.map(priceFor))
+const checkboxPrice = ref(storedPrices[0] ? {type: storedPrices[0].type, amount: storedPrices[0].amount} : emptyPrice())
+
+const addSelectValue = () => {
+    propertyForm.select_values.push('')
+    selectionPrices.value.push(emptyPrice())
+}
+const removeSelectValue = (index) => {
+    propertyForm.select_values.splice(index, 1)
+    selectionPrices.value.splice(index, 1)
+}
+const hasAmount = (price) => price && price.amount !== '' && price.amount !== null && !Number.isNaN(Number(price.amount))
+const buildValuePrices = (type) => {
+    if (type === 'checkbox') {
+        return hasAmount(checkboxPrice.value)
+            ? [{value: '1', type: checkboxPrice.value.type, amount: Number(checkboxPrice.value.amount)}]
+            : []
+    }
+    if (type !== 'selection') {
+        return []
+    }
+    return propertyForm.select_values
+        .map((value, index) => ({value, price: selectionPrices.value[index]}))
+        .filter(({value, price}) => String(value ?? '').trim() !== '' && hasAmount(price))
+        .map(({value, price}) => ({value, type: price.type, amount: Number(price.amount)}))
+}
 
 function addEditProperty() {
     if (checkIfPropertyHasValues.value || propertyForm.processing) {
@@ -187,6 +250,8 @@ function addEditProperty() {
     }
 
     propertyForm.type = isSpecialProperty.value ? props.property.type : selectedType.value?.type
+    // Bei abgeschalteter Preisermittlung bleiben gespeicherte Preise unangetastet
+    propertyForm.value_prices = pricingEnabled.value ? buildValuePrices(propertyForm.type) : storedPrices
 
     const options = {
         preserveScroll: true,

@@ -131,6 +131,7 @@ class ExternalIssueController extends Controller
             'urlParameters' => request()->only([
                 'article_ids', 'date_from', 'date_to', 'issued_by_id', 'received_by_id',
                 'project_id', 'overdue_only', 'q', 'issue', 'return_state', 'special_open', 'sort', 'direction',
+                'shop_requests',
             ]),
         ]);
     }

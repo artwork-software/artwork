@@ -26,6 +26,7 @@ class UpdateInventoryArticleRequest extends FormRequest
             'description' => ['nullable', 'string'],
             'inventory_category_id' => ['required', 'integer', 'exists:inventory_categories,id'],
             'inventory_sub_category_id' => ['nullable', 'integer', 'exists:inventory_sub_categories,id'],
+            'price_override' => ['nullable', 'numeric', 'min:0', 'max:999999.99'],
             'quantity' => ['required', 'integer', 'min:0'],
             'is_detailed_quantity' => ['required', 'boolean'],
 

@@ -99,6 +99,7 @@ enum NotificationEnum: string
     case NOTIFICATION_EXTERNAL_ACCESS_EXPIRING = 'NOTIFICATION_EXTERNAL_ACCESS_EXPIRING';
 
     case NOTIFICATION_EXTERNAL_ISSUE_RETURN_DUE = 'NOTIFICATION_EXTERNAL_ISSUE_RETURN_DUE';
+    case NOTIFICATION_INVENTORY_SHOP_REQUEST = 'NOTIFICATION_INVENTORY_SHOP_REQUEST';
 
     public function groupType(): string
     {
@@ -148,7 +149,8 @@ enum NotificationEnum: string
             self::NOTIFICATION_SHIFT_CONFLICT => "SHIFTS",
             self::NOTIFICATION_INVENTORY_ARTICLE_CHANGED,
             self::NOTIFICATION_INVENTORY_OVERBOOKED,
-            self::NOTIFICATION_EXTERNAL_ISSUE_RETURN_DUE => "INVENTORY",
+            self::NOTIFICATION_EXTERNAL_ISSUE_RETURN_DUE,
+            self::NOTIFICATION_INVENTORY_SHOP_REQUEST => "INVENTORY",
 
             self::NOTIFICATION_EXTERNAL_CRM_SUBMITTED,
             self::NOTIFICATION_EXTERNAL_TAB_COMPONENT_UPDATED,
@@ -202,7 +204,8 @@ enum NotificationEnum: string
             self::NOTIFICATION_SHIFT_WORKER_CONFIRMATION => ShiftNotification::class,
             self::NOTIFICATION_INVENTORY_OVERBOOKED,
             self::NOTIFICATION_INVENTORY_ARTICLE_CHANGED,
-            self::NOTIFICATION_EXTERNAL_ISSUE_RETURN_DUE => InventoryArticleNotification::class,
+            self::NOTIFICATION_EXTERNAL_ISSUE_RETURN_DUE,
+            self::NOTIFICATION_INVENTORY_SHOP_REQUEST => InventoryArticleNotification::class,
             self::NOTIFICATION_EXTERNAL_CRM_SUBMITTED => ExternalCrmSubmissionNotification::class,
             self::NOTIFICATION_EXTERNAL_TAB_COMPONENT_UPDATED => ExternalTabComponentUpdatedNotification::class,
             self::NOTIFICATION_EXTERNAL_ACCESS_EXPIRING => ExternalAccessExpiringNotification::class,
@@ -292,7 +295,8 @@ enum NotificationEnum: string
         return match ($this) {
             self::NOTIFICATION_MONEY_SOURCE_EXPIRATION,
             self::NOTIFICATION_MONEY_SOURCE_BUDGET_THRESHOLD_REACHED,
-            self::NOTIFICATION_EXTERNAL_ISSUE_RETURN_DUE => true,
+            self::NOTIFICATION_EXTERNAL_ISSUE_RETURN_DUE,
+            self::NOTIFICATION_INVENTORY_SHOP_REQUEST => true,
             default => false,
         };
     }
@@ -340,6 +344,7 @@ enum NotificationEnum: string
             self::NOTIFICATION_INVENTORY_ARTICLE_CHANGED => 'Inventory article changed',
             self::NOTIFICATION_INVENTORY_OVERBOOKED => 'Inventory article overbooked',
             self::NOTIFICATION_EXTERNAL_ISSUE_RETURN_DUE => 'External material issue return due',
+            self::NOTIFICATION_INVENTORY_SHOP_REQUEST => 'New request from the shop',
 
             self::NOTIFICATION_EVENT_VERIFICATION_REQUESTS => "Event verification requests",
             self::NOTIFICATION_NEW_SHIFT_COMMIT_WORKFLOW_REQUEST => "New shift commit workflow request",
@@ -390,6 +395,8 @@ enum NotificationEnum: string
             self::NOTIFICATION_INVENTORY_ARTICLE_CHANGED => 'An inventory article or one of its status values has changed.',
             self::NOTIFICATION_INVENTORY_OVERBOOKED => 'The article in your material issue is now overbooked.',
             self::NOTIFICATION_EXTERNAL_ISSUE_RETURN_DUE => 'Get notified when the return date of one of your external material issues is reached.',
+            self::NOTIFICATION_INVENTORY_SHOP_REQUEST =>
+                'Get notified when someone sends a request from the public shop.',
             self::NOTIFICATION_EVENT_VERIFICATION_REQUESTS => "Find out if there are any event verification requests.",
 
             self::NOTIFICATION_SHIFT_WORKTIME_REQUEST_APPROVED => "Find out if your worktime change request has been approved.",

@@ -28,7 +28,14 @@ class StoreInventoryArticlePropertiesRequest extends FormRequest
             'is_filterable' => ['boolean', 'required'],
             'show_in_list' => ['boolean', 'required'],
             'is_required' => ['boolean', 'required'],
+            // Eigenschaft in der Außensicht (öffentlicher Shop) zeigen
+            'show_in_shop' => ['sometimes', 'boolean'],
             'select_values' => ['array', 'nullable'],
+            // Preise je Antwort (Auswahlbox) bzw. für "angehakt" (Checkbox)
+            'value_prices' => ['array', 'nullable', 'max:200'],
+            'value_prices.*.value' => ['required', 'string', 'max:255'],
+            'value_prices.*.type' => ['required', \Illuminate\Validation\Rule::in(['amount', 'percent'])],
+            'value_prices.*.amount' => ['required', 'numeric', 'min:-999999.99', 'max:999999.99'],
             'across_articles' => ['boolean', 'required'],
             'individual_value' => ['boolean', 'required'],
         ];

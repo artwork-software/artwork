@@ -42,6 +42,18 @@
                         <p class="text-text-subtle">{{ $t('Material value') }}</p>
                         <p class="font-semibold text-text">{{ $formatCurrency(issue.material_value) }}</p>
                     </div>
+                    <div v-if="issue.pricing">
+                        <p class="text-text-subtle">
+                            {{ $t('Rental price') }}
+                            <span v-if="issue.pricing.price_mode === 'per_day'">· {{ issue.pricing.days }} {{ $t('Rental days') }}</span>
+                        </p>
+                        <p class="font-semibold text-text">
+                            {{ $formatCurrency(issue.pricing.total) }}
+                            <span v-if="issue.pricing.discount > 0" class="text-xs font-normal text-text-subtle">
+                                ({{ issue.pricing.discount_name || $t('Discount') }}: −{{ $formatCurrency(issue.pricing.discount) }})
+                            </span>
+                        </p>
+                    </div>
                     <div>
                         <p class="text-text-subtle">{{ $t('Period') }}</p>
                         <p class="font-semibold text-text">{{ issue.issue_date_formatted }} – {{ issue.return_date_formatted }}</p>
@@ -98,6 +110,10 @@
                             <div class="shrink-0 inline-flex items-center gap-1 rounded-md border border-accent-200 bg-accent-50 px-2 py-0.5 text-[11px] font-medium text-accent-700">
                                 <span>{{ $t('Quantity') }}:</span>
                                 <span class="tabular-nums">{{ a.pivot.quantity }}</span>
+                                <template v-if="issue.pricing && a.pivot.unit_price !== null">
+                                    <span>·</span>
+                                    <span class="tabular-nums">{{ $formatCurrency(a.pivot.unit_price) }}</span>
+                                </template>
                             </div>
                         </div>
                     </div>

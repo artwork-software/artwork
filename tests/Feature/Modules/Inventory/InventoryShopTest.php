@@ -323,7 +323,7 @@ final class InventoryShopTest extends FeatureTestCase
                 $mail = $notification->toMail($notifiable);
 
                 return $channels === ['mail']
-                    && $notifiable->routes['mail'] === ['mara@example.test' => 'Mara Lind']
+                    && $notifiable->routes['mail'] === 'mara@example.test'
                     && $mail->viewData['items'] === [['name' => 'Gehrock', 'quantity' => 2]]
                     && str_contains((string) $mail->render(), 'Gehrock');
             }
@@ -371,12 +371,46 @@ final class InventoryShopTest extends FeatureTestCase
     public function requestsAreRateLimitedPerAddress(): void
     {
         for ($attempt = 1; $attempt <= 5; $attempt++) {
+            $this->post(route('shop.requests.store'), $this->requestPayload(['email' => "person{$attempt}@example.test"]))
+                ->assertRedirect(route('shop.requests.sent'));
+        }
+
+        $this->post(route('shop.requests.store'), $this->requestPayload(['email' => '']))->assertStatus(429);
+        $this->assertSame(5, InventoryShopRequest::query()->count());
+    }
+
+    #[Test]
+    public function theSameAddressGetsOnlyAFewConfirmationsPerDay(): void
+    {
+        for ($attempt = 1; $attempt <= InventoryShopRequestService::DAILY_LIMIT_PER_EMAIL; $attempt++) {
             $this->post(route('shop.requests.store'), $this->requestPayload())
                 ->assertRedirect(route('shop.requests.sent'));
         }
 
-        $this->post(route('shop.requests.store'), $this->requestPayload())->assertStatus(429);
-        $this->assertSame(5, InventoryShopRequest::query()->count());
+        // dieselbe Adresse ein weiteres Mal: abgewiesen, keine weitere Mail an dieses Postfach
+        $this->post(route('shop.requests.store'), $this->requestPayload())->assertSessionHasErrors('items');
+        $this->assertSame(InventoryShopRequestService::DAILY_LIMIT_PER_EMAIL, InventoryShopRequest::query()->count());
+
+        // ohne Adresse und mit anderer Adresse geht es weiter, am nächsten Tag auch mit derselben
+        $this->post(route('shop.requests.store'), $this->requestPayload(['email' => 'andere@example.test']))
+            ->assertRedirect(route('shop.requests.sent'));
+        Carbon::setTestNow('2026-12-02 10:00:00');
+        $this->withoutMiddleware(\Illuminate\Routing\Middleware\ThrottleRequests::class);
+        $this->post(route('shop.requests.store'), $this->requestPayload())
+            ->assertRedirect(route('shop.requests.sent'));
+    }
+
+    #[Test]
+    public function namesThatDoNotLookLikeNamesAreLeftOutOfTheGreeting(): void
+    {
+        $render = fn (string $name): string => (string) (new InventoryShopRequestReceivedNotification(
+            $this->shopRequest(['name' => $name])
+        ))->toMail(new \Illuminate\Notifications\AnonymousNotifiable())->render();
+
+        $this->assertStringContainsString('Anne-Marie O’Neil', $render('Anne-Marie O’Neil'));
+        foreach (['evil-shop.com', 'Gewinn 100 % sicher!', str_repeat('a', 80), 'Mara <b>Lind</b>'] as $name) {
+            $this->assertStringNotContainsString($name, $render($name));
+        }
     }
 
     #[Test]
@@ -541,7 +575,7 @@ final class InventoryShopTest extends FeatureTestCase
             InventoryShopRequestDeclinedNotification::class,
             function (InventoryShopRequestDeclinedNotification $notification, array $channels, object $notifiable) {
                 return $channels === ['mail']
-                    && $notifiable->routes['mail'] === ['mara@example.test' => 'Mara Lind']
+                    && $notifiable->routes['mail'] === 'mara@example.test'
                     && str_contains((string) $notification->toMail($notifiable)->render(), 'alles vergeben');
             }
         );
@@ -600,7 +634,7 @@ final class InventoryShopTest extends FeatureTestCase
                 $text = (string) $mail->render();
 
                 return $channels === ['mail']
-                    && $notifiable->routes['mail'] === ['mara@example.test' => 'Mara Lind']
+                    && $notifiable->routes['mail'] === 'mara@example.test'
                     && $notification->issue->name === 'Mit Mail'
                     // die Mail nennt, was die Ausgabe enthält (1), nicht was angefragt war (2)
                     && $mail->viewData['items'] === [['name' => 'Gehrock', 'quantity' => 1]]
@@ -839,6 +873,11 @@ final class InventoryShopTest extends FeatureTestCase
         InventoryIdentifier::factory()->forOwner($this->costume)->adopted('KOSTUEM-1')->create();
         InventoryIdentifier::factory()->forOwner($this->tool)->adopted('WERKZEUG-1')->create();
 
+        // ohne eingeschaltetes Kennungsverfahren gibt es den Scan nicht
+        $this->postJson(route('shop.scan'), ['content' => 'KOSTUEM-1'])->assertNotFound();
+        $this->get(route('shop.index'))->assertInertia(fn ($page) => $page->where('shop.scan_types', []));
+        $this->configure(['identifier_types_enabled' => ['data_matrix']]);
+
         $this->postJson(route('shop.scan'), ['content' => 'KOSTUEM-1'])
             ->assertOk()
             ->assertJsonPath('article.id', $this->costume->id)
@@ -859,8 +898,6 @@ final class InventoryShopTest extends FeatureTestCase
         $this->assertSame($unknown->getContent(), $number->getContent());
 
         $this->postJson(route('shop.scan'), [])->assertJsonValidationErrors('content');
-        $this->get(route('shop.index'))->assertInertia(fn ($page) => $page->where('shop.scan_types', []));
-        $this->configure(['identifier_types_enabled' => ['data_matrix']]);
         $this->get(route('shop.index'))->assertInertia(
             fn ($page) => $page->where('shop.scan_types', ['data_matrix'])
         );

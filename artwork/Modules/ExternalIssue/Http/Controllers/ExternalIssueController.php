@@ -30,7 +30,9 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\HeaderUtils;
@@ -91,6 +93,7 @@ class ExternalIssueController extends Controller
             'receivedBy',
             'project',
             'crmContact:id,display_name',
+            'charges',
         ]);
 
         // Deep-Link aus der Rückgabe-Erinnerung (?issue=): auf die Seite
@@ -326,7 +329,14 @@ class ExternalIssueController extends Controller
             'conditions.*.status_id' => ['required', 'integer', 'exists:inventory_article_statuses,id'],
         ]);
 
-        $this->externalIssueService->applyReturnConditions($externalIssue, $validated['conditions'] ?? []);
+        // Zustand nur bei der ersten Rückgabe und nur mit Verleih-Arbeitsplatz: eine wiederholte Bestätigung
+        // darf Bestand nicht ein zweites Mal umbuchen, und die einfache externe Ausgabe bleibt, wie sie war
+        if (
+            app(InventoryLendingSettings::class)->rental_desk_enabled
+            && $externalIssue->return_status !== ExternalIssue::RETURN_STATUS_RETURNED
+        ) {
+            $this->externalIssueService->applyReturnConditions($externalIssue, $validated['conditions'] ?? []);
+        }
 
         $this->externalIssueService->confirmReturn(
             $externalIssue,
@@ -420,6 +430,12 @@ class ExternalIssueController extends Controller
     public function returnOptions(ExternalIssue $externalIssue): JsonResponse
     {
         $this->authorizeReturnHandling($externalIssue);
+
+        // ohne Verleih-Arbeitsplatz bleibt die Rückgabe die bisherige mit Bemerkung
+        if (!app(InventoryLendingSettings::class)->rental_desk_enabled) {
+            return response()->json(['default_status_id' => null, 'statuses' => [], 'positions' => []]);
+        }
+
         $externalIssue->load('articles');
         $pieces = $externalIssue->article_pieces;
 
@@ -432,6 +448,8 @@ class ExternalIssueController extends Controller
                 'inventory_number' => $article->inventory_number,
                 'quantity' => (int) $article->getRelationValue('pivot')->quantity,
                 'pieces' => $pieces[$article->id] ?? [],
+                // Artikel mit Einzelstücken: der Status hängt am Stück, nicht an der Position
+                'is_detailed_quantity' => (bool) $article->is_detailed_quantity,
             ])->values(),
         ]);
     }
@@ -445,7 +463,11 @@ class ExternalIssueController extends Controller
         $this->authorize('update', $externalIssue);
 
         $validated = $request->validate([
-            'return_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:' . $externalIssue->issue_date?->toDateString()],
+            'return_date' => array_filter([
+                'required',
+                'date_format:Y-m-d',
+                $externalIssue->issue_date ? 'after_or_equal:' . $externalIssue->issue_date->toDateString() : null,
+            ]),
             'force' => ['nullable', 'boolean'],
         ]);
 
@@ -455,14 +477,90 @@ class ExternalIssueController extends Controller
             return response()->json(['conflicts' => $conflicts], 409);
         }
 
-        $externalIssue->update([
-            'return_date' => $validated['return_date'],
-            // neuer Termin: die Erinnerungen an die ausleihende Person gelten wieder
-            'customer_reminder_sent_at' => null,
-            'customer_overdue_notice_sent_at' => null,
-        ]);
+        // derselbe Weg wie das Bearbeiten: alle Erinnerungen gelten für den neuen Termin wieder
+        $this->externalIssueService->update($externalIssue, ['return_date' => $validated['return_date']]);
 
         return response()->json(['return_date' => $externalIssue->return_date->toDateString()]);
+    }
+
+    /**
+     * Gespeicherte Unterschrift als Data-URL für das PDF; null, wenn es keine gibt.
+     */
+    private function signatureImage(ExternalIssue $issue): ?string
+    {
+        $path = $issue->signature_path;
+
+        return $path && Storage::disk('local')->exists($path)
+            ? 'data:image/png;base64,' . base64_encode((string) Storage::disk('local')->get($path))
+            : null;
+    }
+
+    /**
+     * Unterschrift der ausleihenden Person am Bildschirm (Tablet an der Kasse). Eine einfache elektronische
+     * Unterschrift: sie steht als Bild auf dem Leihschein, ohne Zertifikat.
+     */
+    public function sign(
+        Request $request,
+        ExternalIssue $externalIssue,
+        InventoryLendingSettings $lendingSettings
+    ): JsonResponse {
+        $this->authorize('update', $externalIssue);
+        abort_unless($lendingSettings->rental_desk_enabled, 404);
+
+        $validated = $request->validate([
+            'signed_name' => ['required', 'string', 'max:255'],
+            // PNG als Data-URL aus der Zeichenfläche, höchstens rund 300 KB
+            'signature' => ['required', 'string', 'max:420000', 'regex:/^data:image\/png;base64,[A-Za-z0-9+\/=]+$/'],
+        ]);
+
+        $binary = base64_decode(substr($validated['signature'], strlen('data:image/png;base64,')), true);
+        // nur echte PNG-Dateien: die ersten Bytes sind fest
+        abort_if($binary === false || !str_starts_with($binary, "\x89PNG\r\n\x1a\n"), 422);
+        // ein kleines PNG kann riesige Maße angeben: nur übliche Größen einer Unterschrift annehmen
+        $size = @getimagesizefromstring($binary);
+        abort_if($size === false || $size[0] > 2400 || $size[1] > 1200, 422);
+
+        $path = 'external_material_issues/signatures/' . $externalIssue->id . '-' . Str::random(16) . '.png';
+        Storage::disk('local')->put($path, $binary);
+
+        if ($externalIssue->signature_path) {
+            Storage::disk('local')->delete($externalIssue->signature_path);
+        }
+
+        $externalIssue->update([
+            'signature_path' => $path,
+            'signed_name' => $validated['signed_name'],
+            'signed_at' => now(),
+        ]);
+
+        return response()->json(['signed_at' => $externalIssue->signed_at->toIso8601String()]);
+    }
+
+    public function unsign(ExternalIssue $externalIssue): JsonResponse
+    {
+        $this->authorize('update', $externalIssue);
+
+        if ($externalIssue->signature_path) {
+            Storage::disk('local')->delete($externalIssue->signature_path);
+        }
+
+        $externalIssue->update(['signature_path' => null, 'signed_name' => null, 'signed_at' => null]);
+
+        return response()->json(status: 204);
+    }
+
+    /**
+     * E-Mail und Telefon eines CRM-Kontakts aus den in den Einstellungen gewählten Feldern, um sie beim
+     * Verknüpfen in die Ausleihe zu übernehmen.
+     */
+    public function customerContact(CrmContact $crmContact, RentalCustomerService $rentalCustomers): JsonResponse
+    {
+        $this->authorize('viewAny', ExternalIssue::class);
+        abort_unless($rentalCustomers->enabled(), 404);
+        // Kontaktdaten aus dem CRM nur mit dem Recht, das auch die Kontaktsuche verlangt
+        Gate::authorize('crm.contacts.lookup', $crmContact);
+
+        return response()->json($rentalCustomers->contactData($crmContact));
     }
 
     /**
@@ -478,7 +576,7 @@ class ExternalIssueController extends Controller
 
         $issues = ExternalIssue::query()
             ->where('crm_contact_id', $crmContact->id)
-            ->with('articles')
+            ->with(['articles', 'charges'])
             ->orderByDesc('issue_date')
             ->orderByDesc('id')
             ->limit(200)
@@ -517,7 +615,7 @@ class ExternalIssueController extends Controller
 
         $issues = ExternalIssue::query()
             ->whereBetween('paid_at', [$day->copy()->startOfDay(), $day->copy()->endOfDay()])
-            ->with('articles')
+            ->with(['articles', 'charges'])
             ->orderBy('paid_at')
             ->get();
 
@@ -527,7 +625,10 @@ class ExternalIssueController extends Controller
             'external_name' => $issue->external_name,
             'paid_at' => $issue->paid_at?->toIso8601String(),
             'payment_method' => $issue->payment_method,
-            'total' => (float) ($issue->pricing['total'] ?? 0),
+            // der beim Vermerk festgehaltene Betrag; ältere Vermerke ohne ihn rechnen mit dem heutigen Preis
+            'total' => $issue->paid_amount !== null
+                ? (float) $issue->paid_amount
+                : (float) ($issue->pricing['total'] ?? 0),
         ]);
 
         return response()->json([
@@ -564,6 +665,7 @@ class ExternalIssueController extends Controller
                 'receivedBy',
                 'project',
                 'crmContact:id,display_name',
+                'charges',
             ])
             ->orderBy('return_date')
             ->orderBy('id')
@@ -616,13 +718,21 @@ class ExternalIssueController extends Controller
             ],
         ]);
 
+        // der Betrag wird festgehalten: der Tagesabschluss ändert sich nicht, wenn die Ausleihe später
+        // angepasst wird oder früher zurückkommt
+        $externalIssue->loadMissing(['articles', 'charges']);
         $externalIssue->update($validated['paid']
-            ? ['paid_at' => now(), 'payment_method' => $validated['payment_method']]
-            : ['paid_at' => null, 'payment_method' => null]);
+            ? [
+                'paid_at' => now(),
+                'payment_method' => $validated['payment_method'],
+                'paid_amount' => (float) ($externalIssue->pricing['total'] ?? 0),
+            ]
+            : ['paid_at' => null, 'payment_method' => null, 'paid_amount' => null]);
 
         return response()->json([
             'paid_at' => $externalIssue->paid_at?->toIso8601String(),
             'payment_method' => $externalIssue->payment_method,
+            'paid_amount' => $externalIssue->paid_amount !== null ? (float) $externalIssue->paid_amount : null,
         ]);
     }
 
@@ -638,7 +748,7 @@ class ExternalIssueController extends Controller
         $this->authorize('view', $externalIssue);
         abort_unless($lendingSettings->pricing_enabled, 404);
 
-        $externalIssue->load(['articles']);
+        $externalIssue->load(['articles', 'charges']);
 
         $pdf = SnappyPdf::loadView('pdf.external_issue_statement', [
             'issue' => $externalIssue,
@@ -665,10 +775,11 @@ class ExternalIssueController extends Controller
     public function lentOverview(InventoryLendingSettings $lendingSettings): JsonResponse
     {
         $this->authorize('viewAny', ExternalIssue::class);
+        abort_unless($lendingSettings->rental_desk_enabled, 404);
 
         $issues = ExternalIssue::query()
             ->notReturned()
-            ->with(['articles' => fn ($query) => $query->withTrashed()->select([
+            ->with(['charges', 'articles' => fn ($query) => $query->withTrashed()->select([
                 'inventory_articles.id',
                 'inventory_articles.name',
                 'inventory_articles.inventory_number',
@@ -736,6 +847,7 @@ class ExternalIssueController extends Controller
             'issue' => $externalIssue,
             'createdAt' => $createdAt,
             'createdBy' => $createdBy,
+            'signatureImage' => $this->signatureImage($externalIssue),
         ]);
 
         $pdfContent = $pdf->output();

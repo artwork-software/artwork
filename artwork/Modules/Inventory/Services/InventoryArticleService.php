@@ -70,8 +70,9 @@ class InventoryArticleService
                 'detailedArticleQuantities.status',
                 'detailedArticleQuantities.properties',
                 'tags',
-                'tags.allowedUsers',
-                'tags.allowedDepartments',
+                // nur die IDs: die Antwort geht an jede angemeldete Person
+                'tags.allowedUsers:id',
+                'tags.allowedDepartments:id',
             ])
             ->find($articleId);
     }

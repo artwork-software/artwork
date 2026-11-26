@@ -35,3 +35,11 @@ test('only rows that differ from the ready status are sent', () => {
     ])
     assert.deepEqual(changedConditions(rows, {}, 1), [])
 })
+
+test('an article with single pieces but none recorded offers no status choice', () => {
+    const rows = returnRows([{ article_id: 7, name: 'Frack', quantity: 1, pieces: [], is_detailed_quantity: true }])
+
+    assert.equal(rows[0].selectable, false)
+    assert.deepEqual(changedConditions(rows, { 'article-7': 2 }, 1), [])
+    assert.equal(returnRows([{ article_id: 6, name: 'Gehrock', quantity: 1, pieces: [] }])[0].selectable, true)
+})

@@ -13,6 +13,8 @@ class SendRentalCustomerRemindersCommand extends Command
 {
     protected $signature = 'inventory:send-rental-customer-reminders';
 
+    private const OVERDUE_WINDOW_DAYS = 14;
+
     protected $description = 'Remind borrowers by e-mail one day before the return date and once when overdue';
 
     public function handle(InventoryLendingSettings $settings): int
@@ -37,7 +39,10 @@ class SendRentalCustomerRemindersCommand extends Command
                             ->whereNull('customer_reminder_sent_at');
                     })
                     ->orWhere(function ($overdue) use ($today): void {
+                        // nur frisch Überfälliges: beim ersten Lauf nach dem Einschalten gehen keine Mails
+                        // zu Ausleihen raus, die schon lange überfällig sind
                         $overdue->whereDate('return_date', '<', $today)
+                            ->whereDate('return_date', '>=', $today->copy()->subDays(self::OVERDUE_WINDOW_DAYS))
                             ->whereNull('customer_overdue_notice_sent_at');
                     });
             })

@@ -8,6 +8,7 @@ use Artwork\Modules\Inventory\Models\InventoryArticle;
 use Artwork\Modules\Inventory\Models\InventoryDetailedQuantityArticle;
 use Artwork\Modules\Inventory\Models\InventoryShopRequest;
 use Artwork\Modules\Inventory\Models\InventoryShopRequestItem;
+use Artwork\Modules\Inventory\Services\InventoryShopCatalogService;
 use Artwork\Modules\Inventory\Services\InventoryShopRequestService;
 use Artwork\Modules\Inventory\Settings\InventoryLendingSettings;
 use Illuminate\Http\JsonResponse;
@@ -20,9 +21,12 @@ class InventoryShopRequestController extends Controller
 {
     private const ARCHIVE_PER_PAGE = 20;
 
+    private const OPEN_LIMIT = 100;
+
     public function __construct(
         private readonly InventoryShopRequestService $requestService,
         private readonly InventoryLendingSettings $settings,
+        private readonly InventoryShopCatalogService $catalogService,
     ) {
     }
 
@@ -32,6 +36,8 @@ class InventoryShopRequestController extends Controller
     public function index(Request $request): JsonResponse
     {
         $archive = $request->query('status') === 'handled';
+        /** @var array<int, array<int, int>> $available Anfrage-ID => Artikel-ID => frei im Zeitraum */
+        $available = [];
 
         $query = InventoryShopRequest::query()->with([
             'items.article.category',
@@ -50,7 +56,25 @@ class InventoryShopRequestController extends Controller
             $requests = $paginator->getCollection();
         } else {
             $paginator = null;
-            $requests = $query->open()->orderBy('created_at')->get();
+            // höchstens so viele auf einmal: eine Flut soll die Liste nicht unbedienbar machen
+            $requests = $query->open()->orderBy('created_at')->limit(self::OPEN_LIMIT)->get();
+            // Verfügbarkeit je Anfragezeitraum: die Ausgaben des Zeitraums einmal laden statt je Position.
+            // Auf Kopien der Artikel, weil derselbe Artikel in mehreren Anfragen dasselbe Objekt ist und
+            // jede Anfrage ihren eigenen Zeitraum hat.
+            foreach ($requests as $openRequest) {
+                if (!$openRequest->start_date || !$openRequest->end_date) {
+                    continue;
+                }
+                $start = $openRequest->start_date->toDateString();
+                $end = $openRequest->end_date->toDateString();
+                $copies = $openRequest->items->pluck('article')->filter()->reject->trashed()
+                    ->map(static fn (InventoryArticle $article): InventoryArticle => clone $article)
+                    ->values();
+                $this->catalogService->preloadStock($copies, $start, $end);
+                foreach ($copies as $copy) {
+                    $available[$openRequest->id][$copy->id] = (int) $copy->getAvailableStock($start, $end)['available'];
+                }
+            }
         }
 
         // gescannte Einzelstücke der Positionen in einer Abfrage
@@ -100,25 +124,13 @@ class InventoryShopRequestController extends Controller
                                 'inventory_number' => $piece->inventory_number,
                             ])->values(),
                         // offene Anfragen: wie viel im angefragten Zeitraum frei ist (Engpässe früh sehen)
-                        'available' => $archive ? null : $this->availableFor($request, $item),
+                        'available' => $available[$request->id][$item->article->id] ?? null,
                         'article' => $item->article,
                     ])->values(),
             ])->values(),
             'has_more' => $paginator?->hasMorePages() ?? false,
             'retention_days' => $this->settings->shop_request_retention_days,
         ]);
-    }
-
-    private function availableFor(InventoryShopRequest $request, InventoryShopRequestItem $item): ?int
-    {
-        if ($item->article->trashed() || !$request->start_date || !$request->end_date) {
-            return null;
-        }
-
-        return (int) $item->article->getAvailableStock(
-            $request->start_date->toDateString(),
-            $request->end_date->toDateString()
-        )['available'];
     }
 
     public function reopen(InventoryShopRequest $inventoryShopRequest): JsonResponse

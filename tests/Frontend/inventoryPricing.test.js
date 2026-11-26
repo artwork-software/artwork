@@ -77,3 +77,24 @@ test('the unit price is rounded to cents before multiplying, like on the server'
     assert.equal(totals.lines[0].gross, 0.26)
     assert.equal(totals.total, 0.26)
 })
+
+test('free positions are added after the discount and incomplete rows do not count', () => {
+    const totals = issueTotals(
+        [{ unit_price: 12, quantity: 1, discount: null }],
+        {
+            priceMode: 'flat',
+            discount: { type: 'percent', value: 50 },
+            charges: [{ name: 'Reinigung', amount: '15' }, { name: 'Verspätung', amount: 7.5 }, { name: '', amount: '' }, { name: 'Minus', amount: -3 }],
+        }
+    )
+
+    assert.equal(totals.subtotal, 12)
+    assert.equal(totals.discount, 6)
+    assert.equal(totals.chargesTotal, 22.5)
+    assert.equal(totals.total, 28.5)
+
+    const onlyCharges = issueTotals([{ unit_price: null, quantity: 1 }], { priceMode: 'flat', charges: [{ name: 'Pauschale', amount: 40 }] })
+    assert.equal(onlyCharges.hasPrices, true)
+    assert.equal(onlyCharges.total, 40)
+    assert.equal(issueTotals([], { priceMode: 'flat' }).chargesTotal, 0)
+})

@@ -4,6 +4,7 @@ namespace Artwork\Modules\Inventory\Notifications;
 
 use Artwork\Modules\ExternalIssue\Models\ExternalIssue;
 use Artwork\Modules\GeneralSettings\Services\InstanceFormatter;
+use Artwork\Modules\Inventory\Settings\InventoryLendingSettings;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -51,7 +52,8 @@ class RentalReturnReminderNotification extends Notification implements ShouldQue
                 'name' => (string) $article->name,
                 'quantity' => (int) $article->getRelationValue('pivot')->quantity,
             ])->values()->all(),
-            'shopUrl' => route('shop.index'),
+            // der Shop kann aus sein, während der Verleih läuft: dann führt der Kopf der Mail zur Startseite
+            'shopUrl' => app(InventoryLendingSettings::class)->shop_enabled ? route('shop.index') : url('/'),
         ]);
     }
 }

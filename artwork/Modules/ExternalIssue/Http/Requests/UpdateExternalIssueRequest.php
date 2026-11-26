@@ -79,6 +79,11 @@ class UpdateExternalIssueRequest extends FormRequest
             // Einzelstücke der Position (beim Scannen festgehalten)
             'articles.*.detailed_article_ids' => ['nullable', 'array', 'max:500'],
             'articles.*.detailed_article_ids.*' => ['integer'],
+            // freie Positionen mit Betrag (Reinigung, Verspätung, Schaden)
+            'charges' => ['nullable', 'array', 'max:30'],
+            'charges.*.name' => ['required', 'string', 'max:255'],
+            'charges.*.amount' => ['required', 'numeric', 'min:0.01', 'max:999999.99'],
+            'charges_present' => ['nullable', 'boolean'],
             'crm_contact_id' => ['nullable', 'integer', 'exists:crm_contacts,id'],
             'create_crm_contact' => ['nullable', 'boolean'],
             'articles.*.discount' => ['nullable', 'array'],

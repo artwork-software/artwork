@@ -13,6 +13,7 @@ export function returnRows(positions) {
             label: position.name,
             detail: piece.inventory_number || piece.name || '',
             quantity: 1,
+            selectable: true,
         }))
         const rest = position.quantity - pieces.length
 
@@ -25,6 +26,9 @@ export function returnRows(positions) {
                 label: position.name,
                 detail: pieces.length ? '' : (position.inventory_number ?? ''),
                 quantity: Math.max(rest, 1),
+                // Artikel mit Einzelstücken tragen den Status am Stück: ohne festgehaltenes Stück lässt
+                // er sich hier nicht setzen
+                selectable: !position.is_detailed_quantity,
             })
         }
         return rows
@@ -34,7 +38,8 @@ export function returnRows(positions) {
 /** Nur Zeilen, deren Status vom einsatzbereiten abweicht, gehen an den Server. */
 export function changedConditions(rows, selected, defaultStatusId) {
     return rows
-        .filter((row) => selected[row.key] && Number(selected[row.key]) !== Number(defaultStatusId))
+        .filter((row) => row.selectable !== false && selected[row.key]
+            && Number(selected[row.key]) !== Number(defaultStatusId))
         .map((row) => ({
             article_id: row.article_id,
             detailed_article_id: row.detailed_article_id,

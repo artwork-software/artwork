@@ -127,6 +127,12 @@
                     <td class="text-right p-2" style="width: 25%;">−{{ $formatter->currency($pricing['discount']) }}</td>
                 </tr>
             @endif
+            @foreach($pricing['charges'] ?? [] as $charge)
+                <tr>
+                    <td class="text-right p-2">{{ $charge['name'] }}</td>
+                    <td class="text-right p-2" style="width: 25%;">{{ $formatter->currency($charge['amount']) }}</td>
+                </tr>
+            @endforeach
             <tr>
                 <td class="text-right p-2 font-bold">{{ __('Rental price') }}</td>
                 <td class="text-right p-2 font-bold border-t" style="width: 25%;">
@@ -178,8 +184,18 @@
                 <div class="label">{{ __('Place / date') }}</div>
             </td>
             <td class="w-1-3">
-                <div class="line"></div>
-                <div class="label">{{ __('Signature recipient') }}</div>
+                {{-- am Bildschirm erfasste Unterschrift (einfache elektronische Unterschrift) --}}
+                @if(!empty($signatureImage))
+                    <img src="{{ $signatureImage }}" alt="" style="max-height: 60px; max-width: 90%;">
+                    <div class="line" style="margin-top: 0;"></div>
+                    <div class="label">
+                        {{ __('Signature recipient') }}: {{ $issue->signed_name }},
+                        {{ $issue->signed_at?->format('d.m.Y H:i') }}
+                    </div>
+                @else
+                    <div class="line"></div>
+                    <div class="label">{{ __('Signature recipient') }}</div>
+                @endif
             </td>
             <td class="w-1-3">
                 <div class="line"></div>

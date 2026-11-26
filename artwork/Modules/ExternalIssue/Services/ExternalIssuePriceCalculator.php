@@ -28,6 +28,8 @@ class ExternalIssuePriceCalculator
      *     subtotal: float,
      *     discount: float,
      *     discount_name: string|null,
+     *     charges: array<int, array{name: string, amount: float}>,
+     *     charges_total: float,
      *     total: float
      * }|null null, wenn die Ausgabe keine Preise trägt
      */
@@ -42,7 +44,14 @@ class ExternalIssuePriceCalculator
             fn ($article): bool => $article->getRelationValue('pivot')?->unit_price !== null
         );
 
-        if ($priced->isEmpty()) {
+        // freie Positionen (Reinigung, Verspätung …) kommen zum Leihpreis hinzu, ohne Rabatt
+        $charges = $issue->loadMissing('charges')->charges->map(static fn ($charge): array => [
+            'name' => (string) $charge->name,
+            'amount' => (float) $charge->amount,
+        ])->values()->all();
+        $chargesTotal = round(array_sum(array_column($charges, 'amount')), 2);
+
+        if ($priced->isEmpty() && $charges === []) {
             return null;
         }
 
@@ -82,7 +91,9 @@ class ExternalIssuePriceCalculator
             'subtotal' => $subtotal,
             'discount' => $issueDiscount,
             'discount_name' => $issueDiscount > 0 ? $issue->discount_name : null,
-            'total' => round($subtotal - $issueDiscount, 2),
+            'charges' => $charges,
+            'charges_total' => $chargesTotal,
+            'total' => round($subtotal - $issueDiscount + $chargesTotal, 2),
         ];
     }
 

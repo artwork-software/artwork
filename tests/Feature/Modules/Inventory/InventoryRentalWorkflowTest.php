@@ -4,6 +4,7 @@ namespace Tests\Feature\Modules\Inventory;
 
 use Artwork\Modules\Crm\Models\CrmContact;
 use Artwork\Modules\Crm\Models\CrmContactType;
+use Artwork\Modules\Crm\Models\CrmProperty;
 use Artwork\Modules\ExternalIssue\Models\ExternalIssue;
 use Artwork\Modules\ExternalIssue\Services\RentalCustomerService;
 use Artwork\Modules\Inventory\Models\InventoryArticle;
@@ -19,6 +20,7 @@ use Artwork\Modules\ModuleSettings\Models\ModuleSettings;
 use Artwork\Modules\Permission\Enums\PermissionEnum;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Feature\FeatureTestCase;
 
@@ -100,7 +102,8 @@ final class InventoryRentalWorkflowTest extends FeatureTestCase
             ->assertOk()
             ->assertJsonPath('article.id', $this->frock->id)
             ->assertJsonPath('piece.id', $this->pieceB->id)
-            ->assertJsonPath('piece.name', 'Frack B');
+            // nach außen heißt das Stück nach Artikel und laufender Nummer, nicht nach seinem internen Namen
+            ->assertJsonPath('piece.name', 'Frack #' . $this->pieceB->detail_number);
 
         $this->post(route('shop.requests.store'), [
             'name' => 'Mara Lind',
@@ -436,6 +439,355 @@ final class InventoryRentalWorkflowTest extends FeatureTestCase
 
         $this->assertSame(['Frack'], $names());
         $this->assertNotNull($admin);
+    }
+
+    #[Test]
+    public function freePositionsAreAddedToTheRentalPriceWithoutDiscount(): void
+    {
+        $this->actingAsAdmin();
+        $issue = $this->store([
+            'discount' => ['name' => 'Stammkundschaft', 'type' => 'percent', 'value' => 50],
+            'charges' => [
+                ['name' => 'Reinigung', 'amount' => 15],
+                ['name' => 'Verspätung', 'amount' => '7.50'],
+            ],
+            'charges_present' => 1,
+        ]);
+
+        // 12 € Leihpreis, davon 50 % Rabatt, plus 22,50 € freie Positionen ohne Rabatt
+        $pricing = $issue->load(['articles', 'charges'])->pricing;
+        $this->assertEqualsWithDelta(6.0, $pricing['subtotal'] - $pricing['discount'], 0.001);
+        $this->assertEqualsWithDelta(22.5, $pricing['charges_total'], 0.001);
+        $this->assertEqualsWithDelta(28.5, $pricing['total'], 0.001);
+        $this->assertSame(['Reinigung', 'Verspätung'], array_column($pricing['charges'], 'name'));
+
+        $html = view('pdf.external_issue_statement', [
+            'issue' => $issue,
+            'note' => '',
+            'sender' => ['name' => 'Fundus', 'street' => '', 'zip_code' => '', 'city' => '', 'email' => ''],
+        ])->render();
+        $this->assertStringContainsString('Reinigung', $html);
+        $this->assertStringContainsString('28,50', $html);
+
+        $update = fn (array $data) => $this->post(route('extern-issue-of-material.update', $issue), array_merge([
+            '_method' => 'PATCH',
+            'name' => 'Ausleihe',
+            'material_value' => 0,
+            'issue_date' => '2026-12-10',
+            'return_date' => '2026-12-12',
+            'external_name' => 'Freie Bühne',
+            'articles' => [['id' => $this->costume->id, 'quantity' => 1, 'unit_price' => 12]],
+        ], $data));
+
+        // ein Formular, das die Positionen nicht kennt, lässt sie stehen
+        $update([])->assertSessionHasNoErrors();
+        $this->assertSame(2, $issue->charges()->count());
+        // das Formular kennt sie und schickt keine mehr: sie sind weg
+        $update(['charges_present' => 1])->assertSessionHasNoErrors();
+        $this->assertSame(0, $issue->charges()->count());
+
+        $update(['charges' => [['name' => '', 'amount' => 5]]])->assertSessionHasErrors('charges.0.name');
+        $update(['charges' => [['name' => 'Gebühr', 'amount' => 0]]])->assertSessionHasErrors('charges.0.amount');
+    }
+
+    #[Test]
+    public function aRentalWithOnlyFreePositionsStillHasAPrice(): void
+    {
+        $this->actingAsAdmin();
+        $issue = $this->store([
+            'articles' => [['id' => $this->costume->id, 'quantity' => 1]],
+            'charges' => [['name' => 'Pauschale', 'amount' => 40]],
+        ]);
+
+        $this->assertEqualsWithDelta(40.0, $issue->load(['articles', 'charges'])->pricing['total'], 0.001);
+        $this->get(route('extern-issue-of-material.statement', $issue))->assertOk();
+    }
+
+    #[Test]
+    public function theBorrowerCanSignOnTheScreen(): void
+    {
+        Storage::fake('local');
+        $this->actingAsAdmin();
+        $issue = $this->store(['is_rental' => true]);
+        // kleinstes gültiges PNG (1 x 1 Pixel)
+        $png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+
+        $this->postJson(route('extern-issue-of-material.signature', $issue), ['signature' => $png])
+            ->assertJsonValidationErrors('signed_name');
+        $this->postJson(route('extern-issue-of-material.signature', $issue), [
+            'signed_name' => 'Mara Lind',
+            'signature' => 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=',
+        ])->assertJsonValidationErrors('signature');
+        // als PNG ausgegeben, aber keines
+        $this->postJson(route('extern-issue-of-material.signature', $issue), [
+            'signed_name' => 'Mara Lind',
+            'signature' => 'data:image/png;base64,' . base64_encode('<?php echo 1;'),
+        ])->assertStatus(422);
+
+        $this->postJson(route('extern-issue-of-material.signature', $issue), [
+            'signed_name' => 'Mara Lind',
+            'signature' => $png,
+        ])->assertOk();
+
+        $issue->refresh();
+        $this->assertSame('Mara Lind', $issue->signed_name);
+        $this->assertNotNull($issue->signed_at);
+        Storage::disk('local')->assertExists($issue->signature_path);
+        $firstPath = $issue->signature_path;
+        // der Dateipfad geht nicht in die Antworten der Oberfläche
+        $this->assertArrayNotHasKey('signature_path', $issue->toArray());
+
+        // der Leihschein trägt die Unterschrift
+        $this->get(route('extern-issue-of-material.print', ['externalIssue' => $issue->id, 'preview' => 1]))->assertOk();
+
+        // neu unterschreiben ersetzt die Datei, entfernen löscht sie
+        $this->postJson(route('extern-issue-of-material.signature', $issue), ['signed_name' => 'M. Lind', 'signature' => $png])
+            ->assertOk();
+        Storage::disk('local')->assertMissing($firstPath);
+        $this->deleteJson(route('extern-issue-of-material.signature.destroy', $issue))->assertNoContent();
+        $this->assertNull($issue->fresh()->signed_at);
+        Storage::disk('local')->assertDirectoryEmpty('external_material_issues/signatures');
+
+        $this->actingAsUserWith(PermissionEnum::INVENTORY_VIEW->value);
+        $this->postJson(route('extern-issue-of-material.signature', $issue), ['signed_name' => 'X', 'signature' => $png])
+            ->assertForbidden();
+    }
+
+    #[Test]
+    public function contactDetailsTravelBetweenTheRentalAndTheCrm(): void
+    {
+        $email = CrmProperty::factory()->create(['name' => 'E-Mail']);
+        $phone = CrmProperty::factory()->create(['name' => 'Telefon']);
+        $this->configure(['rental_crm_email_property_id' => $email->id, 'rental_crm_phone_property_id' => $phone->id]);
+        $this->actingAsAdmin();
+
+        // neue*r Funduskund*in: E-Mail und Telefon der Ausleihe landen in den gewählten CRM-Feldern
+        $issue = $this->store([
+            'external_name' => 'Mara Lind',
+            'external_email' => 'mara@example.test',
+            'external_phone' => '0123 456',
+            'create_crm_contact' => true,
+        ]);
+        $contact = CrmContact::query()->findOrFail($issue->crm_contact_id);
+
+        // beim Verknüpfen kommen sie von dort zurück
+        $this->getJson(route('extern-issue-of-material.customer-contact', $contact))
+            ->assertOk()
+            ->assertExactJson(['email' => 'mara@example.test', 'phone' => '0123 456']);
+
+        // ohne gewählte Felder gibt es nichts zu übernehmen; ein gelöschtes Feld gilt als nicht gewählt
+        $phone->delete();
+        $this->configure(['rental_crm_email_property_id' => null]);
+        $this->getJson(route('extern-issue-of-material.customer-contact', $contact))
+            ->assertExactJson(['email' => null, 'phone' => null]);
+
+        $this->patch(route('inventory-management.settings.general.update-rental'), [
+            'rental_desk_enabled' => true,
+            'rental_crm_email_property_id' => $email->id,
+            'rental_crm_phone_property_id' => 999999,
+        ])->assertSessionHasErrors('rental_crm_phone_property_id');
+    }
+
+    #[Test]
+    public function newArticlesGetACodeAutomaticallyWhenSwitchedOn(): void
+    {
+        $this->actingAsAdmin();
+        $payload = fn (string $name): array => [
+            'name' => $name,
+            'inventory_category_id' => $this->category->id,
+            'quantity' => 1,
+            'is_detailed_quantity' => false,
+            'main_image_index' => 0,
+        ];
+
+        $this->post(route('inventory-management.articles.store'), $payload('Ohne Automatik'))->assertSessionHasNoErrors();
+        $this->assertSame(0, InventoryArticle::query()->where('name', 'Ohne Automatik')->sole()->identifiers()->count());
+
+        $this->configure(['identifier_auto_generate' => true]);
+        $this->post(route('inventory-management.articles.store'), $payload('Mit Automatik'))->assertSessionHasNoErrors();
+        $this->assertSame(1, InventoryArticle::query()->where('name', 'Mit Automatik')->sole()->identifiers()->count());
+
+        // ohne eingeschaltetes Verfahren entsteht trotz Schalter nichts
+        $this->configure(['identifier_types_enabled' => []]);
+        $this->post(route('inventory-management.articles.store'), $payload('Kein Verfahren'))->assertSessionHasNoErrors();
+        $this->assertSame(0, InventoryArticle::query()->where('name', 'Kein Verfahren')->sole()->identifiers()->count());
+    }
+
+    #[Test]
+    public function aRepeatedReturnDoesNotMoveStockASecondTimeAndForeignPiecesStayUntouched(): void
+    {
+        $this->actingAsAdmin();
+        $issue = $this->store([
+            'articles' => [
+                ['id' => $this->frock->id, 'quantity' => 1, 'detailed_article_ids' => [$this->pieceA->id]],
+                ['id' => $this->costume->id, 'quantity' => 2],
+            ],
+        ]);
+        $conditions = [
+            // doppelt genannt: zählt einmal
+            ['article_id' => $this->costume->id, 'status_id' => $this->repair->id],
+            ['article_id' => $this->costume->id, 'status_id' => $this->repair->id],
+            // Stück B gehört zum Artikel, hängt aber nicht an dieser Ausleihe
+            ['article_id' => $this->frock->id, 'detailed_article_id' => $this->pieceB->id, 'status_id' => $this->repair->id],
+        ];
+
+        $this->post(route('extern-issue-of-material.return', $issue), ['conditions' => $conditions])
+            ->assertSessionHasNoErrors();
+        // die Rückgabe noch einmal bestätigen (z. B. über die Benachrichtigung): nichts wird erneut umgebucht
+        $this->post(route('extern-issue-of-material.return', $issue), ['conditions' => $conditions])
+            ->assertSessionHasNoErrors();
+
+        $values = $this->costume->fresh()->statusValues->pluck('pivot.value', 'id');
+        $this->assertSame(3, (int) $values[$this->ready->id]);
+        $this->assertSame(2, (int) $values[$this->repair->id]);
+        $this->assertSame($this->ready->id, $this->pieceB->fresh()->inventory_article_status_id);
+    }
+
+    #[Test]
+    public function withoutTheDeskTheReturnDialogOffersNoStatusAndChangesNoStock(): void
+    {
+        $this->actingAsAdmin();
+        $issue = $this->store(['articles' => [['id' => $this->costume->id, 'quantity' => 2]]]);
+        $this->configure(['rental_desk_enabled' => false]);
+
+        $this->getJson(route('extern-issue-of-material.return-options', $issue))
+            ->assertOk()
+            ->assertJsonCount(0, 'positions')
+            ->assertJsonCount(0, 'statuses');
+        $this->post(route('extern-issue-of-material.return', $issue), [
+            'conditions' => [['article_id' => $this->costume->id, 'status_id' => $this->repair->id]],
+        ])->assertSessionHasNoErrors();
+
+        $this->assertSame(5, (int) $this->costume->fresh()->statusValues->firstWhere('id', $this->ready->id)->pivot->value);
+        $this->getJson(route('extern-issue-of-material.lent-overview'))->assertNotFound();
+    }
+
+    #[Test]
+    public function onlyTheDispositionCanTurnAShopRequestIntoARental(): void
+    {
+        $this->actingAsAdmin();
+        $request = InventoryShopRequest::factory()->create(['email' => 'mara@example.test']);
+        $request->items()->create(['inventory_article_id' => $this->costume->id, 'quantity' => 1]);
+
+        // eine Person ohne das Recht der Materialdisposition (etwa mit Schreibrecht in einem Projekt): der Weg
+        // über das Speichern einer Ausgabe darf die Anfrage nicht erledigen
+        $this->actingAsUserWith(PermissionEnum::INVENTORY_VIEW->value);
+
+        app(\Artwork\Modules\ExternalIssue\Services\ExternalIssueService::class)->store([
+            'name' => 'Fremd',
+            'material_value' => 0,
+            'issue_date' => '2026-12-10',
+            'return_date' => '2026-12-12',
+            'external_name' => 'Freie Bühne',
+            'shop_request_id' => $request->id,
+            'notify_shop_requester' => true,
+        ]);
+
+        $this->assertTrue($request->fresh()->isOpen());
+        $this->assertFalse(ExternalIssue::query()->where('name', 'Fremd')->sole()->is_rental);
+        Notification::assertNothingSent();
+    }
+
+    #[Test]
+    public function crmDataNeedsTheCrmRightEvenWithInventoryRights(): void
+    {
+        $contact = CrmContact::factory()->create(['display_name' => 'Jo Berg']);
+        // darf disponieren, hat aber kein Recht auf das CRM
+        $this->actingAsUserWith(PermissionEnum::INVENTORY_DISPOSITION->value);
+
+        $this->getJson(route('extern-issue-of-material.customer-contact', $contact))->assertForbidden();
+        $this->get(route('extern-issue-of-material.rental-desk'))
+            ->assertInertia(fn ($page) => $page->where('inventoryRentalCrm', false));
+
+        $issue = $this->store(['crm_contact_id' => $contact->id, 'create_crm_contact' => true, 'external_name' => 'Neu Kundin']);
+        $this->assertNull($issue->crm_contact_id);
+        $this->assertSame(0, CrmContact::query()->where('display_name', 'Neu Kundin')->count());
+    }
+
+    #[Test]
+    public function thePaidAmountIsFrozenForTheDayClose(): void
+    {
+        $this->configure(['price_mode' => 'per_day']);
+        $this->actingAsAdmin();
+        // 3 Tage zu 12 € = 36 €
+        $issue = $this->store(['price_mode' => 'per_day']);
+        $this->postJson(route('extern-issue-of-material.payment', $issue), ['paid' => true, 'payment_method' => 'cash'])
+            ->assertOk()
+            ->assertJsonPath('paid_amount', 36);
+
+        // die Ausleihe kommt früher zurück und wird günstiger: der bezahlte Betrag des Tages bleibt
+        $issue->update(['return_date' => '2026-12-10']);
+        $this->assertEqualsWithDelta(12.0, $issue->fresh()->load('articles')->pricing['total'], 0.001);
+        $this->getJson(route('extern-issue-of-material.payments', ['date' => '2026-12-01']))
+            ->assertJsonPath('rows.0.total', 36)
+            ->assertJsonPath('total', 36);
+
+        $this->postJson(route('extern-issue-of-material.payment', $issue), ['paid' => false])->assertOk();
+        $this->assertNull($issue->fresh()->paid_amount);
+    }
+
+    #[Test]
+    public function aNewReturnDateRearmsAllRemindersOnBothWays(): void
+    {
+        $this->actingAsAdmin();
+        $flags = [
+            'customer_reminder_sent_at' => now(),
+            'customer_overdue_notice_sent_at' => now(),
+            'return_notification_sent_at' => now(),
+        ];
+        $extended = $this->store(['name' => 'Verschoben']);
+        $extended->forceFill($flags)->save();
+        $edited = $this->store(['name' => 'Bearbeitet']);
+        $edited->forceFill($flags)->save();
+
+        $this->postJson(route('extern-issue-of-material.extend', $extended), ['return_date' => '2026-12-14'])->assertOk();
+        $this->post(route('extern-issue-of-material.update', $edited), [
+            '_method' => 'PATCH',
+            'name' => 'Bearbeitet',
+            'material_value' => 0,
+            'issue_date' => '2026-12-10',
+            'return_date' => '2026-12-14',
+            'external_name' => 'Freie Bühne',
+            'articles' => [['id' => $this->costume->id, 'quantity' => 1, 'unit_price' => 12]],
+        ])->assertSessionHasNoErrors();
+
+        foreach ([$extended->fresh(), $edited->fresh()] as $issue) {
+            $this->assertSame('2026-12-14', $issue->return_date->toDateString());
+            $this->assertNull($issue->customer_reminder_sent_at);
+            $this->assertNull($issue->customer_overdue_notice_sent_at);
+            $this->assertNull($issue->return_notification_sent_at);
+        }
+    }
+
+    #[Test]
+    public function longOverdueRentalsGetNoNoticeWhenRemindersAreSwitchedOn(): void
+    {
+        $this->actingAsAdmin();
+        $old = $this->store(['name' => 'Alt', 'issue_date' => '2026-12-02', 'return_date' => '2026-12-03', 'external_email' => 'a@example.test', 'is_rental' => true]);
+
+        Carbon::setTestNow('2027-02-01 08:30:00');
+        $this->artisan('inventory:send-rental-customer-reminders')->assertSuccessful();
+
+        Notification::assertNothingSent();
+        $this->assertNull($old->fresh()->customer_overdue_notice_sent_at);
+    }
+
+    #[Test]
+    public function theSignatureFileIsDeletedWithTheRental(): void
+    {
+        Storage::fake('local');
+        $this->actingAsAdmin();
+        $issue = $this->store(['is_rental' => true]);
+        $this->postJson(route('extern-issue-of-material.signature', $issue), [
+            'signed_name' => 'Mara Lind',
+            'signature' => 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+        ])->assertOk();
+        $path = $issue->fresh()->signature_path;
+        Storage::disk('local')->assertExists($path);
+
+        $this->delete(route('extern-issue-of-material.destroy', $issue))->assertSessionHasNoErrors();
+
+        Storage::disk('local')->assertMissing($path);
     }
 
     /**

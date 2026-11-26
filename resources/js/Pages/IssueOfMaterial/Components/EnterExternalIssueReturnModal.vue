@@ -13,7 +13,10 @@
                         <span v-if="row.detail" class="ml-1.5 font-mono text-xs text-text-subtle">{{ row.detail }}</span>
                         <span v-if="row.quantity > 1" class="ml-1.5 text-xs text-text-muted tabular-nums">{{ row.quantity }} ×</span>
                     </span>
-                    <div class="w-48 shrink-0">
+                    <p v-if="!row.selectable" class="max-w-56 shrink-0 text-right text-xs text-text-muted">
+                        {{ $t('No single piece was recorded. Set the status at the piece in the inventory.') }}
+                    </p>
+                    <div v-else class="w-48 shrink-0">
                         <SearchableSelect
                             v-model="conditions[row.key]"
                             :options="statuses"

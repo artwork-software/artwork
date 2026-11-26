@@ -344,6 +344,8 @@ final class InventoryPricingTest extends FeatureTestCase
     public function theLentOverviewListsEveryPositionThatIsNotBackYet(): void
     {
         Carbon::setTestNow('2026-12-11 10:00:00');
+        // die Übersicht gehört zum Verleih-Arbeitsplatz
+        $this->configure(['rental_desk_enabled' => true]);
         $coat = $this->articleWith([$this->priceCategory->id => 'PK 1'], ['name' => 'Gehrock']);
         $hat = $this->articleWith([$this->priceCategory->id => 'PK 2'], ['name' => 'Zylinder']);
         $admin = $this->actingAsAdmin();

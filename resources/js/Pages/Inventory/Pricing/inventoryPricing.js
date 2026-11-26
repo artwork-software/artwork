@@ -57,14 +57,20 @@ export function issueTotals(positions, issue) {
     })
     subtotal = round(subtotal)
     const discount = discountAmount(subtotal, issue.discount)
+    // freie Positionen (Reinigung, Verspätung …) kommen ohne Rabatt hinzu; unvollständige Zeilen zählen nicht
+    const chargesTotal = round((issue.charges ?? []).reduce((sum, charge) => {
+        const amount = toNumber(charge?.amount)
+        return sum + (amount !== null && amount > 0 ? round(amount) : 0)
+    }, 0))
 
     return {
         days,
         lines,
-        hasPrices: lines.some((line) => line.priced),
+        hasPrices: lines.some((line) => line.priced) || chargesTotal > 0,
         subtotal,
         discount,
-        total: round(subtotal - discount),
+        chargesTotal,
+        total: round(subtotal - discount + chargesTotal),
     }
 }
 

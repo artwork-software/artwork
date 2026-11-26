@@ -255,7 +255,8 @@ Route::get('/reset-password', [UserController::class, 'resetPassword'])->name('r
 // direkt öffnet; der Controller entscheidet nach Anmeldung und Recht, wohin es geht.
 Route::get('/i/{code}', [InventoryIdentifierController::class, 'open'])
     ->where('code', '[^/]+')
-    ->middleware('throttle:120,1')
+    // eigener Zähler: ohne Präfix teilte er sich den Zähler mit anderen gedrosselten Routen derselben Adresse
+    ->middleware('throttle:120,1,identifier-open')
     ->name('inventory.identifiers.open');
 
 // OIDC / SSO Login (guest) - Authorization-Code-Flow gegen einen Identity Provider
@@ -3458,7 +3459,7 @@ Route::group(['middleware' => ['auth']], function (): void {
         Route::get('/articles/{inventoryArticle}/identifiers', [InventoryIdentifierController::class, 'index'])
             ->name('inventory.identifiers.index');
         Route::post('/identifiers/resolve', [InventoryIdentifierController::class, 'resolve'])
-            ->middleware('throttle:240,1')
+            ->middleware('throttle:240,1,identifier-resolve')
             ->name('inventory.identifiers.resolve');
         Route::post('/identifiers', [InventoryIdentifierController::class, 'store'])
             ->middleware('can:' . PermissionEnum::INVENTORY_CREATE_EDIT->value)
@@ -4175,6 +4176,10 @@ Route::group(['middleware' => ['auth']], function (): void {
         Route::get('/{externalIssue}/return-options', 'returnOptions')
             ->name('extern-issue-of-material.return-options');
         Route::post('/{externalIssue}/extend', 'extend')->name('extern-issue-of-material.extend');
+        Route::post('/{externalIssue}/signature', 'sign')->name('extern-issue-of-material.signature');
+        Route::delete('/{externalIssue}/signature', 'unsign')->name('extern-issue-of-material.signature.destroy');
+        Route::get('/customer-contact/{crmContact}', 'customerContact')
+            ->name('extern-issue-of-material.customer-contact');
         Route::post('/{externalIssue}/payment', 'payment')->name('extern-issue-of-material.payment');
         Route::get('/statement/{externalIssue}', 'statement')->name('extern-issue-of-material.statement');
         Route::post('/bulk-delete', 'bulkDestroy')->name('extern-issue-of-material.bulk-delete');

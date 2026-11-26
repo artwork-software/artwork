@@ -33,6 +33,11 @@
                     {{ $t('Rental saved: {name}', { name: savedRental.external_name || savedRental.name }) }}
                 </p>
                 <div class="flex flex-wrap items-center gap-2">
+                    <!-- erst unterschreiben lassen, dann den Leihschein drucken: die Unterschrift steht dann darauf -->
+                    <button type="button" class="ui-button" @click="signatureIssue = savedRental">
+                        <IconSignature class="size-4" stroke-width="1.5" aria-hidden="true" />
+                        {{ savedRental.signed_at ? $t('Signed') : $t('Capture signature') }}
+                    </button>
                     <a :href="route('extern-issue-of-material.print', savedRental.id)" target="_blank" rel="noopener" class="ui-button">
                         <IconPrinter class="size-4" stroke-width="1.5" aria-hidden="true" />
                         {{ $t('Borrowing slip') }}
@@ -55,9 +60,10 @@
                 </div>
             </dl>
 
-            <div class="grid gap-4 lg:grid-cols-[22rem_1fr]">
+            <!-- Tablet an der Kasse: Scan und Anfragen stehen über der Liste, erst ab breiten Bildschirmen daneben -->
+            <div class="grid gap-4 xl:grid-cols-[22rem_1fr]">
                 <!-- Linke Spalte: Rückgabe per Scan und offene Anfragen -->
-                <div class="space-y-4 self-start">
+                <div class="grid gap-4 self-start md:grid-cols-2 xl:grid-cols-1">
                     <section v-if="scanningEnabled" class="rounded-lg border border-border-subtle bg-surface p-4 shadow-raised">
                         <h2 class="font-lexend text-sm font-semibold text-text">{{ $t('Return by scan') }}</h2>
                         <p class="mb-3 mt-0.5 text-xs text-text-muted">
@@ -153,6 +159,7 @@
             @close="closeIssueModal"
             @saved="onRentalSaved"
         />
+        <SignatureModal v-if="signatureIssue" :issue="signatureIssue" @close="signatureIssue = null" />
         <DayCloseModal v-if="showDayClose" @close="showDayClose = false" />
         <LentOverviewModal v-if="showLentOverview" @close="showLentOverview = false" />
         <ShopRequestsModal
@@ -168,7 +175,7 @@
 import { computed, onMounted, provide, ref, watch } from 'vue'
 import { usePage } from '@inertiajs/vue3'
 import axios from 'axios'
-import { IconAlertTriangle, IconCalculator, IconCashRegister, IconCirclePlus, IconListDetails, IconPrinter, IconReceipt, IconX } from '@tabler/icons-vue'
+import { IconAlertTriangle, IconCalculator, IconCashRegister, IconCirclePlus, IconListDetails, IconPrinter, IconReceipt, IconSignature, IconX } from '@tabler/icons-vue'
 import AppLayout from '@/Layouts/AppLayout.vue'
 import ToolbarHeader from '@/Artwork/Toolbar/ToolbarHeader.vue'
 import BaseUIButton from '@/Artwork/Buttons/BaseUIButton.vue'
@@ -178,6 +185,7 @@ import IssueOfMaterialModal from '@/Pages/IssueOfMaterial/IssueOfMaterialModal.v
 import SingleExternMaterialIssue from '@/Pages/IssueOfMaterial/Components/SingleExternMaterialIssue.vue'
 import LentOverviewModal from '@/Pages/IssueOfMaterial/Components/LentOverviewModal.vue'
 import DayCloseModal from '@/Pages/IssueOfMaterial/Components/DayCloseModal.vue'
+import SignatureModal from '@/Pages/IssueOfMaterial/Components/SignatureModal.vue'
 import ShopRequestsModal from '@/Pages/IssueOfMaterial/Components/ShopRequestsModal.vue'
 import InventoryScanField from '@/Pages/Inventory/Identifiers/InventoryScanField.vue'
 import { useInventoryIdentifiers } from '@/Pages/Inventory/Identifiers/useInventoryIdentifiers.js'
@@ -277,6 +285,7 @@ const createFromRequest = (request) => {
 // Nach dem Speichern: die neue Ausleihe ist die, die es vorher nicht gab. Für sie stehen Leihschein und
 // Abrechnung direkt bereit.
 const showDayClose = ref(false)
+const signatureIssue = ref(null)
 const savedRentalId = ref(null)
 let knownRentalIds = new Set(props.rentals.map((rental) => rental.id))
 const savedRental = computed(() => props.rentals.find((rental) => rental.id === savedRentalId.value) ?? null)

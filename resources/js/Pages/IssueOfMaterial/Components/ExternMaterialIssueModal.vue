@@ -388,6 +388,7 @@
                     v-if="pricingEnabled && externMaterialIssueForm.articles.length > 0"
                     v-model:price-mode="externMaterialIssueForm.price_mode"
                     v-model:discount="externMaterialIssueForm.discount"
+                    v-model:charges="externMaterialIssueForm.charges"
                     :totals="pricingTotals"
                 />
 
@@ -722,6 +723,9 @@ const externMaterialIssueForm = useForm({
     issued_by_id: props.externMaterialIssue?.issued_by_id || null,
     project_id: props.externMaterialIssue?.project_id || null,
     // Shop-Anfrage, aus der diese Ausgabe entsteht (gilt mit dem Speichern als erledigt)
+    // freie Positionen mit Betrag; charges_present zeigt dem Server, dass eine fehlende Liste "keine" heißt
+    charges: (props.externMaterialIssue?.pricing?.charges ?? []).map((charge) => ({ ...charge })),
+    charges_present: 1,
     // Kund*in aus dem CRM (optional) bzw. als Funduskund*in neu anlegen
     crm_contact_id: props.externMaterialIssue?.crm_contact_id ?? null,
     create_crm_contact: false,
@@ -746,6 +750,23 @@ const onCrmContactChange = (contact) => {
     if (contact && !String(externMaterialIssueForm.external_name ?? '').trim()) {
         externMaterialIssueForm.external_name = contact.display_name
     }
+    if (contact) {
+        fillContactData(contact.id)
+    }
+}
+// E-Mail und Telefon aus den im CRM dafür gewählten Feldern, nur in leere Felder
+const fillContactData = async (contactId) => {
+    try {
+        const { data } = await axios.get(route('extern-issue-of-material.customer-contact', contactId), { skipErrorToast: true })
+        if (data.email && !String(externMaterialIssueForm.external_email ?? '').trim()) {
+            externMaterialIssueForm.external_email = data.email
+        }
+        if (data.phone && !String(externMaterialIssueForm.external_phone ?? '').trim()) {
+            externMaterialIssueForm.external_phone = data.phone
+        }
+    } catch (error) {
+        // ohne die Angaben bleibt es beim Namen
+    }
 }
 
 const pricingTotals = computed(() => issueTotals(externMaterialIssueForm.articles, {
@@ -753,6 +774,7 @@ const pricingTotals = computed(() => issueTotals(externMaterialIssueForm.article
     issueDate: externMaterialIssueForm.issue_date,
     returnDate: externMaterialIssueForm.return_date,
     discount: externMaterialIssueForm.discount,
+    charges: externMaterialIssueForm.charges,
 }))
 
 const selectedProject = ref(
@@ -1317,6 +1339,10 @@ const submit = () => {
     } else {
         externMaterialIssueForm.issued_by_id = null
     }
+
+    // unvollständige freie Positionen (ohne Text oder Betrag) nicht mitschicken
+    externMaterialIssueForm.charges = (externMaterialIssueForm.charges ?? [])
+        .filter((charge) => String(charge.name ?? '').trim() !== '' && Number(charge.amount) > 0);
 
     if(props.externMaterialIssue?.id){
         // Use post instead of patch for better file upload handling

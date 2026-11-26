@@ -33,6 +33,9 @@ class InventoryShopCatalogService
     /** So viele Monate ab dem laufenden zeigt der Verfügbarkeitskalender. */
     public const CALENDAR_MONTHS = 14;
 
+    /** Längster Zeitraum, für den der Shop die Verfügbarkeit berechnet. */
+    public const MAX_PERIOD_DAYS = 180;
+
     public const SORT_NAME = 'name';
 
     public const SORT_NEWEST = 'newest';
@@ -353,9 +356,9 @@ class InventoryShopCatalogService
      *
      * @param iterable<int, InventoryArticle> $articles
      */
-    public function preloadStock(iterable $articles, ?string $startDate, ?string $endDate): void
+    public function preloadStock(iterable $articles, string $start, string $end): void
     {
-        [$start, $end] = $this->period($startDate, $endDate);
+        // die Daten gelten genau so, wie sie kommen: begrenzt wird nur Eingabe von außen (period())
 
         (new Collection(collect($articles)->all()))->load([
             'internalIssues' => function ($query) use ($start, $end): void {
@@ -451,12 +454,21 @@ class InventoryShopCatalogService
      */
     public function period(?string $startDate, ?string $endDate): array
     {
-        $start = $this->parseDate($startDate) ?? Carbon::today();
+        // Der Zeitraum kommt aus der Adresse und damit von Unbekannten: auf heute bis zum Ende des Kalenders
+        // und eine Höchstdauer begrenzen. Sonst ließen sich mit beliebigen Daten beliebig viele Berechnungen
+        // und gemerkte Ergebnisse erzeugen.
+        $today = Carbon::today();
+        $latest = $today->copy()->startOfMonth()->addMonths(self::CALENDAR_MONTHS)->subDay();
+        $start = $this->parseDate($startDate) ?? $today->copy();
+        $start = $start->lt($today) ? $today->copy() : ($start->gt($latest) ? $latest->copy() : $start);
         $end = $this->parseDate($endDate) ?? $start->copy();
 
         if ($end->lt($start)) {
             $end = $start->copy();
         }
+
+        $maxEnd = $start->copy()->addDays(self::MAX_PERIOD_DAYS - 1);
+        $end = $end->gt($maxEnd) ? $maxEnd : $end;
 
         return [$start->toDateString(), $end->toDateString()];
     }

@@ -50,9 +50,13 @@ class ExternalIssue extends Model
         'issue_date', 'return_date', 'return_remarks', 'return_status', 'return_notification_sent_at',
         'external_name', 'external_address', 'external_email', 'external_phone', 'special_items_done',
         'name', 'price_mode', 'discount_name', 'discount_type', 'discount_value',
-        'is_rental', 'paid_at', 'payment_method',
+        'is_rental', 'paid_at', 'payment_method', 'paid_amount',
         'crm_contact_id', 'customer_reminder_sent_at', 'customer_overdue_notice_sent_at',
+        'signature_path', 'signed_name', 'signed_at',
     ];
+
+    /** Der Dateipfad der Unterschrift bleibt intern; nach außen geht nur, dass und wann unterschrieben wurde. */
+    protected $hidden = ['signature_path'];
 
     protected $casts = [
         'material_value' => 'decimal:2',
@@ -63,9 +67,11 @@ class ExternalIssue extends Model
         'special_items_done' => 'boolean',
         'is_rental' => 'boolean',
         'paid_at' => 'datetime',
+        'paid_amount' => 'decimal:2',
         'crm_contact_id' => 'integer',
         'customer_reminder_sent_at' => 'datetime',
         'customer_overdue_notice_sent_at' => 'datetime',
+        'signed_at' => 'datetime',
         'issue_date' => 'date:Y-m-d',
         'return_date' => 'date:Y-m-d',
         'return_notification_sent_at' => 'datetime',
@@ -190,6 +196,16 @@ class ExternalIssue extends Model
     public function files(): \Illuminate\Database\Eloquent\Relations\HasMany
     {
         return $this->hasMany(ExternalIssueFile::class, 'external_issue_id', 'id');
+    }
+
+    /**
+     * Freie Positionen mit Betrag (Reinigung, Verspätung, Schaden).
+     *
+     * @return HasMany<ExternalIssueCharge, $this>
+     */
+    public function charges(): HasMany
+    {
+        return $this->hasMany(ExternalIssueCharge::class)->orderBy('id');
     }
 
     /**

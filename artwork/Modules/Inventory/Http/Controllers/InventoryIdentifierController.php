@@ -199,6 +199,9 @@ class InventoryIdentifierController extends Controller
 
         $this->settings->identifier_types_enabled = array_values($validated['identifier_types_enabled']);
         $this->settings->identifier_default_content_mode = $validated['identifier_default_content_mode'];
+        if (array_key_exists('identifier_auto_generate', $validated)) {
+            $this->settings->identifier_auto_generate = (bool) $validated['identifier_auto_generate'];
+        }
         $this->settings->label_layout = [
             'mode' => $validated['label_layout']['mode'],
             'label_width_mm' => (float) $validated['label_layout']['label_width_mm'],

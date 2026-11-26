@@ -31,6 +31,30 @@ class InventoryShopRequestService
     ) {
     }
 
+    /** So viele Anfragen nimmt der Shop an einem Tag insgesamt an. */
+    public const DAILY_LIMIT = 150;
+
+    /** So viele Anfragen (und Bestätigungsmails) gehen an einem Tag höchstens an dieselbe E-Mail-Adresse. */
+    public const DAILY_LIMIT_PER_EMAIL = 3;
+
+    /**
+     * Tagesgrenzen gegen eine Flut anonymer Anfragen: insgesamt und je E-Mail-Adresse. Die Grenze je Adresse
+     * verhindert auch, dass das Formular Bestätigungsmails an fremde Postfächer in Serie verschickt.
+     */
+    public function dailyLimitReached(?string $email): bool
+    {
+        $since = now()->startOfDay();
+
+        if (InventoryShopRequest::query()->where('created_at', '>=', $since)->count() >= self::DAILY_LIMIT) {
+            return true;
+        }
+
+        return filled($email) && InventoryShopRequest::query()
+            ->where('created_at', '>=', $since)
+            ->where('email', $email)
+            ->count() >= self::DAILY_LIMIT_PER_EMAIL;
+    }
+
     /**
      * Legt eine Anfrage an. Artikel, die (inzwischen) nicht im Shop sichtbar sind, werden übergangen.
      *
@@ -140,7 +164,13 @@ class InventoryShopRequestService
             return 0;
         }
 
-        return InventoryShopRequest::query()
+        // offene Anfragen, deren Zeitraum seit der Frist vorbei ist, erledigen sich von selbst
+        $stale = InventoryShopRequest::query()
+            ->open()
+            ->where('end_date', '<', now()->subDays($days)->toDateString())
+            ->delete();
+
+        return $stale + InventoryShopRequest::query()
             ->where('status', '!=', InventoryShopRequestStatusEnum::Open)
             ->where('handled_at', '<', now()->subDays($days))
             ->delete();
@@ -158,7 +188,8 @@ class InventoryShopRequestService
             return;
         }
 
-        NotificationFacade::route('mail', [$request->email => $request->name])
+        // ohne Anzeigenamen: der Name kommt ungeprüft aus dem öffentlichen Formular
+        NotificationFacade::route('mail', $request->email)
             ->notify($notification->locale(app()->getLocale()));
     }
 

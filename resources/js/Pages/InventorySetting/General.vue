@@ -111,6 +111,13 @@
                     </p>
                 </div>
 
+                <BaseCheckbox
+                    v-model="identifierForm.identifier_auto_generate"
+                    :label="$t('Give new articles a code automatically')"
+                    :description="$t('A new article, or each of its single pieces, gets a code when it is created. Labels are then printed from the article or for a selection.')"
+                    @change="saveIdentifierSettings"
+                />
+
                 <div>
                     <h4 class="font-lexend text-sm font-semibold text-text mb-2">{{ $t('Label layout') }}</h4>
                     <!-- Vorlage gängiger Formate: füllt die Maße, die sich danach frei anpassen lassen -->
@@ -294,6 +301,30 @@
                 :description="$t('Adds the page Rental desk to the material issues. Codes, rental prices and the public shop are switched on separately on this page.')"
                 @change="saveRentalSettings"
             />
+            <!-- CRM-Felder für E-Mail und Telefon: füllen die Ausleihe beim Verknüpfen und den neuen Funduskontakt -->
+            <div v-if="rentalForm.rental_desk_enabled && rentalSettings.crm_properties.length" class="mt-4 grid max-w-3xl grid-cols-1 gap-4 md:grid-cols-2">
+                <div>
+                    <label class="mb-1 block font-lexend text-xs font-medium text-[#3F424A]">{{ $t('CRM field for the e-mail of customers') }}</label>
+                    <SearchableSelect
+                        v-model="rentalForm.rental_crm_email_property_id"
+                        :options="rentalSettings.crm_properties"
+                        :empty-option="{ label: 'Not linked', value: null }"
+                        @update:model-value="saveRentalSettings"
+                    />
+                </div>
+                <div>
+                    <label class="mb-1 block font-lexend text-xs font-medium text-[#3F424A]">{{ $t('CRM field for the phone number of customers') }}</label>
+                    <SearchableSelect
+                        v-model="rentalForm.rental_crm_phone_property_id"
+                        :options="rentalSettings.crm_properties"
+                        :empty-option="{ label: 'Not linked', value: null }"
+                        @update:model-value="saveRentalSettings"
+                    />
+                </div>
+                <p class="text-xs text-text-subtle md:col-span-2">
+                    {{ $t('When a rental is linked to a CRM contact, e-mail and phone are taken from these fields. A new fundus customer gets them filled from the rental.') }}
+                </p>
+            </div>
             <div v-if="rentalForm.rental_desk_enabled" class="mt-4">
                 <BaseCheckbox
                     v-model="rentalForm.rental_customer_reminders"
@@ -436,6 +467,7 @@ import BaseAlertComponent from "@/Components/Alerts/BaseAlertComponent.vue";
 import BaseTextarea from "@/Artwork/Inputs/BaseTextarea.vue";
 import ShopColorInput from "@/Pages/InventorySetting/Components/ShopColorInput.vue";
 import ShopPreview from "@/Pages/InventorySetting/Components/ShopPreview.vue";
+import SearchableSelect from "@/Artwork/Listbox/SearchableSelect.vue";
 import { LABEL_PRESETS, applyLabelPreset, matchingLabelPreset } from "@/Pages/InventorySetting/Components/labelPresets.js";
 import PropertyValuePriceInput from "@/Pages/InventorySetting/Components/PropertyValuePriceInput.vue";
 import {useForm} from "@inertiajs/vue3";
@@ -518,6 +550,7 @@ const IDENTIFIER_TYPE_LABELS = { data_matrix: 'Data Matrix codes' }
 const identifierForm = useForm({
     identifier_types_enabled: [...props.identifierSettings.identifier_types_enabled],
     identifier_default_content_mode: props.identifierSettings.identifier_default_content_mode,
+    identifier_auto_generate: props.identifierSettings.identifier_auto_generate,
     label_layout: { ...props.identifierSettings.label_layout },
 })
 
@@ -620,6 +653,8 @@ const removeDiscountTemplate = (index) => {
 const rentalForm = useForm({
     rental_desk_enabled: props.rentalSettings.rental_desk_enabled,
     rental_customer_reminders: props.rentalSettings.rental_customer_reminders,
+    rental_crm_email_property_id: props.rentalSettings.rental_crm_email_property_id,
+    rental_crm_phone_property_id: props.rentalSettings.rental_crm_phone_property_id,
 })
 const saveRentalSettings = () => {
     rentalForm.patch(route('inventory-management.settings.general.update-rental'), { preserveScroll: true })

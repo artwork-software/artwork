@@ -28,6 +28,7 @@ class UpdateInventoryIdentifierSettingsRequest extends FormRequest
             'identifier_types_enabled' => ['present', 'array'],
             'identifier_types_enabled.*' => ['string', 'distinct', Rule::in($implementedTypes)],
             'identifier_default_content_mode' => ['required', Rule::enum(InventoryIdentifierContentModeEnum::class)],
+            'identifier_auto_generate' => ['sometimes', 'boolean'],
             'label_layout' => ['required', 'array'],
             'label_layout.mode' => ['required', Rule::in(['sheet', 'single'])],
             'label_layout.label_width_mm' => ['required', 'numeric', 'min:10', 'max:210'],

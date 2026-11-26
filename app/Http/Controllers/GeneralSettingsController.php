@@ -69,6 +69,12 @@ class GeneralSettingsController extends Controller
             'rentalSettings' => [
                 'rental_desk_enabled' => $lendingSettings->rental_desk_enabled,
                 'rental_customer_reminders' => $lendingSettings->rental_customer_reminders,
+                'rental_crm_email_property_id' => $lendingSettings->rental_crm_email_property_id,
+                'rental_crm_phone_property_id' => $lendingSettings->rental_crm_phone_property_id,
+                // CRM-Felder zur Auswahl; leer, wenn das CRM-Modul aus ist
+                'crm_properties' => app(\Artwork\Modules\ModuleSettings\Models\ModuleSettings::class)->crm
+                    ? \Artwork\Modules\Crm\Models\CrmProperty::query()->orderBy('name')->get(['id', 'name'])
+                    : [],
             ],
             'pricingSettings' => [
                 'pricing_enabled' => $lendingSettings->pricing_enabled,
@@ -82,6 +88,7 @@ class GeneralSettingsController extends Controller
                     $lendingSettings->enabledIdentifierTypes()
                 ),
                 'identifier_default_content_mode' => $lendingSettings->defaultContentMode()->value,
+                'identifier_auto_generate' => $lendingSettings->identifier_auto_generate,
                 'label_layout' => $lendingSettings->labelLayout(),
                 'available_types' => array_map(
                     fn (InventoryIdentifierTypeEnum $type): string => $type->value,

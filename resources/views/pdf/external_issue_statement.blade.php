@@ -83,16 +83,24 @@
 </table>
 
 <table class="sums" style="margin-top: 12px;">
-    @if(($pricing['discount'] ?? 0) > 0)
+    @if(($pricing['discount'] ?? 0) > 0 || !empty($pricing['charges']))
         <tr>
             <td class="right">{{ __('Subtotal') }}</td>
             <td class="right" style="width: 22%;">{{ $formatter->currency($pricing['subtotal']) }}</td>
         </tr>
+    @endif
+    @if(($pricing['discount'] ?? 0) > 0)
         <tr>
             <td class="right">{{ __('Discount') }}{{ $pricing['discount_name'] ? ' (' . $pricing['discount_name'] . ')' : '' }}</td>
             <td class="right" style="width: 22%;">−{{ $formatter->currency($pricing['discount']) }}</td>
         </tr>
     @endif
+    @foreach($pricing['charges'] ?? [] as $charge)
+        <tr>
+            <td class="right">{{ $charge['name'] }}</td>
+            <td class="right" style="width: 22%;">{{ $formatter->currency($charge['amount']) }}</td>
+        </tr>
+    @endforeach
     <tr class="total">
         <td class="right">{{ __('Amount due') }}</td>
         <td class="right" style="width: 22%;">{{ $formatter->currency($pricing['total'] ?? 0) }}</td>

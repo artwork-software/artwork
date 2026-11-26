@@ -312,7 +312,7 @@ class HandleInertiaRequests extends Middleware
                 'inventoryRentalEnabled' => $user ? $lendingSettings->rental_desk_enabled : null,
                 // Verleih mit CRM: Kund*innen aus dem CRM wählen, Ausleihen im Kontaktprofil
                 'inventoryRentalCrm' => $user
-                    ? app(\Artwork\Modules\ExternalIssue\Services\RentalCustomerService::class)->enabled()
+                    ? app(\Artwork\Modules\ExternalIssue\Services\RentalCustomerService::class)->usableByCurrentUser()
                     : null,
                 // Verleihpreise: Schalter, Standard-Preisart und Rabattvorlagen für Artikel und externe Ausgabe
                 'inventoryPricing' => $user ? [

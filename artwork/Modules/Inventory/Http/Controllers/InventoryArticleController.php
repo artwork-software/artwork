@@ -8,6 +8,8 @@ use Artwork\Modules\ExternalIssue\Models\ExternalIssue;
 use Artwork\Modules\InternalIssue\Models\InternalIssue;
 use Artwork\Modules\Inventory\Http\Requests\StoreInventoryArticleRequest;
 use Artwork\Modules\Inventory\Http\Requests\UpdateInventoryArticleRequest;
+use Artwork\Modules\Inventory\Settings\InventoryLendingSettings;
+use Artwork\Modules\Inventory\Services\InventoryIdentifierService;
 use Artwork\Modules\Inventory\Models\InventoryArticle;
 use Artwork\Modules\Inventory\Models\InventoryArticleStatus;
 use Artwork\Modules\Inventory\Models\InventoryDetailedQuantityArticle;
@@ -104,9 +106,23 @@ class InventoryArticleController extends Controller
     /**
      * Store a newly created resource in storage.
      */
-    public function store(StoreInventoryArticleRequest $request): void
-    {
-        $this->inventoryArticleService->store($request);
+    public function store(
+        StoreInventoryArticleRequest $request,
+        InventoryLendingSettings $lendingSettings,
+        InventoryIdentifierService $identifierService
+    ): void {
+        $article = $this->inventoryArticleService->store($request);
+
+        // Einstellung "neue Artikel bekommen automatisch einen Code": für den Artikel bzw. jedes Einzelstück
+        $types = $lendingSettings->enabledIdentifierTypes();
+        if ($lendingSettings->identifier_auto_generate && $types !== []) {
+            rescue(fn () => $identifierService->ensureForArticles(
+                InventoryArticle::query()->whereKey($article->id)->get(),
+                $types[0],
+                $lendingSettings->defaultContentMode(),
+                $request->user()
+            ));
+        }
     }
     /**
      * Display the specified resource.

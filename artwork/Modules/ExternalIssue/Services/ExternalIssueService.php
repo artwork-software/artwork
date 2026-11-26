@@ -18,6 +18,8 @@ use Artwork\Modules\Notification\Enums\NotificationEnum;
 use Artwork\Modules\User\Models\User;
 use Illuminate\Auth\AuthManager;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Gate;
+use Artwork\Modules\Permission\Enums\PermissionEnum;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Spatie\Activitylog\Models\Activity;
@@ -54,6 +56,8 @@ class ExternalIssueService
                     $issue->specialItems()->create($item);
                 }
             }
+
+            $this->syncCharges($issue, $data);
 
             $this->convertShopRequest(
                 $data['shop_request_id'] ?? null,
@@ -104,6 +108,9 @@ class ExternalIssueService
                 : null;
             if ($newReturnDate !== $issue->return_date?->toDateString()) {
                 $data['return_notification_sent_at'] = null;
+                // auch die Erinnerungen an die ausleihende Person gelten für den neuen Termin wieder
+                $data['customer_reminder_sent_at'] = null;
+                $data['customer_overdue_notice_sent_at'] = null;
                 if ($issue->return_status === ExternalIssue::RETURN_STATUS_NOT_RETURNED) {
                     $data['return_status'] = null;
                 }
@@ -125,6 +132,8 @@ class ExternalIssueService
             if (array_key_exists('articles', $data)) {
                 $this->syncArticles($issue, $data['articles'] ?? []);
             }
+
+            $this->syncCharges($issue, $data);
 
             if (isset($data['special_items'])) {
                 $issue->specialItems()->delete();
@@ -187,6 +196,11 @@ class ExternalIssueService
             $item->delete();
         }
 
+        // Unterschrift der ausleihenden Person (personenbezogen) mit der Ausgabe löschen
+        if ($issue->signature_path) {
+            Storage::disk('local')->delete($issue->signature_path);
+        }
+
         $issue->delete();
     }
 
@@ -230,6 +244,34 @@ class ExternalIssueService
     }
 
     /**
+     * Freie Positionen ersetzen, wenn das Formular sie mitschickt (auch als leere Liste). Ohne das Feld
+     * bleiben sie, wie sie sind.
+     *
+     * @param array<string, mixed> $data
+     */
+    private function syncCharges(ExternalIssue $issue, array $data): void
+    {
+        // ein Formular mit Dateien schickt leere Listen nicht mit: `charges_present` zeigt, dass es die
+        // Positionen kennt und eine fehlende Liste "keine" bedeutet
+        $known = array_key_exists('charges', $data) || !empty($data['charges_present']);
+
+        if (!$this->lendingSettings->pricing_enabled || !$known) {
+            return;
+        }
+
+        $issue->charges()->delete();
+
+        foreach ((array) ($data['charges'] ?? []) as $charge) {
+            $issue->charges()->create([
+                'name' => trim((string) $charge['name']),
+                'amount' => round((float) $charge['amount'], 2),
+            ]);
+        }
+
+        $issue->unsetRelation('charges');
+    }
+
+    /**
      * Einzelstücke je Position: nur Stücke, die wirklich zum Artikel der Position gehören.
      *
      * @param array<int, array<string, mixed>> $articles
@@ -270,6 +312,12 @@ class ExternalIssueService
     private function convertShopRequest(mixed $shopRequestId, ExternalIssue $issue, bool $notifyRequester): void
     {
         if (!$shopRequestId) {
+            return;
+        }
+
+        // Shop-Anfragen bearbeitet nur, wer sie auch sehen darf (Recht der Materialdisposition): sonst könnte
+        // jede Person mit Schreibrecht in einem Projekt fremde Anfragen erledigen und Zusagen verschicken
+        if (!Gate::allows(PermissionEnum::INVENTORY_DISPOSITION->value)) {
             return;
         }
 
@@ -405,60 +453,72 @@ class ExternalIssueService
         }
 
         $issue->loadMissing('articles');
+        $recordedPieces = $issue->article_pieces;
         $defaultStatusId = InventoryArticleStatus::defaultStatusId();
+        $done = [];
 
-        foreach ($conditions as $condition) {
-            $article = $issue->articles->firstWhere('id', (int) $condition['article_id']);
-            $statusId = (int) $condition['status_id'];
+        DB::transaction(function () use ($issue, $conditions, $recordedPieces, $defaultStatusId, &$done): void {
+            foreach ($conditions as $condition) {
+                $article = $issue->articles->firstWhere('id', (int) $condition['article_id']);
+                $statusId = (int) $condition['status_id'];
+                $pieceId = (int) ($condition['detailed_article_id'] ?? 0);
+                $key = $pieceId > 0 ? 'piece-' . $pieceId : 'article-' . (int) $condition['article_id'];
 
-            if ($article === null) {
-                continue;
+                // jede Position und jedes Stück höchstens einmal je Rückgabe
+                if ($article === null || isset($done[$key])) {
+                    continue;
+                }
+                $done[$key] = true;
+
+                if ($pieceId > 0) {
+                    // nur Stücke, die an dieser Ausleihe festgehalten sind: wer die Rückgabe eingibt, soll
+                    // nicht den Status beliebiger anderer Stücke des Artikels ändern können
+                    if (in_array($pieceId, array_column($recordedPieces[$article->id] ?? [], 'id'), true)) {
+                        InventoryDetailedQuantityArticle::query()
+                            ->whereKey($pieceId)
+                            ->where('inventory_article_id', $article->id)
+                            ->update(['inventory_article_status_id' => $statusId]);
+                    }
+                    continue;
+                }
+
+                if ($article->is_detailed_quantity || $defaultStatusId === null || $statusId === $defaultStatusId) {
+                    continue;
+                }
+
+                // Zeile sperren: zwei gleichzeitige Rückgaben desselben Artikels rechnen nacheinander
+                $readyValue = $this->statusValue($article, $defaultStatusId, true);
+
+                if ($readyValue === null) {
+                    continue;
+                }
+
+                $moved = min((int) $article->getRelationValue('pivot')->quantity, $readyValue);
+
+                if ($moved <= 0) {
+                    continue;
+                }
+
+                // Zeitstempel des Artikels fortschreiben: gemerkte Verfügbarkeiten (Shop) gelten dann nicht weiter
+                $article->touch();
+                $targetValue = $this->statusValue($article, $statusId, true);
+                $article->statusValues()->updateExistingPivot($defaultStatusId, ['value' => $readyValue - $moved]);
+                $targetValue !== null
+                    ? $article->statusValues()->updateExistingPivot($statusId, ['value' => $targetValue + $moved])
+                    : $article->statusValues()->attach($statusId, ['value' => $moved]);
             }
-
-            $pieceId = (int) ($condition['detailed_article_id'] ?? 0);
-
-            if ($pieceId > 0) {
-                InventoryDetailedQuantityArticle::query()
-                    ->whereKey($pieceId)
-                    ->where('inventory_article_id', $article->id)
-                    ->update(['inventory_article_status_id' => $statusId]);
-                continue;
-            }
-
-            if ($article->is_detailed_quantity || $defaultStatusId === null || $statusId === $defaultStatusId) {
-                continue;
-            }
-
-            $readyValue = $this->statusValue($article, $defaultStatusId);
-
-            if ($readyValue === null) {
-                continue;
-            }
-
-            $moved = min((int) $article->getRelationValue('pivot')->quantity, $readyValue);
-
-            if ($moved <= 0) {
-                continue;
-            }
-
-            // Zeitstempel des Artikels fortschreiben: gemerkte Verfügbarkeiten (Shop) gelten dann nicht weiter
-            $article->touch();
-            $targetValue = $this->statusValue($article, $statusId);
-            $article->statusValues()->updateExistingPivot($defaultStatusId, ['value' => $readyValue - $moved]);
-            $targetValue !== null
-                ? $article->statusValues()->updateExistingPivot($statusId, ['value' => $targetValue + $moved])
-                : $article->statusValues()->attach($statusId, ['value' => $moved]);
-        }
+        });
     }
 
     /**
      * Menge eines Artikels in einem Status; null, wenn der Artikel den Status nicht führt.
      */
-    private function statusValue(InventoryArticle $article, int $statusId): ?int
+    private function statusValue(InventoryArticle $article, int $statusId, bool $lock = false): ?int
     {
         $value = DB::table('inventory_article_status_values')
             ->where('inventory_article_id', $article->id)
             ->where('inventory_article_status_id', $statusId)
+            ->when($lock, static fn ($query) => $query->lockForUpdate())
             ->value('value');
 
         return $value === null ? null : (int) $value;

@@ -16,6 +16,9 @@ class InventoryLendingSettings extends Settings
 
     public string $identifier_default_content_mode = 'url';
 
+    /** Neue Artikel und Einzelstücke bekommen beim Anlegen automatisch einen Code. */
+    public bool $identifier_auto_generate = false;
+
     public array $label_layout = [];
 
     public bool $pricing_enabled = false;
@@ -31,6 +34,11 @@ class InventoryLendingSettings extends Settings
 
     /** Erinnerungsmails an Ausleihende (Vortag der Rückgabe und einmal bei Überfälligkeit). */
     public bool $rental_customer_reminders = true;
+
+    /** CRM-Felder, in denen E-Mail und Telefon von Funduskund*innen stehen (IDs von CRM-Eigenschaften). */
+    public ?int $rental_crm_email_property_id = null;
+
+    public ?int $rental_crm_phone_property_id = null;
 
     public bool $shop_enabled = false;
 

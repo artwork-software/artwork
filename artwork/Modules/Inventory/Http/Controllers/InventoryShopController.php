@@ -16,6 +16,7 @@ use Artwork\Modules\Inventory\Settings\InventoryLendingSettings;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Redirect;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -210,7 +211,10 @@ class InventoryShopController extends Controller
             'sort' => $request->query('sort') === InventoryShopCatalogService::SORT_NEWEST
                 ? InventoryShopCatalogService::SORT_NEWEST
                 : InventoryShopCatalogService::SORT_NAME,
-            'only_available' => $request->query('available') === '1',
+            // "nur Verfügbares" bewertet den ganzen sichtbaren Bestand: je Adresse nur begrenzt oft, danach
+            // zeigt die Übersicht wieder alles (statt einer Fehlerseite)
+            'only_available' => $request->query('available') === '1'
+                && RateLimiter::attempt('shop-available:' . $request->ip(), 40, static fn (): bool => true, 60),
         ];
     }
 
@@ -297,6 +301,13 @@ class InventoryShopController extends Controller
     {
         // Bots bekommen dieselbe Antwort wie Menschen, gespeichert wird nichts
         if (!$request->isLikelyBot()) {
+            // Obergrenze über alle Adressen hinweg: eine Flut von Anfragen soll die Verwaltung nicht lahmlegen
+            if ($this->requestService->dailyLimitReached($request->validated('email'))) {
+                return Redirect::back()->withErrors([
+                    'items' => __('Too many requests have been sent today. Please try again tomorrow or contact us directly.'),
+                ]);
+            }
+
             $created = $this->requestService->create($request->validated(), $request->validated('items'));
 
             if ($created === null) {
@@ -376,6 +387,9 @@ class InventoryShopController extends Controller
             'end_date' => ['nullable', 'date_format:Y-m-d'],
         ]);
 
+        // ohne eingeschaltetes Kennungsverfahren gibt es den Scan nicht
+        abort_if($this->lendingSettings->enabledIdentifierTypes() === [], 404);
+
         $resolved = $identifierService->resolve($validated['content'], true);
         $visible = $resolved ? $this->catalogService->findVisible($resolved['article']->id) : null;
 
@@ -393,9 +407,11 @@ class InventoryShopController extends Controller
         return response()->json([
             'article' => $this->catalogService->toPublic($visible, $startDate, $endDate),
             // der Code hängt an einem bestimmten Stück: es wandert mit in den Warenkorb
+            // der Name eines Einzelstücks kann interne Notizen tragen und geht nicht nach außen: nach außen
+            // heißt es nach dem Artikel und seiner laufenden Nummer
             'piece' => $resolved['detailed_article'] ? [
                 'id' => $resolved['detailed_article']->id,
-                'name' => $resolved['detailed_article']->name ?: $visible->name,
+                'name' => trim($visible->name . ' #' . ($resolved['detailed_article']->detail_number ?? '')),
             ] : null,
         ]);
     }

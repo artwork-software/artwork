@@ -35,16 +35,17 @@ trait BuildsShopRequestMail
     }
 
     /**
-     * Anrede der Mail. Der Name kommt ungeprüft aus dem öffentlichen Formular: enthält er eine Adresse,
-     * entfällt er, damit über das Formular keine Links an fremde Postfächer gehen.
+     * Anrede der Mail. Der Name kommt ungeprüft aus dem öffentlichen Formular: er erscheint nur, wenn er
+     * wie ein Name aussieht (Buchstaben, Leerzeichen, Bindestrich, Apostroph, höchstens 60 Zeichen). Alles
+     * andere, etwa eine Adresse oder ein Werbetext, entfällt.
      */
     private function greeting(InventoryShopRequest $request): string
     {
         $name = trim($request->name);
 
-        return $name === '' || preg_match('~https?:|www\.|//|[a-z0-9-]+\.[a-z]{2,}/~i', $name) === 1
-            ? __('Hello,')
-            : __('Hello :name,', ['name' => $name]);
+        return preg_match("/^[\\p{L}][\\p{L} '’-]{0,59}$/u", $name) === 1
+            ? __('Hello :name,', ['name' => $name])
+            : __('Hello,');
     }
 
     /**

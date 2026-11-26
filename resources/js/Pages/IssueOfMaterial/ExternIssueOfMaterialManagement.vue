@@ -18,7 +18,7 @@
                         classes-button="select-none size-[30px] min-h-0 p-0 inline-flex items-center justify-center rounded-md bg-white/8 hover:bg-white/16 cursor-pointer transition-[background-color] duration-150 ease-out"
                         @click="exportIssues()"
                     />
-                    <BaseUIButton on-band hide-icon @click="showLentOverview = true">
+                    <BaseUIButton v-if="rentalEnabled" on-band hide-icon @click="showLentOverview = true">
                         <component :is="IconListDetails" stroke-width="1" class="size-5" />
                         {{ $t('Lent items') }}
                     </BaseUIButton>
@@ -145,6 +145,17 @@
                     >
                         <component :is="IconAlertTriangle" class="size-4" stroke-width="1.5"/>
                         {{ $t('Special items open') }}
+                    </button>
+                    <!-- nur mit eingeschaltetem Verleih-Arbeitsplatz: Ausleihen des Verleihs von anderen Ausgaben trennen -->
+                    <button
+                        v-if="rentalEnabled"
+                        type="button"
+                        class="ui-button"
+                        :class="filters.rental_only ? 'border-accent-200! bg-accent-50! text-accent-700!' : ''"
+                        :aria-pressed="filters.rental_only"
+                        @click="filters.rental_only = !filters.rental_only"
+                    >
+                        {{ $t('Rentals only') }}
                     </button>
                 </div>
                 <button
@@ -316,6 +327,7 @@ const shopRequestsAvailable = computed(() => !!page.props.inventoryShopEnabled
 const showShopRequestsModal = ref(page.props.urlParameters?.shop_requests === '1' && shopRequestsAvailable.value);
 const openShopRequestCount = ref(0);
 const showLentOverview = ref(false);
+const rentalEnabled = computed(() => !!page.props.inventoryRentalEnabled);
 const issueFromShopRequest = ref(null);
 const loadOpenShopRequestCount = async () => {
     if (!shopRequestsAvailable.value) {
@@ -404,6 +416,7 @@ const filters = ref({
     // der frühere Schalter "Nur überfällige" (auch im Link der Erinnerung) entspricht dem Status "overdue"
     return_state: initialOverdue ? 'overdue' : (initial.return_state ?? null),
     special_open: initial.special_open === true || initial.special_open === '1' || initial.special_open === 1,
+    rental_only: initial.rental_only === true || initial.rental_only === '1' || initial.rental_only === 1,
     q: initial.q ?? ""
 });
 
@@ -434,6 +447,7 @@ const currentQuery = () => compactIssueQuery({
     received_by_id: filters.value.received_by_id,
     return_state: filters.value.return_state,
     special_open: filters.value.special_open,
+    rental_only: filters.value.rental_only,
     q: filters.value.q,
     sort: sorting.value.sort,
     direction: sorting.value.sort ? sorting.value.direction : null,
@@ -444,7 +458,7 @@ const applyFilters = () => {
     // Nicht mehr gesetzte Filter ausdrücklich leeren: reload führt die Daten mit der Adresse zusammen
     const cleared = Object.fromEntries(
         ['article_ids', 'date_from', 'date_to', 'issued_by_id', 'received_by_id', 'return_state', 'overdue_only',
-            'special_open', 'q', 'sort', 'direction']
+            'special_open', 'rental_only', 'q', 'sort', 'direction']
             .filter(key => !(key in query))
             .map(key => [key, undefined])
     );
@@ -503,7 +517,7 @@ watch(filters, () => {
 }, { deep: true });
 
 const resetFilters = () => {
-    filters.value = { date_from: "", date_to: "", issued_by_id: "", received_by_id: "", return_state: null, special_open: false, q: "" };
+    filters.value = { date_from: "", date_to: "", issued_by_id: "", received_by_id: "", return_state: null, special_open: false, rental_only: false, q: "" };
     if (articleNamesForFilter.value.length) {
         articleNamesForFilter.value = [];
     }
@@ -511,7 +525,7 @@ const resetFilters = () => {
 };
 
 const hasAnyFilter = computed(() =>
-    !!(filters.value.date_from || filters.value.date_to || filters.value.issued_by_id || filters.value.received_by_id || filters.value.return_state || filters.value.special_open || filters.value.q || articleNamesForFilter.value.length)
+    !!(filters.value.date_from || filters.value.date_to || filters.value.issued_by_id || filters.value.received_by_id || filters.value.return_state || filters.value.special_open || filters.value.rental_only || filters.value.q || articleNamesForFilter.value.length)
 );
 
 /** Anzahl gesetzter Filter für das Badge am mobilen Filter-Button */
@@ -522,6 +536,7 @@ const activeFilterCount = computed(() =>
         filters.value.received_by_id,
         filters.value.return_state,
         filters.value.special_open,
+        filters.value.rental_only,
     ].filter(Boolean).length
 );
 

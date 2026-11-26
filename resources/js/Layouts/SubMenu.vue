@@ -791,6 +791,15 @@ const navigation = ref([
                 current: route().current('issue-of-material.index'),
                 has_permission: is('artwork admin') || can('inventory.disposition'),
             },
+            {
+                name: 'Rental desk',
+                href: route('extern-issue-of-material.rental-desk'),
+                icon: 'IconCashRegister',
+                current: route().current('extern-issue-of-material.rental-desk'),
+                // nur mit eingeschaltetem Verleih-Arbeitsplatz (Inventar-Einstellungen)
+                has_permission: !!usePage().props.inventoryRentalEnabled
+                    && (is('artwork admin') || can('inventory.disposition')),
+            },
         ]
     },
     {

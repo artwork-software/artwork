@@ -39,6 +39,8 @@ class UpdateExternalIssueRequest extends FormRequest
         return [
             'material_value' => 'required|numeric|min:0',
             'name' => 'required|string|max:255',
+            // zählt zum Verleih (Kasse des Fundus); nur mit eingeschaltetem Verleih-Arbeitsplatz gesetzt
+            'is_rental' => 'nullable|boolean',
             'issued_by_id' => 'nullable|exists:users,id',
             'received_by_id' => 'nullable|exists:users,id',
             'project_id' => 'nullable|exists:projects,id',

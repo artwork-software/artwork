@@ -234,6 +234,11 @@ class ExternalIssueService
 
         if ($shopRequest) {
             $user = $this->auth->user();
+            // eine Ausleihe aus dem Shop gehört an die Kasse des Verleihs
+            if ($this->lendingSettings->rental_desk_enabled && !$issue->is_rental) {
+                $issue->update(['is_rental' => true]);
+            }
+
             $this->shopRequestService->markConverted(
                 $shopRequest,
                 $issue,
@@ -295,6 +300,11 @@ class ExternalIssueService
      */
     private function withIssuePricing(array $data): array
     {
+        // Verleih-Marke nur mit eingeschaltetem Verleih-Arbeitsplatz: sonst bleibt alles, wie es war
+        if (!$this->lendingSettings->rental_desk_enabled) {
+            unset($data['is_rental']);
+        }
+
         if (!$this->lendingSettings->pricing_enabled) {
             unset($data['price_mode'], $data['discount']);
 

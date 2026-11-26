@@ -63,7 +63,7 @@
 </template>
 
 <script setup>
-import { computed, defineAsyncComponent, ref } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Head, Link, usePage } from '@inertiajs/vue3'
 import { IconScan, IconShoppingBag } from '@tabler/icons-vue'
 import ShopLanguageSwitch from '../Components/ShopLanguageSwitch.vue'
@@ -83,6 +83,10 @@ const { count } = useShopCart()
 const ShopScanModal = defineAsyncComponent(() => import('../Components/ShopScanModal.vue'))
 const scanTypes = computed(() => shop.value.scan_types ?? [])
 const scanOpen = ref(false)
+// andere Seiten (Artikelseite nach dem Hinzufügen) können den Scanner über ein Ereignis öffnen
+const openScan = () => { scanOpen.value = true }
+onMounted(() => window.addEventListener('shop:open-scan', openScan))
+onBeforeUnmount(() => window.removeEventListener('shop:open-scan', openScan))
 
 // Farben und Schrift aus den Shop-Einstellungen als CSS-Variablen für alle Shop-Seiten.
 // Die Textfarbe auf den Markenfarben wird berechnet, damit auch helle Farben lesbar bleiben.

@@ -35,47 +35,17 @@
                 </div>
             </div>
 
-            <!-- Ergebnis des Scans: Artikel bestätigen, statt ihn ungefragt in den Warenkorb zu legen -->
+            <!-- Nach dem Scan öffnet sich direkt die Artikelseite; hier stehen nur Hinweise und Fehler -->
             <div class="rounded-t-2xl bg-surface p-4 text-text" aria-live="polite">
-                <template v-if="article">
-                    <div class="flex items-center gap-3">
-                        <img
-                            v-if="article.images.length"
-                            :src="'/storage/' + article.images[0].thumbnail"
-                            alt=""
-                            class="size-16 shrink-0 rounded-md bg-surface-sunken object-cover"
-                        />
-                        <div class="min-w-0">
-                            <p class="truncate font-lexend text-[15px] font-semibold">{{ article.name }}</p>
-                            <ShopPrice :price="article.price" />
-                            <div class="mt-0.5"><ShopAvailability :availability="article.availability" /></div>
-                        </div>
-                    </div>
-                    <p v-if="inCart > 0" class="mt-2 text-xs text-text-muted">{{ $t('In cart ({count})', { count: inCart }) }}</p>
-                    <div class="mt-3 grid grid-cols-2 gap-2">
-                        <Link :href="route('shop.articles.show', article.id)" class="shop-button shop-button-secondary" @click="$emit('close')">
-                            {{ $t('View article') }}
-                        </Link>
-                        <button ref="addButton" type="button" class="shop-button shop-button-accent" @click="addAndContinue">
-                            <IconShoppingBagPlus class="size-4" stroke-width="1.75" aria-hidden="true" />
-                            {{ $t('Add and scan next') }}
-                        </button>
-                    </div>
-                    <button type="button" class="shop-link mt-3 block w-full text-center text-sm" @click="resume">
-                        {{ $t('Scan another code without adding') }}
-                    </button>
-                </template>
-                <template v-else-if="errorMessage">
+                <template v-if="errorMessage">
                     <p class="text-sm text-danger" role="alert">{{ errorMessage }}</p>
-                    <button type="button" class="shop-button shop-button-secondary mt-3 w-full" @click="resume">{{ $t('Scan again') }}</button>
+                    <button ref="retryButton" type="button" class="shop-button shop-button-secondary mt-3 w-full" @click="resume">{{ $t('Scan again') }}</button>
                 </template>
-                <p v-else-if="state === 'scanning' || resolving || lastAdded" class="text-center text-sm text-text-muted">
-                    {{ resolving ? $t('Looking up the article …') : (lastAdded
-                        ? $t('Added: {name}', { name: lastAdded })
-                        : $t('Hold the code on the label in front of the camera.')) }}
+                <p v-else-if="state === 'scanning' || resolving" class="text-center text-sm text-text-muted">
+                    {{ resolving ? $t('Looking up the article …') : $t('Hold the code on the label in front of the camera.') }}
                 </p>
-                <Link v-if="count > 0 && !article" :href="route('shop.cart')" class="shop-button shop-button-primary mt-3 w-full" @click="$emit('close')">
-                    {{ $t('Go to cart') }}
+                <Link v-if="count > 0 && !resolving" :href="route('shop.cart')" class="shop-button shop-button-primary mt-3 w-full" @click="$emit('close')">
+                    {{ $t('Go to cart') }} ({{ count }})
                 </Link>
             </div>
         </div>
@@ -83,11 +53,9 @@
 
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
-import { Link } from '@inertiajs/vue3'
+import { Link, router } from '@inertiajs/vue3'
 import axios from 'axios'
-import { IconShoppingBagPlus, IconX } from '@tabler/icons-vue'
-import ShopAvailability from './ShopAvailability.vue'
-import ShopPrice from './ShopPrice.vue'
+import { IconX } from '@tabler/icons-vue'
 import { useShopCart } from '../Composables/useShopCart.js'
 import { shouldIgnoreScan } from '../Composables/shopScan.js'
 import { useTranslation } from '@/Composeables/Translation.js'
@@ -99,20 +67,17 @@ const props = defineProps({
     types: { type: Array, default: () => ['data_matrix'] },
 })
 
-defineEmits(['close'])
+const emit = defineEmits(['close'])
 const $t = useTranslation()
-const { add, quantityOf, count, cart } = useShopCart()
+const { count, cart } = useShopCart()
 
 const dialog = ref(null)
 const videoElement = ref(null)
-const addButton = ref(null)
+const retryButton = ref(null)
 // starting | scanning | paused | denied | unavailable
 const state = ref('starting')
 const resolving = ref(false)
-const article = ref(null)
 const errorMessage = ref('')
-const lastAdded = ref('')
-const inCart = computed(() => (article.value ? quantityOf(article.value.id) : 0))
 
 let stream = null
 let frameRequest = null
@@ -131,22 +96,23 @@ const resolve = async (content) => {
     resolving.value = true
     errorMessage.value = ''
     try {
-        const { data } = await axios.post(route('shop.scan'), {
-            content,
-            start_date: cart.value.start_date || null,
-            end_date: cart.value.end_date || cart.value.start_date || null,
-        })
-        article.value = data.article
-        await nextTick()
-        addButton.value?.focus()
+        const { data } = await axios.post(route('shop.scan'), { content })
+        // direkt zur Artikelseite: dort stehen Verfügbarkeit, Kalender, Preis, Bilder und Maße
+        router.visit(route('shop.articles.show', {
+            article: data.article.id,
+            ...(cart.value.start_date
+                ? { start_date: cart.value.start_date, end_date: cart.value.end_date || cart.value.start_date }
+                : {}),
+        }), { onFinish: () => emit('close') })
     } catch (error) {
+        resolving.value = false
         errorMessage.value = error?.response?.status === 404
             ? $t('No article of the shop belongs to this code.')
             : (error?.response?.status === 429
                 ? $t('Too many requests were sent from your connection. Please try again later.')
                 : $t('The code could not be looked up. Please check your connection.'))
-    } finally {
-        resolving.value = false
+        await nextTick()
+        retryButton.value?.focus()
     }
 }
 
@@ -173,17 +139,10 @@ const scanLoop = async () => {
 }
 
 const resume = () => {
-    article.value = null
     errorMessage.value = ''
     // derselbe Code liegt meist noch vor der Kamera: kurz nicht erneut lesen
     lastScan = { ...lastScan, at: Date.now() }
     state.value = 'scanning'
-}
-
-const addAndContinue = () => {
-    add(article.value.id)
-    lastAdded.value = article.value.name
-    resume()
 }
 
 const stop = () => {

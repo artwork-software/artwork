@@ -99,6 +99,12 @@
     </tr>
 </table>
 
+@if(($showPayment ?? false) && $issue->paid_at)
+    <p style="margin-top: 16px; font-weight: bold;">
+        {{ __('Paid on :date', ['date' => $formatter->date($issue->paid_at)]) }}@if($issue->payment_method) ({{ __(['cash' => 'Cash', 'card' => 'Card', 'invoice' => 'Invoice', 'transfer' => 'Bank transfer'][$issue->payment_method] ?? $issue->payment_method) }})@endif
+    </p>
+@endif
+
 @if($note)
     <p class="note">{{ $note }}</p>
 @endif

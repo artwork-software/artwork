@@ -3842,6 +3842,12 @@ Route::group(['middleware' => ['auth']], function (): void {
                 ])
                 ->name('inventory-management.settings.general.update-shop');
 
+                Route::patch('/general/rental', [
+                    \Artwork\Modules\Inventory\Http\Controllers\InventoryLendingSettingsController::class,
+                    'updateRental',
+                ])
+                ->name('inventory-management.settings.general.update-rental');
+
                 Route::patch('/general/pricing', [
                     \Artwork\Modules\Inventory\Http\Controllers\InventoryLendingSettingsController::class,
                     'updatePricing',
@@ -4161,6 +4167,8 @@ Route::group(['middleware' => ['auth']], function (): void {
         Route::get('/export', 'export')->name('extern-issue-of-material.export');
         Route::get('/print-many', 'printMany')->name('extern-issue-of-material.print-many');
         Route::get('/lent-overview', 'lentOverview')->name('extern-issue-of-material.lent-overview');
+        Route::get('/rental-desk', 'rentalDesk')->name('extern-issue-of-material.rental-desk');
+        Route::post('/{externalIssue}/payment', 'payment')->name('extern-issue-of-material.payment');
         Route::get('/statement/{externalIssue}', 'statement')->name('extern-issue-of-material.statement');
         Route::post('/bulk-delete', 'bulkDestroy')->name('extern-issue-of-material.bulk-delete');
         Route::post('/store', 'store')->name('extern-issue-of-material.store');

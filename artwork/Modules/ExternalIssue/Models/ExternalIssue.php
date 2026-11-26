@@ -49,6 +49,7 @@ class ExternalIssue extends Model
         'issue_date', 'return_date', 'return_remarks', 'return_status', 'return_notification_sent_at',
         'external_name', 'external_address', 'external_email', 'external_phone', 'special_items_done',
         'name', 'price_mode', 'discount_name', 'discount_type', 'discount_value',
+        'is_rental', 'paid_at', 'payment_method',
     ];
 
     protected $casts = [
@@ -58,6 +59,8 @@ class ExternalIssue extends Model
         'received_by_id' => 'integer',
         'project_id' => 'integer',
         'special_items_done' => 'boolean',
+        'is_rental' => 'boolean',
+        'paid_at' => 'datetime',
         'issue_date' => 'date:Y-m-d',
         'return_date' => 'date:Y-m-d',
         'return_notification_sent_at' => 'datetime',

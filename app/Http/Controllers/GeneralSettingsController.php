@@ -66,6 +66,9 @@ class GeneralSettingsController extends Controller
                     ->where('show_in_shop', true)
                     ->count(),
             ],
+            'rentalSettings' => [
+                'rental_desk_enabled' => $lendingSettings->rental_desk_enabled,
+            ],
             'pricingSettings' => [
                 'pricing_enabled' => $lendingSettings->pricing_enabled,
                 'price_mode' => $lendingSettings->priceMode()->value,

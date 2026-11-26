@@ -99,6 +99,11 @@
                             {{ $t('In cart ({count})', { count: inCart }) }}
                             <Link :href="route('shop.cart')" class="ml-auto font-medium underline underline-offset-2">{{ $t('Go to cart') }}</Link>
                         </p>
+                        <!-- Vor Ort im Fundus: nach dem Hinzufügen gleich das nächste Stück scannen -->
+                        <button v-if="inCart > 0 && scanAvailable" type="button" class="shop-button shop-button-secondary w-full" @click="openScan">
+                            <IconScan class="size-4" stroke-width="1.5" aria-hidden="true" />
+                            {{ $t('Scan the next code') }}
+                        </button>
                     </div>
                 </div>
 
@@ -147,8 +152,8 @@
 
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { Link, router } from '@inertiajs/vue3'
-import { IconCheck, IconChevronLeft, IconHanger, IconShoppingBagPlus, IconZoomIn } from '@tabler/icons-vue'
+import { Link, router, usePage } from '@inertiajs/vue3'
+import { IconCheck, IconChevronLeft, IconHanger, IconScan, IconShoppingBagPlus, IconZoomIn } from '@tabler/icons-vue'
 import ShopLayout from './Layout/ShopLayout.vue'
 import ShopBand from './Layout/ShopBand.vue'
 import ShopArticleCard from './Components/ShopArticleCard.vue'
@@ -194,6 +199,9 @@ const periodHint = computed(() => {
 
 const roleLabel = (image) => (image.role && IMAGE_ROLE_LABELS[image.role] ? $t(IMAGE_ROLE_LABELS[image.role]) : '')
 const imageAlt = (image) => (roleLabel(image) ? props.article.name + ', ' + roleLabel(image) : props.article.name)
+
+const scanAvailable = computed(() => (usePage().props.shop?.scan_types ?? []).length > 0)
+const openScan = () => window.dispatchEvent(new CustomEvent('shop:open-scan'))
 
 const addToCart = () => {
     add(props.article.id, quantity.value)

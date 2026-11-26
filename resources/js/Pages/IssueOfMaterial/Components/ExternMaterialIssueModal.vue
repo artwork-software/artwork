@@ -138,6 +138,15 @@
                         <BaseInput id="external_email" v-model="externMaterialIssueForm.external_email" :label="$t('External E-Mail')" type="email" />
                         <p class="text-xs text-danger mt-0.5" v-if="externMaterialIssueForm.errors.external_email">{{ externMaterialIssueForm.errors.external_email }}</p>
                     </div>
+                    <!-- Verleih-Arbeitsplatz eingeschaltet: Ausgabe dem Verleih (Kasse) zuordnen -->
+                    <div v-if="rentalEnabled" class="md:col-span-2">
+                        <BaseCheckbox
+                            id="is_rental"
+                            v-model="externMaterialIssueForm.is_rental"
+                            :label="$t('Counts as rental')"
+                            :description="$t('Rentals appear at the rental desk and can carry a paid note. Switch off for exchanges between houses.')"
+                        />
+                    </div>
                     <!-- Ausgabe aus einer Shop-Anfrage: die anfragende Person auf Wunsch über die Zusage informieren -->
                     <div v-if="externMaterialIssueForm.shop_request_id && externMaterialIssue?.shop_request_has_email" class="md:col-span-2">
                         <BaseCheckbox
@@ -659,6 +668,7 @@ const mapArticlesWithQuantity = (articles) => {
  * Verleihpreise: neue Positionen übernehmen den aktuellen Preis des Artikels als Vorschlag.
  */
 const { pricingEnabled, defaultPriceMode } = useInventoryPricing()
+const rentalEnabled = computed(() => !!usePage().props.inventoryRentalEnabled)
 const priceFieldsFor = (article) => ({
     unit_price: pricingEnabled.value && article?.pricing?.has_price ? article.pricing.effective : null,
     discount: null,
@@ -684,6 +694,8 @@ const externMaterialIssueForm = useForm({
     issued_by_id: props.externMaterialIssue?.issued_by_id || null,
     project_id: props.externMaterialIssue?.project_id || null,
     // Shop-Anfrage, aus der diese Ausgabe entsteht (gilt mit dem Speichern als erledigt)
+    // Verleih-Marke: aus der Ausgabe, sonst für Ausgaben aus einer Shop-Anfrage vorbelegt
+    is_rental: Boolean(props.externMaterialIssue?.is_rental ?? props.externMaterialIssue?.shop_request_id),
     shop_request_id: props.externMaterialIssue?.shop_request_id ?? null,
     notify_shop_requester: !!props.externMaterialIssue?.shop_request_id && !!props.externMaterialIssue?.shop_request_has_email,
     price_mode: props.externMaterialIssue?.price_mode || defaultPriceMode.value,

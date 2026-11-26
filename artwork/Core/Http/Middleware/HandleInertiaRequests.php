@@ -308,6 +308,8 @@ class HandleInertiaRequests extends Middleware
                 'inventoryArticleImageMaxSizeMb' => $generalSettings->inventory_article_image_max_size_mb,
                 // Öffentlicher Shop eingeschaltet: steuert die Liste der Shop-Anfragen in der Materialausgabe
                 'inventoryShopEnabled' => $user ? $lendingSettings->shop_enabled : null,
+                // Verleih-Arbeitsplatz: eigene Seite für die Kasse, Verleih-Marke und Bezahlt-Vermerk
+                'inventoryRentalEnabled' => $user ? $lendingSettings->rental_desk_enabled : null,
                 // Verleihpreise: Schalter, Standard-Preisart und Rabattvorlagen für Artikel und externe Ausgabe
                 'inventoryPricing' => $user ? [
                     'enabled' => $lendingSettings->pricing_enabled,

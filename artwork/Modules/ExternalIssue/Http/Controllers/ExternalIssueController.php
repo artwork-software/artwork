@@ -10,6 +10,7 @@ use Artwork\Modules\ExternalIssue\Http\Requests\StoreExternalIssueRequest;
 use Artwork\Modules\ExternalIssue\Http\Requests\UpdateExternalIssueRequest;
 use Artwork\Modules\Inventory\Settings\InventoryLendingSettings;
 use Artwork\Modules\GeneralSettings\Models\GeneralSettings;
+use Artwork\Modules\ExternalIssue\Enums\ExternalIssuePaymentMethodEnum;
 use Artwork\Modules\ExternalIssue\Models\ExternalIssue;
 use Artwork\Modules\ExternalIssue\Models\ExternalIssueFile;
 use Artwork\Modules\ExternalIssue\Services\ExternalIssueService;
@@ -133,6 +134,7 @@ class ExternalIssueController extends Controller
             'urlParameters' => request()->only([
                 'article_ids', 'date_from', 'date_to', 'issued_by_id', 'received_by_id',
                 'project_id', 'overdue_only', 'q', 'issue', 'return_state', 'special_open', 'sort', 'direction',
+                'rental_only',
                 'shop_requests',
             ]),
         ]);
@@ -197,6 +199,8 @@ class ExternalIssueController extends Controller
             ->when($receivedBy !== null, fn ($query) => $query->where('received_by_id', $receivedBy))
             ->when($projectId !== null, fn ($query) => $query->where('project_id', $projectId))
             // Rückgabe: gleiche Regel wie Verfügbarkeit/Abzeichen (Status, „Erhalten von“, Altbestand)
+            // nur Ausleihen des Verleihs (Schalter der Liste bei eingeschaltetem Verleih-Arbeitsplatz)
+            ->when(request()->boolean('rental_only'), fn ($query) => $query->where('is_rental', true))
             ->when($returnState === 'overdue', fn ($query) => $query
                 ->notReturned()
                 ->whereDate('return_date', '<', $today))
@@ -400,6 +404,88 @@ class ExternalIssueController extends Controller
     }
 
     /**
+     * Verleih-Arbeitsplatz der Kasse: laufende Ausleihen, Kennzahlen und der Einstieg in Anfragen und Rückgabe.
+     * Die Seite gibt es nur mit eingeschaltetem Verleih-Arbeitsplatz.
+     */
+    public function rentalDesk(InventoryLendingSettings $lendingSettings): \Inertia\Response
+    {
+        $this->authorize('viewAny', ExternalIssue::class);
+        abort_unless($lendingSettings->rental_desk_enabled, 404);
+
+        $rentals = ExternalIssue::query()
+            ->where('is_rental', true)
+            ->notReturned()
+            ->with([
+                'files',
+                'articles', 'articles.images',
+                'articles.properties', 'articles.category', 'articles.subCategory',
+                'specialItems',
+                'issuedBy',
+                'receivedBy',
+                'project',
+            ])
+            ->orderBy('return_date')
+            ->orderBy('id')
+            ->get();
+
+        $this->inventoryUserFilterShareService->getFilterDataForUser($this->auth->user());
+
+        return Inertia::render('IssueOfMaterial/RentalDesk', [
+            'rentals' => $rentals,
+            'stats' => [
+                'active' => $rentals->count(),
+                'overdue' => $rentals->filter(fn (ExternalIssue $issue): bool => $issue->overdue_unreturned)->count(),
+                'unpaid' => $lendingSettings->pricing_enabled
+                    ? $rentals->filter(
+                        fn (ExternalIssue $issue): bool => $issue->paid_at === null
+                            && (float) ($issue->pricing['total'] ?? 0) > 0
+                    )->count()
+                    : null,
+                'due_today' => $rentals->filter(
+                    fn (ExternalIssue $issue): bool => $issue->return_date?->isToday() ?? false
+                )->count(),
+            ],
+            'materialSets' => MaterialSet::with(
+                'items.article',
+                'items.article.category',
+                'items.article.subCategory',
+                'items.article.properties'
+            )->get(),
+            'first_project_tab_id' => $this->projectTabService->getFirstProjectTabId(),
+        ]);
+    }
+
+    /**
+     * Bezahlt-Vermerk einer Ausleihe setzen oder zurücknehmen. Die Zahlung selbst läuft außerhalb von artwork.
+     */
+    public function payment(
+        Request $request,
+        ExternalIssue $externalIssue,
+        InventoryLendingSettings $lendingSettings
+    ): JsonResponse {
+        $this->authorize('update', $externalIssue);
+        abort_unless($lendingSettings->rental_desk_enabled, 404);
+
+        $validated = $request->validate([
+            'paid' => ['required', 'boolean'],
+            'payment_method' => [
+                'nullable',
+                'required_if:paid,true',
+                \Illuminate\Validation\Rule::enum(ExternalIssuePaymentMethodEnum::class),
+            ],
+        ]);
+
+        $externalIssue->update($validated['paid']
+            ? ['paid_at' => now(), 'payment_method' => $validated['payment_method']]
+            : ['paid_at' => null, 'payment_method' => null]);
+
+        return response()->json([
+            'paid_at' => $externalIssue->paid_at?->toIso8601String(),
+            'payment_method' => $externalIssue->payment_method,
+        ]);
+    }
+
+    /**
      * Abrechnung einer Ausleihe als PDF: Empfänger, Positionen, Rabatte und Summe. Keine Rechnung
      * (keine Nummer, kein Steuerausweis); ein Hinweis unter der Summe kommt aus den Einstellungen.
      */
@@ -416,6 +502,7 @@ class ExternalIssueController extends Controller
         $pdf = SnappyPdf::loadView('pdf.external_issue_statement', [
             'issue' => $externalIssue,
             'note' => $lendingSettings->statement_note,
+            'showPayment' => $lendingSettings->rental_desk_enabled,
             'sender' => [
                 'name' => $generalSettings->letterhead_name ?: $generalSettings->business_name,
                 'street' => $generalSettings->letterhead_street,

@@ -113,6 +113,20 @@
 
                 <div>
                     <h4 class="font-lexend text-sm font-semibold text-text mb-2">{{ $t('Label layout') }}</h4>
+                    <!-- Vorlage gängiger Formate: füllt die Maße, die sich danach frei anpassen lassen -->
+                    <div class="max-w-md mb-4">
+                        <label class="mb-1 block font-lexend text-xs font-medium text-[#3F424A]">{{ $t('Template') }}</label>
+                        <ArtworkBaseListbox
+                            :model-value="selectedLabelPreset"
+                            :items="labelPresetOptions"
+                            by="id"
+                            option-label="name"
+                            @update:model-value="onLabelPresetChange"
+                        />
+                        <p class="text-xs text-text-subtle mt-1">
+                            {{ $t('Printing runs through the print dialog of your computer. Choose the paper size of the label there and switch off scaling ("actual size").') }}
+                        </p>
+                    </div>
                     <div class="max-w-md mb-4">
                         <ArtworkBaseListbox
                             :model-value="selectedLabelMode"
@@ -269,6 +283,21 @@
 
         <div class="rounded-lg bg-surface border border-border-subtle w-full shadow-raised p-5 mt-4">
             <h3 class="font-lexend font-semibold text-text mb-1">
+                {{ $t('Rental desk') }}
+            </h3>
+            <p class="text-xs text-text-subtle mb-4">
+                {{ $t('For houses that lend from a fundus: a page for the desk with the requests from the shop, the running rentals and the return by scan. External material issues can be marked as rental and carry a paid note. Switched off, the external material issue works exactly as before.') }}
+            </p>
+            <BaseCheckbox
+                v-model="rentalForm.rental_desk_enabled"
+                :label="$t('Enable rental desk')"
+                :description="$t('Adds the page Rental desk to the material issues. Codes, rental prices and the public shop are switched on separately on this page.')"
+                @change="saveRentalSettings"
+            />
+        </div>
+
+        <div class="rounded-lg bg-surface border border-border-subtle w-full shadow-raised p-5 mt-4">
+            <h3 class="font-lexend font-semibold text-text mb-1">
                 {{ $t('Public shop') }}
             </h3>
             <p class="text-xs text-text-subtle mb-4">
@@ -399,6 +428,7 @@ import BaseAlertComponent from "@/Components/Alerts/BaseAlertComponent.vue";
 import BaseTextarea from "@/Artwork/Inputs/BaseTextarea.vue";
 import ShopColorInput from "@/Pages/InventorySetting/Components/ShopColorInput.vue";
 import ShopPreview from "@/Pages/InventorySetting/Components/ShopPreview.vue";
+import { LABEL_PRESETS, applyLabelPreset, matchingLabelPreset } from "@/Pages/InventorySetting/Components/labelPresets.js";
 import PropertyValuePriceInput from "@/Pages/InventorySetting/Components/PropertyValuePriceInput.vue";
 import {useForm} from "@inertiajs/vue3";
 import {computed} from "vue";
@@ -428,6 +458,10 @@ const props = defineProps({
     pricingSettings: {
         type: Object,
         required: true
+    },
+    rentalSettings: {
+        type: Object,
+        required: true,
     },
     shopSettings: {
         type: Object,
@@ -513,6 +547,20 @@ const onLabelModeChange = (option) => {
     saveIdentifierSettings()
 }
 
+const labelPresetOptions = computed(() => [
+    { id: 'custom', name: $t('Own measures') },
+    ...LABEL_PRESETS.map((preset) => ({ id: preset.id, name: $t(preset.name) })),
+])
+const selectedLabelPreset = computed(() => labelPresetOptions.value
+    .find((option) => option.id === (matchingLabelPreset(identifierForm.label_layout)?.id ?? 'custom')))
+const onLabelPresetChange = (option) => {
+    if (option.id === 'custom') {
+        return
+    }
+    identifierForm.label_layout = applyLabelPreset(identifierForm.label_layout, option.id)
+    saveIdentifierSettings()
+}
+
 const LABEL_FIELDS = [
     { key: 'label_width_mm', label: 'Label width (mm)', step: 0.1, sheetOnly: false },
     { key: 'label_height_mm', label: 'Label height (mm)', step: 0.1, sheetOnly: false },
@@ -556,6 +604,16 @@ const onPriceModeChange = (option) => {
 const removeDiscountTemplate = (index) => {
     pricingForm.discount_templates.splice(index, 1)
     savePricingSettings()
+}
+
+/**
+ * Verleih-Arbeitsplatz
+ */
+const rentalForm = useForm({
+    rental_desk_enabled: props.rentalSettings.rental_desk_enabled,
+})
+const saveRentalSettings = () => {
+    rentalForm.patch(route('inventory-management.settings.general.update-rental'), { preserveScroll: true })
 }
 
 /**

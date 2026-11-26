@@ -55,6 +55,22 @@
             <span v-if="externMaterialIssue.pricing" class="mt-0.5 block font-medium text-text" :title="$t('Rental price')">
                 {{ numberFmt(externMaterialIssue.pricing.total) }}
             </span>
+            <!-- Verleih-Arbeitsplatz: Bezahlt-Vermerk (die Zahlung selbst läuft außerhalb von artwork) -->
+            <template v-if="rentalEnabled && externMaterialIssue.is_rental">
+                <span
+                    v-if="payment.paid_at"
+                    class="mt-1 inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-success-border bg-success-surface px-1.5 py-0.5 text-[11px] font-medium text-success"
+                    :title="$t('Paid on {date}', { date: formatPaidDate(payment.paid_at) })"
+                >
+                    {{ $t('Paid') }}<template v-if="payment.payment_method"> · {{ $t(paymentMethodLabel(payment.payment_method)) }}</template>
+                </span>
+                <span
+                    v-else-if="externMaterialIssue.pricing && externMaterialIssue.pricing.total > 0"
+                    class="mt-1 inline-flex whitespace-nowrap rounded-full border border-warning-border bg-warning-surface px-1.5 py-0.5 text-[11px] font-medium text-warning"
+                >
+                    {{ $t('Unpaid') }}
+                </span>
+            </template>
         </div>
 
         <!-- Zeitraum -->
@@ -134,6 +150,19 @@
                     <BaseMenuItem white-menu-background :title="$t('View details')" :icon="IconEye" @click="showIssueOfMaterialDetailModal = true" />
                     <BaseMenuItem white-menu-background :title="$t('Edit')" :icon="IconEdit" @click="showIssueOfMaterialModal = true" />
                     <BaseMenuItem white-menu-background :title="$t('Statement (PDF)')" :icon="IconReceipt" @click="openStatement" v-if="externMaterialIssue.pricing" />
+                    <template v-if="rentalEnabled && externMaterialIssue.is_rental && canEnterReturn">
+                        <template v-if="!payment.paid_at">
+                            <BaseMenuItem
+                                v-for="method in PAYMENT_METHODS"
+                                :key="method.value"
+                                white-menu-background
+                                :title="$t('Paid') + ': ' + $t(method.label)"
+                                :icon="IconCash"
+                                @click="setPayment(true, method.value)"
+                            />
+                        </template>
+                        <BaseMenuItem v-else white-menu-background :title="$t('Remove paid note')" :icon="IconCashOff" @click="setPayment(false)" />
+                    </template>
                     <BaseMenuItem white-menu-background :title="$t('Enter return')" :icon="IconReceiptRefund" @click="showEnterExternalIssueReturnModal = true" v-if="!externMaterialIssue.received_by && canEnterReturn" />
                     <BaseMenuItem white-menu-background :title="$t('Special items closed')" :icon="IconCheck" @click="setSpecialItemsDone" v-if="checkIfStatusOrHasAnySpecialItem" />
                     <BaseMenuItem white-menu-background :title="$t('Delete')" :icon="IconTrash" @click="showIssueOfMaterialConfirmDeleteModal = true" />
@@ -192,10 +221,13 @@ import ConfirmDeleteModal from "@/Layouts/Components/ConfirmDeleteModal.vue";
 import EnterExternalIssueReturnModal from "@/Pages/IssueOfMaterial/Components/EnterExternalIssueReturnModal.vue";
 import IssuePdfPreviewModal from "@/Pages/IssueOfMaterial/Components/IssuePdfPreviewModal.vue";
 import ExternalMaterialIssueDetailModal from "@/Pages/IssueOfMaterial/Components/ExternalMaterialIssueDetailModal.vue";
-import { IconAlertTriangle, IconCheck, IconEdit, IconEye, IconPrinter, IconReceipt, IconReceiptRefund, IconTrash } from "@tabler/icons-vue";
+import { IconAlertTriangle, IconCash, IconCashOff, IconCheck, IconEdit, IconEye, IconPrinter, IconReceipt, IconReceiptRefund, IconTrash } from "@tabler/icons-vue";
 import { computed, onMounted, ref, watch } from "vue";
 import { Link, router, usePage } from "@inertiajs/vue3";
 import { usePermission } from "@/Composeables/Permission.js";
+import axios from "axios";
+import { failedRequestMessage, showAppToast } from "@/Helper/appToast";
+import { PAYMENT_METHODS, paymentMethodLabel } from "@/Pages/IssueOfMaterial/Components/rentalDeskTools.js";
 
 const props = defineProps({
     externMaterialIssue: {
@@ -318,6 +350,29 @@ const isOverdue = computed(() => {
 
 // Erst Vorschau, final erstellt+angehängt wird im Modal (Abnahme MAT-03 Ref. 1.14)
 const showPrintPreview = ref(false);
+// Verleih-Arbeitsplatz: Bezahlt-Vermerk setzen oder zurücknehmen; die Zeile zeigt ihn sofort
+const rentalEnabled = computed(() => !!usePage().props.inventoryRentalEnabled);
+const payment = ref({
+    paid_at: props.externMaterialIssue.paid_at ?? null,
+    payment_method: props.externMaterialIssue.payment_method ?? null,
+});
+watch(() => [props.externMaterialIssue.paid_at, props.externMaterialIssue.payment_method], ([paidAt, method]) => {
+    payment.value = { paid_at: paidAt ?? null, payment_method: method ?? null };
+});
+const formatPaidDate = (value) => createInstanceFormatter(usePage().props.instanceFormat).formatDate(value);
+const setPayment = async (paid, method = null) => {
+    try {
+        const { data } = await axios.post(route('extern-issue-of-material.payment', props.externMaterialIssue.id), {
+            paid,
+            payment_method: method,
+        });
+        payment.value = data;
+        router.reload({ only: ['stats'] });
+    } catch (error) {
+        showAppToast('error', failedRequestMessage(error));
+    }
+};
+
 // Abrechnung der Ausleihe als PDF in einem neuen Tab (wird nicht an die Ausgabe gehängt)
 const openStatement = () => {
     window.open(route('extern-issue-of-material.statement', props.externMaterialIssue.id), '_blank', 'noopener');

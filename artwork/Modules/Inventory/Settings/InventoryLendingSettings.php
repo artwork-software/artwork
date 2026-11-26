@@ -26,6 +26,9 @@ class InventoryLendingSettings extends Settings
 
     public string $statement_note = '';
 
+    /** Verleih-Arbeitsplatz für die Kasse (eigene Seite, Verleih-Marke, Bezahlt-Vermerk). */
+    public bool $rental_desk_enabled = false;
+
     public bool $shop_enabled = false;
 
     public string $shop_primary_color = '#222831';

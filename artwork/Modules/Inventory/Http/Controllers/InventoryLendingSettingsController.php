@@ -37,6 +37,20 @@ class InventoryLendingSettingsController extends Controller
         return Redirect::back();
     }
 
+    /**
+     * Verleih-Arbeitsplatz ein- oder ausschalten. Ausgeschaltet verschwinden Seite, Verleih-Marke und
+     * Bezahlt-Vermerk aus der Oberfläche; gespeicherte Angaben bleiben erhalten.
+     */
+    public function updateRental(\Illuminate\Http\Request $request): RedirectResponse
+    {
+        $validated = $request->validate(['rental_desk_enabled' => ['required', 'boolean']]);
+
+        $this->settings->rental_desk_enabled = (bool) $validated['rental_desk_enabled'];
+        $this->settings->save();
+
+        return Redirect::back();
+    }
+
     public function updateShop(UpdateInventoryShopSettingsRequest $request): RedirectResponse
     {
         $validated = $request->validated();

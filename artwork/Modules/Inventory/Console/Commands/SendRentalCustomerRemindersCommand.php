@@ -35,14 +35,18 @@ class SendRentalCustomerRemindersCommand extends Command
             ->where(function ($query) use ($today): void {
                 $query
                     ->where(function ($due) use ($today): void {
-                        $due->whereDate('return_date', $today->copy()->addDay())
+                        $due->where('return_date', $today->copy()->addDay()->toDateString())
                             ->whereNull('customer_reminder_sent_at');
                     })
                     ->orWhere(function ($overdue) use ($today): void {
                         // nur frisch Überfälliges: beim ersten Lauf nach dem Einschalten gehen keine Mails
                         // zu Ausleihen raus, die schon lange überfällig sind
-                        $overdue->whereDate('return_date', '<', $today)
-                            ->whereDate('return_date', '>=', $today->copy()->subDays(self::OVERDUE_WINDOW_DAYS))
+                        $overdue->where('return_date', '<', $today->toDateString())
+                            ->where(
+                                'return_date',
+                                '>=',
+                                $today->copy()->subDays(self::OVERDUE_WINDOW_DAYS)->toDateString()
+                            )
                             ->whereNull('customer_overdue_notice_sent_at');
                     });
             })

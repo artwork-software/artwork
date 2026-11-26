@@ -5,8 +5,14 @@
         modal-size="sm:max-w-2xl"
         @close="$emit('close')"
     >
-        <div class="mb-4 max-w-48">
-            <BaseInput id="day-close-date" v-model="date" type="date" :label="$t('Day')" without-translation />
+        <div class="mb-4 flex flex-wrap items-end justify-between gap-3">
+            <div class="w-48">
+                <BaseInput id="day-close-date" v-model="date" type="date" :label="$t('Day')" without-translation />
+            </div>
+            <div v-if="date && !loading && rows.length" class="flex gap-2">
+                <BaseUIButton is-small icon="IconFileTypePdf" @click="download('pdf')">PDF</BaseUIButton>
+                <BaseUIButton is-small icon="IconFileSpreadsheet" @click="download('csv')">CSV</BaseUIButton>
+            </div>
         </div>
 
         <div v-if="loading" class="space-y-2 animate-pulse" aria-hidden="true">
@@ -47,6 +53,7 @@ import axios from 'axios'
 import ArtworkBaseModal from '@/Artwork/Modals/ArtworkBaseModal.vue'
 import BaseAlertComponent from '@/Components/Alerts/BaseAlertComponent.vue'
 import BaseInput from '@/Artwork/Inputs/BaseInput.vue'
+import BaseUIButton from '@/Artwork/Buttons/BaseUIButton.vue'
 import { useInstanceFormat } from '@/Composeables/InstanceFormat.js'
 import { failedRequestMessage, showAppToast } from '@/Helper/appToast'
 import { paymentMethodLabel } from './rentalDeskTools.js'
@@ -84,6 +91,10 @@ const load = async () => {
     } finally {
         loading.value = false
     }
+}
+
+const download = (format) => {
+    window.open(route('extern-issue-of-material.payments.export', { date: date.value, format }), '_blank', 'noopener')
 }
 
 watch(date, load)

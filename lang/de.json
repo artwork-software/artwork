@@ -10578,5 +10578,12 @@
     "Give new articles a code automatically": "Neuen Artikeln automatisch einen Code geben",
     "A new article, or each of its single pieces, gets a code when it is created. Labels are then printed from the article or for a selection.": "Ein neuer Artikel bzw. jedes seiner Einzelstücke bekommt beim Anlegen einen Code. Etiketten werden danach am Artikel oder für eine Auswahl gedruckt.",
     "Too many requests have been sent today. Please try again tomorrow or contact us directly.": "Heute sind bereits zu viele Anfragen eingegangen. Bitte versuchen Sie es morgen erneut oder melden Sie sich direkt bei uns.",
-    "No single piece was recorded. Set the status at the piece in the inventory.": "Es wurde kein Einzelstück festgehalten. Den Status bitte am Stück im Inventar setzen."
+    "No single piece was recorded. Set the status at the piece in the inventory.": "Es wurde kein Einzelstück festgehalten. Den Status bitte am Stück im Inventar setzen.",
+    "External issue marked as paid": "Externe Ausgabe als bezahlt vermerkt",
+    "External issue payment note removed": "Bezahlt-Vermerk der externen Ausgabe zurückgenommen",
+    "External issue signed": "Externe Ausgabe unterschrieben",
+    "External issue signature removed": "Unterschrift der externen Ausgabe entfernt",
+    "Payment method": "Zahlungsart",
+    "Signed by": "Unterschrieben von",
+    "Paid at": "Bezahlt am"
 }

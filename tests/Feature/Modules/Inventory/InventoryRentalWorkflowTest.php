@@ -19,9 +19,11 @@ use Artwork\Modules\Inventory\Settings\InventoryLendingSettings;
 use Artwork\Modules\ModuleSettings\Models\ModuleSettings;
 use Artwork\Modules\Permission\Enums\PermissionEnum;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\Test;
+use Spatie\Activitylog\Models\Activity;
 use Tests\Feature\FeatureTestCase;
 
 /**
@@ -788,6 +790,194 @@ final class InventoryRentalWorkflowTest extends FeatureTestCase
         $this->delete(route('extern-issue-of-material.destroy', $issue))->assertSessionHasNoErrors();
 
         Storage::disk('local')->assertMissing($path);
+    }
+
+    #[Test]
+    public function savingAndExtendingARentalDoNotQueryPerPosition(): void
+    {
+        $this->actingAsAdmin();
+        $others = InventoryArticle::factory()->count(4)->create([
+            'quantity' => 3,
+            'is_detailed_quantity' => false,
+            'inventory_category_id' => $this->category->id,
+        ]);
+        $positions = $others->map(fn (InventoryArticle $article): array => [
+            'id' => $article->id, 'quantity' => 1, 'unit_price' => 5,
+        ])->all();
+        $issue = $this->store(['articles' => $positions]);
+
+        $perTable = [];
+        DB::listen(function ($query) use (&$perTable): void {
+            foreach (['inventory_property_values', 'internal_issues', 'external_issues'] as $table) {
+                if (str_starts_with($query->sql, 'select') && str_contains($query->sql, $table)) {
+                    $perTable[$table] = ($perTable[$table] ?? 0) + 1;
+                }
+            }
+        });
+
+        // ein später Engpass bei einem der Artikel: die Prüfung findet ihn weiter
+        $this->postJson(route('extern-issue-of-material.extend', $issue), ['return_date' => '2026-12-14'])
+            ->assertOk();
+        // die Ausgaben des zusätzlichen Zeitraums kommen für alle Positionen gemeinsam
+        $this->assertLessThanOrEqual(2, $perTable['internal_issues'] ?? 0);
+
+        $blocker = $this->store([
+            'name' => 'Blockiert',
+            'issue_date' => '2026-12-16',
+            'return_date' => '2026-12-18',
+            'articles' => [['id' => $others[0]->id, 'quantity' => 3, 'unit_price' => 5]],
+        ]);
+        $this->postJson(route('extern-issue-of-material.extend', $issue), ['return_date' => '2026-12-17'])
+            ->assertStatus(409)
+            ->assertJsonCount(1, 'conflicts')
+            ->assertJsonPath('conflicts.0.article_id', $others[0]->id)
+            ->assertJsonPath('conflicts.0.available', 0);
+        $this->assertNotNull($blocker);
+    }
+
+    #[Test]
+    public function stepsAtTheCashDeskAppearInTheIssueLog(): void
+    {
+        Storage::fake('local');
+        $this->actingAsAdmin();
+        $issue = $this->store(['is_rental' => true]);
+        $png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+        $events = fn (): array => Activity::query()
+            ->where('log_name', 'material_issue')
+            ->where('subject_id', $issue->id)
+            ->orderBy('id')
+            ->pluck('event')
+            ->all();
+
+        // ein Vermerk, den es nicht gab, lässt sich nicht zurücknehmen: kein Eintrag
+        $this->postJson(route('extern-issue-of-material.payment', $issue), ['paid' => false])->assertOk();
+        $this->deleteJson(route('extern-issue-of-material.signature.destroy', $issue))->assertNoContent();
+        $this->assertSame(['created'], $events());
+
+        $this->postJson(route('extern-issue-of-material.payment', $issue), ['paid' => true, 'payment_method' => 'card'])
+            ->assertOk();
+        $this->postJson(route('extern-issue-of-material.payment', $issue), ['paid' => false])->assertOk();
+        $this->postJson(route('extern-issue-of-material.signature', $issue), ['signed_name' => 'Mara Lind', 'signature' => $png])
+            ->assertOk();
+        $this->deleteJson(route('extern-issue-of-material.signature.destroy', $issue))->assertNoContent();
+        $this->postJson(route('extern-issue-of-material.extend', $issue), ['return_date' => '2026-12-15'])->assertOk();
+
+        $this->assertSame(
+            ['created', 'paid', 'payment_removed', 'signed', 'signature_removed', 'updated'],
+            $events()
+        );
+
+        $logs = collect($this->getJson(route('material-issue-log.index', [
+            'start_date' => '2026-12-01',
+            'end_date' => '2026-12-31',
+        ]))->assertOk()->json('logs.data'))->keyBy('event');
+
+        $this->assertSame('External issue marked as paid', $logs['paid']['properties']['translation_key']);
+        $this->assertSame('card', $logs['paid']['properties']['attributes']['payment_method']);
+        $this->assertEqualsWithDelta(12.0, $logs['paid']['properties']['attributes']['paid_amount'], 0.001);
+        $this->assertNull($logs['paid']['properties']['old']['payment_method']);
+        $this->assertSame('card', $logs['payment_removed']['properties']['old']['payment_method']);
+        $this->assertSame('Mara Lind', $logs['signed']['properties']['attributes']['signed_name']);
+        $this->assertSame('Mara Lind', $logs['signature_removed']['properties']['old']['signed_name']);
+        // das Verschieben läuft über das Bearbeiten und nennt altes und neues Rückgabedatum
+        $this->assertSame('12.12.2026', $logs['updated']['properties']['old']['return_date']);
+        $this->assertSame('15.12.2026', $logs['updated']['properties']['attributes']['return_date']);
+        // das Bild der Unterschrift steht nicht im Logbuch
+        $this->assertStringNotContainsString('signature_path', json_encode($logs->all()));
+    }
+
+    #[Test]
+    public function theDayCloseCanBeDownloadedForBookkeeping(): void
+    {
+        $this->actingAsAdmin();
+        $cash = $this->store(['name' => 'Bar', 'external_name' => '=SUMME(A1)']);
+        $card = $this->store(['name' => 'Karte', 'articles' => [['id' => $this->costume->id, 'quantity' => 2, 'unit_price' => 10.5]]]);
+        $this->store(['name' => 'Offen']);
+        $this->postJson(route('extern-issue-of-material.payment', $cash), ['paid' => true, 'payment_method' => 'cash']);
+        $this->postJson(route('extern-issue-of-material.payment', $card), ['paid' => true, 'payment_method' => 'card']);
+
+        $response = $this->get(route('extern-issue-of-material.payments.export', ['date' => '2026-12-01', 'format' => 'csv']))
+            ->assertOk();
+        $this->assertStringContainsString('tagesabschluss-2026-12-01.csv', (string) $response->headers->get('content-disposition'));
+        $this->assertStringContainsString('text/csv', (string) $response->headers->get('content-type'));
+        $csv = (string) $response->getContent();
+        $this->assertStringStartsWith("\xEF\xBB\xBF", $csv);
+        $lines = array_map(
+            static fn (string $line): array => str_getcsv($line, ';', '"', ''),
+            explode("\n", trim(substr($csv, 3)))
+        );
+        // Kopfzeile, zwei Ausleihen, Leerzeile, zwei Zahlungsarten, Gesamtsumme
+        $this->assertCount(7, $lines);
+        $this->assertSame((string) $cash->id, $lines[1][0]);
+        // ein Empfängername, der wie eine Formel beginnt, wird entschärft
+        $this->assertSame("'=SUMME(A1)", $lines[1][2]);
+        $this->assertSame(__('Cash'), $lines[1][4]);
+        $this->assertSame('12,00', $lines[1][5]);
+        $this->assertSame('21,00', $lines[2][5]);
+        $this->assertSame('33,00', $lines[6][5]);
+        $this->assertStringNotContainsString('Offen', $csv);
+
+        $html = view('pdf.external_issue_day_close', [
+            'dayClose' => $this->getJson(route('extern-issue-of-material.payments', ['date' => '2026-12-01']))->json(),
+            'createdBy' => 'Kasse',
+        ])->render();
+        $this->assertStringContainsString('01.12.2026', $html);
+        $this->assertStringContainsString('33,00', $html);
+        $this->assertStringContainsString(__('Card') . ' (1)', $html);
+
+        $pdf = $this->get(route('extern-issue-of-material.payments.export', ['date' => '2026-12-01', 'format' => 'pdf']))
+            ->assertOk();
+        $this->assertSame('application/pdf', $pdf->headers->get('content-type'));
+        $this->assertStringStartsWith('%PDF', (string) $pdf->getContent());
+
+        $this->actingAsUserWith(PermissionEnum::INVENTORY_VIEW->value);
+        $this->get(route('extern-issue-of-material.payments.export', ['format' => 'csv']))->assertForbidden();
+        $this->actingAsAdmin();
+        $this->configure(['rental_desk_enabled' => false]);
+        $this->get(route('extern-issue-of-material.payments.export', ['format' => 'csv']))->assertNotFound();
+    }
+
+    #[Test]
+    public function listsLoadThePiecesOfAllRentalsInOneQuery(): void
+    {
+        $this->actingAsAdmin();
+        foreach ([$this->pieceA, $this->pieceB] as $index => $piece) {
+            $this->store([
+                'name' => 'Frack ' . $index,
+                'is_rental' => true,
+                'articles' => [['id' => $this->frock->id, 'quantity' => 1, 'detailed_article_ids' => [$piece->id]]],
+            ]);
+        }
+
+        $pieceQueries = 0;
+        DB::listen(function ($query) use (&$pieceQueries): void {
+            if (
+                str_contains($query->sql, 'inventory_detailed_quantity_articles')
+                && str_contains($query->sql, 'inventory_number')
+            ) {
+                $pieceQueries++;
+            }
+        });
+
+        $this->get(route('extern-issue-of-material.rental-desk'))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->has('rentals', 2)
+                ->where('rentals.0.article_pieces.' . $this->frock->id . '.0.id', $this->pieceA->id)
+                ->where('rentals.1.article_pieces.' . $this->frock->id . '.0.id', $this->pieceB->id));
+        $this->assertSame(1, $pieceQueries);
+
+        $pieceQueries = 0;
+        $this->get(route('extern-issue-of-material.index'))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page->has('issues.data.0.article_pieces.' . $this->frock->id, 1));
+        $this->assertSame(1, $pieceQueries);
+
+        // nach einer Änderung der Stücke an derselben Instanz wird nachgeladen statt Altes gezeigt
+        $issue = ExternalIssue::query()->with('articles')->where('name', 'Frack 0')->sole();
+        ExternalIssue::preloadArticlePieces([$issue]);
+        $issue->articles()->updateExistingPivot($this->frock->id, ['detailed_article_ids' => json_encode([$this->pieceB->id])]);
+        $this->assertSame($this->pieceB->id, $issue->load('articles')->article_pieces[$this->frock->id][0]['id']);
     }
 
     /**

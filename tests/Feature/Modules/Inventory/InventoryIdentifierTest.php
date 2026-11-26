@@ -367,6 +367,53 @@ final class InventoryIdentifierTest extends FeatureTestCase
         );
     }
 
+    #[Test]
+    public function theBulkAssignmentLoadsAllArticlesWithTheirPiecesInOneRequest(): void
+    {
+        $withPieces = InventoryArticle::factory()->create(['name' => 'Gehrock', 'is_detailed_quantity' => true]);
+        $pieceA = InventoryDetailedQuantityArticle::factory()->create([
+            'inventory_article_id' => $withPieces->id,
+            'name' => 'Gehrock A',
+        ]);
+        InventoryDetailedQuantityArticle::factory()->create([
+            'inventory_article_id' => $withPieces->id,
+            'name' => 'Gehrock B',
+        ]);
+        InventoryIdentifier::factory()->forOwner($pieceA)->adopted('ALT-1')->create();
+        InventoryIdentifier::factory()->forOwner($this->article)->adopted('ALT-2')->create();
+
+        $this->actingAsUserWith(PermissionEnum::INVENTORY_VIEW->value);
+        $this->postJson(route('inventory.identifiers.assignable'), ['article_ids' => [$this->article->id]])
+            ->assertForbidden();
+
+        $this->actingAsUserWith(PermissionEnum::INVENTORY_CREATE_EDIT->value);
+        $queries = 0;
+        \Illuminate\Support\Facades\DB::listen(function ($query) use (&$queries): void {
+            if (str_contains($query->sql, 'inventory_')) {
+                $queries++;
+            }
+        });
+        // Reihenfolge wie gewählt, unbekannte IDs fallen weg
+        $response = $this->postJson(route('inventory.identifiers.assignable'), [
+            'article_ids' => [$withPieces->id, 999999, $this->article->id],
+        ])->assertOk()->assertJsonCount(2, 'articles');
+        // Artikel, ihre Codes, Stücke, deren Codes und Bilder: unabhängig von der Zahl der Artikel
+        $this->assertLessThanOrEqual(5, $queries);
+
+        $response
+            ->assertJsonPath('articles.0.article.id', $withPieces->id)
+            ->assertJsonPath('articles.0.article.is_detailed_quantity', true)
+            ->assertJsonPath('articles.1.identifiers.article.0.value', 'ALT-2');
+        $pieces = collect($response->json('articles.0.identifiers.detailed_articles'))->keyBy('name');
+        $this->assertSame('ALT-1', $pieces['Gehrock A']['identifiers'][0]['value']);
+        $this->assertSame([], $pieces['Gehrock B']['identifiers']);
+        // ohne Code-Bilder: die braucht das Zuordnen nicht
+        $this->assertStringNotContainsString('data:image', (string) $response->getContent());
+
+        $this->postJson(route('inventory.identifiers.assignable'), ['article_ids' => range(1, 501)])
+            ->assertJsonValidationErrors('article_ids');
+    }
+
     /**
      * @param array<int, string> $types
      */

@@ -174,8 +174,12 @@ const load = async (targetMonth) => {
     }
 }
 
+// der Zeitraum, den der Kalender zuletzt selbst gemeldet hat
+let reported = null
+
 const choose = (date) => {
     Object.assign(selection, selectDay(selection, date))
+    reported = `${selection.start}|${selection.end}`
     emit('change', { start_date: selection.start, end_date: selection.end })
 }
 
@@ -187,6 +191,11 @@ watch(() => [props.startDate, props.endDate], ([start, end]) => {
             load(monthOf(start))
             return
         }
+    }
+    // ein Klick im Kalender selbst ändert an den gezeigten Tagen nichts: kein zweiter Abruf
+    if (reported === `${start}|${end}`) {
+        reported = null
+        return
     }
     // die Verfügbarkeit kann sich seit dem Laden geändert haben: mit dem Zeitraum neu holen
     load(month.value)

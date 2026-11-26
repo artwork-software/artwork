@@ -224,7 +224,7 @@ class InventoryShopController extends Controller
      */
     public function availability(Request $request, int $article): JsonResponse
     {
-        $visible = $this->catalogService->findVisible($article);
+        $visible = $this->catalogService->findVisibleForStock($article);
         abort_if($visible === null, 404);
 
         [$firstMonth, $lastMonth] = $this->catalogService->calendarRange();

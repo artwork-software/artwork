@@ -77,6 +77,13 @@ class ExternalIssue extends Model
         'return_notification_sent_at' => 'datetime',
     ];
 
+    /**
+     * Vorab geladene Einzelstücke (ID => Stück), siehe preloadArticlePieces.
+     *
+     * @var array<int, InventoryDetailedQuantityArticle>|null
+     */
+    protected ?array $preloadedPieces = null;
+
     protected $appends = [
         'issue_date_formatted',
         'return_date_formatted',
@@ -110,10 +117,14 @@ class ExternalIssue extends Model
             return [];
         }
 
-        $pieces = InventoryDetailedQuantityArticle::query()
-            ->whereIn('id', array_merge(...array_values($idsByArticle)))
-            ->get(['id', 'name', 'inventory_number', 'inventory_article_status_id'])
-            ->keyBy('id');
+        $pieceIds = array_merge(...array_values($idsByArticle));
+        // für Listen vorab in einer Abfrage geladen (preloadArticlePieces); fehlt ein Stück, wird nachgeladen
+        $pieces = $this->preloadedPieces !== null && array_diff($pieceIds, array_keys($this->preloadedPieces)) === []
+            ? collect($this->preloadedPieces)
+            : InventoryDetailedQuantityArticle::query()
+                ->whereIn('id', $pieceIds)
+                ->get(['id', 'name', 'inventory_number'])
+                ->keyBy('id');
 
         $result = [];
         foreach ($idsByArticle as $articleId => $ids) {
@@ -129,6 +140,40 @@ class ExternalIssue extends Model
         }
 
         return $result;
+    }
+
+    /**
+     * Lädt die Einzelstücke mehrerer Ausgaben in einer Abfrage, damit `article_pieces` beim Ausgeben einer
+     * Liste nicht je Ausgabe abfragt. Die Artikel der Ausgaben müssen geladen sein.
+     *
+     * @param iterable<int, self> $issues
+     */
+    public static function preloadArticlePieces(iterable $issues): void
+    {
+        $idsByIssue = [];
+        foreach ($issues as $index => $issue) {
+            if (!$issue->relationLoaded('articles')) {
+                continue;
+            }
+            $ids = [];
+            foreach ($issue->articles as $article) {
+                array_push($ids, ...self::pieceIds($article->getRelationValue('pivot')?->detailed_article_ids));
+            }
+            $idsByIssue[$index] = [$issue, $ids];
+        }
+
+        $allIds = array_values(array_unique(array_merge([], ...array_column($idsByIssue, 1))));
+        $pieces = $allIds === []
+            ? []
+            : InventoryDetailedQuantityArticle::query()
+                ->whereIn('id', $allIds)
+                ->get(['id', 'name', 'inventory_number'])
+                ->keyBy('id')
+                ->all();
+
+        foreach ($idsByIssue as [$issue, $ids]) {
+            $issue->preloadedPieces = array_intersect_key($pieces, array_flip($ids));
+        }
     }
 
     /**

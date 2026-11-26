@@ -12,6 +12,7 @@ use Artwork\Modules\Inventory\Models\InventoryDetailedQuantityArticle;
 use Artwork\Modules\Inventory\Models\InventoryShopRequest;
 use Artwork\Modules\Inventory\Services\InventoryArticleService;
 use Artwork\Modules\Inventory\Services\InventoryPriceCalculator;
+use Artwork\Modules\Inventory\Services\InventoryShopCatalogService;
 use Artwork\Modules\Inventory\Services\InventoryShopRequestService;
 use Artwork\Modules\Inventory\Settings\InventoryLendingSettings;
 use Artwork\Modules\Notification\Enums\NotificationEnum;
@@ -34,6 +35,7 @@ class ExternalIssueService
         private readonly InventoryPriceCalculator $priceCalculator,
         private readonly InventoryShopRequestService $shopRequestService,
         private readonly RentalCustomerService $rentalCustomerService,
+        private readonly InventoryShopCatalogService $shopCatalogService,
     ) {
     }
 
@@ -223,9 +225,17 @@ class ExternalIssueService
     protected function syncArticles(ExternalIssue $issue, array $articles): void
     {
         $pieceIds = $this->validPieceIds($articles);
+        // Artikel für den Preisvorschlag einmal laden statt je Position
+        $priced = $this->lendingSettings->pricing_enabled
+            ? InventoryArticle::withTrashed()
+                ->with('properties')
+                ->whereIn('id', array_column($articles, 'id'))
+                ->get()
+                ->keyBy('id')
+            : collect();
         $syncData = collect($articles)->mapWithKeys(fn($a) => [
             $a['id'] => ['quantity' => $a['quantity']]
-                + $this->positionPricing($a)
+                + $this->positionPricing($a, $priced->get((int) $a['id']))
                 + ['detailed_article_ids' => isset($pieceIds[(int) $a['id']])
                     ? json_encode($pieceIds[(int) $a['id']])
                     : null],
@@ -344,16 +354,16 @@ class ExternalIssueService
      * Artikels), damit die Abweichungswarnung nicht vom Formular abhängt.
      *
      * @param array<string, mixed> $position
+     * @param InventoryArticle|null $article der Artikel der Position mit geladenen Eigenschaften
      * @return array<string, mixed>
      */
-    private function positionPricing(array $position): array
+    private function positionPricing(array $position, ?InventoryArticle $article): array
     {
         if (!$this->lendingSettings->pricing_enabled) {
             return [];
         }
 
         $unitPrice = $position['unit_price'] ?? null;
-        $article = InventoryArticle::withTrashed()->with('properties')->find($position['id']);
         $suggested = $article ? $this->priceCalculator->forArticle($article) : null;
 
         return [
@@ -541,7 +551,16 @@ class ExternalIssueService
         $from = $issue->return_date->copy()->addDay()->toDateString();
         $conflicts = [];
 
-        foreach ($issue->articles()->get() as $article) {
+        // Status, Einzelstücke und die Ausgaben des zusätzlichen Zeitraums für alle Positionen gemeinsam laden
+        $articles = $issue->articles()
+            ->with([
+                'statusValues',
+                'detailedArticleQuantities:id,inventory_article_id,inventory_article_status_id,quantity',
+            ])
+            ->get();
+        $this->shopCatalogService->preloadStock($articles, $from, $newReturnDate);
+
+        foreach ($articles as $article) {
             $quantity = (int) $article->getRelationValue('pivot')->quantity;
             $available = (int) $article->getAvailableStock($from, $newReturnDate, $issue->id, 'extern')['available'];
 

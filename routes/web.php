@@ -3464,6 +3464,9 @@ Route::group(['middleware' => ['auth']], function (): void {
         Route::post('/identifiers', [InventoryIdentifierController::class, 'store'])
             ->middleware('can:' . PermissionEnum::INVENTORY_CREATE_EDIT->value)
             ->name('inventory.identifiers.store');
+        Route::post('/identifiers/assignable', [InventoryIdentifierController::class, 'assignable'])
+            ->middleware('can:' . PermissionEnum::INVENTORY_CREATE_EDIT->value)
+            ->name('inventory.identifiers.assignable');
         Route::delete('/identifiers/{inventoryIdentifier}', [InventoryIdentifierController::class, 'destroy'])
             ->middleware('can:' . PermissionEnum::INVENTORY_CREATE_EDIT->value)
             ->name('inventory.identifiers.destroy');
@@ -4173,6 +4176,7 @@ Route::group(['middleware' => ['auth']], function (): void {
         Route::get('/lent-overview', 'lentOverview')->name('extern-issue-of-material.lent-overview');
         Route::get('/rental-desk', 'rentalDesk')->name('extern-issue-of-material.rental-desk');
         Route::get('/payments', 'payments')->name('extern-issue-of-material.payments');
+        Route::get('/payments/export', 'paymentsExport')->name('extern-issue-of-material.payments.export');
         Route::get('/{externalIssue}/return-options', 'returnOptions')
             ->name('extern-issue-of-material.return-options');
         Route::post('/{externalIssue}/extend', 'extend')->name('extern-issue-of-material.extend');

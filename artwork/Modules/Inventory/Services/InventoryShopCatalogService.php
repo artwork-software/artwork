@@ -44,7 +44,13 @@ class InventoryShopCatalogService
     private const AVAILABILITY_CHUNK = 500;
 
     /** So lange gilt die gemerkte Liste verfügbarer Artikel höchstens (Statusmengen ändern den Schlüssel nicht). */
-    private const AVAILABLE_CACHE_SECONDS = 60;
+    private const AVAILABLE_CACHE_SECONDS = 600;
+
+    /** So lange gilt die Auswahl "ähnliche Artikel" eines Artikels. */
+    private const SLOW_CHANGING_CACHE_SECONDS = 600;
+
+    /** Wertebereiche der Zahlenfilter: kurz, damit neu gepflegte Werte bald als Filter erscheinen. */
+    private const FILTER_BOUNDS_CACHE_SECONDS = 120;
 
     /** Als Zahl lesbare Werte einer Eigenschaft; Komma und Punkt als Dezimaltrenner. */
     private const NUMERIC_VALUE_SQL = "CAST(REPLACE(inventory_property_values.value, ',', '.') AS DECIMAL(15,4))";
@@ -211,17 +217,36 @@ class InventoryShopCatalogService
      */
     public function related(InventoryArticle $article, int $limit = 4): Collection
     {
+        // die Auswahl sortiert die ganze Kategorie: nur die IDs merken, Sichtbarkeit und Daten kommen frisch
+        $ids = Cache::remember(
+            'inventory_shop_related:' . $article->id . ':' . $limit,
+            self::SLOW_CHANGING_CACHE_SECONDS,
+            fn (): array => $this->visibleArticlesQuery()
+                ->whereKeyNot($article->id)
+                ->when(
+                    $article->inventory_sub_category_id,
+                    fn (Builder $query) => $query
+                        ->where('inventory_sub_category_id', $article->inventory_sub_category_id),
+                    fn (Builder $query) => $query->where('inventory_category_id', $article->inventory_category_id)
+                )
+                ->inRandomOrder((string) $article->id)
+                ->limit($limit)
+                ->pluck('inventory_articles.id')
+                ->all()
+        );
+
+        if ($ids === []) {
+            return new Collection();
+        }
+
+        $position = array_flip($ids);
+
         return $this->visibleArticlesQuery()
             ->with($this->publicRelations())
-            ->whereKeyNot($article->id)
-            ->when(
-                $article->inventory_sub_category_id,
-                fn (Builder $query) => $query->where('inventory_sub_category_id', $article->inventory_sub_category_id),
-                fn (Builder $query) => $query->where('inventory_category_id', $article->inventory_category_id)
-            )
-            ->inRandomOrder((string) $article->id)
-            ->limit($limit)
-            ->get();
+            ->whereKey($ids)
+            ->get()
+            ->sortBy(static fn (InventoryArticle $related): int => $position[$related->id])
+            ->values();
     }
 
     /**
@@ -236,6 +261,8 @@ class InventoryShopCatalogService
         $key = 'inventory_shop_available:' . sha1(implode('|', [
             $startDate,
             $endDate,
+            // überfällige Ausleihen bleiben "bis heute" reserviert: das Ergebnis gilt nur für den Tag
+            Carbon::today()->toDateString(),
             (string) DB::table('external_issues')->max('updated_at'),
             (string) DB::table('external_issues')->count(),
             (string) DB::table('internal_issues')->max('updated_at'),
@@ -249,7 +276,10 @@ class InventoryShopCatalogService
             $available = [];
 
             $this->visibleArticlesQuery()
-                ->with(['statusValues', 'detailedArticleQuantities'])
+                ->with([
+                    'statusValues',
+                    'detailedArticleQuantities:id,inventory_article_id,inventory_article_status_id,quantity',
+                ])
                 ->select(['inventory_articles.id', 'quantity', 'is_detailed_quantity'])
                 ->chunkById(self::AVAILABILITY_CHUNK, function ($articles) use (&$available, $startDate, $endDate): void {
                     $this->preloadStock($articles, $startDate, $endDate);
@@ -268,6 +298,19 @@ class InventoryShopCatalogService
     public function findVisible(int $articleId): ?InventoryArticle
     {
         return $this->visibleArticlesQuery()->with($this->publicRelations())->find($articleId);
+    }
+
+    /**
+     * Sichtbarer Artikel nur mit dem, was die Bestandsrechnung braucht (Kalender der Artikelseite).
+     */
+    public function findVisibleForStock(int $articleId): ?InventoryArticle
+    {
+        return $this->visibleArticlesQuery()
+            ->with([
+                'statusValues',
+                'detailedArticleQuantities:id,inventory_article_id,inventory_article_status_id,quantity',
+            ])
+            ->find($articleId);
     }
 
     /**
@@ -301,22 +344,32 @@ class InventoryShopCatalogService
         $properties = $this->filterableProperties();
         $rangeIds = $properties->reject(fn ($property): bool => $this->isSelection($property))->pluck('id');
         $morphClass = (new InventoryArticle())->getMorphClass();
-        $bounds = $rangeIds->isEmpty() ? collect() : $this->visibleArticlesQuery()
-            ->join('inventory_property_values', function ($join) use ($morphClass): void {
-                $join->on('inventory_property_values.inventory_propertyable_id', '=', 'inventory_articles.id')
-                    ->where('inventory_property_values.inventory_propertyable_type', $morphClass);
-            })
-            ->whereIn('inventory_property_values.inventory_article_property_id', $rangeIds)
-            ->where('inventory_property_values.value', 'regexp', self::NUMERIC_VALUE_PATTERN)
-            ->groupBy('inventory_property_values.inventory_article_property_id')
-            ->toBase()
-            ->selectRaw(
-                'inventory_property_values.inventory_article_property_id as property_id, '
-                . 'MIN(' . self::NUMERIC_VALUE_SQL . ') as min_value, '
-                . 'MAX(' . self::NUMERIC_VALUE_SQL . ') as max_value'
-            )
-            ->get()
-            ->keyBy('property_id');
+        // kleinster und größter Wert sind nur ein Anhaltspunkt: kurz merken statt bei jedem Aufruf alle Werte lesen
+        $bounds = $rangeIds->isEmpty() ? collect() : collect(Cache::remember(
+            'inventory_shop_filter_bounds:' . sha1($rangeIds->implode(',')),
+            self::FILTER_BOUNDS_CACHE_SECONDS,
+            fn (): array => $this->visibleArticlesQuery()
+                ->join('inventory_property_values', function ($join) use ($morphClass): void {
+                    $join->on('inventory_property_values.inventory_propertyable_id', '=', 'inventory_articles.id')
+                        ->where('inventory_property_values.inventory_propertyable_type', $morphClass);
+                })
+                ->whereIn('inventory_property_values.inventory_article_property_id', $rangeIds)
+                ->where('inventory_property_values.value', 'regexp', self::NUMERIC_VALUE_PATTERN)
+                ->groupBy('inventory_property_values.inventory_article_property_id')
+                ->toBase()
+                ->selectRaw(
+                    'inventory_property_values.inventory_article_property_id as property_id, '
+                    . 'MIN(' . self::NUMERIC_VALUE_SQL . ') as min_value, '
+                    . 'MAX(' . self::NUMERIC_VALUE_SQL . ') as max_value'
+                )
+                ->get()
+                ->map(static fn (object $row): array => [
+                    'property_id' => (int) $row->property_id,
+                    'min_value' => (float) $row->min_value,
+                    'max_value' => (float) $row->max_value,
+                ])
+                ->all()
+        ))->keyBy('property_id');
 
         $filters = [];
 
@@ -341,8 +394,8 @@ class InventoryShopCatalogService
                     'id' => $property->id,
                     'name' => $property->name,
                     'kind' => 'range',
-                    'min' => (float) $bound->min_value,
-                    'max' => (float) $bound->max_value,
+                    'min' => $bound['min_value'],
+                    'max' => $bound['max_value'],
                 ];
             }
         }

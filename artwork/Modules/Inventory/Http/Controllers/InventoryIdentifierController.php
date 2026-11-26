@@ -15,6 +15,7 @@ use Artwork\Modules\Inventory\Services\InventoryIdentifierService;
 use Artwork\Modules\Inventory\Services\InventoryLabelService;
 use Artwork\Modules\Inventory\Services\InventoryShopCatalogService;
 use Artwork\Modules\Inventory\Settings\InventoryLendingSettings;
+use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -48,6 +49,62 @@ class InventoryIdentifierController extends Controller
                     'name' => $detailedArticle->name,
                     'inventory_number' => $detailedArticle->inventory_number,
                     'identifiers' => $detailedArticle->identifiers->map($this->identifierPayload(...))->values(),
+                ])
+                ->values(),
+        ]);
+    }
+
+    /**
+     * Mehrere Artikel mit ihren Stücken und vorhandenen Codes für das Zuordnen in einem Durchgang: eine
+     * Antwort statt zweier Abrufe je Artikel, ohne Code-Bilder. Die Reihenfolge folgt der Auswahl.
+     */
+    public function assignable(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'article_ids' => ['required', 'array', 'max:500'],
+            'article_ids.*' => ['integer'],
+        ]);
+
+        $articles = InventoryArticle::query()
+            ->whereIn('id', $validated['article_ids'])
+            ->with([
+                'identifiers:id,identifiable_id,identifiable_type,type,value',
+                'detailedArticleQuantities:id,inventory_article_id,name,inventory_number',
+                'detailedArticleQuantities.identifiers:id,identifiable_id,identifiable_type,type,value',
+                'images' => fn ($query) => $query->orderBy('is_main_image', 'desc')->orderBy('id'),
+            ])
+            ->get(['id', 'name', 'inventory_number', 'is_detailed_quantity'])
+            ->keyBy('id');
+        $codes = static fn ($identifiers): array => $identifiers
+            ->map(static fn (InventoryIdentifier $identifier): array => [
+                'id' => $identifier->id,
+                'type' => $identifier->type->value,
+                'value' => $identifier->value,
+            ])->values()->all();
+
+        return response()->json([
+            'articles' => collect($validated['article_ids'])
+                ->unique()
+                ->map(fn ($id) => $articles->get((int) $id))
+                ->filter()
+                ->map(fn (InventoryArticle $article): array => [
+                    'article' => [
+                        'id' => $article->id,
+                        'name' => $article->name,
+                        'inventory_number' => $article->inventory_number,
+                        'is_detailed_quantity' => (bool) $article->is_detailed_quantity,
+                    ],
+                    'image' => ($image = $article->images->first()) ? ($image->thumbnail ?: $image->image) : null,
+                    'identifiers' => [
+                        'article' => $codes($article->identifiers),
+                        'detailed_articles' => $article->detailedArticleQuantities
+                            ->map(fn (InventoryDetailedQuantityArticle $piece): array => [
+                                'id' => $piece->id,
+                                'name' => $piece->name,
+                                'inventory_number' => $piece->inventory_number,
+                                'identifiers' => $codes($piece->identifiers),
+                            ])->values()->all(),
+                    ],
                 ])
                 ->values(),
         ]);
@@ -160,7 +217,10 @@ class InventoryIdentifierController extends Controller
     {
         $identifiers = InventoryIdentifier::query()
             ->whereIn('id', $request->validated('identifier_ids', []))
-            ->with('identifiable')
+            // Etiketten von Einzelstücken nennen den Artikel: gleich mitladen statt je Etikett abfragen
+            ->with(['identifiable' => fn (MorphTo $morphTo) => $morphTo->morphWith([
+                InventoryDetailedQuantityArticle::class => ['article'],
+            ])])
             ->get();
 
         if ($request->filled('article_ids')) {

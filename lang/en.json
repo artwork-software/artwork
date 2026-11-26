@@ -10578,5 +10578,12 @@
     "Give new articles a code automatically": "Give new articles a code automatically",
     "A new article, or each of its single pieces, gets a code when it is created. Labels are then printed from the article or for a selection.": "A new article, or each of its single pieces, gets a code when it is created. Labels are then printed from the article or for a selection.",
     "Too many requests have been sent today. Please try again tomorrow or contact us directly.": "Too many requests have been sent today. Please try again tomorrow or contact us directly.",
-    "No single piece was recorded. Set the status at the piece in the inventory.": "No single piece was recorded. Set the status at the piece in the inventory."
+    "No single piece was recorded. Set the status at the piece in the inventory.": "No single piece was recorded. Set the status at the piece in the inventory.",
+    "External issue marked as paid": "External issue marked as paid",
+    "External issue payment note removed": "External issue payment note removed",
+    "External issue signed": "External issue signed",
+    "External issue signature removed": "External issue signature removed",
+    "Payment method": "Payment method",
+    "Signed by": "Signed by",
+    "Paid at": "Paid at"
 }

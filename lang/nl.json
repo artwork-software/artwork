@@ -10425,5 +10425,12 @@
     "Give new articles a code automatically": "Nieuwe artikelen automatisch een code geven",
     "A new article, or each of its single pieces, gets a code when it is created. Labels are then printed from the article or for a selection.": "Een nieuw artikel, of elk van zijn losse stukken, krijgt bij het aanmaken een code. Etiketten worden daarna bij het artikel of voor een selectie afgedrukt.",
     "Too many requests have been sent today. Please try again tomorrow or contact us directly.": "Er zijn vandaag al te veel aanvragen binnengekomen. Probeer het morgen opnieuw of neem rechtstreeks contact met ons op.",
-    "No single piece was recorded. Set the status at the piece in the inventory.": "Er is geen los stuk vastgelegd. Stel de status in bij het stuk in de inventaris."
+    "No single piece was recorded. Set the status at the piece in the inventory.": "Er is geen los stuk vastgelegd. Stel de status in bij het stuk in de inventaris.",
+    "External issue marked as paid": "Externe uitgifte als betaald gemarkeerd",
+    "External issue payment note removed": "Betaald-markering van de externe uitgifte verwijderd",
+    "External issue signed": "Externe uitgifte ondertekend",
+    "External issue signature removed": "Handtekening van de externe uitgifte verwijderd",
+    "Payment method": "Betaalmethode",
+    "Signed by": "Ondertekend door",
+    "Paid at": "Betaald op"
 }

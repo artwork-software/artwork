@@ -10,6 +10,7 @@ use Artwork\Modules\ExternalIssue\Http\Requests\StoreExternalIssueRequest;
 use Artwork\Modules\ExternalIssue\Http\Requests\UpdateExternalIssueRequest;
 use Artwork\Modules\Inventory\Settings\InventoryLendingSettings;
 use Artwork\Modules\GeneralSettings\Models\GeneralSettings;
+use Artwork\Modules\GeneralSettings\Services\InstanceFormatter;
 use Artwork\Modules\ExternalIssue\Enums\ExternalIssuePaymentMethodEnum;
 use Artwork\Modules\ExternalIssue\Models\ExternalIssue;
 use Artwork\Modules\ExternalIssue\Models\ExternalIssueFile;
@@ -113,6 +114,8 @@ class ExternalIssueController extends Controller
         if ($issues->isEmpty() && $issues->total() > 0 && $issues->currentPage() > $issues->lastPage()) {
             $issues = $issuesQuery->paginate($entitiesPerPage, ['*'], 'page', $issues->lastPage());
         }
+
+        ExternalIssue::preloadArticlePieces($issues->getCollection());
 
         $this->inventoryUserFilterShareService->getFilterDataForUser($this->auth->user());
 
@@ -245,8 +248,10 @@ class ExternalIssueController extends Controller
     {
         $this->authorize('viewAny', ExternalIssue::class);
 
+        // die Tabelle nennt nur Anzahlen: zählen statt ganze Positionen laden
         $issues = $this->filteredIssuesQuery()
-            ->with(['issuedBy', 'receivedBy', 'project', 'articles', 'specialItems', 'files'])
+            ->with(['issuedBy:id,first_name,last_name', 'receivedBy:id,first_name,last_name', 'project:id,name'])
+            ->withCount(['articles', 'specialItems', 'files'])
             ->get();
 
         return (new ExternalIssueListExport($issues))
@@ -398,7 +403,7 @@ class ExternalIssueController extends Controller
             ->whereIn('id', $ids)
             ->with([
                 'articles.category', 'articles.subCategory', 'specialItems.category', 'specialItems.subCategory',
-                'files', 'issuedBy', 'receivedBy',
+                'files', 'issuedBy', 'receivedBy', 'charges',
             ])
             ->orderBy('issue_date')
             ->orderBy('return_date')
@@ -484,6 +489,22 @@ class ExternalIssueController extends Controller
     }
 
     /**
+     * Eintrag im Logbuch der Materialausgaben für einen Schritt an der Kasse (Bezahlt-Vermerk, Unterschrift).
+     *
+     * @param array{old: array<string, mixed>, attributes: array<string, mixed>} $changes
+     */
+    private function logRentalStep(ExternalIssue $issue, string $event, string $description, array $changes): void
+    {
+        $this->externalIssueService->logActivity($issue, $event, $description, [
+            'translation_key' => $description,
+            'issue_type' => 'external',
+            'issue_name' => $issue->name,
+            'external_name' => $issue->external_name,
+            ...$changes,
+        ]);
+    }
+
+    /**
      * Gespeicherte Unterschrift als Data-URL für das PDF; null, wenn es keine gibt.
      */
     private function signatureImage(ExternalIssue $issue): ?string
@@ -527,10 +548,15 @@ class ExternalIssueController extends Controller
             Storage::disk('local')->delete($externalIssue->signature_path);
         }
 
+        $previousName = $externalIssue->signed_name;
         $externalIssue->update([
             'signature_path' => $path,
             'signed_name' => $validated['signed_name'],
             'signed_at' => now(),
+        ]);
+        $this->logRentalStep($externalIssue, 'signed', 'External issue signed', [
+            'old' => ['signed_name' => $previousName],
+            'attributes' => ['signed_name' => $externalIssue->signed_name],
         ]);
 
         return response()->json(['signed_at' => $externalIssue->signed_at->toIso8601String()]);
@@ -544,7 +570,16 @@ class ExternalIssueController extends Controller
             Storage::disk('local')->delete($externalIssue->signature_path);
         }
 
+        $previousName = $externalIssue->signed_name;
+        $hadSignature = $externalIssue->signed_at !== null;
         $externalIssue->update(['signature_path' => null, 'signed_name' => null, 'signed_at' => null]);
+
+        if ($hadSignature) {
+            $this->logRentalStep($externalIssue, 'signature_removed', 'External issue signature removed', [
+                'old' => ['signed_name' => $previousName],
+                'attributes' => ['signed_name' => null],
+            ]);
+        }
 
         return response()->json(status: 204);
     }
@@ -608,6 +643,101 @@ class ExternalIssueController extends Controller
         $this->authorize('viewAny', ExternalIssue::class);
         abort_unless($lendingSettings->rental_desk_enabled, 404);
 
+        return response()->json($this->dayClose($request));
+    }
+
+    /**
+     * Tagesabschluss als Datei für die Buchhaltung: `format=csv` (Semikolon, für Excel) oder `format=pdf`.
+     */
+    public function paymentsExport(
+        Request $request,
+        InventoryLendingSettings $lendingSettings,
+        InstanceFormatter $formatter
+    ): \Symfony\Component\HttpFoundation\Response {
+        $this->authorize('viewAny', ExternalIssue::class);
+        abort_unless($lendingSettings->rental_desk_enabled, 404);
+
+        $dayClose = $this->dayClose($request);
+        $fileName = 'tagesabschluss-' . $dayClose['date'];
+
+        if ($request->query('format') === 'pdf') {
+            $pdf = SnappyPdf::loadView('pdf.external_issue_day_close', [
+                'dayClose' => $dayClose,
+                'createdBy' => $this->auth->user()->full_name,
+            ]);
+
+            return response($pdf->output(), 200, [
+                'Content-Type' => 'application/pdf',
+                'Content-Disposition' => HeaderUtils::makeDisposition(
+                    HeaderUtils::DISPOSITION_ATTACHMENT,
+                    $fileName . '.pdf'
+                ),
+            ]);
+        }
+
+        $lines = [[
+            __('Borrowing slip no.'), __('Paid at'), __('Recipient'), __('Name'), __('Payment method'), __('Amount'),
+        ]];
+        foreach ($dayClose['rows'] as $row) {
+            $lines[] = [
+                $row['id'],
+                $row['paid_at'] ? $formatter->dateTime($row['paid_at']) : '',
+                $row['external_name'],
+                $row['name'],
+                __(ExternalIssuePaymentMethodEnum::tryFrom((string) $row['payment_method'])?->label() ?? ''),
+                $formatter->number($row['total']),
+            ];
+        }
+        $lines[] = [];
+        foreach ($dayClose['by_method'] as $group) {
+            $lines[] = [
+                '', '', '', __('Total'),
+                __(ExternalIssuePaymentMethodEnum::tryFrom((string) $group['payment_method'])?->label() ?? ''),
+                $formatter->number($group['total']),
+            ];
+        }
+        $lines[] = ['', '', '', __('Total'), '', $formatter->number($dayClose['total'])];
+
+        $stream = fopen('php://temp', 'r+');
+        foreach ($lines as $line) {
+            // Zellen, die wie eine Formel beginnen, entschärfen: der Empfängername kommt von außen
+            fputcsv($stream, array_map(
+                static fn (mixed $cell): string => preg_match('/^[=+\-@\t\r]/', (string) $cell) === 1
+                    && preg_match('/^-?[\d.,\s]+$/', (string) $cell) !== 1
+                    ? "'" . $cell
+                    : (string) $cell,
+                $line
+            ), ';', '"', '');
+        }
+        rewind($stream);
+        $csv = (string) stream_get_contents($stream);
+        fclose($stream);
+
+        // BOM, damit Excel Umlaute richtig liest
+        return response("\xEF\xBB\xBF" . $csv, 200, [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+            'Content-Disposition' => HeaderUtils::makeDisposition(
+                HeaderUtils::DISPOSITION_ATTACHMENT,
+                $fileName . '.csv'
+            ),
+        ]);
+    }
+
+    /**
+     * Zahlen des Tagesabschlusses für einen Tag (Parameter `date`, sonst heute).
+     *
+     * @return array{
+     *     date: string,
+     *     rows: array<int, array{
+     *         id: int, name: string|null, external_name: string|null, paid_at: string|null,
+     *         payment_method: string|null, total: float
+     *     }>,
+     *     by_method: array<int, array{payment_method: string|null, count: int, total: float}>,
+     *     total: float
+     * }
+     */
+    private function dayClose(Request $request): array
+    {
         $date = $request->query('date');
         $day = is_string($date) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) === 1
             ? \Illuminate\Support\Carbon::createFromFormat('!Y-m-d', $date)
@@ -615,9 +745,12 @@ class ExternalIssueController extends Controller
 
         $issues = ExternalIssue::query()
             ->whereBetween('paid_at', [$day->copy()->startOfDay(), $day->copy()->endOfDay()])
-            ->with(['articles', 'charges'])
             ->orderBy('paid_at')
-            ->get();
+            ->orderBy('id')
+            ->get(['id', 'name', 'external_name', 'paid_at', 'payment_method', 'paid_amount',
+                'issue_date', 'return_date', 'price_mode', 'discount_name', 'discount_type', 'discount_value']);
+        // Positionen braucht nur der Altbestand ohne festgehaltenen Betrag
+        $issues->whereNull('paid_amount')->load(['articles', 'charges']);
 
         $rows = $issues->map(fn (ExternalIssue $issue): array => [
             'id' => $issue->id,
@@ -631,17 +764,17 @@ class ExternalIssueController extends Controller
                 : (float) ($issue->pricing['total'] ?? 0),
         ]);
 
-        return response()->json([
+        return [
             'date' => $day->toDateString(),
-            'rows' => $rows->values(),
+            'rows' => $rows->values()->all(),
             'by_method' => $rows->groupBy('payment_method')
                 ->map(fn ($group, $method): array => [
-                    'payment_method' => $method,
+                    'payment_method' => $method === '' ? null : $method,
                     'count' => $group->count(),
                     'total' => round($group->sum('total'), 2),
-                ])->values(),
+                ])->values()->all(),
             'total' => round($rows->sum('total'), 2),
-        ]);
+        ];
     }
 
     /**
@@ -670,6 +803,8 @@ class ExternalIssueController extends Controller
             ->orderBy('return_date')
             ->orderBy('id')
             ->get();
+
+        ExternalIssue::preloadArticlePieces($rentals);
 
         $this->inventoryUserFilterShareService->getFilterDataForUser($this->auth->user());
 
@@ -721,6 +856,11 @@ class ExternalIssueController extends Controller
         // der Betrag wird festgehalten: der Tagesabschluss ändert sich nicht, wenn die Ausleihe später
         // angepasst wird oder früher zurückkommt
         $externalIssue->loadMissing(['articles', 'charges']);
+        $before = [
+            'payment_method' => $externalIssue->payment_method,
+            'paid_amount' => $externalIssue->paid_amount !== null ? (float) $externalIssue->paid_amount : null,
+        ];
+        $wasPaid = $externalIssue->paid_at !== null;
         $externalIssue->update($validated['paid']
             ? [
                 'paid_at' => now(),
@@ -728,6 +868,24 @@ class ExternalIssueController extends Controller
                 'paid_amount' => (float) ($externalIssue->pricing['total'] ?? 0),
             ]
             : ['paid_at' => null, 'payment_method' => null, 'paid_amount' => null]);
+
+        // ein zurückgenommener Vermerk, den es nicht gab, ist kein Eintrag wert
+        if ($validated['paid'] || $wasPaid) {
+            $this->logRentalStep(
+                $externalIssue,
+                $validated['paid'] ? 'paid' : 'payment_removed',
+                $validated['paid'] ? 'External issue marked as paid' : 'External issue payment note removed',
+                [
+                    'old' => $before,
+                    'attributes' => [
+                        'payment_method' => $externalIssue->payment_method,
+                        'paid_amount' => $externalIssue->paid_amount !== null
+                            ? (float) $externalIssue->paid_amount
+                            : null,
+                    ],
+                ]
+            );
+        }
 
         return response()->json([
             'paid_at' => $externalIssue->paid_at?->toIso8601String(),
@@ -789,10 +947,12 @@ class ExternalIssueController extends Controller
             ->get();
 
         $rows = [];
+        $total = 0.0;
         foreach ($issues as $issue) {
-            $positions = $lendingSettings->pricing_enabled
-                ? collect($issue->pricing['positions'] ?? [])->keyBy('article_id')
-                : collect();
+            // der Preis wird je Ausgabe einmal gerechnet und für Positionen und Summe genutzt
+            $pricing = $lendingSettings->pricing_enabled ? $issue->pricing : null;
+            $positions = collect($pricing['positions'] ?? [])->keyBy('article_id');
+            $total += (float) ($pricing['total'] ?? 0);
 
             foreach ($issue->articles as $article) {
                 $rows[] = [
@@ -818,11 +978,7 @@ class ExternalIssueController extends Controller
             'issue_count' => $issues->count(),
             'pricing_enabled' => $lendingSettings->pricing_enabled,
             // Summe der Ausgaben (mit Ausgabe-Rabatt), nicht der Positionen
-            'total' => $lendingSettings->pricing_enabled
-                ? round($issues->sum(
-                    fn (ExternalIssue $issue): float => (float) ($issue->pricing['total'] ?? 0)
-                ), 2)
-                : null,
+            'total' => $lendingSettings->pricing_enabled ? round($total, 2) : null,
         ]);
     }
 

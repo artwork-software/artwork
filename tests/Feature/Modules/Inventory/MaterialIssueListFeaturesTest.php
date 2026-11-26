@@ -264,7 +264,8 @@ final class MaterialIssueListFeaturesTest extends TestCase
         $this->assertStringContainsString('.xlsx', (string) $response->headers->get('content-disposition'));
 
         $export = new ExternalIssueListExport(
-            ExternalIssue::with(['issuedBy', 'receivedBy', 'project', 'articles', 'specialItems', 'files'])
+            ExternalIssue::with(['issuedBy', 'receivedBy', 'project'])
+                ->withCount(['articles', 'specialItems', 'files'])
                 ->orderBy('id')->get()
         );
         $rows = $export->array();

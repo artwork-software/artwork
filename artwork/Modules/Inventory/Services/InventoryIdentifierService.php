@@ -183,6 +183,10 @@ class InventoryIdentifierService
                 : collect([$article]);
 
             foreach ($owners as $owner) {
+                // das Etikett eines Einzelstücks nennt seinen Artikel: ohne das eine Abfrage je Etikett
+                if ($owner instanceof InventoryDetailedQuantityArticle) {
+                    $owner->setRelation('article', $article);
+                }
                 $identifier = $owner->identifiers->firstWhere('type', $type)
                     ?? $this->generate($owner, $type, $contentMode, $createdBy);
                 $identifier->setRelation('identifiable', $owner);

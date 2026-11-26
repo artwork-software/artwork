@@ -135,43 +135,50 @@ const scanField = ref(null)
 
 const focusScanField = () => nextTick(() => scanField.value?.focus?.())
 
+// alle gewählten Artikel mit Stücken und Codes, in einem Abruf geladen
+let entries = []
+
 /**
- * Lädt den Artikel an der Position und stellt das erste Stück ohne Code ein. Artikel, deren Stücke
- * alle schon einen Code tragen, werden übergangen.
+ * Stellt ab der Position den nächsten Artikel mit einem Stück ohne Code ein. Artikel, deren Stücke alle
+ * schon einen Code tragen, werden übergangen.
  */
-const loadArticle = async (index) => {
-    loading.value = true
+const loadArticle = (index) => {
     current.value = null
 
-    for (let position = index; position < props.articleIds.length; position++) {
-        try {
-            const articleId = props.articleIds[position]
-            const [{ data: article }, { data: payload }] = await Promise.all([
-                axios.get(route('inventory.articles.detail', articleId)),
-                axios.get(route('inventory.identifiers.index', articleId)),
-            ])
-            const owners = identifierOwners(article, payload)
-            const firstOpen = nextOwnerWithoutCode(owners)
-            alreadyCodedCount.value += owners.filter((owner) => owner.identifiers.length).length
+    for (let position = index; position < entries.length; position++) {
+        const entry = entries[position]
+        const owners = identifierOwners(entry.article, entry.identifiers)
+        const firstOpen = nextOwnerWithoutCode(owners)
+        alreadyCodedCount.value += owners.filter((owner) => owner.identifiers.length).length
 
-            if (firstOpen === -1) {
-                continue
-            }
-
-            const mainImage = (article.images ?? []).find((image) => image.is_main_image) ?? article.images?.[0]
-            articleIndex.value = position
-            ownerIndex.value = firstOpen
-            current.value = { article, owners, image: mainImage ? (mainImage.thumbnail || mainImage.image) : null }
-            loading.value = false
-            focusScanField()
-            return
-        } catch (error) {
-            showAppToast('error', failedRequestMessage(error, 'The article could not be opened.'))
+        if (firstOpen === -1) {
+            continue
         }
+
+        articleIndex.value = position
+        ownerIndex.value = firstOpen
+        current.value = { article: entry.article, owners, image: entry.image }
+        focusScanField()
+        return
     }
 
-    loading.value = false
     finished.value = true
+}
+
+const start = async () => {
+    try {
+        // der Server nimmt höchstens 500 Artikel je Abruf an
+        for (let offset = 0; offset < props.articleIds.length; offset += 500) {
+            const { data } = await axios.post(route('inventory.identifiers.assignable'), {
+                article_ids: props.articleIds.slice(offset, offset + 500),
+            })
+            entries = entries.concat(data.articles)
+        }
+    } catch (error) {
+        showAppToast('error', failedRequestMessage(error, 'The article could not be opened.'))
+    }
+    loading.value = false
+    loadArticle(0)
 }
 
 const advance = () => {
@@ -219,5 +226,5 @@ const skip = () => {
 
 const close = () => emit('close', assignedCount.value > 0)
 
-onMounted(() => loadArticle(0))
+onMounted(start)
 </script>

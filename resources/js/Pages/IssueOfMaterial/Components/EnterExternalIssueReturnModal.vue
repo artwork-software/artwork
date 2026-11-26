@@ -1,23 +1,49 @@
 <template>
     <ArtworkBaseModal title="Enter return" description="Enter the return of an external material issue" @close="$emit('close')">
+        <!-- Zustand je Stück: wer nicht einsatzbereit zurückkommt, zählt bis zur Freigabe nicht als verfügbar -->
+        <div v-if="positions.length" class="mb-4">
+            <h3 class="font-lexend text-sm font-semibold text-text">{{ $t('Condition of the returned items') }}</h3>
+            <p class="mb-2 text-xs text-text-muted">
+                {{ $t('Leave it at the ready status if everything is fine. Any other status takes the item out of the available stock until it is set back.') }}
+            </p>
+            <ul class="divide-y divide-border-subtle rounded-lg border border-border-subtle">
+                <li v-for="row in rows" :key="row.key" class="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                    <span class="min-w-0 text-sm text-text">
+                        <span class="font-medium">{{ row.label }}</span>
+                        <span v-if="row.detail" class="ml-1.5 font-mono text-xs text-text-subtle">{{ row.detail }}</span>
+                        <span v-if="row.quantity > 1" class="ml-1.5 text-xs text-text-muted tabular-nums">{{ row.quantity }} ×</span>
+                    </span>
+                    <div class="w-48 shrink-0">
+                        <SearchableSelect
+                            v-model="conditions[row.key]"
+                            :options="statuses"
+                            :search-threshold="99"
+                        />
+                    </div>
+                </li>
+            </ul>
+        </div>
+
         <BaseTextarea id="return_remarks" label="Defects after return" v-model="externalIssueForm.return_remarks" placeholder="Enter return remarks" />
 
         <div class="flex items-center justify-between mt-4">
             <BaseUIButton is-cancel-button :label="$t('Cancel')" @click="$emit('close')"/>
-            <BaseUIButton is-add-button @click="submit" :label="$t('Save')"/>
-
+            <BaseUIButton is-add-button @click="submit" :label="$t('Save')" :disabled="externalIssueForm.processing"/>
         </div>
     </ArtworkBaseModal>
 </template>
 
 <script setup>
+import { computed, onMounted, reactive, ref } from "vue";
+import axios from "axios";
 import { toastValidationErrors } from "@/Helper/appToast";
 
 import ArtworkBaseModal from "@/Artwork/Modals/ArtworkBaseModal.vue";
 import BaseTextarea from "@/Artwork/Inputs/BaseTextarea.vue";
 import {useForm} from "@inertiajs/vue3";
-import BaseButton from "@/Layouts/Components/General/Buttons/BaseButton.vue";
 import BaseUIButton from "@/Artwork/Buttons/BaseUIButton.vue";
+import SearchableSelect from "@/Artwork/Listbox/SearchableSelect.vue";
+import { changedConditions, returnRows } from "@/Pages/IssueOfMaterial/Components/returnConditions.js";
 
 const props = defineProps({
     externalIssue: {
@@ -43,9 +69,32 @@ const emits = defineEmits(['close'])
 
 const externalIssueForm = useForm({
     return_remarks: props.externalIssue.return_remarks,
+    conditions: [],
+})
+
+// Positionen mit ihren Einzelstücken und die wählbaren Status; lädt nach, der Dialog ist sofort bedienbar
+const positions = ref([])
+const statuses = ref([])
+const defaultStatusId = ref(null)
+const conditions = reactive({})
+const rows = computed(() => returnRows(positions.value))
+
+onMounted(async () => {
+    try {
+        const { data } = await axios.get(route('extern-issue-of-material.return-options', props.externalIssue.id))
+        statuses.value = data.statuses
+        defaultStatusId.value = data.default_status_id
+        for (const row of returnRows(data.positions)) {
+            conditions[row.key] = data.default_status_id
+        }
+        positions.value = data.positions
+    } catch (error) {
+        // ohne die Angaben bleibt es bei der Rückgabe mit Bemerkung wie bisher
+    }
 })
 
 const submit = () => {
+    externalIssueForm.conditions = changedConditions(rows.value, conditions, defaultStatusId.value)
     externalIssueForm.post(route('extern-issue-of-material.return', props.externalIssue.id), {
         onSuccess: () => {
             emits('close')
@@ -54,7 +103,3 @@ const submit = () => {
     })
 }
 </script>
-
-<style scoped>
-
-</style>

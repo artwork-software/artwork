@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
     emptyRentalIssue,
+    groupRentals,
     paymentMethodLabel,
     rentalsWithArticle,
     requestHasShortage,
@@ -40,4 +41,12 @@ test('a new rental at the desk starts empty and counts as rental', () => {
     assert.equal(issue.name, '')
     assert.deepEqual(issue.articles, [])
     assert.notEqual(emptyRentalIssue().articles, issue.articles)
+})
+
+test('rentals of a contact are split into running and past ones', () => {
+    const rentals = [{ id: 1, returned: false }, { id: 2, returned: true }, { id: 3, returned: false }]
+
+    assert.deepEqual(groupRentals(rentals).map((group) => [group.label, group.rentals.length]), [['Running rentals', 2], ['Past rentals', 1]])
+    assert.deepEqual(groupRentals([{ id: 2, returned: true }]).map((group) => group.label), ['Past rentals'])
+    assert.deepEqual(groupRentals([]), [])
 })

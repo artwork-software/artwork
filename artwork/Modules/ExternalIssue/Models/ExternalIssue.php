@@ -4,6 +4,7 @@ namespace Artwork\Modules\ExternalIssue\Models;
 
 use Artwork\Modules\InternalIssue\Models\SpecialItem;
 use Artwork\Modules\Inventory\Models\InventoryArticle;
+use Artwork\Modules\Inventory\Models\InventoryDetailedQuantityArticle;
 use Artwork\Modules\User\Models\User;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -50,6 +51,7 @@ class ExternalIssue extends Model
         'external_name', 'external_address', 'external_email', 'external_phone', 'special_items_done',
         'name', 'price_mode', 'discount_name', 'discount_type', 'discount_value',
         'is_rental', 'paid_at', 'payment_method',
+        'crm_contact_id', 'customer_reminder_sent_at', 'customer_overdue_notice_sent_at',
     ];
 
     protected $casts = [
@@ -61,6 +63,9 @@ class ExternalIssue extends Model
         'special_items_done' => 'boolean',
         'is_rental' => 'boolean',
         'paid_at' => 'datetime',
+        'crm_contact_id' => 'integer',
+        'customer_reminder_sent_at' => 'datetime',
+        'customer_overdue_notice_sent_at' => 'datetime',
         'issue_date' => 'date:Y-m-d',
         'return_date' => 'date:Y-m-d',
         'return_notification_sent_at' => 'datetime',
@@ -72,11 +77,72 @@ class ExternalIssue extends Model
         'counts_as_returned',
         'overdue_unreturned',
         'pricing',
+        'article_pieces',
     ];
+
+    /**
+     * Einzelstücke je Position (Artikel-ID => Stücke), soweit sie beim Scannen festgehalten wurden.
+     * Ohne geladene Artikel oder ohne festgehaltene Stücke entsteht keine Abfrage.
+     *
+     * @return array<int, array<int, array{id: int, name: string|null, inventory_number: string|null}>>
+     */
+    public function getArticlePiecesAttribute(): array
+    {
+        if (!$this->relationLoaded('articles')) {
+            return [];
+        }
+
+        $idsByArticle = [];
+        foreach ($this->articles as $article) {
+            $ids = self::pieceIds($article->getRelationValue('pivot')?->detailed_article_ids);
+            if ($ids !== []) {
+                $idsByArticle[$article->id] = $ids;
+            }
+        }
+
+        if ($idsByArticle === []) {
+            return [];
+        }
+
+        $pieces = InventoryDetailedQuantityArticle::query()
+            ->whereIn('id', array_merge(...array_values($idsByArticle)))
+            ->get(['id', 'name', 'inventory_number', 'inventory_article_status_id'])
+            ->keyBy('id');
+
+        $result = [];
+        foreach ($idsByArticle as $articleId => $ids) {
+            foreach ($ids as $id) {
+                if ($piece = $pieces->get($id)) {
+                    $result[$articleId][] = [
+                        'id' => $piece->id,
+                        'name' => $piece->name,
+                        'inventory_number' => $piece->inventory_number,
+                    ];
+                }
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * IDs der Einzelstücke aus der Pivot-Spalte (JSON-Text oder bereits ein Array).
+     *
+     * @return array<int, int>
+     */
+    public static function pieceIds(mixed $raw): array
+    {
+        $decoded = is_string($raw) ? json_decode($raw, true) : $raw;
+
+        return is_array($decoded)
+            ? array_values(array_unique(array_filter(array_map('intval', $decoded), static fn (int $id): bool => $id > 0)))
+            : [];
+    }
 
     /** Pivot-Spalten einer Position: Menge sowie Verleihpreis und Rabatt. */
     public const ARTICLE_PIVOT_COLUMNS = [
         'quantity', 'unit_price', 'suggested_unit_price', 'discount_name', 'discount_type', 'discount_value',
+        'detailed_article_ids',
     ];
 
     /**
@@ -124,6 +190,16 @@ class ExternalIssue extends Model
     public function files(): \Illuminate\Database\Eloquent\Relations\HasMany
     {
         return $this->hasMany(ExternalIssueFile::class, 'external_issue_id', 'id');
+    }
+
+    /**
+     * Kund*in der Ausleihe aus dem CRM (optional).
+     *
+     * @return \Illuminate\Database\Eloquent\Relations\BelongsTo<\Artwork\Modules\Crm\Models\CrmContact, $this>
+     */
+    public function crmContact(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(\Artwork\Modules\Crm\Models\CrmContact::class, 'crm_contact_id');
     }
 
     /**

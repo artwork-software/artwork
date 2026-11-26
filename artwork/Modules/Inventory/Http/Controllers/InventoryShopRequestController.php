@@ -5,6 +5,7 @@ namespace Artwork\Modules\Inventory\Http\Controllers;
 use App\Http\Controllers\Controller;
 use Artwork\Modules\Inventory\Enums\InventoryShopRequestStatusEnum;
 use Artwork\Modules\Inventory\Models\InventoryArticle;
+use Artwork\Modules\Inventory\Models\InventoryDetailedQuantityArticle;
 use Artwork\Modules\Inventory\Models\InventoryShopRequest;
 use Artwork\Modules\Inventory\Models\InventoryShopRequestItem;
 use Artwork\Modules\Inventory\Services\InventoryShopRequestService;
@@ -52,6 +53,16 @@ class InventoryShopRequestController extends Controller
             $requests = $query->open()->orderBy('created_at')->get();
         }
 
+        // gescannte Einzelstücke der Positionen in einer Abfrage
+        $pieces = InventoryDetailedQuantityArticle::query()
+            ->whereIn('id', $requests->flatMap(
+                fn (InventoryShopRequest $request) => $request->items->flatMap(
+                    fn (InventoryShopRequestItem $item): array => $item->detailed_article_ids ?? []
+                )
+            )->unique()->all())
+            ->get(['id', 'name', 'inventory_number'])
+            ->keyBy('id');
+
         InventoryArticle::preloadPropertyLookupsDeep(
             [$requests->flatMap(fn (InventoryShopRequest $request) => $request->items->pluck('article')->filter())]
         );
@@ -80,6 +91,14 @@ class InventoryShopRequestController extends Controller
                         'quantity' => $item->quantity,
                         'unit_price' => $item->unit_price !== null ? (float) $item->unit_price : null,
                         'is_trashed' => $item->article->trashed(),
+                        'pieces' => collect($item->detailed_article_ids ?? [])
+                            ->map(fn (int $id) => $pieces->get($id))
+                            ->filter()
+                            ->map(fn (InventoryDetailedQuantityArticle $piece): array => [
+                                'id' => $piece->id,
+                                'name' => $piece->name,
+                                'inventory_number' => $piece->inventory_number,
+                            ])->values(),
                         // offene Anfragen: wie viel im angefragten Zeitraum frei ist (Engpässe früh sehen)
                         'available' => $archive ? null : $this->availableFor($request, $item),
                         'article' => $item->article,

@@ -8,6 +8,7 @@ use Artwork\Modules\GeneralSettings\Models\GeneralSettings;
 use Artwork\Modules\Inventory\Http\Middleware\SetShopLocale;
 use Artwork\Modules\Inventory\Http\Requests\StoreInventoryShopRequestRequest;
 use Artwork\Modules\Inventory\Models\InventoryArticle;
+use Artwork\Modules\Inventory\Models\InventoryShopRequest;
 use Artwork\Modules\Inventory\Services\InventoryIdentifierService;
 use Artwork\Modules\Inventory\Services\InventoryShopCatalogService;
 use Artwork\Modules\Inventory\Services\InventoryShopRequestService;
@@ -310,6 +311,7 @@ class InventoryShopController extends Controller
             'number' => $created->id,
             'name' => $created->name,
             'has_email' => $created->email !== null,
+            'status_url' => route('shop.requests.status', ['token' => $created->public_token]),
         ] : null);
     }
 
@@ -317,6 +319,47 @@ class InventoryShopController extends Controller
     {
         return Inertia::render('Shop/RequestSent', [
             'sent' => $request->session()->get('shop_request_sent'),
+        ]);
+    }
+
+    /**
+     * Stand der eigenen Anfrage über den Link aus Bestätigungsseite und E-Mail. Der Link ist lang und zufällig;
+     * wer ihn nicht kennt, bekommt die Seite "nicht gefunden".
+     */
+    public function requestStatus(Request $request, string $token): Response|SymfonyResponse
+    {
+        $shopRequest = InventoryShopRequest::query()
+            ->where('public_token', $token)
+            ->with(['items.article', 'externalIssue:id,issue_date,return_date,return_status,received_by_id'])
+            ->first();
+
+        if ($shopRequest === null) {
+            return Inertia::render('Shop/NotFound')->toResponse($request)->setStatusCode(404);
+        }
+
+        return Inertia::render('Shop/RequestStatus', [
+            'request' => [
+                'number' => $shopRequest->id,
+                'name' => $shopRequest->name,
+                'status' => $shopRequest->status->value,
+                'created_at' => $shopRequest->created_at?->toIso8601String(),
+                'start_date' => $shopRequest->start_date?->toDateString(),
+                'end_date' => $shopRequest->end_date?->toDateString(),
+                'decline_reason' => $shopRequest->decline_reason,
+                // nach der Zusage gilt der Zeitraum der Ausleihe (die Kasse kann ihn angepasst haben)
+                'rental' => $shopRequest->externalIssue ? [
+                    'issue_date' => $shopRequest->externalIssue->issue_date?->toDateString(),
+                    'return_date' => $shopRequest->externalIssue->return_date?->toDateString(),
+                    'returned' => $shopRequest->externalIssue->counts_as_returned,
+                ] : null,
+                'items' => $shopRequest->items
+                    ->filter(fn ($item): bool => $item->article !== null)
+                    ->map(fn ($item): array => [
+                        'name' => $item->article->name,
+                        'quantity' => $item->quantity,
+                    ])->values(),
+            ],
+            'note' => $this->lendingSettings->shop_request_note,
         ]);
     }
 
@@ -347,6 +390,13 @@ class InventoryShopController extends Controller
         InventoryArticle::preloadPropertyLookupsDeep([[$visible]]);
         $this->catalogService->preloadStock([$visible], $startDate, $endDate);
 
-        return response()->json(['article' => $this->catalogService->toPublic($visible, $startDate, $endDate)]);
+        return response()->json([
+            'article' => $this->catalogService->toPublic($visible, $startDate, $endDate),
+            // der Code hängt an einem bestimmten Stück: es wandert mit in den Warenkorb
+            'piece' => $resolved['detailed_article'] ? [
+                'id' => $resolved['detailed_article']->id,
+                'name' => $resolved['detailed_article']->name ?: $visible->name,
+            ] : null,
+        ]);
     }
 }

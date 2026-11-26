@@ -31,6 +31,7 @@ class InventoryShopRequest extends Model
     use HasFactory;
 
     protected $fillable = [
+        'public_token',
         'name',
         'email',
         'phone',

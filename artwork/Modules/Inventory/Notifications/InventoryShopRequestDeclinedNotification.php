@@ -43,6 +43,7 @@ class InventoryShopRequestDeclinedNotification extends Notification implements S
             'period' => $this->periodLabel($this->shopRequest),
             'reason' => $this->shopRequest->decline_reason,
             'shopUrl' => route('shop.index'),
+            'statusUrl' => $this->statusUrl($this->shopRequest),
         ]);
     }
 }

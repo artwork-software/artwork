@@ -51,6 +51,7 @@ class InventoryShopRequestReceivedNotification extends Notification implements S
                 ])->values()->all(),
             'note' => app(InventoryLendingSettings::class)->shop_request_note,
             'shopUrl' => route('shop.index'),
+            'statusUrl' => $this->statusUrl($this->shopRequest),
         ]);
     }
 }

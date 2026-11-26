@@ -294,6 +294,14 @@
                 :description="$t('Adds the page Rental desk to the material issues. Codes, rental prices and the public shop are switched on separately on this page.')"
                 @change="saveRentalSettings"
             />
+            <div v-if="rentalForm.rental_desk_enabled" class="mt-4">
+                <BaseCheckbox
+                    v-model="rentalForm.rental_customer_reminders"
+                    :label="$t('Remind borrowers by e-mail')"
+                    :description="$t('One day before the return date and once when a rental is overdue. Only for rentals with an e-mail address.')"
+                    @change="saveRentalSettings"
+                />
+            </div>
         </div>
 
         <div class="rounded-lg bg-surface border border-border-subtle w-full shadow-raised p-5 mt-4">
@@ -611,6 +619,7 @@ const removeDiscountTemplate = (index) => {
  */
 const rentalForm = useForm({
     rental_desk_enabled: props.rentalSettings.rental_desk_enabled,
+    rental_customer_reminders: props.rentalSettings.rental_customer_reminders,
 })
 const saveRentalSettings = () => {
     rentalForm.patch(route('inventory-management.settings.general.update-rental'), { preserveScroll: true })

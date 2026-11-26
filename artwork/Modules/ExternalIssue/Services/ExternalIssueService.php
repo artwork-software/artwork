@@ -7,6 +7,8 @@ use Artwork\Core\FileHandling\Naming\StoredFileName;
 use Artwork\Modules\ExternalIssue\Models\ExternalIssue;
 use Artwork\Modules\ExternalIssue\Models\ExternalIssueFile;
 use Artwork\Modules\Inventory\Models\InventoryArticle;
+use Artwork\Modules\Inventory\Models\InventoryArticleStatus;
+use Artwork\Modules\Inventory\Models\InventoryDetailedQuantityArticle;
 use Artwork\Modules\Inventory\Models\InventoryShopRequest;
 use Artwork\Modules\Inventory\Services\InventoryArticleService;
 use Artwork\Modules\Inventory\Services\InventoryPriceCalculator;
@@ -29,6 +31,7 @@ class ExternalIssueService
         private readonly InventoryLendingSettings $lendingSettings,
         private readonly InventoryPriceCalculator $priceCalculator,
         private readonly InventoryShopRequestService $shopRequestService,
+        private readonly RentalCustomerService $rentalCustomerService,
     ) {
     }
 
@@ -205,8 +208,13 @@ class ExternalIssueService
 
     protected function syncArticles(ExternalIssue $issue, array $articles): void
     {
+        $pieceIds = $this->validPieceIds($articles);
         $syncData = collect($articles)->mapWithKeys(fn($a) => [
-            $a['id'] => ['quantity' => $a['quantity']] + $this->positionPricing($a),
+            $a['id'] => ['quantity' => $a['quantity']]
+                + $this->positionPricing($a)
+                + ['detailed_article_ids' => isset($pieceIds[(int) $a['id']])
+                    ? json_encode($pieceIds[(int) $a['id']])
+                    : null],
         ])->toArray();
 
         $issue->articles()->sync($syncData);
@@ -219,6 +227,41 @@ class ExternalIssueService
                 $this->articleService->checkAndNotifyOverbooking($articleFounded);
             }
         }
+    }
+
+    /**
+     * Einzelstücke je Position: nur Stücke, die wirklich zum Artikel der Position gehören.
+     *
+     * @param array<int, array<string, mixed>> $articles
+     * @return array<int, array<int, int>> Artikel-ID => IDs der Stücke
+     */
+    private function validPieceIds(array $articles): array
+    {
+        $requested = [];
+        foreach ($articles as $article) {
+            $ids = ExternalIssue::pieceIds($article['detailed_article_ids'] ?? null);
+            if ($ids !== []) {
+                $requested[(int) $article['id']] = $ids;
+            }
+        }
+
+        if ($requested === []) {
+            return [];
+        }
+
+        $owners = InventoryDetailedQuantityArticle::query()
+            ->whereIn('id', array_merge(...array_values($requested)))
+            ->pluck('inventory_article_id', 'id');
+
+        $valid = [];
+        foreach ($requested as $articleId => $ids) {
+            $own = array_values(array_filter($ids, static fn (int $id): bool => (int) $owners->get($id) === $articleId));
+            if ($own !== []) {
+                $valid[$articleId] = $own;
+            }
+        }
+
+        return $valid;
     }
 
     /**
@@ -300,6 +343,9 @@ class ExternalIssueService
      */
     private function withIssuePricing(array $data): array
     {
+        // Kund*in aus dem CRM (gewählt oder neu als Funduskund*in angelegt)
+        $data = $this->rentalCustomerService->withContact($data);
+
         // Verleih-Marke nur mit eingeschaltetem Verleih-Arbeitsplatz: sonst bleibt alles, wie es war
         if (!$this->lendingSettings->rental_desk_enabled) {
             unset($data['is_rental']);
@@ -345,6 +391,113 @@ class ExternalIssueService
      * Rückgabe bestätigen (aus Benachrichtigung oder Übersicht) — setzt Status,
      * Empfänger und protokolliert die Bestätigung inkl. Freitext-Beschreibung.
      */
+    /**
+     * Zustand der zurückgegebenen Stücke festhalten. Ein Einzelstück bekommt den Status direkt; bei Artikeln
+     * ohne Einzelstücke wandert die ausgegebene Menge vom Status "einsatzbereit" in den gewählten Status.
+     * Wer nicht einsatzbereit ist, zählt damit nicht mehr als verfügbar (auch im Shop).
+     *
+     * @param array<int, array{article_id: int|string, detailed_article_id?: int|string|null, status_id: int|string}> $conditions
+     */
+    public function applyReturnConditions(ExternalIssue $issue, array $conditions): void
+    {
+        if ($conditions === []) {
+            return;
+        }
+
+        $issue->loadMissing('articles');
+        $defaultStatusId = InventoryArticleStatus::defaultStatusId();
+
+        foreach ($conditions as $condition) {
+            $article = $issue->articles->firstWhere('id', (int) $condition['article_id']);
+            $statusId = (int) $condition['status_id'];
+
+            if ($article === null) {
+                continue;
+            }
+
+            $pieceId = (int) ($condition['detailed_article_id'] ?? 0);
+
+            if ($pieceId > 0) {
+                InventoryDetailedQuantityArticle::query()
+                    ->whereKey($pieceId)
+                    ->where('inventory_article_id', $article->id)
+                    ->update(['inventory_article_status_id' => $statusId]);
+                continue;
+            }
+
+            if ($article->is_detailed_quantity || $defaultStatusId === null || $statusId === $defaultStatusId) {
+                continue;
+            }
+
+            $readyValue = $this->statusValue($article, $defaultStatusId);
+
+            if ($readyValue === null) {
+                continue;
+            }
+
+            $moved = min((int) $article->getRelationValue('pivot')->quantity, $readyValue);
+
+            if ($moved <= 0) {
+                continue;
+            }
+
+            // Zeitstempel des Artikels fortschreiben: gemerkte Verfügbarkeiten (Shop) gelten dann nicht weiter
+            $article->touch();
+            $targetValue = $this->statusValue($article, $statusId);
+            $article->statusValues()->updateExistingPivot($defaultStatusId, ['value' => $readyValue - $moved]);
+            $targetValue !== null
+                ? $article->statusValues()->updateExistingPivot($statusId, ['value' => $targetValue + $moved])
+                : $article->statusValues()->attach($statusId, ['value' => $moved]);
+        }
+    }
+
+    /**
+     * Menge eines Artikels in einem Status; null, wenn der Artikel den Status nicht führt.
+     */
+    private function statusValue(InventoryArticle $article, int $statusId): ?int
+    {
+        $value = DB::table('inventory_article_status_values')
+            ->where('inventory_article_id', $article->id)
+            ->where('inventory_article_status_id', $statusId)
+            ->value('value');
+
+        return $value === null ? null : (int) $value;
+    }
+
+    /**
+     * Engpässe, wenn die Rückgabe auf ein späteres Datum verschoben wird: Artikel, die im zusätzlichen
+     * Zeitraum nicht in der ausgegebenen Menge frei sind (diese Ausgabe selbst zählt nicht mit).
+     *
+     * @return array<int, array{article_id: int, name: string, quantity: int, available: int}>
+     */
+    public function extensionConflicts(ExternalIssue $issue, string $newReturnDate): array
+    {
+        $currentReturn = $issue->return_date?->toDateString();
+
+        if ($currentReturn === null || $newReturnDate <= $currentReturn) {
+            return [];
+        }
+
+        $from = $issue->return_date->copy()->addDay()->toDateString();
+        $conflicts = [];
+
+        foreach ($issue->articles()->get() as $article) {
+            $quantity = (int) $article->getRelationValue('pivot')->quantity;
+            $available = (int) $article->getAvailableStock($from, $newReturnDate, $issue->id, 'extern')['available'];
+
+            if ($available < $quantity) {
+                $conflicts[] = [
+                    'article_id' => $article->id,
+                    'name' => (string) $article->name,
+                    'quantity' => $quantity,
+                    'available' => $available,
+                ];
+            }
+        }
+
+        return $conflicts;
+    }
+
     public function confirmReturn(ExternalIssue $issue, ?string $remarks, bool $remarksProvided = false): ExternalIssue
     {
         $oldStatus = $issue->return_status;

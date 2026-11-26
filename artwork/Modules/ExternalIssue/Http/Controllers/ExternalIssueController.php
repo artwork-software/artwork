@@ -13,9 +13,12 @@ use Artwork\Modules\GeneralSettings\Models\GeneralSettings;
 use Artwork\Modules\ExternalIssue\Enums\ExternalIssuePaymentMethodEnum;
 use Artwork\Modules\ExternalIssue\Models\ExternalIssue;
 use Artwork\Modules\ExternalIssue\Models\ExternalIssueFile;
+use Artwork\Modules\Crm\Models\CrmContact;
 use Artwork\Modules\ExternalIssue\Services\ExternalIssueService;
+use Artwork\Modules\ExternalIssue\Services\RentalCustomerService;
 use Artwork\Modules\InternalIssue\Models\InternalIssueFile;
 use Artwork\Modules\Inventory\Models\InventoryArticle;
+use Artwork\Modules\Inventory\Models\InventoryArticleStatus;
 use Artwork\Modules\Inventory\Services\InventoryUserFilterShareService;
 use Artwork\Modules\MaterialSet\Models\MaterialSet;
 use Artwork\Modules\Permission\Enums\PermissionEnum;
@@ -87,6 +90,7 @@ class ExternalIssueController extends Controller
             'issuedBy',
             'receivedBy',
             'project',
+            'crmContact:id,display_name',
         ]);
 
         // Deep-Link aus der Rückgabe-Erinnerung (?issue=): auf die Seite
@@ -315,7 +319,14 @@ class ExternalIssueController extends Controller
 
         $validated = $request->validate([
             'return_remarks' => ['nullable', 'string'],
+            // Zustand je Position oder Einzelstück: wandert als Status an den Artikel bzw. das Stück
+            'conditions' => ['nullable', 'array', 'max:500'],
+            'conditions.*.article_id' => ['required', 'integer'],
+            'conditions.*.detailed_article_id' => ['nullable', 'integer'],
+            'conditions.*.status_id' => ['required', 'integer', 'exists:inventory_article_statuses,id'],
         ]);
+
+        $this->externalIssueService->applyReturnConditions($externalIssue, $validated['conditions'] ?? []);
 
         $this->externalIssueService->confirmReturn(
             $externalIssue,
@@ -404,6 +415,135 @@ class ExternalIssueController extends Controller
     }
 
     /**
+     * Angaben für den Rückgabe-Dialog: Positionen mit ihren Einzelstücken und die wählbaren Status.
+     */
+    public function returnOptions(ExternalIssue $externalIssue): JsonResponse
+    {
+        $this->authorizeReturnHandling($externalIssue);
+        $externalIssue->load('articles');
+        $pieces = $externalIssue->article_pieces;
+
+        return response()->json([
+            'default_status_id' => InventoryArticleStatus::defaultStatusId(),
+            'statuses' => InventoryArticleStatus::query()->orderBy('order')->orderBy('id')->get(['id', 'name', 'color']),
+            'positions' => $externalIssue->articles->map(fn (InventoryArticle $article): array => [
+                'article_id' => $article->id,
+                'name' => $article->name,
+                'inventory_number' => $article->inventory_number,
+                'quantity' => (int) $article->getRelationValue('pivot')->quantity,
+                'pieces' => $pieces[$article->id] ?? [],
+            ])->values(),
+        ]);
+    }
+
+    /**
+     * Rückgabe verschieben. Sind Stücke im zusätzlichen Zeitraum schon anderweitig verplant, kommt eine
+     * Liste der Engpässe zurück; mit `force` wird trotzdem verlängert.
+     */
+    public function extend(Request $request, ExternalIssue $externalIssue): JsonResponse
+    {
+        $this->authorize('update', $externalIssue);
+
+        $validated = $request->validate([
+            'return_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:' . $externalIssue->issue_date?->toDateString()],
+            'force' => ['nullable', 'boolean'],
+        ]);
+
+        $conflicts = $this->externalIssueService->extensionConflicts($externalIssue, $validated['return_date']);
+
+        if ($conflicts !== [] && !($validated['force'] ?? false)) {
+            return response()->json(['conflicts' => $conflicts], 409);
+        }
+
+        $externalIssue->update([
+            'return_date' => $validated['return_date'],
+            // neuer Termin: die Erinnerungen an die ausleihende Person gelten wieder
+            'customer_reminder_sent_at' => null,
+            'customer_overdue_notice_sent_at' => null,
+        ]);
+
+        return response()->json(['return_date' => $externalIssue->return_date->toDateString()]);
+    }
+
+    /**
+     * Ausleihen eines CRM-Kontakts für sein Profil: laufende zuerst, dann vergangene.
+     */
+    public function contactRentals(
+        CrmContact $crmContact,
+        RentalCustomerService $rentalCustomers,
+        InventoryLendingSettings $lendingSettings
+    ): JsonResponse {
+        $this->authorize('viewAny', ExternalIssue::class);
+        abort_unless($rentalCustomers->enabled(), 404);
+
+        $issues = ExternalIssue::query()
+            ->where('crm_contact_id', $crmContact->id)
+            ->with('articles')
+            ->orderByDesc('issue_date')
+            ->orderByDesc('id')
+            ->limit(200)
+            ->get();
+
+        return response()->json([
+            'rentals' => $issues->map(fn (ExternalIssue $issue): array => [
+                'id' => $issue->id,
+                'name' => $issue->name,
+                'issue_date' => $issue->issue_date?->toDateString(),
+                'return_date' => $issue->return_date?->toDateString(),
+                'returned' => $issue->counts_as_returned,
+                'overdue' => $issue->overdue_unreturned,
+                'articles' => $issue->articles->map(fn (InventoryArticle $article): array => [
+                    'name' => $article->name,
+                    'quantity' => (int) $article->getRelationValue('pivot')->quantity,
+                ])->values(),
+                'total' => $lendingSettings->pricing_enabled ? ($issue->pricing['total'] ?? null) : null,
+                'paid_at' => $issue->paid_at?->toIso8601String(),
+            ])->values(),
+        ]);
+    }
+
+    /**
+     * Tagesabschluss der Kasse: an einem Tag als bezahlt vermerkte Ausleihen, nach Zahlungsart summiert.
+     */
+    public function payments(Request $request, InventoryLendingSettings $lendingSettings): JsonResponse
+    {
+        $this->authorize('viewAny', ExternalIssue::class);
+        abort_unless($lendingSettings->rental_desk_enabled, 404);
+
+        $date = $request->query('date');
+        $day = is_string($date) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) === 1
+            ? \Illuminate\Support\Carbon::createFromFormat('!Y-m-d', $date)
+            : \Illuminate\Support\Carbon::today();
+
+        $issues = ExternalIssue::query()
+            ->whereBetween('paid_at', [$day->copy()->startOfDay(), $day->copy()->endOfDay()])
+            ->with('articles')
+            ->orderBy('paid_at')
+            ->get();
+
+        $rows = $issues->map(fn (ExternalIssue $issue): array => [
+            'id' => $issue->id,
+            'name' => $issue->name,
+            'external_name' => $issue->external_name,
+            'paid_at' => $issue->paid_at?->toIso8601String(),
+            'payment_method' => $issue->payment_method,
+            'total' => (float) ($issue->pricing['total'] ?? 0),
+        ]);
+
+        return response()->json([
+            'date' => $day->toDateString(),
+            'rows' => $rows->values(),
+            'by_method' => $rows->groupBy('payment_method')
+                ->map(fn ($group, $method): array => [
+                    'payment_method' => $method,
+                    'count' => $group->count(),
+                    'total' => round($group->sum('total'), 2),
+                ])->values(),
+            'total' => round($rows->sum('total'), 2),
+        ]);
+    }
+
+    /**
      * Verleih-Arbeitsplatz der Kasse: laufende Ausleihen, Kennzahlen und der Einstieg in Anfragen und Rückgabe.
      * Die Seite gibt es nur mit eingeschaltetem Verleih-Arbeitsplatz.
      */
@@ -423,6 +563,7 @@ class ExternalIssueController extends Controller
                 'issuedBy',
                 'receivedBy',
                 'project',
+                'crmContact:id,display_name',
             ])
             ->orderBy('return_date')
             ->orderBy('id')

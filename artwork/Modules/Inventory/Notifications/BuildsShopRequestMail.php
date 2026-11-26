@@ -47,6 +47,16 @@ trait BuildsShopRequestMail
             : __('Hello :name,', ['name' => $name]);
     }
 
+    /**
+     * Link, unter dem die Person den Stand ihrer Anfrage sieht; ältere Anfragen ohne Link bekommen keinen.
+     */
+    private function statusUrl(InventoryShopRequest $request): ?string
+    {
+        return $request->public_token
+            ? route('shop.requests.status', ['token' => $request->public_token])
+            : null;
+    }
+
     private function periodLabel(InventoryShopRequest $request): string
     {
         $formatter = app(InstanceFormatter::class);

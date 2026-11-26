@@ -68,6 +68,7 @@ class GeneralSettingsController extends Controller
             ],
             'rentalSettings' => [
                 'rental_desk_enabled' => $lendingSettings->rental_desk_enabled,
+                'rental_customer_reminders' => $lendingSettings->rental_customer_reminders,
             ],
             'pricingSettings' => [
                 'pricing_enabled' => $lendingSettings->pricing_enabled,

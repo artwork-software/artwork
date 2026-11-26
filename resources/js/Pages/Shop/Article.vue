@@ -84,6 +84,10 @@
                             <ShopAvailability :availability="article.availability" />
                             <p class="mt-1 text-xs text-text-muted">{{ periodHint }}</p>
                         </div>
+                        <!-- per Code gescannt: genau dieses Stück geht in den Warenkorb -->
+                        <p v-if="scannedPiece" class="rounded-md border border-border-subtle bg-surface-sunken px-3 py-2 text-[13px] text-text">
+                            {{ $t('Scanned piece: {name}', { name: scannedPiece.name }) }}
+                        </p>
                         <div class="flex flex-wrap items-center gap-3 border-t border-border-hairline pt-4">
                             <ShopQuantityStepper id="shop-article-quantity" v-model="quantity" :label="$t('Quantity')" />
                             <button type="button" class="shop-button shop-button-accent grow px-5!" @click="addToCart">
@@ -165,6 +169,7 @@ import ShopPrice from './Components/ShopPrice.vue'
 import ShopQuantityStepper from './Components/ShopQuantityStepper.vue'
 import { useShopCart } from './Composables/useShopCart.js'
 import { IMAGE_ROLE_LABELS } from './Composables/shopUi.js'
+import { rememberScannedPiece, scannedPieceFor } from './Composables/shopScan.js'
 import { useInstanceFormat } from '@/Composeables/InstanceFormat.js'
 import { useTranslation } from '@/Composeables/Translation.js'
 
@@ -179,7 +184,7 @@ const props = defineProps({
 
 const $t = useTranslation()
 const { formatDate } = useInstanceFormat()
-const { add, quantityOf, cart, setPeriod } = useShopCart()
+const { add, addPiece, quantityOf, cart, setPeriod } = useShopCart()
 
 const activeIndex = ref(0)
 const activeImage = computed(() => props.article.images[activeIndex.value] ?? null)
@@ -203,8 +208,21 @@ const imageAlt = (image) => (roleLabel(image) ? props.article.name + ', ' + role
 const scanAvailable = computed(() => (usePage().props.shop?.scan_types ?? []).length > 0)
 const openScan = () => window.dispatchEvent(new CustomEvent('shop:open-scan'))
 
+// zuletzt gescanntes Einzelstück dieses Artikels (aus dem Scan-Dialog)
+const scannedPiece = ref(scannedPieceFor(props.article.id))
+
 const addToCart = () => {
-    add(props.article.id, quantity.value)
+    if (scannedPiece.value) {
+        // das gescannte Stück zählt als eines; eine höhere Menge kommt obendrauf
+        addPiece(props.article.id, scannedPiece.value)
+        if (quantity.value > 1) {
+            add(props.article.id, quantity.value - 1)
+        }
+        rememberScannedPiece(props.article.id, null)
+        scannedPiece.value = null
+    } else {
+        add(props.article.id, quantity.value)
+    }
     quantity.value = 1
 }
 

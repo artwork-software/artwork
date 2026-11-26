@@ -31,6 +31,7 @@ class UpdateInventoryArticlePropertiesRequest extends FormRequest
             'is_required' => ['boolean', 'required'],
             // Eigenschaft in der Außensicht (öffentlicher Shop) zeigen
             'show_in_shop' => ['sometimes', 'boolean'],
+            'shop_quick_filter' => ['sometimes', 'boolean'],
             'select_values' => ['array', 'nullable'],
             // Preise je Antwort (Auswahlbox) bzw. für "angehakt" (Checkbox)
             'value_prices' => ['array', 'nullable', 'max:200'],

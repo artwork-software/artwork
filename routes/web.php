@@ -3623,6 +3623,9 @@ Route::group(['middleware' => ['auth']], function (): void {
             ->middleware('can:crm manager')->name('crm.contacts.restore');
         Route::get('/contact-mask', [CrmContactController::class, 'createMask'])
             ->middleware('can:can view crm')->name('crm.contacts.mask');
+        // Ausleihen aus dem Fundus im Kontaktprofil (nur mit Verleih-Arbeitsplatz)
+        Route::get('/contacts/{crmContact}/rentals', [ExternalIssueController::class, 'contactRentals'])
+            ->middleware('can:can view crm')->name('crm.contacts.rentals');
         Route::get('/contacts/{crmContact}/data', [CrmContactController::class, 'getData'])
             ->middleware('can:crm.contacts.lookup')->name('crm.contacts.data');
         // Tooltip bekommt den Kontakt mit: Mitglieder eines sichtbaren Projektteams sind auch ohne Lookup-Recht erlaubt
@@ -4168,6 +4171,10 @@ Route::group(['middleware' => ['auth']], function (): void {
         Route::get('/print-many', 'printMany')->name('extern-issue-of-material.print-many');
         Route::get('/lent-overview', 'lentOverview')->name('extern-issue-of-material.lent-overview');
         Route::get('/rental-desk', 'rentalDesk')->name('extern-issue-of-material.rental-desk');
+        Route::get('/payments', 'payments')->name('extern-issue-of-material.payments');
+        Route::get('/{externalIssue}/return-options', 'returnOptions')
+            ->name('extern-issue-of-material.return-options');
+        Route::post('/{externalIssue}/extend', 'extend')->name('extern-issue-of-material.extend');
         Route::post('/{externalIssue}/payment', 'payment')->name('extern-issue-of-material.payment');
         Route::get('/statement/{externalIssue}', 'statement')->name('extern-issue-of-material.statement');
         Route::post('/bulk-delete', 'bulkDestroy')->name('extern-issue-of-material.bulk-delete');

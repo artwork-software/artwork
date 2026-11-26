@@ -21,6 +21,7 @@ class InventoryShopRequestItem extends Model
         'inventory_article_id',
         'quantity',
         'unit_price',
+        'detailed_article_ids',
     ];
 
     /**
@@ -31,6 +32,7 @@ class InventoryShopRequestItem extends Model
         return [
             'quantity' => 'integer',
             'unit_price' => 'decimal:2',
+            'detailed_article_ids' => 'array',
         ];
     }
 

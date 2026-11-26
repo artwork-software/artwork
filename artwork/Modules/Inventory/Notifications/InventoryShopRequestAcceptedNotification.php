@@ -60,6 +60,7 @@ class InventoryShopRequestAcceptedNotification extends Notification implements S
             'total' => $total !== null && (float) $total > 0 ? $formatter->currency($total) : null,
             'note' => $settings->shop_request_note,
             'shopUrl' => route('shop.index'),
+            'statusUrl' => $this->statusUrl($this->shopRequest),
         ]);
     }
 }

@@ -43,9 +43,15 @@ class InventoryLendingSettingsController extends Controller
      */
     public function updateRental(\Illuminate\Http\Request $request): RedirectResponse
     {
-        $validated = $request->validate(['rental_desk_enabled' => ['required', 'boolean']]);
+        $validated = $request->validate([
+            'rental_desk_enabled' => ['required', 'boolean'],
+            'rental_customer_reminders' => ['sometimes', 'boolean'],
+        ]);
 
         $this->settings->rental_desk_enabled = (bool) $validated['rental_desk_enabled'];
+        if (array_key_exists('rental_customer_reminders', $validated)) {
+            $this->settings->rental_customer_reminders = (bool) $validated['rental_customer_reminders'];
+        }
         $this->settings->save();
 
         return Redirect::back();

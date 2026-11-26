@@ -310,6 +310,10 @@ class HandleInertiaRequests extends Middleware
                 'inventoryShopEnabled' => $user ? $lendingSettings->shop_enabled : null,
                 // Verleih-Arbeitsplatz: eigene Seite für die Kasse, Verleih-Marke und Bezahlt-Vermerk
                 'inventoryRentalEnabled' => $user ? $lendingSettings->rental_desk_enabled : null,
+                // Verleih mit CRM: Kund*innen aus dem CRM wählen, Ausleihen im Kontaktprofil
+                'inventoryRentalCrm' => $user
+                    ? app(\Artwork\Modules\ExternalIssue\Services\RentalCustomerService::class)->enabled()
+                    : null,
                 // Verleihpreise: Schalter, Standard-Preisart und Rabattvorlagen für Artikel und externe Ausgabe
                 'inventoryPricing' => $user ? [
                     'enabled' => $lendingSettings->pricing_enabled,

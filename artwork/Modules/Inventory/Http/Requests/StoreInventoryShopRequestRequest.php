@@ -34,6 +34,9 @@ class StoreInventoryShopRequestRequest extends FormRequest
             'items' => ['required', 'array', 'min:1', 'max:100'],
             'items.*.id' => ['required', 'integer', 'distinct'],
             'items.*.quantity' => ['required', 'integer', 'min:1', 'max:999'],
+            // im Shop gescannte Einzelstücke des Artikels
+            'items.*.pieces' => ['nullable', 'array', 'max:50'],
+            'items.*.pieces.*' => ['integer'],
             self::HONEYPOT_FIELD => ['nullable', 'string', 'max:255'],
         ];
     }

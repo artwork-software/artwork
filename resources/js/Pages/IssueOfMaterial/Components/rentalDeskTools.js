@@ -46,3 +46,11 @@ export function emptyRentalIssue() {
         is_rental: true,
     }
 }
+
+/** Ausleihen eines Kontakts in laufende und vergangene teilen; leere Gruppen entfallen. */
+export function groupRentals(rentals) {
+    return [
+        { label: 'Running rentals', rentals: rentals.filter((rental) => !rental.returned) },
+        { label: 'Past rentals', rentals: rentals.filter((rental) => rental.returned) },
+    ].filter((group) => group.rentals.length)
+}

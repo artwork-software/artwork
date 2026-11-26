@@ -19,4 +19,10 @@
     @if($note)
         <p style="font-weight: 300; margin-bottom: 1.5em; white-space: pre-line;">{{ $note }}</p>
     @endif
+    @if($statusUrl ?? null)
+        <p style="font-weight: 300; margin-top: 1.5em;">
+            {{ __('You can see the status of your request at any time:') }}
+            <a href="{{ $statusUrl }}">{{ $statusUrl }}</a>
+        </p>
+    @endif
 @endcomponent

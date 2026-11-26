@@ -20,6 +20,10 @@
                     : $t('We will check the availability and get back to you by email.') }}
             </p>
             <p v-if="!sent || sent.has_email" class="mt-2 text-sm text-text-muted">{{ $t('A confirmation with your articles is on its way to your email address. Please also check the spam folder.') }}</p>
+            <p v-if="sent?.status_url" class="mt-3 text-sm">
+                <a :href="sent.status_url" class="shop-link">{{ $t('See the status of this request') }}</a>
+                <span class="block text-xs text-text-muted">{{ $t('Keep this link: it shows at any time whether the request was accepted.') }}</span>
+            </p>
             <Link :href="route('shop.index')" class="shop-button shop-button-primary mt-6">{{ $t('Back to the overview') }}</Link>
         </div>
     </ShopLayout>

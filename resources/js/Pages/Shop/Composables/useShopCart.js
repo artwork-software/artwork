@@ -1,10 +1,12 @@
 import { computed, ref, watch } from 'vue'
 import {
     SHOP_CART_STORAGE_KEY,
+    addPieceToCart,
     addToCart,
     cartCount,
     cartItems,
     emptyCart,
+    mergeCartLink,
     parseCart,
     removeFromCart,
     setQuantity,
@@ -38,6 +40,10 @@ export function useShopCart() {
         items: computed(() => cartItems(cart.value)),
         quantityOf: (articleId) => cart.value.items[articleId] ?? 0,
         add: (articleId, quantity = 1) => { cart.value = addToCart(cart.value, articleId, quantity) },
+        // im Fundus gescanntes Einzelstück: wandert mit der Anfrage an die Kasse
+        addPiece: (articleId, piece) => { cart.value = addPieceToCart(cart.value, articleId, piece) },
+        piecesOf: (articleId) => cart.value.pieces?.[articleId] ?? [],
+        mergeShared: (sharedItems) => { cart.value = mergeCartLink(cart.value, sharedItems) },
         setQuantity: (articleId, quantity) => { cart.value = setQuantity(cart.value, articleId, quantity) },
         remove: (articleId) => { cart.value = removeFromCart(cart.value, articleId) },
         setPeriod: (startDate, endDate) => {

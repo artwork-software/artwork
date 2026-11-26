@@ -103,3 +103,18 @@ export const IMAGE_ROLE_LABELS = {
     side: 'Side view',
     detail: 'Detail',
 }
+
+/**
+ * Stand einer Anfrage für die Statusseite: Marke, Überschrift und ein erklärender Satz (Übersetzungsschlüssel).
+ */
+export function requestState(request) {
+    if (request.status === 'declined') {
+        return { variant: 'danger', label: 'Request declined', text: 'Unfortunately we could not accept this request.' }
+    }
+    if (request.status === 'converted') {
+        return request.rental?.returned
+            ? { variant: 'neutral', label: 'Returned', text: 'The articles have been returned. Thank you.' }
+            : { variant: 'success', label: 'Accepted', text: 'The request has been accepted, the articles are reserved for you.' }
+    }
+    return { variant: 'accent', label: 'In progress', text: 'We have received the request and are checking the availability. Nothing is reserved yet.' }
+}

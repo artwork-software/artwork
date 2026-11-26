@@ -5,6 +5,7 @@ namespace Artwork\Modules\Inventory\Services;
 use Artwork\Modules\ExternalIssue\Models\ExternalIssue;
 use Artwork\Modules\Inventory\Enums\InventoryShopRequestStatusEnum;
 use Artwork\Modules\Inventory\Jobs\NotifyDispositionOfShopRequestJob;
+use Artwork\Modules\Inventory\Models\InventoryDetailedQuantityArticle;
 use Artwork\Modules\Inventory\Models\InventoryShopRequest;
 use Artwork\Modules\Inventory\Notifications\InventoryShopRequestAcceptedNotification;
 use Artwork\Modules\Inventory\Notifications\InventoryShopRequestDeclinedNotification;
@@ -41,6 +42,13 @@ class InventoryShopRequestService
         $quantities = collect($items)->mapWithKeys(
             static fn (array $item): array => [(int) $item['id'] => max(1, (int) $item['quantity'])]
         );
+        $requestedPieces = collect($items)->mapWithKeys(
+            static fn (array $item): array => [(int) $item['id'] => ExternalIssue::pieceIds($item['pieces'] ?? null)]
+        );
+        // nur Stücke, die zum jeweiligen Artikel gehören
+        $pieceOwners = InventoryDetailedQuantityArticle::query()
+            ->whereIn('id', $requestedPieces->flatten()->all())
+            ->pluck('inventory_article_id', 'id');
         $articles = $this->catalogService->visibleArticlesQuery()
             ->with('properties')
             ->whereIn('id', $quantities->keys())
@@ -50,8 +58,16 @@ class InventoryShopRequestService
             return null;
         }
 
-        $request = DB::transaction(function () use ($data, $articles, $quantities): InventoryShopRequest {
+        $request = DB::transaction(function () use (
+            $data,
+            $articles,
+            $quantities,
+            $requestedPieces,
+            $pieceOwners
+        ): InventoryShopRequest {
             $request = InventoryShopRequest::create([
+                // Link, über den die Person den Stand ihrer Anfrage sieht
+                'public_token' => Str::random(48),
                 'name' => $data['name'],
                 'email' => ($data['email'] ?? null) ?: null,
                 'phone' => $data['phone'] ?? null,
@@ -64,9 +80,16 @@ class InventoryShopRequestService
             foreach ($articles as $article) {
                 $pricing = $this->settings->pricing_enabled ? $this->priceCalculator->forArticle($article) : null;
 
+                $pieces = array_values(array_filter(
+                    $requestedPieces[$article->id] ?? [],
+                    static fn (int $id): bool => (int) $pieceOwners->get($id) === $article->id
+                ));
+
                 $request->items()->create([
                     'inventory_article_id' => $article->id,
-                    'quantity' => $quantities[$article->id],
+                    // wer drei Stücke gescannt hat, fragt mindestens drei an
+                    'quantity' => max($quantities[$article->id], count($pieces)),
+                    'detailed_article_ids' => $pieces !== [] ? $pieces : null,
                     'unit_price' => $pricing && $pricing['has_price'] ? $pricing['effective'] : null,
                 ]);
             }

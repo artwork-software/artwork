@@ -15,4 +15,10 @@
     @component('mail::button', ['url' => $shopUrl])
         {{ __('Open the shop') }}
     @endcomponent
+    @if($statusUrl ?? null)
+        <p style="font-weight: 300; margin-top: 1.5em;">
+            {{ __('You can see the status of your request at any time:') }}
+            <a href="{{ $statusUrl }}">{{ $statusUrl }}</a>
+        </p>
+    @endif
 @endcomponent

@@ -29,6 +29,9 @@ class InventoryLendingSettings extends Settings
     /** Verleih-Arbeitsplatz für die Kasse (eigene Seite, Verleih-Marke, Bezahlt-Vermerk). */
     public bool $rental_desk_enabled = false;
 
+    /** Erinnerungsmails an Ausleihende (Vortag der Rückgabe und einmal bei Überfälligkeit). */
+    public bool $rental_customer_reminders = true;
+
     public bool $shop_enabled = false;
 
     public string $shop_primary_color = '#222831';

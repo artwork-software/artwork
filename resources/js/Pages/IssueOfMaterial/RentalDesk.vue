@@ -12,6 +12,10 @@
                         <component :is="IconListDetails" stroke-width="1" class="size-5" />
                         {{ $t('Lent items') }}
                     </BaseUIButton>
+                    <BaseUIButton on-band hide-icon @click="showDayClose = true">
+                        <component :is="IconCalculator" stroke-width="1" class="size-5" />
+                        {{ $t('Day close') }}
+                    </BaseUIButton>
                     <BaseUIButton variant="primary" on-band hide-icon @click="openNewRental">
                         <component :is="IconCirclePlus" stroke-width="1" class="size-5" />
                         {{ $t('New rental') }}
@@ -21,6 +25,26 @@
 
             <div class="mb-4">
                 <IssueTabs />
+            </div>
+
+            <!-- Gerade gespeicherte Ausleihe: Papiere und Bezahlt-Vermerk in einem Schritt -->
+            <div v-if="savedRental" class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-success-border bg-success-surface px-4 py-3">
+                <p class="text-sm font-medium text-success">
+                    {{ $t('Rental saved: {name}', { name: savedRental.external_name || savedRental.name }) }}
+                </p>
+                <div class="flex flex-wrap items-center gap-2">
+                    <a :href="route('extern-issue-of-material.print', savedRental.id)" target="_blank" rel="noopener" class="ui-button">
+                        <IconPrinter class="size-4" stroke-width="1.5" aria-hidden="true" />
+                        {{ $t('Borrowing slip') }}
+                    </a>
+                    <a v-if="savedRental.pricing" :href="route('extern-issue-of-material.statement', savedRental.id)" target="_blank" rel="noopener" class="ui-button">
+                        <IconReceipt class="size-4" stroke-width="1.5" aria-hidden="true" />
+                        {{ $t('Statement (PDF)') }}
+                    </a>
+                    <button type="button" class="rounded-md p-1.5 text-success hover:bg-white/50" :aria-label="$t('Close')" @click="savedRentalId = null">
+                        <IconX class="size-4" stroke-width="1.5" aria-hidden="true" />
+                    </button>
+                </div>
             </div>
 
             <!-- Kennzahlen des Tages -->
@@ -127,8 +151,9 @@
             :extern-material-issue="issuePreset"
             :is-extern-or-intern="true"
             @close="closeIssueModal"
-            @saved="loadRequests"
+            @saved="onRentalSaved"
         />
+        <DayCloseModal v-if="showDayClose" @close="showDayClose = false" />
         <LentOverviewModal v-if="showLentOverview" @close="showLentOverview = false" />
         <ShopRequestsModal
             v-if="showShopRequestsModal"
@@ -140,10 +165,10 @@
 </template>
 
 <script setup>
-import { computed, onMounted, provide, ref } from 'vue'
+import { computed, onMounted, provide, ref, watch } from 'vue'
 import { usePage } from '@inertiajs/vue3'
 import axios from 'axios'
-import { IconAlertTriangle, IconCashRegister, IconCirclePlus, IconListDetails } from '@tabler/icons-vue'
+import { IconAlertTriangle, IconCalculator, IconCashRegister, IconCirclePlus, IconListDetails, IconPrinter, IconReceipt, IconX } from '@tabler/icons-vue'
 import AppLayout from '@/Layouts/AppLayout.vue'
 import ToolbarHeader from '@/Artwork/Toolbar/ToolbarHeader.vue'
 import BaseUIButton from '@/Artwork/Buttons/BaseUIButton.vue'
@@ -152,6 +177,7 @@ import IssueTabs from '@/Pages/IssueOfMaterial/Components/IssueTabs.vue'
 import IssueOfMaterialModal from '@/Pages/IssueOfMaterial/IssueOfMaterialModal.vue'
 import SingleExternMaterialIssue from '@/Pages/IssueOfMaterial/Components/SingleExternMaterialIssue.vue'
 import LentOverviewModal from '@/Pages/IssueOfMaterial/Components/LentOverviewModal.vue'
+import DayCloseModal from '@/Pages/IssueOfMaterial/Components/DayCloseModal.vue'
 import ShopRequestsModal from '@/Pages/IssueOfMaterial/Components/ShopRequestsModal.vue'
 import InventoryScanField from '@/Pages/Inventory/Identifiers/InventoryScanField.vue'
 import { useInventoryIdentifiers } from '@/Pages/Inventory/Identifiers/useInventoryIdentifiers.js'
@@ -248,6 +274,26 @@ const createFromRequest = (request) => {
     showShopRequestsModal.value = false
     showIssueModal.value = true
 }
+// Nach dem Speichern: die neue Ausleihe ist die, die es vorher nicht gab. Für sie stehen Leihschein und
+// Abrechnung direkt bereit.
+const showDayClose = ref(false)
+const savedRentalId = ref(null)
+let knownRentalIds = new Set(props.rentals.map((rental) => rental.id))
+const savedRental = computed(() => props.rentals.find((rental) => rental.id === savedRentalId.value) ?? null)
+const onRentalSaved = () => {
+    loadRequests()
+    const before = knownRentalIds
+    // die Seite lädt ihre Ausleihen nach dem Speichern neu
+    const stop = watch(() => props.rentals, (rentals) => {
+        const added = rentals.find((rental) => !before.has(rental.id))
+        if (added) {
+            savedRentalId.value = added.id
+        }
+        knownRentalIds = new Set(rentals.map((rental) => rental.id))
+        stop()
+    })
+}
+
 const closeIssueModal = () => {
     showIssueModal.value = false
     issuePreset.value = undefined

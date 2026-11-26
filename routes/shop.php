@@ -23,6 +23,10 @@ Route::middleware('shop')->prefix('shop')->name('shop.')->group(function (): voi
         Route::get('/cart', [InventoryShopController::class, 'cart'])->name('cart');
         Route::post('/cart/items', [InventoryShopController::class, 'cartItems'])->name('cart.items');
         Route::get('/requests/sent', [InventoryShopController::class, 'requestSent'])->name('requests.sent');
+        // Stand der eigenen Anfrage über den Link aus der Bestätigung
+        Route::get('/requests/status/{token}', [InventoryShopController::class, 'requestStatus'])
+            ->where('token', '[A-Za-z0-9]{20,64}')
+            ->name('requests.status');
     });
 
     // Anfragen: wenige je Minute und je Stunde und Adresse, damit das Formular kein Spam-Kanal wird

@@ -57,7 +57,7 @@ import { Link, router } from '@inertiajs/vue3'
 import axios from 'axios'
 import { IconX } from '@tabler/icons-vue'
 import { useShopCart } from '../Composables/useShopCart.js'
-import { shouldIgnoreScan } from '../Composables/shopScan.js'
+import { rememberScannedPiece, shouldIgnoreScan } from '../Composables/shopScan.js'
 import { useTranslation } from '@/Composeables/Translation.js'
 
 defineOptions({ name: 'ShopScanModal' })
@@ -97,6 +97,8 @@ const resolve = async (content) => {
     errorMessage.value = ''
     try {
         const { data } = await axios.post(route('shop.scan'), { content })
+        // der Code hängt an einem bestimmten Stück: die Artikelseite legt genau dieses in den Warenkorb
+        rememberScannedPiece(data.article.id, data.piece)
         // direkt zur Artikelseite: dort stehen Verfügbarkeit, Kalender, Preis, Bilder und Maße
         router.visit(route('shop.articles.show', {
             article: data.article.id,

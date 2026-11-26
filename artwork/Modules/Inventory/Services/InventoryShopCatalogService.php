@@ -11,6 +11,8 @@ use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Außensicht des Inventars für den öffentlichen Shop. Nach außen geht nur, was hier ausdrücklich
@@ -37,6 +39,9 @@ class InventoryShopCatalogService
 
     /** Für "nur Verfügbares" wird die Verfügbarkeit in Blöcken dieser Größe berechnet. */
     private const AVAILABILITY_CHUNK = 500;
+
+    /** So lange gilt die gemerkte Liste verfügbarer Artikel höchstens (Statusmengen ändern den Schlüssel nicht). */
+    private const AVAILABLE_CACHE_SECONDS = 60;
 
     /** Als Zahl lesbare Werte einer Eigenschaft; Komma und Punkt als Dezimaltrenner. */
     private const NUMERIC_VALUE_SQL = "CAST(REPLACE(inventory_property_values.value, ',', '.') AS DECIMAL(15,4))";
@@ -177,21 +182,7 @@ class InventoryShopCatalogService
     private function paginateAvailable(Builder $query, string $startDate, string $endDate): LengthAwarePaginator
     {
         $orderedIds = (clone $query)->pluck('inventory_articles.id');
-        $availableIds = [];
-
-        foreach ($orderedIds->chunk(self::AVAILABILITY_CHUNK) as $chunk) {
-            $articles = InventoryArticle::query()
-                ->whereIn('id', $chunk)
-                ->with(['statusValues', 'detailedArticleQuantities'])
-                ->get(['id', 'quantity', 'is_detailed_quantity']);
-            $this->preloadStock($articles, $startDate, $endDate);
-
-            foreach ($articles as $article) {
-                if ($article->getAvailableStock($startDate, $endDate)['available'] > 0) {
-                    $availableIds[$article->id] = true;
-                }
-            }
-        }
+        $availableIds = array_flip($this->availableArticleIds($startDate, $endDate));
 
         $ids = $orderedIds->filter(static fn (int $id): bool => isset($availableIds[$id]))->values();
         $page = LengthAwarePaginator::resolveCurrentPage();
@@ -230,6 +221,47 @@ class InventoryShopCatalogService
             ->get();
     }
 
+    /**
+     * IDs aller im Zeitraum verfügbaren Shop-Artikel. Die Bewertung läuft über den ganzen sichtbaren Bestand
+     * und wird kurz gemerkt: Blättern und Filtern rechnen dann nicht jedes Mal neu. Der Schlüssel enthält den
+     * Stand von Ausgaben und Artikeln, eine neue Ausleihe oder Rückgabe gilt deshalb sofort.
+     *
+     * @return array<int, int>
+     */
+    public function availableArticleIds(string $startDate, string $endDate): array
+    {
+        $key = 'inventory_shop_available:' . sha1(implode('|', [
+            $startDate,
+            $endDate,
+            (string) DB::table('external_issues')->max('updated_at'),
+            (string) DB::table('external_issues')->count(),
+            (string) DB::table('internal_issues')->max('updated_at'),
+            (string) DB::table('internal_issues')->count(),
+            (string) DB::table('inventory_articles')->max('updated_at'),
+            (string) DB::table('inventory_detailed_quantity_articles')->max('updated_at'),
+            (string) DB::table('inventory_categories')->max('updated_at'),
+        ]));
+
+        return Cache::remember($key, self::AVAILABLE_CACHE_SECONDS, function () use ($startDate, $endDate): array {
+            $available = [];
+
+            $this->visibleArticlesQuery()
+                ->with(['statusValues', 'detailedArticleQuantities'])
+                ->select(['inventory_articles.id', 'quantity', 'is_detailed_quantity'])
+                ->chunkById(self::AVAILABILITY_CHUNK, function ($articles) use (&$available, $startDate, $endDate): void {
+                    $this->preloadStock($articles, $startDate, $endDate);
+
+                    foreach ($articles as $article) {
+                        if ($article->getAvailableStock($startDate, $endDate)['available'] > 0) {
+                            $available[] = $article->id;
+                        }
+                    }
+                }, 'inventory_articles.id', 'id');
+
+            return $available;
+        });
+    }
+
     public function findVisible(int $articleId): ?InventoryArticle
     {
         return $this->visibleArticlesQuery()->with($this->publicRelations())->find($articleId);
@@ -247,7 +279,7 @@ class InventoryShopCatalogService
             ->where('is_filterable', true)
             ->whereIn('type', [...self::SELECTION_PROPERTY_TYPES, ...self::RANGE_PROPERTY_TYPES])
             ->ordered()
-            ->get(['id', 'name', 'type', 'select_values']);
+            ->get(['id', 'name', 'type', 'select_values', 'shop_quick_filter']);
     }
 
     public function isSelection(InventoryArticleProperties $property): bool
@@ -292,6 +324,8 @@ class InventoryShopCatalogService
                     'name' => $property->name,
                     'kind' => 'selection',
                     'values' => array_values($property->select_values ?? []),
+                    // als Schnellwahl direkt über den Ergebnissen (z. B. Konfektionsgröße)
+                    'quick' => (bool) $property->shop_quick_filter,
                 ];
                 continue;
             }

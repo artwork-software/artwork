@@ -27,6 +27,8 @@ export function shopRequestToIssue(request, label) {
             .filter((item) => !item.is_trashed)
             .map((item) => ({
                 ...item.article,
+                // im Shop gescannte Einzelstücke wandern an die Position
+                pieces: item.pieces ?? [],
                 pivot: {
                     quantity: item.quantity,
                     unit_price: item.unit_price ?? item.article.pricing?.effective ?? null,

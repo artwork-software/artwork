@@ -187,6 +187,24 @@
                     </div>
                 </div>
 
+                <!-- Schnellwahl: Eigenschaften, die das Haus dafür markiert hat (z. B. Konfektionsgröße) -->
+                <div v-for="property in quickFilters" :key="'quick-' + property.id" class="mb-3 flex items-center gap-2 overflow-x-auto pb-1">
+                    <span class="shop-overline shrink-0">{{ property.name }}</span>
+                    <button
+                        v-for="value in property.values"
+                        :key="value"
+                        type="button"
+                        class="min-h-11 shrink-0 rounded-full border px-3.5 text-sm font-medium sm:min-h-[26px] sm:px-2.5 sm:text-[11.5px]"
+                        :class="filters.properties[property.id] === value
+                            ? 'shop-selected'
+                            : 'border-border-subtle bg-surface text-text-muted hover:border-border'"
+                        :aria-pressed="filters.properties[property.id] === value"
+                        @click="toggleProperty(property.id, value)"
+                    >
+                        {{ value }}
+                    </button>
+                </div>
+
                 <div
                     v-if="articles.data.length"
                     class="grid grid-cols-2 gap-3 transition-opacity duration-150 motion-reduce:transition-none sm:gap-4 md:grid-cols-3 xl:grid-cols-4"
@@ -343,6 +361,9 @@ const sortOptions = [
     { value: 'name', label: 'A to Z' },
     { value: 'newest', label: 'Newest first' },
 ]
+
+const quickFilters = computed(() => props.filterableProperties
+    .filter((property) => property.kind === 'selection' && property.quick && property.values.length))
 
 const filterCount = computed(() => activeFilterCount(props.filters))
 const hasActiveFilters = computed(() => filterCount.value > 0 || !!props.filters.search)

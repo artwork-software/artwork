@@ -138,6 +138,15 @@
                         <BaseInput id="external_email" v-model="externMaterialIssueForm.external_email" :label="$t('External E-Mail')" type="email" />
                         <p class="text-xs text-danger mt-0.5" v-if="externMaterialIssueForm.errors.external_email">{{ externMaterialIssueForm.errors.external_email }}</p>
                     </div>
+                    <!-- Verleih mit CRM: Kund*in verknüpfen, ihre Ausleihen stehen dann im Kontaktprofil -->
+                    <div v-if="rentalCrmEnabled && externMaterialIssueForm.is_rental" class="md:col-span-2">
+                        <RentalCustomerPicker
+                            :contact="crmContact"
+                            :create="externMaterialIssueForm.create_crm_contact"
+                            @update:contact="onCrmContactChange"
+                            @update:create="externMaterialIssueForm.create_crm_contact = $event"
+                        />
+                    </div>
                     <!-- Verleih-Arbeitsplatz eingeschaltet: Ausgabe dem Verleih (Kasse) zuordnen -->
                     <div v-if="rentalEnabled" class="md:col-span-2">
                         <BaseCheckbox
@@ -317,6 +326,16 @@
                                                 {{ article.name }}
                                                 <component :is="IconListDetails" class="h-4 w-4 text-text-subtle hover:text-text-muted" @click="articleForDetailModal = article" />
                                             </h4>
+                                            <!-- gescannte Einzelstücke dieser Position -->
+                                            <div v-if="article.pieces?.length" class="mt-1 flex flex-wrap items-center gap-1 text-xs text-text-muted">
+                                                {{ $t('Pieces') }}:
+                                                <span v-for="piece in article.pieces" :key="piece.id" class="inline-flex items-center gap-1 rounded-full border border-border-subtle bg-surface-sunken py-0.5 pl-2 pr-1 font-mono">
+                                                    {{ pieceLabel(piece) }}
+                                                    <button type="button" class="rounded-full hover:text-danger" :aria-label="$t('Remove piece {name}', { name: pieceLabel(piece) })" @click="detachPiece(article, piece.id)">
+                                                        <IconX class="size-3" />
+                                                    </button>
+                                                </span>
+                                            </div>
                                             <div class="mt-0.5 text-xs text-text-muted flex items-center gap-1">
                                                 {{ props.planningDate ? $t('Available stock on date') : $t('Available stock in period') }}:
                                                 <span v-if="!article.availableStockRequestIsLoading" class="tabular-nums inline-flex items-center gap-1" :class="{ 'text-success': (article.availableStock?.available ?? 0) > 0,
@@ -587,6 +606,8 @@ import IssuePricingSummary from "@/Pages/Inventory/Pricing/IssuePricingSummary.v
 import {useInventoryPricing} from "@/Pages/Inventory/Pricing/useInventoryPricing.js";
 import {issueTotals} from "@/Pages/Inventory/Pricing/inventoryPricing.js";
 import {useIssueScan} from "@/Pages/Inventory/Identifiers/useIssueScan.js";
+import {attachPiece, detachPiece, initialPieces, pieceLabel} from "@/Pages/IssueOfMaterial/Components/issuePieces.js";
+import RentalCustomerPicker from "@/Pages/IssueOfMaterial/Components/RentalCustomerPicker.vue";
 import axios from "axios";
 import ArticleUsageModal from "@/Pages/Inventory/Components/Planning/ArticleUsageModal.vue";
 import ArticleDetailModal from "@/Pages/Inventory/Components/Article/Modals/ArticleDetailModal.vue";
@@ -659,6 +680,9 @@ const mapArticlesWithQuantity = (articles) => {
         discount: article.pivot?.discount_type
             ? { name: article.pivot.discount_name, type: article.pivot.discount_type, value: Number(article.pivot.discount_value) }
             : null,
+        // beim Scannen festgehaltene Einzelstücke der Position
+        pieces: initialPieces(article, props.externMaterialIssue?.article_pieces),
+        detailed_article_ids: initialPieces(article, props.externMaterialIssue?.article_pieces).map((piece) => piece.id),
         // Preserve pivot data for reference
         pivot: article.pivot
     }));
@@ -669,6 +693,10 @@ const mapArticlesWithQuantity = (articles) => {
  */
 const { pricingEnabled, defaultPriceMode } = useInventoryPricing()
 const rentalEnabled = computed(() => !!usePage().props.inventoryRentalEnabled)
+const rentalCrmEnabled = computed(() => !!usePage().props.inventoryRentalCrm)
+const crmContact = ref(props.externMaterialIssue?.crm_contact
+    ? { id: props.externMaterialIssue.crm_contact.id, display_name: props.externMaterialIssue.crm_contact.display_name }
+    : null)
 const priceFieldsFor = (article) => ({
     unit_price: pricingEnabled.value && article?.pricing?.has_price ? article.pricing.effective : null,
     discount: null,
@@ -694,6 +722,9 @@ const externMaterialIssueForm = useForm({
     issued_by_id: props.externMaterialIssue?.issued_by_id || null,
     project_id: props.externMaterialIssue?.project_id || null,
     // Shop-Anfrage, aus der diese Ausgabe entsteht (gilt mit dem Speichern als erledigt)
+    // Kund*in aus dem CRM (optional) bzw. als Funduskund*in neu anlegen
+    crm_contact_id: props.externMaterialIssue?.crm_contact_id ?? null,
+    create_crm_contact: false,
     // Verleih-Marke: aus der Ausgabe, sonst für Ausgaben aus einer Shop-Anfrage vorbelegt
     is_rental: Boolean(props.externMaterialIssue?.is_rental ?? props.externMaterialIssue?.shop_request_id),
     shop_request_id: props.externMaterialIssue?.shop_request_id ?? null,
@@ -707,6 +738,15 @@ const externMaterialIssueForm = useForm({
         }
         : null,
 })
+
+// gewählter CRM-Kontakt: der Name wandert in den externen Namen, solange dort noch nichts steht
+const onCrmContactChange = (contact) => {
+    crmContact.value = contact
+    externMaterialIssueForm.crm_contact_id = contact?.id ?? null
+    if (contact && !String(externMaterialIssueForm.external_name ?? '').trim()) {
+        externMaterialIssueForm.external_name = contact.display_name
+    }
+}
 
 const pricingTotals = computed(() => issueTotals(externMaterialIssueForm.articles, {
     priceMode: externMaterialIssueForm.price_mode,
@@ -974,11 +1014,20 @@ const removeSpecialArticle = (index) => {
     externMaterialIssueForm.special_items.splice(index, 1)
 }
 
-const addArticleToIssue = (article) => {
+// piece: gescanntes Einzelstück (optional). Rückgabe false = das Stück hängt schon an der Position.
+const addArticleToIssue = (article, piece = null) => {
     // Check if the article is already in the array
     const existingArticleIndex = externMaterialIssueForm.articles.findIndex(
         (a) => a.id === article.id
     );
+    if (piece && existingArticleIndex !== -1) {
+        // ein Stück zählt einmal: die Menge wächst nur, wenn sie für die Stücke nicht mehr reicht
+        const attached = attachPiece(externMaterialIssueForm.articles[existingArticleIndex], piece);
+        if (attached) {
+            checkAvailableStock();
+        }
+        return attached;
+    }
     if (existingArticleIndex === -1) {
         // Article doesn't exist, add it
         externMaterialIssueForm.articles.push({
@@ -998,7 +1047,12 @@ const addArticleToIssue = (article) => {
             room: article.room || null,
             manufacturer: article.manufacturer || null,
             status_values: article.status_values || [],
+            pieces: [],
+            detailed_article_ids: [],
         });
+        if (piece) {
+            attachPiece(externMaterialIssueForm.articles[externMaterialIssueForm.articles.length - 1], piece);
+        }
     } else {
         // Article already selected → clicking it again increases the quantity by 1.
         const existingArticle =
@@ -1012,6 +1066,7 @@ const addArticleToIssue = (article) => {
 
     // after add check the available stock
     checkAvailableStock();
+    return true;
 };
 
 const { addScannedArticle } = useIssueScan(addArticleToIssue);

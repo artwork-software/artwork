@@ -149,6 +149,7 @@
                 <BaseMenu white-menu-background has-no-offset menu-width="w-fit">
                     <BaseMenuItem white-menu-background :title="$t('View details')" :icon="IconEye" @click="showIssueOfMaterialDetailModal = true" />
                     <BaseMenuItem white-menu-background :title="$t('Edit')" :icon="IconEdit" @click="showIssueOfMaterialModal = true" />
+                    <BaseMenuItem white-menu-background :title="$t('Move the return date')" :icon="IconCalendarPlus" @click="showExtendModal = true" v-if="!isReturned && canEnterReturn" />
                     <BaseMenuItem white-menu-background :title="$t('Statement (PDF)')" :icon="IconReceipt" @click="openStatement" v-if="externMaterialIssue.pricing" />
                     <template v-if="rentalEnabled && externMaterialIssue.is_rental && canEnterReturn">
                         <template v-if="!payment.paid_at">
@@ -178,6 +179,8 @@
         :extern-material-issue="externMaterialIssue"
         :is-extern-or-intern="true"
     />
+
+    <ExtendRentalModal v-if="showExtendModal" :issue="externMaterialIssue" @close="showExtendModal = false" />
 
     <!-- Return -->
     <EnterExternalIssueReturnModal
@@ -219,9 +222,10 @@ import UserPopoverTooltip from "@/Layouts/Components/UserPopoverTooltip.vue";
 import IssueOfMaterialModal from "@/Pages/IssueOfMaterial/IssueOfMaterialModal.vue";
 import ConfirmDeleteModal from "@/Layouts/Components/ConfirmDeleteModal.vue";
 import EnterExternalIssueReturnModal from "@/Pages/IssueOfMaterial/Components/EnterExternalIssueReturnModal.vue";
+import ExtendRentalModal from "@/Pages/IssueOfMaterial/Components/ExtendRentalModal.vue";
 import IssuePdfPreviewModal from "@/Pages/IssueOfMaterial/Components/IssuePdfPreviewModal.vue";
 import ExternalMaterialIssueDetailModal from "@/Pages/IssueOfMaterial/Components/ExternalMaterialIssueDetailModal.vue";
-import { IconAlertTriangle, IconCash, IconCashOff, IconCheck, IconEdit, IconEye, IconPrinter, IconReceipt, IconReceiptRefund, IconTrash } from "@tabler/icons-vue";
+import { IconAlertTriangle, IconCalendarPlus, IconCash, IconCashOff, IconCheck, IconEdit, IconEye, IconPrinter, IconReceipt, IconReceiptRefund, IconTrash } from "@tabler/icons-vue";
 import { computed, onMounted, ref, watch } from "vue";
 import { Link, router, usePage } from "@inertiajs/vue3";
 import { usePermission } from "@/Composeables/Permission.js";
@@ -264,6 +268,7 @@ const emit = defineEmits(['toggle-select', 'return-opened']);
 const showIssueOfMaterialModal = ref(false);
 const showIssueOfMaterialConfirmDeleteModal = ref(false);
 const showEnterExternalIssueReturnModal = ref(false);
+const showExtendModal = ref(false);
 const showIssueOfMaterialDetailModal = ref(false);
 
 // Spiegelt ExternalIssueController::authorizeReturnHandling — sonst endet der Submit in einem stummen 403

@@ -54,6 +54,10 @@
                                 </button>
                             </div>
                             <div class="-mt-1.5"><ShopPrice :price="row.article.price" /></div>
+                            <!-- im Fundus gescannte Einzelstücke dieses Artikels -->
+                            <p v-if="row.pieces.length" class="mt-1 text-xs text-text-muted">
+                                {{ $t('Scanned: {pieces}', { pieces: row.pieces.map((piece) => piece.name).join(', ') }) }}
+                            </p>
                             <div class="mt-1.5 transition-opacity duration-150 motion-reduce:transition-none" :class="refreshing ? 'opacity-50' : ''">
                                 <ShopAvailability :availability="row.article.availability" />
                             </div>
@@ -71,6 +75,13 @@
                         </div>
                     </li>
                 </ul>
+                <div class="border-t border-border-subtle px-4 py-3">
+                    <button type="button" class="shop-link inline-flex min-h-11 items-center gap-1.5 text-sm sm:min-h-0" @click="copyShareLink">
+                        <IconShare class="size-4" stroke-width="1.5" aria-hidden="true" />
+                        {{ shareCopied ? $t('Link copied') : $t('Copy a link to this selection') }}
+                    </button>
+                    <p class="text-xs text-text-muted">{{ $t('Whoever opens the link gets these articles in their own cart, for example to check the selection together.') }}</p>
+                </div>
                 <div class="rounded-b-lg border-t border-border-subtle bg-surface-sunken p-4">
                     <p v-if="needsPeriodForEstimate" class="text-[13px] text-text-muted">
                         {{ $t('Choose the rental period to see the estimated price.') }}
@@ -162,7 +173,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Link, useForm, usePage } from '@inertiajs/vue3'
 import axios from 'axios'
-import { IconHanger, IconPlus, IconSend, IconShoppingBag, IconTrash } from '@tabler/icons-vue'
+import { IconHanger, IconPlus, IconSend, IconShare, IconShoppingBag, IconTrash } from '@tabler/icons-vue'
 import BaseInput from '@/Artwork/Inputs/BaseInput.vue'
 import BaseTextarea from '@/Artwork/Inputs/BaseTextarea.vue'
 import ShopLayout from './Layout/ShopLayout.vue'
@@ -172,6 +183,7 @@ import ShopPeriodFields from './Components/ShopPeriodFields.vue'
 import ShopPrice from './Components/ShopPrice.vue'
 import ShopQuantityStepper from './Components/ShopQuantityStepper.vue'
 import { useShopCart } from './Composables/useShopCart.js'
+import { decodeCartLink, encodeCartLink } from './Composables/shopCart.js'
 import { SHOP_INPUT_CLASSES } from './Composables/shopUi.js'
 import { loadContact, storeContact } from './Composables/shopContact.js'
 import BaseCheckbox from '@/Artwork/Inputs/BaseCheckbox.vue'
@@ -184,7 +196,7 @@ defineOptions({ name: 'ShopCart' })
 const $t = useTranslation()
 const shop = computed(() => usePage().props.shop)
 const { formatCurrency } = useInstanceFormat()
-const { cart, items, setQuantity, remove, setPeriod, clear } = useShopCart()
+const { cart, items, setQuantity, remove, setPeriod, clear, piecesOf, mergeShared } = useShopCart()
 
 const loading = ref(true)
 const refreshing = ref(false)
@@ -214,7 +226,11 @@ const form = useForm({
 
 // Nur Artikel, die der Shop (noch) zeigt; andere fallen stillschweigend aus dem Warenkorb
 const rows = computed(() => items.value
-    .map((item) => ({ quantity: item.quantity, article: articles.value.find((article) => article.id === item.id) }))
+    .map((item) => ({
+        quantity: item.quantity,
+        pieces: piecesOf(item.id),
+        article: articles.value.find((article) => article.id === item.id),
+    }))
     .filter((row) => row.article))
 
 // Tagespreise ergeben erst mit einem Zeitraum eine Summe
@@ -330,7 +346,11 @@ const submit = () => {
         showErrors()
         return
     }
-    form.transform((data) => ({ ...data, items: rows.value.map((row) => ({ id: row.article.id, quantity: row.quantity })) }))
+    form.transform((data) => ({ ...data, items: rows.value.map((row) => ({
+        id: row.article.id,
+        quantity: row.quantity,
+        pieces: row.pieces.map((piece) => piece.id),
+    })) }))
         .post(route('shop.requests.store'), {
             preserveScroll: true,
             onSuccess: () => {
@@ -339,6 +359,19 @@ const submit = () => {
             },
             onError: showErrors,
         })
+}
+
+// Auswahl als Link weitergeben; der Zeitraum und gescannte Stücke bleiben beim Absender
+const shareCopied = ref(false)
+const copyShareLink = async () => {
+    const url = route('shop.cart') + '?items=' + encodeCartLink(cart.value)
+    try {
+        await navigator.clipboard.writeText(url)
+    } catch (error) {
+        window.prompt($t('Copy this link:'), url)
+    }
+    shareCopied.value = true
+    setTimeout(() => { shareCopied.value = false }, 3000)
 }
 
 const onTooManyRequests = () => {
@@ -352,6 +385,12 @@ const onSessionRenewed = () => {
 }
 
 onMounted(() => {
+    // geteilter Link: Artikel übernehmen. Vorhandene Mengen bleiben, wenn sie größer sind; erneutes Laden
+    // der Seite verdoppelt deshalb nichts.
+    const shared = new URLSearchParams(window.location.search).get('items')
+    if (shared) {
+        mergeShared(decodeCartLink(shared))
+    }
     window.addEventListener('shop:too-many-requests', onTooManyRequests)
     window.addEventListener('shop:session-renewed', onSessionRenewed)
     loadArticles()

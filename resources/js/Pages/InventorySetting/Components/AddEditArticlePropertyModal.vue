@@ -171,6 +171,7 @@ const checkboxOptions = [
     {field: 'is_filterable', label: 'Filterable', tooltip: 'Should it be possible to filter by this property?'},
     {field: 'show_in_list', label: 'Show in article overview', tooltip: 'Should this property be shown in the article overview?'},
     {field: 'show_in_shop', label: 'Show in the public shop', tooltip: 'Should this property be visible to customers on the article page of the public shop? Internal information should stay switched off.'},
+    {field: 'shop_quick_filter', label: 'Quick filter in the public shop', tooltip: 'Shows the answers of this selection as buttons directly above the articles of the shop, for example the clothing size. It needs "Filterable" and "Show in the public shop".'},
     {field: 'is_required', label: 'Value required', tooltip: 'Does this value have to be provided when creating an article?'},
     {
         field: 'across_articles',
@@ -199,6 +200,7 @@ const propertyForm = useForm({
     is_filterable: Boolean(props.property?.is_filterable),
     show_in_list: Boolean(props.property?.show_in_list),
     show_in_shop: Boolean(props.property?.show_in_shop),
+    shop_quick_filter: Boolean(props.property?.shop_quick_filter),
     is_required: Boolean(props.property?.is_required),
     across_articles: Boolean(props.property?.across_articles),
     individual_value: Boolean(props.property?.individual_value),

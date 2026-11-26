@@ -12,7 +12,12 @@ export function useIssueScan(addArticleToIssue) {
     const addScannedArticle = async (resolved) => {
         try {
             const { data } = await axios.get(route('inventory.articles.detail', resolved.article.id))
-            addArticleToIssue(data)
+            // der Code hängt an einem bestimmten Stück: es wird an der Position festgehalten
+            const added = addArticleToIssue(data, resolved.detailed_article ?? null)
+            if (added === false) {
+                showAppToast('info', $t('This piece is already part of the issue.'))
+                return
+            }
             showAppToast('success', $t('Added: {name}', { name: data.name }))
         } catch (error) {
             showAppToast('error', failedRequestMessage(error, 'The article could not be added.'))

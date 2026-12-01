@@ -156,6 +156,23 @@ final class ShiftRuleViolationNotifierTest extends FeatureTestCase
     }
 
     #[Test]
+    public function jobs_that_run_immediately_do_not_split_the_bundle(): void
+    {
+        $planner = $this->actingAsUserWith(PermissionEnum::SHIFT_PLANNER->value);
+        $rule = $this->ruleNotifying($planner);
+
+        Notification::fake();
+        $this->violationsFor($rule, '2027-02-01');
+        // Ein sofort ausgeführter Job zwischen zwei Verstößen, etwa ein Listener bei Warteschlange "sync"
+        dispatch(static function (): void {
+        })->onConnection('sync');
+        $this->violationsFor($rule, '2027-02-02');
+        $this->app->terminate();
+
+        Notification::assertSentToTimes($planner, ShiftRuleViolationNotification::class, 1);
+    }
+
+    #[Test]
     public function the_notification_goes_out_after_a_request_that_created_a_violation(): void
     {
         $planner = $this->actingAsUserWith(PermissionEnum::SHIFT_PLANNER->value);

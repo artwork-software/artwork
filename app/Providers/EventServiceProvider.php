@@ -102,11 +102,17 @@ class EventServiceProvider extends ServiceProvider
                 \Illuminate\Queue\Events\JobFailed::class,
                 \Illuminate\Console\Events\CommandFinished::class,
             ],
-            static function (): void {
+            static function (object $event): void {
                 if (app()->resolved(\Artwork\Modules\Event\Services\RoomRequestInboxNotifier::class)) {
                     app(\Artwork\Modules\Event\Services\RoomRequestInboxNotifier::class)->flush();
                 }
-                if (app()->resolved(\Artwork\Modules\Shift\Services\ShiftRuleViolationNotifier::class)) {
+                // Sofort ausgeführte Jobs (Verbindung "sync") laufen mitten im Request oder im äußeren Job.
+                // Ihr Ende darf die Bündelung nicht vorzeitig abschließen; gesendet wird am Ende des Ganzen.
+                $isNestedSyncJob = ($event->connectionName ?? null) === 'sync';
+                if (
+                    !$isNestedSyncJob
+                    && app()->resolved(\Artwork\Modules\Shift\Services\ShiftRuleViolationNotifier::class)
+                ) {
                     app(\Artwork\Modules\Shift\Services\ShiftRuleViolationNotifier::class)->flush();
                 }
             }

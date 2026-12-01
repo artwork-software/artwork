@@ -61,6 +61,8 @@ class EventServiceProvider extends ServiceProvider
 
         // je Request ein Sammelhinweis (siehe RoomRequestInboxNotifier)
         $this->app->scoped(\Artwork\Modules\Event\Services\RoomRequestInboxNotifier::class);
+        // je Request eine gebündelte Meldung über neue Regelverstöße (siehe ShiftRuleViolationNotifier)
+        $this->app->scoped(\Artwork\Modules\Shift\Services\ShiftRuleViolationNotifier::class);
     }
 
     public function boot(): void
@@ -104,6 +106,16 @@ class EventServiceProvider extends ServiceProvider
                 if (app()->resolved(\Artwork\Modules\Event\Services\RoomRequestInboxNotifier::class)) {
                     app(\Artwork\Modules\Event\Services\RoomRequestInboxNotifier::class)->flush();
                 }
+                if (app()->resolved(\Artwork\Modules\Shift\Services\ShiftRuleViolationNotifier::class)) {
+                    app(\Artwork\Modules\Shift\Services\ShiftRuleViolationNotifier::class)->flush();
+                }
+            }
+        );
+
+        // Neue Regelverstöße an die hinterlegten Personen melden, gebündelt nach der Antwort
+        \Artwork\Modules\Shift\Models\ShiftRuleViolation::created(
+            static function (\Artwork\Modules\Shift\Models\ShiftRuleViolation $violation): void {
+                app(\Artwork\Modules\Shift\Services\ShiftRuleViolationNotifier::class)->record($violation);
             }
         );
 

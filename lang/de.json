@@ -7645,6 +7645,7 @@
     "Select at least one person.": "Wähle mindestens eine Person aus.",
     "One of the selected people no longer exists. Please reload the list.": "Eine der ausgewählten Personen existiert nicht mehr. Bitte lade die Liste neu.",
     "Rule violation detected: :rule on :date.": "Regelverstoß erkannt: :rule am :date.",
+    ":count new violations of the rule :rule, the earliest on :date.": ":count neue Verstöße gegen die Regel :rule, der früheste am :date.",
     "See the shift plan for details.": "Details siehst du im Dienstplan.",
     "Go to contracts": "Zu den Verträgen",
     "No open violations — all clear.": "Keine offenen Verstöße – alles in Ordnung.",

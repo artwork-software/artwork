@@ -7636,6 +7636,7 @@
     "Select at least one person.": "Selecteer minimaal één persoon.",
     "One of the selected people no longer exists. Please reload the list.": "Een van de geselecteerde personen bestaat niet meer. Laad de lijst opnieuw.",
     "Rule violation detected: :rule on :date.": "Overtreding van een regel vastgesteld: :rule op :date.",
+    ":count new violations of the rule :rule, the earliest on :date.": ":count nieuwe overtredingen van de regel :rule, de vroegste op :date.",
     "See the shift plan for details.": "Bekijk het dienstenrooster voor meer informatie.",
     "Go to contracts": "Naar contracten",
     "No open violations — all clear.": "Geen openstaande overtredingen. Alles in orde.",

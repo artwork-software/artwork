@@ -7645,6 +7645,7 @@
     "Select at least one person.": "Select at least one person.",
     "One of the selected people no longer exists. Please reload the list.": "One of the selected people no longer exists. Please reload the list.",
     "Rule violation detected: :rule on :date.": "Rule violation detected: :rule on :date.",
+    ":count new violations of the rule :rule, the earliest on :date.": ":count new violations of the rule :rule, the earliest on :date.",
     "See the shift plan for details.": "See the shift plan for details.",
     "Go to contracts": "Go to contracts",
     "No open violations — all clear.": "No open violations — all clear.",

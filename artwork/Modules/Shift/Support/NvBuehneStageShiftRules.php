@@ -103,7 +103,8 @@ final class NvBuehneStageShiftRules
                 14.0,
                 'NV Bühne § 66 Abs. 4',
                 'Die Grenze zwischen den Tageshälften eines halben freien Tages liegt bei 14 Uhr.',
-                'Ein Dienst reicht in die freie Tageshälfte hinein (NV Bühne § 66 Abs. 4).'
+                'Ein Dienst reicht in die freie Tageshälfte hinein (NV Bühne § 66 Abs. 4).',
+                ['include_planned' => true]
             ),
             self::definition(
                 'halfDayOffMaxHours',

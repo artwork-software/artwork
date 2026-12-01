@@ -50,6 +50,9 @@ final class ShiftRuleConfig
                 ],
                 'extended_shift_group_ids' => ['type' => 'id_list', 'default' => [], 'exists' => 'shift_groups'],
             ],
+            'halfDayOffConflict' => [
+                'include_planned' => ['type' => 'bool', 'default' => false],
+            ],
             'halfDayOffOnSpecialDay' => [
                 'include_sundays' => ['type' => 'bool', 'default' => false],
                 'morning_only' => ['type' => 'bool', 'default' => false],

@@ -10110,5 +10110,16 @@
     "Monday to Sunday": "Maandag tot en met zondag",
     "Shifts, individual times, day services, days off and absences": "Diensten, individuele tijden, dagdiensten, vrije dagen en afwezigheden",
     "Also check planned half days off": "Ook geplande halve vrije dagen controleren",
-    "Besides granted substitute half days, half days off entered as day status \"Free\" (morning or afternoon) are checked as well.": "Naast toegekende vervangende halve vrije dagen worden ook halve vrije dagen gecontroleerd die als dagstatus „Vrij“ (ochtend of middag) zijn ingevoerd."
+    "Besides granted substitute half days, half days off entered as day status \"Free\" (morning or afternoon) are checked as well.": "Naast toegekende vervangende halve vrije dagen worden ook halve vrije dagen gecontroleerd die als dagstatus „Vrij“ (ochtend of middag) zijn ingevoerd.",
+    "This time belongs to a series. What do you want to delete?": "Deze tijd hoort bij een reeks. Wat wil je verwijderen?",
+    "Only this day": "Alleen deze dag",
+    "Only the time on this day is deleted. The rest of the series remains.": "Alleen de tijd op deze dag wordt verwijderd. De rest van de reeks blijft bestaan.",
+    "Entire series for this person": "Hele reeks voor deze persoon",
+    "All times of this series for this person are deleted. Other people in the series are not affected.": "Alle tijden van deze reeks worden voor deze persoon verwijderd. Andere personen in de reeks blijven ongewijzigd.",
+    "Series from today on": "Reeks vanaf vandaag",
+    "All times of this series from today on are deleted. Past days remain.": "Alle tijden van deze reeks vanaf vandaag worden verwijderd. Dagen in het verleden blijven bestaan.",
+    "Entire series": "Hele reeks",
+    "All of your times in this series are deleted.": "Al je tijden in deze reeks worden verwijderd.",
+    "The series could not be deleted. Please try again or check your permissions.": "De reeks kon niet worden verwijderd. Probeer het opnieuw of controleer je rechten.",
+    "The individual time could not be deleted. Please try again or check your permissions.": "De afzonderlijke tijd kon niet worden verwijderd. Probeer het opnieuw of controleer je rechten."
 }

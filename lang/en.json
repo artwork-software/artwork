@@ -10328,5 +10328,16 @@
     "Change the ticket fee?": "Change the ticket fee?",
     "Every price in the shop changes right away, also for dates already on sale. Tickets already sold keep their price.": "Every price in the shop changes right away, also for dates already on sale. Tickets already sold keep their price.",
     "Change fee": "Change fee",
-    "{project} is sold online only in packages: without a package on sale, its dates cannot be booked online.": "{project} is sold online only in packages: without a package on sale, its dates cannot be booked online."
+    "{project} is sold online only in packages: without a package on sale, its dates cannot be booked online.": "{project} is sold online only in packages: without a package on sale, its dates cannot be booked online.",
+    "This time belongs to a series. What do you want to delete?": "This time belongs to a series. What do you want to delete?",
+    "Only this day": "Only this day",
+    "Only the time on this day is deleted. The rest of the series remains.": "Only the time on this day is deleted. The rest of the series remains.",
+    "Entire series for this person": "Entire series for this person",
+    "All times of this series for this person are deleted. Other people in the series are not affected.": "All times of this series for this person are deleted. Other people in the series are not affected.",
+    "Series from today on": "Series from today on",
+    "All times of this series from today on are deleted. Past days remain.": "All times of this series from today on are deleted. Past days remain.",
+    "Entire series": "Entire series",
+    "All of your times in this series are deleted.": "All of your times in this series are deleted.",
+    "The series could not be deleted. Please try again or check your permissions.": "The series could not be deleted. Please try again or check your permissions.",
+    "The individual time could not be deleted. Please try again or check your permissions.": "The individual time could not be deleted. Please try again or check your permissions."
 }

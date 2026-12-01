@@ -99,23 +99,25 @@
                 {{ saving ? $t('Saving...') : $t('Save') }}
             </button>
         </div>
-        <ArtworkBaseDeleteModal
+        <DeleteIndividualTimeModal
             v-if="showDeleteModal"
-            :title="$t('Delete individual time')"
-            :description="$t('Do you really want to delete this individual time?')"
+            :individual-time-id="individualTime.id"
+            :series-uuid="subject ? seriesUuid : null"
+            :subject="subject"
+            :own-plan="ownPlan"
+            :from-today="seriesFromToday"
             @close="showDeleteModal = false"
-            @delete="deleteIndividualTime"
+            @deleted="onDeleted"
         />
     </ArtworkBaseModal>
 </template>
 
 <script setup>
-import { ref, reactive, toRef } from 'vue'
+import { computed, ref, reactive, toRef } from 'vue'
 import { router } from '@inertiajs/vue3'
 import ArtworkBaseModal from '@/Artwork/Modals/ArtworkBaseModal.vue'
 import BaseAlertComponent from '@/Components/Alerts/BaseAlertComponent.vue'
-import ArtworkBaseDeleteModal from '@/Artwork/Modals/ArtworkBaseDeleteModal.vue'
-import axios from 'axios'
+import DeleteIndividualTimeModal from '@/Pages/Shifts/Components/DeleteIndividualTimeModal.vue'
 import BaseInput from '@/Artwork/Inputs/BaseInput.vue'
 import LegalBreakHint from '@/Components/Inputs/LegalBreakHint.vue'
 import { useAutoBreak } from '@/Composeables/useAutoBreak'
@@ -123,6 +125,11 @@ import { useAutoBreak } from '@/Composeables/useAutoBreak'
 const props = defineProps({
     individualTime: { type: Object, required: true },
     canDelete: { type: Boolean, default: false },
+    // Person des Plans ({ type, id }): nötig, um statt des einzelnen Tages die Serie zu löschen
+    subject: { type: Object, default: null },
+    ownPlan: { type: Boolean, default: false },
+    // Eigene Zeiten nur ab heute pflegbar: Serie wird erst ab heute gelöscht
+    seriesFromToday: { type: Boolean, default: false },
 })
 
 const emit = defineEmits(['closed', 'saved', 'deleted'])
@@ -130,16 +137,12 @@ const emit = defineEmits(['closed', 'saved', 'deleted'])
 const saving = ref(false)
 const showDeleteModal = ref(false)
 
-async function deleteIndividualTime() {
-    saving.value = true
-    try {
-        await axios.delete(route('delete.individualTimes', { individualTime: props.individualTime.id }))
-        showDeleteModal.value = false
-        emit('deleted')
-        emit('closed')
-    } finally {
-        saving.value = false
-    }
+const seriesUuid = computed(() => props.individualTime.series?.uuid ?? props.individualTime.series_uuid ?? null)
+
+function onDeleted() {
+    showDeleteModal.value = false
+    emit('deleted')
+    emit('closed')
 }
 
 const form = reactive({

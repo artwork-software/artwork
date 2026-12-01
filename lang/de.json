@@ -10328,5 +10328,16 @@
     "Change the ticket fee?": "Ticketgebühr ändern?",
     "Every price in the shop changes right away, also for dates already on sale. Tickets already sold keep their price.": "Alle Preise im Shop ändern sich sofort, auch für Termine, die schon im Verkauf sind. Schon verkaufte Tickets behalten ihren Preis.",
     "Change fee": "Gebühr ändern",
-    "{project} is sold online only in packages: without a package on sale, its dates cannot be booked online.": "{project} wird online nur im Paket verkauft: Ohne ein Paket im Verkauf lassen sich seine Termine online nicht buchen."
+    "{project} is sold online only in packages: without a package on sale, its dates cannot be booked online.": "{project} wird online nur im Paket verkauft: Ohne ein Paket im Verkauf lassen sich seine Termine online nicht buchen.",
+    "This time belongs to a series. What do you want to delete?": "Diese Zeit gehört zu einer Serie. Was möchtest du löschen?",
+    "Only this day": "Nur diesen Tag",
+    "Only the time on this day is deleted. The rest of the series remains.": "Nur die Zeit an diesem Tag wird gelöscht. Der Rest der Serie bleibt bestehen.",
+    "Entire series for this person": "Ganze Serie für diese Person",
+    "All times of this series for this person are deleted. Other people in the series are not affected.": "Alle Zeiten dieser Serie werden für diese Person gelöscht. Andere Personen der Serie sind nicht betroffen.",
+    "Series from today on": "Serie ab heute",
+    "All times of this series from today on are deleted. Past days remain.": "Alle Zeiten dieser Serie ab heute werden gelöscht. Vergangene Tage bleiben bestehen.",
+    "Entire series": "Ganze Serie",
+    "All of your times in this series are deleted.": "Alle deine Zeiten dieser Serie werden gelöscht.",
+    "The series could not be deleted. Please try again or check your permissions.": "Die Serie konnte nicht gelöscht werden. Bitte versuche es erneut oder prüfe deine Berechtigungen.",
+    "The individual time could not be deleted. Please try again or check your permissions.": "Die individuelle Zeit konnte nicht gelöscht werden. Bitte versuche es erneut oder prüfe deine Berechtigungen."
 }

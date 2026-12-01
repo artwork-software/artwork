@@ -4503,6 +4503,12 @@ Route::group(['middleware' => ['auth']], function (): void {
     Route::put('/individual-time-series/{series:uuid}', [IndividualTimeSeriesController::class, 'update'])
         ->name('individual-time-series.update');
 
+    // Serie nur für eine Person löschen (optional ab einem Tag); vor der allgemeinen Löschroute
+    Route::delete(
+        '/individual-time-series/{series:uuid}/subject',
+        [IndividualTimeSeriesController::class, 'destroyForSubject']
+    )->name('individual-time-series.destroy-for-subject');
+
     // individual-time-series.destroy
     Route::delete('/individual-time-series/{series:uuid}', [IndividualTimeSeriesController::class, 'destroy'])
         ->name('individual-time-series.destroy');

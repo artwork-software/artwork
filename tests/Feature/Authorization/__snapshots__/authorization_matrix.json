@@ -67,6 +67,7 @@
     "DELETE globalNotification/{globalNotification}": "forbidden",
     "DELETE holidays/{holiday}": "forbidden",
     "DELETE individual-time-series/{series}": "forbidden",
+    "DELETE individual-time-series/{series}/subject": "validation",
     "DELETE individual-times/{individualTime}/delete": "forbidden",
     "DELETE inventory-management/settings/categories/{inventoryCategory}/destroy": "forbidden",
     "DELETE inventory-management/settings/properties/{inventoryArticleProperty}": "forbidden",

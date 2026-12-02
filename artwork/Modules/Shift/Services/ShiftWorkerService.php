@@ -627,7 +627,11 @@ class ShiftWorkerService
     {
         $project = $shift->event?->project;
 
-        if ($project && ! $project->users->contains($user->id)) {
+        if (
+            $project
+            && ! $project->users->contains($user->id)
+            && ProjectTeamService::actorMayAddImplicitMember($project, (int) $user->id)
+        ) {
             $project->users()->attach($user->id, ProjectTeamService::IMPLICIT_MEMBER_PIVOT);
             $this->projectTeamNotificationService->notifyAddedToTeam($project, [$user->id]);
         }

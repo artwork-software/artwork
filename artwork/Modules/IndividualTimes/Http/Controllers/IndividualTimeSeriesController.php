@@ -59,7 +59,7 @@ class IndividualTimeSeriesController extends Controller
         $data = $request->validated();
 
         // subjects: [{type: "user"|"freelancer"|"service_provider", id: 123}, ...]
-        $subjectsInput = collect($data['subjects']);
+        $subjectsInput = collect(StoreIndividualTimeSeriesRequest::uniqueSubjects($data['subjects']));
 
         $this->authorize(
             'createForSubjects',
@@ -171,6 +171,8 @@ class IndividualTimeSeriesController extends Controller
     public function update(UpdateIndividualTimeSeriesRequest $request, IndividualTimeSeries $series): void
     {
         $data = $this->validatePayload($request);
+        // Doppelte Personen legten je Kopie alle Serientage erneut an (N × 731 Zeilen)
+        $data['subjects'] = StoreIndividualTimeSeriesRequest::uniqueSubjects($data['subjects']);
 
         $this->authorize('update', [$series, $data['subjects'], (string) $data['start_date']]);
 
@@ -362,7 +364,12 @@ class IndividualTimeSeriesController extends Controller
             'interval'              => ['required', 'integer', 'min:1'],
             'weekdays'              => ['required', 'array', 'min:1'],
             'weekdays.*'            => ['integer', 'between:1,7'],
-            'subjects'              => ['required', 'array', 'min:1'],
+            'subjects'              => [
+                'required',
+                'array',
+                'min:1',
+                'max:' . StoreIndividualTimeSeriesRequest::MAX_SUBJECTS,
+            ],
             'subjects.*.id'         => ['required', 'integer'],
             'subjects.*.type'       => ['required', Rule::in(['user', 'freelancer', 'service_provider'])],
             // optional für store: series_uuid (wenn du z. B. im Frontend schon eine UUID erzeugst)

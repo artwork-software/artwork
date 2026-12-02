@@ -14,6 +14,7 @@ use Artwork\Modules\Vacation\Https\Requests\CreateVacationRequest;
 use Artwork\Modules\Vacation\Models\Vacation;
 use Artwork\Modules\Vacation\Models\Vacationer;
 use Artwork\Modules\Vacation\Repository\VacationRepository;
+use Artwork\Modules\Vacation\Rules\MaxSeriesLength;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
@@ -148,7 +149,8 @@ readonly class VacationService
         NotificationService $notificationService
     ): array {
         $createdDates = [];
-        $series_until = Carbon::parse($series_repeat_until);
+        // Zweite Sicherung neben der Validierung (MaxSeriesLength): nie mehr als fünf Jahre anlegen
+        $series_until = MaxSeriesLength::capSeriesEnd(Carbon::parse($date), Carbon::parse($series_repeat_until));
         $series_until->addDay();
         $whileEndDate = Carbon::parse($date)->setTimezone(config('app.timezone'));
         $userVacationer = $vacationer instanceof User ? $vacationer : null;

@@ -12,6 +12,8 @@ use Illuminate\Notifications\Notification;
 
 /**
  * Eingangsbestätigung an die Person, die im öffentlichen Shop angefragt hat (nur Mail: sie hat kein Konto).
+ * Die Adresse ist unbestätigt und die Mail geht ohne Zutun des Hauses hinaus: Sie enthält deshalb keinen Text
+ * aus dem Formular (auch nicht den Namen), sondern nur Zeitraum, Artikel aus dem Katalog und den Statuslink.
  */
 class InventoryShopRequestReceivedNotification extends Notification implements ShouldQueue
 {
@@ -41,7 +43,7 @@ class InventoryShopRequestReceivedNotification extends Notification implements S
         return $this->baseMessage($subject)->markdown('emails.inventory-shop-request-received', [
             'pageTitle' => $shopTitle,
             'subject' => $subject,
-            'greeting' => $this->greeting($this->shopRequest),
+            'greeting' => __('Hello,'),
             'period' => $this->periodLabel($this->shopRequest),
             'items' => $this->shopRequest->items()->with('article')->get()
                 ->filter(static fn (InventoryShopRequestItem $item): bool => $item->article !== null)

@@ -15,6 +15,8 @@ use Artwork\Modules\EventType\Models\EventType;
 use Artwork\Modules\Holidays\Models\Holiday;
 use Artwork\Modules\Project\Models\Project;
 use Artwork\Modules\Project\Models\ProjectRole;
+use Artwork\Modules\Project\Enum\ProjectTabComponentEnum;
+use Artwork\Modules\Project\Services\ProjectComponentVisibilityService;
 use Artwork\Modules\Project\Services\ProjectService;
 use Artwork\Modules\Room\Models\Room;
 use Artwork\Modules\Permission\Enums\PermissionEnum;
@@ -1358,8 +1360,15 @@ class ExportPDFController extends Controller
         );
     }
 
-    public function exportDailyViewShiftPlanInProject(Project $project, bool $privacyMode): Response
-    {
+    /**
+     * Die Route verlangt nur "can view shift plan". Das Projektteam (Rollen, E-Mail-Adressen) erscheint im PDF
+     * nur für Personen, die das Projekt und seine Team-Komponente sehen dürfen (wie projects.tabs.team).
+     */
+    public function exportDailyViewShiftPlanInProject(
+        Project $project,
+        bool $privacyMode,
+        ProjectComponentVisibilityService $projectComponentVisibilityService,
+    ): Response {
         /** @var User $user */
         $user = $this->authManager->user();
         $today = Carbon::now()->format('Y-m-d_H:i:s');
@@ -1380,8 +1389,14 @@ class ExportPDFController extends Controller
         $projectRoles = ProjectRole::query()->pluck('name', 'id')->toArray();
 
         $groupedUsersByRole = [];
+        $mayViewProjectTeam = $user->can('view', $project)
+            && $projectComponentVisibilityService->canSeeComponentTypeInProject(
+                $user,
+                [ProjectTabComponentEnum::PROJECT_TEAM->value]
+            );
+        $teamMembers = $mayViewProjectTeam ? $project->users : collect();
 
-        foreach ($project->users as $projUser) {
+        foreach ($teamMembers as $projUser) {
             $raw = $projUser->pivot->roles
                 ?? $projUser->pivot_roles
                 ?? [];

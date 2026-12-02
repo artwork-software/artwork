@@ -13,6 +13,7 @@ use Artwork\Modules\Project\Models\ProjectUserPivot;
 use Artwork\Modules\User\Models\User;
 use Closure;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Collection as SupportCollection;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Artwork\Modules\Shift\Support\SafeBroadcast;
@@ -88,8 +89,9 @@ class ProjectTeamService
     /**
      * Budget- und Löschrecht im Projekt vergeben nur Projektleitung, Ersteller:in und Personen mit
      * den passenden globalen Rechten (Admins über Gate::before). Projektleitung bekommt nur, wer
-     * „Projekte verwalten“ hat – wie im Team-Dropdown. Unzulässige Änderungen behalten den
-     * gespeicherten Wert; neue Mitglieder starten ohne diese Rechte.
+     * „Projekte verwalten“ hat – wie im Team-Dropdown. Ernennen und Absetzen der Projektleitung
+     * darf nur, wer mayChangeManagers() erfüllt. Unzulässige Änderungen behalten den gespeicherten
+     * Wert; neue Mitglieder starten ohne diese Rechte.
      *
      * @param array<string, mixed> $pivot
      * @return array<string, mixed>
@@ -112,6 +114,10 @@ class ProjectTeamService
             if (!$allowed && array_key_exists($right, $pivot)) {
                 $pivot[$right] = (bool) ($current?->getAttribute($right) ?? false);
             }
+        }
+
+        if (array_key_exists('is_manager', $pivot) && !$this->mayChangeManagers($project, $actor)) {
+            $pivot['is_manager'] = (bool) ($current?->getAttribute('is_manager') ?? false);
         }
 
         $becomesManager = !empty($pivot['is_manager']) && !$current?->getAttribute('is_manager');
@@ -150,6 +156,37 @@ class ProjectTeamService
     {
         return $this->isLeadOrCreator($project, $actor)
             || $actor->can(PermissionEnum::PROJECT_MANAGEMENT->value);
+    }
+
+    /**
+     * Roster-Sync (sync()-Format: Liste von IDs oder ID => Pivot): Wer die Projektleitung nicht ändern
+     * darf, entfernt bisherige Leitungen auch nicht durch Weglassen. Fehlende Leitungen bleiben im Team.
+     *
+     * @param SupportCollection<int, ProjectUserPivot> $currentPivots
+     * @param SupportCollection<int|string, mixed> $assignedUsers
+     * @return SupportCollection<int|string, mixed>
+     */
+    public function keepManagersInRoster(
+        Project $project,
+        User $actor,
+        SupportCollection $currentPivots,
+        SupportCollection $assignedUsers
+    ): SupportCollection {
+        if ($this->mayChangeManagers($project, $actor)) {
+            return $assignedUsers;
+        }
+
+        $assignedIds = $assignedUsers
+            ->map(static fn ($pivotData, $key): int => is_array($pivotData) ? (int) $key : (int) $pivotData)
+            ->values();
+
+        foreach ($currentPivots as $memberId => $pivot) {
+            if ($pivot?->getAttribute('is_manager') && !$assignedIds->contains((int) $memberId)) {
+                $assignedUsers->put((int) $memberId, self::withManagerWriteRight(['is_manager' => true]));
+            }
+        }
+
+        return $assignedUsers;
     }
 
     /**

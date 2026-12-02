@@ -3943,6 +3943,7 @@ class ProjectController extends Controller
                 return ProjectTeamService::withManagerWriteRight($pivotData);
             }
         );
+        $assignedUsers = $projectTeamService->keepManagersInRoster($project, $actor, $currentPivots, $assignedUsers);
 
         $projectTeamService->applyRosterChange(
             $project,

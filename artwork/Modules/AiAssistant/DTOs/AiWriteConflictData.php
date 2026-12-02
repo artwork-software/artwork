@@ -12,12 +12,12 @@ use Spatie\LaravelData\Data;
  *
  * Schichtzuweisungen (`assign_shifts`, ai-shift-planning) kennen zusaetzlich `overlap`, `vacation`,
  * `unavailable`, `rule:<trigger_type>`, `not_qualified`, `already_assigned`, `no_open_demand`,
- * `cannot_work_shifts`; `unassign_shifts` meldet `demand_opens` (Hinweis: danach ist Bedarf offen),
- * `update_event` meldet `shifts_not_extended` (Hinweis: Schichten am Termin bleiben, wie sie sind).
- * `event` ist dort der Termin der Schicht.
+ * `cannot_work_shifts`; `unassign_shifts` meldet `demand_opens` (Hinweis: danach ist Bedarf offen).
+ * Schichten sind eigenstaendig und haengen nicht an Terminen; `event` ist bei Schicht-Konflikten
+ * deshalb in der Regel `null` (gesetzt nur bei Altbestand mit Terminbezug).
  *
  * ai-scenarios-4: `create_absence` meldet `has_shifts` und `already_absent` (Hinweise),
- * `update_events`/`update_event` `shifts_moved` bzw. `shifts_not_moved` (Hinweise) und `invalid_move`
+ * `update_events` `shifts_moved` (Hinweis, nur Altbestand mit Terminbezug) und `invalid_move`
  * (Blocker, 422), `create_task` `new_checklist`/`added_to_project_team` (Hinweise), `copy_shifts`
  * `assignment_skipped` (die Zuweisung wird nicht mitkopiert; danach folgen die Gruende),
  * `replace_in_shifts` zusaetzlich `not_assigned` (Blocker).
@@ -40,7 +40,6 @@ class AiWriteConflictData extends Data
 
     public const NOT_ASSIGNED = 'not_assigned';
 
-    public const SHIFTS_NOT_EXTENDED = 'shifts_not_extended';
 
     public const HAS_SHIFTS = 'has_shifts';
 
@@ -48,7 +47,6 @@ class AiWriteConflictData extends Data
 
     public const SHIFTS_MOVED = 'shifts_moved';
 
-    public const SHIFTS_NOT_MOVED = 'shifts_not_moved';
 
     public const INVALID_MOVE = 'invalid_move';
 

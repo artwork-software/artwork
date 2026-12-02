@@ -25,8 +25,8 @@ use Illuminate\Database\Eloquent\Model;
  * Alle Schichten der ausfallenden Person im Zeitraum (sichtbar, im Gewerks-Scope des Planers,
  * optional ein Gewerk). Je Schicht und Funktion kommen die Personen aus
  * `AiShiftInsightsService::eligiblePeople()` in Frage — die ausfallende Person steht selbst in der
- * Schicht und ist damit ausgeschlossen. Ausgewaehlt wird mit derselben Logik wie `staff-event`
- * (`AiEventStaffingService::ordered()`/`tryPick()`): je Ersatzperson eine Simulation ueber alle
+ * Schicht und ist damit ausgeschlossen. Ausgewaehlt wird mit derselben Logik wie `shift-plan/staff`
+ * (`AiShiftStaffingService::ordered()`/`tryPick()`): je Ersatzperson eine Simulation ueber alle
  * ihre Picks, damit niemand zwei ueberlappende Ersatzschichten oder einen Regelverstoss bekommt.
  * `alternatives` sind bis zu drei weitere Personen, die die Schicht (mit ihren bisherigen Picks)
  * ebenfalls ohne Konflikt uebernehmen koennten — sie werden nicht fest eingeplant.
@@ -38,7 +38,7 @@ class AiReplacementService
     public const MAX_ALTERNATIVES = 3;
 
     public function __construct(
-        private readonly AiEventStaffingService $staffing,
+        private readonly AiShiftStaffingService $staffing,
         private readonly AiShiftInsightsService $insights,
         private readonly AiPeopleService $people,
         private readonly CraftScopeService $craftScope,
@@ -122,10 +122,7 @@ class AiReplacementService
                 qualification: new AiRefData($qualification, AiText::truncate($names[$qualification] ?? null)),
                 start: $this->iso($interval[0]),
                 end: $this->iso($interval[1]),
-                event: AiRefData::make(
-                    $shift->event_id === null ? null : (int) $shift->event_id,
-                    $shift->event === null ? null : ($shift->event->eventName ?: $shift->event->name)
-                ),
+                project: AiRefData::make($shift->project_id, $shift->project?->name),
                 craft: new AiRefData((int) $shift->craft_id, AiText::truncate($shift->craft?->name)),
                 replacement: $replacement === null ? null : $this->personData($state[$replacement]['person']),
                 alternatives: $alternatives,
@@ -169,7 +166,7 @@ class AiReplacementService
             ->whereDate('start_date', '<=', $to->toDateString())
             ->when($plannable !== null, static fn (Builder $query) => $query->whereIn('craft_id', $plannable))
             ->when($craftId !== null, static fn (Builder $query) => $query->where('craft_id', $craftId))
-            ->with(['craft', 'event', 'room'])
+            ->with(['craft', 'event', 'room', 'project'])
             ->orderBy('start_date')
             ->orderBy('start')
             ->orderBy('id')

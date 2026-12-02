@@ -65,36 +65,47 @@ class AiEventWriteService
     }
 
     /**
+     * Dieselbe Serie in jedem Raum aus `room_ids` (core-ai-series-rooms). Ohne Projekt entstehen
+     * Termine ohne Projekt, wie in der Oberflaeche. Obergrenze `ai.series_limit` ueber alle Raeume.
+     *
      * @param array{
      *     from: string, to: string, weekdays: list<int>, all_day: bool, start_time: string|null,
-     *     duration_minutes: int|null, room_id: int, type_id: int, name: string|null,
+     *     duration_minutes: int|null, room_ids: list<int>, type_id: int, name: string|null,
      *     description: string|null
      * } $spec
      */
     public function createBatch(
         User $user,
-        int $projectId,
+        ?int $projectId,
         array $spec,
         AiWriteIntent $intent
     ): AiWritePreviewData|AiWriteResultData {
-        $project = Project::query()->visibleFor($user)->whereKey($projectId)->first();
-        abort_if($project === null, Response::HTTP_NOT_FOUND);
+        $project = null;
+        if ($projectId !== null) {
+            $project = Project::query()->visibleFor($user)->whereKey($projectId)->first();
+            abort_if($project === null, Response::HTTP_NOT_FOUND);
+        }
 
-        $room = Room::query()->whereKey($spec['room_id'])->first();
-        abort_if($room === null, Response::HTTP_NOT_FOUND);
+        /** @var array<int, Room> $rooms */
+        $rooms = Room::query()->whereKey($spec['room_ids'])->get()->keyBy('id')->all();
+        abort_if(count($rooms) !== count($spec['room_ids']), Response::HTTP_NOT_FOUND);
 
         $occurrences = $this->occurrences($spec);
         abort_if($occurrences === [], Response::HTTP_UNPROCESSABLE_ENTITY, 'Der Serienbeschrieb ergibt keinen Termin.');
 
-        $limit = (int) config('ai.list_limit');
+        $limit = (int) config('ai.series_limit', 100);
         abort_if(
-            count($occurrences) > $limit,
+            count($occurrences) * count($rooms) > $limit,
             Response::HTTP_UNPROCESSABLE_ENTITY,
             "Der Serienbeschrieb ergibt mehr als {$limit} Termine."
         );
 
-        $conflicts = $this->creationPermissionConflicts($user, $project, $room);
-        $this->assertExecutable($user, $intent, self::TOOL_CREATE, $conflicts);
+        /** @var array<int, list<AiWriteConflictData>> $conflictsByRoom */
+        $conflictsByRoom = [];
+        foreach ($spec['room_ids'] as $roomId) {
+            $conflictsByRoom[$roomId] = $this->creationPermissionConflicts($user, $project, $rooms[$roomId]);
+        }
+        $this->assertExecutable($user, $intent, self::TOOL_CREATE, array_merge(...array_values($conflictsByRoom)));
 
         return $this->perform(
             $user,
@@ -103,18 +114,25 @@ class AiEventWriteService
             function () use ($occurrences, $project, $user, $spec): array {
                 $events = [];
 
-                foreach ($occurrences as $occurrence) {
-                    $events[] = $this->eventService->createBulkEvent(
-                        $this->creationPayload($occurrence, $spec),
-                        $project,
-                        $user->id
-                    );
+                foreach ($spec['room_ids'] as $roomId) {
+                    foreach ($occurrences as $occurrence) {
+                        $events[] = $this->eventService->createBulkEvent(
+                            $this->creationPayload($occurrence, $spec, $roomId),
+                            $project,
+                            $user->id
+                        );
+                    }
                 }
 
                 return $events;
             },
             fn (array $events): array => array_map(
-                fn (Event $event): AiWriteItemData => $this->itemFor($event, 'create', $conflicts, $user),
+                fn (Event $event): AiWriteItemData => $this->itemFor(
+                    $event,
+                    'create',
+                    $conflictsByRoom[(int) $event->room_id] ?? [],
+                    $user
+                ),
                 $events
             ),
             static fn (array $events): array => array_map(
@@ -146,7 +164,6 @@ class AiEventWriteService
         $asRoomRequest = $this->roomChangeMode($user, $event, $changes['room_id'] ?? null, $conflicts);
         $this->assertEndDayNotBeforeStart($event, $changes);
         $this->assertExecutable($user, $intent, self::TOOL_UPDATE, $conflicts);
-        $originalEndDay = CarbonImmutable::parse($event->end_time)->toDateString();
 
         // getRawOriginal(), nicht getOriginal(): letzteres wendet die Casts an und liefert Carbon-
         // Objekte, die als JSON zu ISO-Strings werden — MySQL nimmt die beim Zurueckschreiben
@@ -179,11 +196,7 @@ class AiEventWriteService
                 fn (Event $updated): AiWriteItemData => $this->itemFor(
                     $updated,
                     'update',
-                    array_merge(
-                        $conflicts,
-                        $this->collisionConflicts($updated, $user),
-                        $this->shiftHints($updated, $originalEndDay)
-                    )
+                    array_merge($conflicts, $this->collisionConflicts($updated, $user))
                 ),
                 $events
             ),
@@ -207,10 +220,10 @@ class AiEventWriteService
      * Weg und dieselben Rechte wie `update()` (`updateBulkEvent()` der Oberflaeche, Kollisionen im
      * Zielraum), alles in **einer** Transaktion und einem Batch.
      *
-     * Der Bulk-Service der Oberflaeche setzt beim Verschieben das **Datum** der Schichten am Termin
-     * auf den neuen Starttag (Uhrzeiten bleiben). Die Vorschau sagt das (`shifts_moved`) bzw. weist
-     * darauf hin, dass Schichten bei reiner Zeitverschiebung nicht mitgehen (`shifts_not_moved`).
-     * Undo setzt Termine **und** mitverschobene Schichten zurueck.
+     * Schichten sind eigenstaendig und haengen nicht an Terminen: sie bleiben beim Verschieben eines
+     * Termins stehen, und das ist gewollt (kein Hinweis). Einzige Ausnahme ist Altbestand mit
+     * `shifts.event_id`: dessen **Datum** zieht der Bulk-Service der Oberflaeche noch mit. Nur dann
+     * meldet die Vorschau `shifts_moved`, und Undo setzt auch diese Schichten zurueck.
      *
      * @param list<int> $eventIds
      */
@@ -370,7 +383,8 @@ class AiEventWriteService
     }
 
     /**
-     * Schichten der Termine mit ihrem Rohzustand vorher (fuer Undo und Hinweise).
+     * Altbestand: noch an die Termine gebundene Schichten (`shifts.event_id`) mit ihrem Rohzustand
+     * vorher (fuer Undo und den Hinweis `shifts_moved`). Eigenstaendige Schichten sind nie betroffen.
      *
      * @param list<Event> $events
      * @return array<int, array{event_id: int, state: array<string, mixed>}>
@@ -442,29 +456,18 @@ class AiEventWriteService
      */
     private function shiftMoveHints(Event $event, array $shiftStates): array
     {
-        $count = count(array_filter(
-            $shiftStates,
-            static fn (array $state): bool => $state['event_id'] === (int) $event->id
-        ));
+        $moved = count($this->movedShiftIds($shiftStates, (int) $event->id));
 
-        if ($count === 0) {
+        if ($moved === 0) {
             return [];
         }
 
-        $moved = count($this->movedShiftIds($shiftStates, (int) $event->id));
-        $ref = AiRefData::make($event->id, AiText::truncate($event->eventName ?: $event->name));
-
-        return [$moved > 0
-            ? new AiWriteConflictData(
-                AiWriteConflictData::SHIFTS_MOVED,
-                "{$moved} Schicht(en) wandern auf den neuen Tag mit (nur das Datum, die Uhrzeiten bleiben).",
-                $ref
-            )
-            : new AiWriteConflictData(
-                AiWriteConflictData::SHIFTS_NOT_MOVED,
-                "{$count} Schicht(en) am Termin werden nicht mitverschoben.",
-                $ref
-            )];
+        return [new AiWriteConflictData(
+            AiWriteConflictData::SHIFTS_MOVED,
+            "Altbestand: {$moved} noch an diesen Termin gebundene Schicht(en) wandern auf den neuen Tag mit "
+                . '(nur das Datum, die Uhrzeiten bleiben). Eigenstaendige Schichten bleiben unveraendert.',
+            AiRefData::make($event->id, AiText::truncate($event->eventName ?: $event->name))
+        )];
     }
 
     private function whenLabel(Event $event): string
@@ -661,7 +664,7 @@ class AiEventWriteService
     /**
      * @param array{
      *     from: string, to: string, weekdays: list<int>, all_day: bool, start_time: string|null,
-     *     duration_minutes: int|null, room_id: int, type_id: int, name: string|null,
+     *     duration_minutes: int|null, room_ids: list<int>, type_id: int, name: string|null,
      *     description: string|null
      * } $spec
      * @return list<CarbonImmutable>
@@ -690,13 +693,13 @@ class AiEventWriteService
      * Selbst zu rechnen hiesse, dieselbe Regel ein zweites Mal zu pflegen.
      *
      * @param array{
-     *     all_day: bool, start_time: string|null, duration_minutes: int|null, room_id: int,
+     *     all_day: bool, start_time: string|null, duration_minutes: int|null, room_ids: list<int>,
      *     type_id: int, name: string|null, description: string|null, from: string, to: string,
      *     weekdays: list<int>
      * } $spec
      * @return array<string, mixed>
      */
-    private function creationPayload(CarbonImmutable $day, array $spec): array
+    private function creationPayload(CarbonImmutable $day, array $spec, int $roomId): array
     {
         $start = $spec['all_day'] || $spec['start_time'] === null
             ? null
@@ -710,7 +713,7 @@ class AiEventWriteService
             'name' => $spec['name'] ?? '',
             'description' => $spec['description'],
             'type' => ['id' => $spec['type_id']],
-            'room' => ['id' => $spec['room_id']],
+            'room' => ['id' => $roomId],
             'is_planning' => false,
         ];
     }
@@ -790,27 +793,6 @@ class AiEventWriteService
     }
 
     /**
-     * Hinweis, wenn sich das Enddatum eines Termins mit Schichten aendert: die Schichten werden nicht
-     * automatisch verlaengert (ai-shift-planning, Erweiterung 3).
-     *
-     * @return list<AiWriteConflictData>
-     */
-    private function shiftHints(Event $event, string $originalEndDay): array
-    {
-        $newEndDay = CarbonImmutable::parse($event->end_time)->toDateString();
-
-        if ($newEndDay === $originalEndDay || !$event->shifts()->exists()) {
-            return [];
-        }
-
-        return [new AiWriteConflictData(
-            AiWriteConflictData::SHIFTS_NOT_EXTENDED,
-            'Der Termin endet jetzt an einem anderen Tag; seine Schichten werden nicht automatisch angepasst.',
-            AiRefData::make($event->id, AiText::truncate($event->eventName ?: $event->name))
-        )];
-    }
-
-    /**
      * @param array<string, mixed> $changes
      * @return array{start_time: string|null, end_time: string|null}
      */
@@ -834,12 +816,12 @@ class AiEventWriteService
      *
      * @return list<AiWriteConflictData>
      */
-    private function creationPermissionConflicts(User $user, Project $project, Room $room): array
+    private function creationPermissionConflicts(User $user, ?Project $project, Room $room): array
     {
         $allowed = WebGuardScope::run(static function () use ($user, $project, $room): bool {
             $gate = Gate::forUser($user);
 
-            if (!$gate->allows('create', Event::class) || !$gate->allows('view', $project)) {
+            if (!$gate->allows('create', Event::class) || ($project !== null && !$gate->allows('view', $project))) {
                 return false;
             }
 
@@ -850,7 +832,7 @@ class AiEventWriteService
 
         return $allowed ? [] : [new AiWriteConflictData(
             AiWriteConflictData::MISSING_PERMISSION,
-            'Diese Person darf in diesem Raum keine Termine anlegen.',
+            "Diese Person darf im Raum \"{$room->name}\" keine Termine anlegen.",
             null
         )];
     }

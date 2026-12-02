@@ -16,7 +16,6 @@ use Artwork\Modules\AiAssistant\Support\AiWriteIntent;
 use Artwork\Modules\Availability\Services\AvailabilityConflictService;
 use Artwork\Modules\Change\Services\ChangeService;
 use Artwork\Modules\Craft\Services\CraftScopeService;
-use Artwork\Modules\Event\Models\Event;
 use Artwork\Modules\Freelancer\Models\Freelancer;
 use Artwork\Modules\Notification\Services\NotificationService;
 use Artwork\Modules\ServiceProvider\Models\ServiceProvider;
@@ -73,7 +72,8 @@ class AiShiftAssignmentWriteService
     /**
      * @param list<array{shift_id: int, shift_qualification_id: int}> $assignments
      * @param list<array{
-     *     event_id: int, craft_id: int, shift_qualification_id: int, start: string, end: string,
+     *     room_id: int, project_id: int|null, craft_id: int, shift_qualification_id: int,
+     *     start: string, end: string,
      *     break_minutes: int|null
      * }> $newShifts
      */
@@ -93,7 +93,7 @@ class AiShiftAssignmentWriteService
         abort_if($shifts->count() !== count($assignments), Response::HTTP_NOT_FOUND);
 
         foreach ($newShifts as $row) {
-            abort_if(Event::query()->visibleFor($planner)->find($row['event_id']) === null, Response::HTTP_NOT_FOUND);
+            $this->planning->assertNewShiftPlace($planner, $row);
         }
 
         $items = $this->previewItems($planner, $person, $assignments, $newShifts, $shifts->all());
@@ -272,7 +272,8 @@ class AiShiftAssignmentWriteService
     /**
      * @param list<array{shift_id: int, shift_qualification_id: int}> $assignments
      * @param list<array{
-     *     event_id: int, craft_id: int, shift_qualification_id: int, start: string, end: string,
+     *     room_id: int, project_id: int|null, craft_id: int, shift_qualification_id: int,
+     *     start: string, end: string,
      *     break_minutes: int|null
      * }> $newShifts
      * @param array<int, Shift> $shifts
@@ -334,7 +335,8 @@ class AiShiftAssignmentWriteService
      *
      * @param list<array{shift_id: int, shift_qualification_id: int}> $assignments
      * @param list<array{
-     *     event_id: int, craft_id: int, shift_qualification_id: int, start: string, end: string,
+     *     room_id: int, project_id: int|null, craft_id: int, shift_qualification_id: int,
+     *     start: string, end: string,
      *     break_minutes: int|null
      * }> $newShifts
      * @param array<int, Shift> $shifts
@@ -433,27 +435,23 @@ class AiShiftAssignmentWriteService
 
     /**
      * @param array{
-     *     event_id: int, craft_id: int, shift_qualification_id: int, start: string, end: string,
+     *     room_id: int, project_id: int|null, craft_id: int, shift_qualification_id: int,
+     *     start: string, end: string,
      *     break_minutes: int|null
      * } $row
      */
     private function createShift(array $row): Shift
     {
-        /** @var Event $event */
-        $event = Event::query()->findOrFail($row['event_id']);
         [$start, $end] = AiShiftPlanningService::newShiftInterval($row);
 
         $shift = new Shift([
-            'event_id' => $event->id,
             'start_date' => $start->toDateString(),
             'end_date' => $end->toDateString(),
             'start' => $start->format('H:i'),
             'end' => $end->format('H:i'),
             'break_minutes' => AiShiftPlanningService::breakMinutesFor($row),
-            'room_id' => $event->room_id,
-            'project_id' => $event->project_id,
-            'event_start_day' => $start->toDateString(),
-            'event_end_day' => $end->toDateString(),
+            'room_id' => $row['room_id'],
+            'project_id' => $row['project_id'],
             'shift_uuid' => (string) Str::uuid(),
         ]);
         $shift->craft()->associate($row['craft_id']);
@@ -586,7 +584,7 @@ class AiShiftAssignmentWriteService
         $qualification = ShiftQualification::query()->find($qualificationId)?->name;
         $label = implode(' · ', array_filter([
             $shift->craft?->name,
-            $event === null ? null : ($event->eventName ?: $event->name),
+            $shift->project?->name,
         ])) . ($qualification ? " ({$qualification})" : '');
         $roomId = $shift->room_id ?? $event?->room_id;
         $timezone = (string) config('app.timezone');

@@ -15,7 +15,7 @@ class AiCandidateShiftData extends Data
         public ?AiRefData $craft,
         public ?string $start,
         public ?string $end,
-        public ?AiRefData $event,
+        public ?AiRefData $project,
         public ?AiRefData $room,
         public AiRefData $qualification,
         public int $open,

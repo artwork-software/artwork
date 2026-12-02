@@ -8,6 +8,7 @@ use Artwork\Modules\Shift\Models\ShiftQualification;
 use Artwork\Modules\Shift\Models\ShiftRule;
 use Artwork\Modules\Shift\RuleChecks\HalfDayOffConflictCheck;
 use Artwork\Modules\User\Models\User;
+use Artwork\Modules\Vacation\Models\Vacation;
 use Carbon\Carbon;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -192,5 +193,70 @@ final class HalfDayOffConflictCheckTest extends TestCase
         $this->assertCount(1, $violations);
         $this->assertSame('afternoon', $violations->first()->violation_data['half_day_period']);
         $this->assertStringContainsString('16:00:00', $violations->first()->violation_data['shift_end']);
+    }
+
+    private function planHalf(User $user, string $period): void
+    {
+        Vacation::create([
+            'date' => $this->date->toDateString(),
+            'full_day' => false,
+            'day_part' => $period,
+            'type' => 'FREE_WORK',
+            'vacationer_type' => User::class,
+            'vacationer_id' => $user->id,
+        ]);
+    }
+
+    private function ruleIncludingPlanned(): ShiftRule
+    {
+        return ShiftRule::factory()->create([
+            'trigger_type' => 'halfDayOffConflict',
+            'individual_number_value' => 14.0,
+            'config' => ['include_planned' => true],
+            'is_active' => true,
+        ]);
+    }
+
+    #[Test]
+    public function planned_half_days_off_only_count_with_the_option(): void
+    {
+        $user = User::factory()->create();
+        $this->planHalf($user, 'morning');
+        $this->shift($user, '10:00:00', '16:00:00');
+
+        $without = $this->check->check($this->rule(), $user, $this->date->copy(), $this->date->copy());
+        $with = $this->check->check($this->ruleIncludingPlanned(), $user, $this->date->copy(), $this->date->copy());
+
+        $this->assertCount(0, $without);
+        $this->assertCount(1, $with);
+        $this->assertSame('morning', $with->first()->violation_data['half_day_period']);
+    }
+
+    #[Test]
+    public function a_planned_afternoon_off_allows_a_shift_that_ends_at_the_threshold(): void
+    {
+        $user = User::factory()->create();
+        $this->planHalf($user, 'afternoon');
+        $this->shift($user, '08:00:00', '14:00:00');
+
+        $violations = $this->check
+            ->check($this->ruleIncludingPlanned(), $user, $this->date->copy(), $this->date->copy());
+
+        $this->assertCount(0, $violations);
+    }
+
+    #[Test]
+    public function a_planned_and_a_granted_half_on_the_same_day_make_the_whole_day_off(): void
+    {
+        $user = User::factory()->create();
+        $this->planHalf($user, 'morning');
+        $this->grantHalf($user, 'afternoon');
+        $this->shift($user, '14:00:00', '15:00:00');
+
+        $violations = $this->check
+            ->check($this->ruleIncludingPlanned(), $user, $this->date->copy(), $this->date->copy());
+
+        $this->assertCount(1, $violations);
+        $this->assertSame('both', $violations->first()->violation_data['half_day_period']);
     }
 }

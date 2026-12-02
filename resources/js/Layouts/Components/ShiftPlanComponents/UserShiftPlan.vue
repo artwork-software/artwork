@@ -350,6 +350,9 @@
         v-if="showEditIndividualTimeModal && selectedIndividualTime"
         :individual-time="selectedIndividualTime"
         :can-delete="!isOwnPlan || canEnterOwnTimesOn(individualTimeDate(selectedIndividualTime))"
+        :subject="{ type: type, id: userToEditId }"
+        :own-plan="isOwnPlan"
+        :series-from-today="isOwnPlan && !canManageOwnIndividualTimesOnAnyDay()"
         @closed="closeEditIndividualTimeModal"
         @deleted="reloadOwnPlan"
     />

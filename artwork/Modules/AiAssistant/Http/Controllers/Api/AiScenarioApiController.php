@@ -5,7 +5,7 @@ namespace Artwork\Modules\AiAssistant\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use Artwork\Modules\AiAssistant\DTOs\AiBudgetSummaryData;
 use Artwork\Modules\AiAssistant\DTOs\AiDayOverviewData;
-use Artwork\Modules\AiAssistant\DTOs\AiEventStaffingData;
+use Artwork\Modules\AiAssistant\DTOs\AiShiftStaffingData;
 use Artwork\Modules\AiAssistant\DTOs\AiPersonAbsencesListData;
 use Artwork\Modules\AiAssistant\DTOs\AiRoomConflictListData;
 use Artwork\Modules\AiAssistant\DTOs\AiTaskListData;
@@ -17,19 +17,20 @@ use Artwork\Modules\AiAssistant\Http\Requests\IndexAiMyTasksRequest;
 use Artwork\Modules\AiAssistant\Http\Requests\IndexAiRoomConflictsRequest;
 use Artwork\Modules\AiAssistant\Http\Requests\ShowAiDayOverviewRequest;
 use Artwork\Modules\AiAssistant\Http\Requests\ShowAiWorkTimeRequest;
-use Artwork\Modules\AiAssistant\Http\Requests\StaffAiEventRequest;
+use Artwork\Modules\AiAssistant\Http\Requests\StaffAiShiftsRequest;
 use Artwork\Modules\AiAssistant\Http\Requests\StoreAiShiftAssignmentsBulkRequest;
 use Artwork\Modules\AiAssistant\Http\Requests\UpdateAiTaskRequest;
 use Artwork\Modules\AiAssistant\Services\AiAbsenceReadService;
 use Artwork\Modules\AiAssistant\Services\AiBudgetSummaryService;
 use Artwork\Modules\AiAssistant\Services\AiDayOverviewService;
-use Artwork\Modules\AiAssistant\Services\AiEventStaffingService;
+use Artwork\Modules\AiAssistant\Services\AiShiftStaffingService;
 use Artwork\Modules\AiAssistant\Services\AiRoomConflictService;
 use Artwork\Modules\AiAssistant\Services\AiShiftBulkAssignmentWriteService;
 use Artwork\Modules\AiAssistant\Services\AiTaskService;
 use Artwork\Modules\AiAssistant\Services\AiWorkTimeService;
 use Artwork\Modules\AiAssistant\Support\AiErrors;
 use Artwork\Modules\AiAssistant\Support\AiShiftPlanningAccess;
+use Artwork\Modules\AiAssistant\Support\AiShiftScope;
 use Artwork\Modules\AiAssistant\Support\AiWriteIntent;
 use Artwork\Modules\Project\Models\Project;
 use Artwork\Modules\Project\Policies\ProjectPolicy;
@@ -48,7 +49,7 @@ class AiScenarioApiController extends Controller
     public function __construct(
         private readonly AiDayOverviewService $dayOverview,
         private readonly AiBudgetSummaryService $budget,
-        private readonly AiEventStaffingService $staffing,
+        private readonly AiShiftStaffingService $staffing,
         private readonly AiShiftBulkAssignmentWriteService $bulk,
         private readonly AiAbsenceReadService $absences,
         private readonly AiTaskService $tasks,
@@ -75,11 +76,19 @@ class AiScenarioApiController extends Controller
         return $this->budget->summary($user, $model);
     }
 
-    public function staffEvent(StaffAiEventRequest $request): AiEventStaffingData
+    public function staffShifts(StaffAiShiftsRequest $request): AiShiftStaffingData
     {
+        $planner = $this->planner($request->user());
+
         return $this->staffing->suggest(
-            $this->planner($request->user()),
-            (int) $request->validated('event_id'),
+            $planner,
+            AiShiftScope::resolve(
+                $planner,
+                $request->from(),
+                $request->to(),
+                $request->intOrNull('room_id'),
+                $request->intOrNull('project_id'),
+            ),
             (int) $request->validated('craft_id'),
             $request->intOrNull('qualification_id'),
             $request->people(),

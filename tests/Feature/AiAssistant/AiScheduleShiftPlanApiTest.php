@@ -6,7 +6,6 @@ use App\Settings\ShiftSettings;
 use Artwork\Modules\AiAssistant\Support\AiScopes;
 use Artwork\Modules\Availability\Models\Availability;
 use Artwork\Modules\Craft\Models\Craft;
-use Artwork\Modules\Event\Models\Event;
 use Artwork\Modules\Permission\Enums\PermissionEnum;
 use Artwork\Modules\Project\Models\Project;
 use Artwork\Modules\Shift\Models\Shift;
@@ -166,8 +165,7 @@ final class AiScheduleShiftPlanApiTest extends TestCase
     {
         $user = User::factory()->create();
         $project = Project::factory()->create(['name' => 'Tosca']);
-        $event = Event::factory()->create(['project_id' => $project->id]);
-        $shift = $this->makeShift(['event_id' => $event->id, 'project_id' => $project->id]);
+        $shift = $this->makeShift(['event_id' => null, 'project_id' => $project->id]);
         $this->assign($shift, $user);
 
         Availability::factory()->create([
@@ -197,7 +195,7 @@ final class AiScheduleShiftPlanApiTest extends TestCase
         $this->assertSame('Ton', $payload['shifts']['data'][0]['craft']['name']);
         $this->assertSame('Meister', $payload['shifts']['data'][0]['qualification']);
         $this->assertSame('Tosca', $payload['shifts']['data'][0]['project']['name']);
-        $this->assertSame($event->id, $payload['shifts']['data'][0]['event']['id']);
+        $this->assertArrayNotHasKey('event', $payload['shifts']['data'][0]);
         $this->assertStringStartsWith(self::DAY . 'T10:00:00', $payload['shifts']['data'][0]['start']);
 
         $this->assertSame(1, $payload['availabilities']['total']);

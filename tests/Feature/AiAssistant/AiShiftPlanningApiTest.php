@@ -14,6 +14,7 @@ use Artwork\Modules\Craft\Models\Craft;
 use Artwork\Modules\Event\Models\Event;
 use Artwork\Modules\Freelancer\Models\Freelancer;
 use Artwork\Modules\Permission\Enums\PermissionEnum;
+use Artwork\Modules\Project\Models\Project;
 use Artwork\Modules\Room\Models\Room;
 use Artwork\Modules\Shift\Models\Shift;
 use Artwork\Modules\Shift\Models\ShiftQualification;
@@ -150,7 +151,8 @@ final class AiShiftPlanningApiTest extends TestCase
     private function shift(string $date, string $start, string $end, int $demand = 1, ?string $endDate = null): Shift
     {
         $shift = ShiftChangeRecorder::withoutRecording(fn (): Shift => Shift::factory()->create([
-            'event_id' => $this->event->id,
+            'event_id' => null,
+            'room_id' => $this->room->id,
             'craft_id' => $this->craft->id,
             'start_date' => $date,
             'end_date' => $endDate ?? $date,
@@ -432,7 +434,9 @@ final class AiShiftPlanningApiTest extends TestCase
         $this->assertSame([$tuesday->id, $wednesday->id], array_column($response->json('picked'), 'shift_id'));
         $this->assertSame(480, $response->json('picked.0.minutes'));
         $this->assertSame($this->qualification->id, $response->json('picked.0.shift_qualification_id'));
-        $this->assertSame(['id' => $this->event->id, 'name' => 'Vorstellung'], $response->json('picked.0.event'));
+        $this->assertSame(['id' => $this->room->id, 'name' => 'Studio 1'], $response->json('picked.0.room'));
+        $this->assertNull($response->json('picked.0.project'));
+        $this->assertArrayNotHasKey('event', $response->json('picked.0'));
         $this->assertSame($thursday->id, $response->json('skipped.0.shift_id'));
         $this->assertSame('limit_week', $response->json('skipped.0.reason_code'));
         $this->assertSame(
@@ -519,7 +523,7 @@ final class AiShiftPlanningApiTest extends TestCase
         $response = $this->suggest($person, [
             'fill' => 'none',
             'new_shifts' => [[
-                'event_id' => $this->event->id,
+                'room_id' => $this->room->id,
                 'craft_id' => $this->craft->id,
                 'shift_qualification_id' => $this->qualification->id,
                 'start' => '2026-11-06T10:00',
@@ -576,7 +580,7 @@ final class AiShiftPlanningApiTest extends TestCase
         $items = collect($response->json('items'))->keyBy('id');
         $this->assertSame([], $items[$ok->id]['conflicts']);
         $this->assertSame('create', $items[$ok->id]['action']);
-        $this->assertSame('Ton · Vorstellung (Meister)', $items[$ok->id]['label']);
+        $this->assertSame('Ton (Meister)', $items[$ok->id]['label']);
         $this->assertSame('rule:maxWorkingHoursOnDay', $items[$tooLong->id]['conflicts'][0]['type']);
         $this->assertSame(1, $response->json('summary.with_conflicts'));
         $this->assertSame($before, $this->counts());
@@ -592,7 +596,7 @@ final class AiShiftPlanningApiTest extends TestCase
             'person' => ['type' => 'user', 'id' => $person->id],
             'assignments' => [['shift_id' => $shift->id, 'shift_qualification_id' => $this->qualification->id]],
             'new_shifts' => [[
-                'event_id' => $this->event->id,
+                'room_id' => $this->room->id,
                 'craft_id' => $this->craft->id,
                 'shift_qualification_id' => $this->qualification->id,
                 'start' => '2026-11-05T10:00',
@@ -613,7 +617,9 @@ final class AiShiftPlanningApiTest extends TestCase
         $this->assertCount(2, $result['ids']);
         $this->assertTrue($shift->users()->whereKey($person->id)->exists());
         $created = Shift::query()->findOrFail($result['ids'][1]);
-        $this->assertSame($this->event->id, $created->event_id);
+        // Neue Schichten sind eigenstaendig: Raum gesetzt, kein Terminbezug.
+        $this->assertNull($created->event_id);
+        $this->assertSame($this->room->id, (int) $created->room_id);
         $this->assertTrue($created->users()->whereKey($person->id)->exists());
         $this->assertSame(AiActionBatch::STATUS_EXECUTED, AiActionBatch::query()->find($result['batch_id'])->status);
 
@@ -694,21 +700,39 @@ final class AiShiftPlanningApiTest extends TestCase
         ])->assertCreated();
     }
 
-    // --- Schichten eines Termins (Erweiterung 2) ----------------------------------------------
+    // --- Schichten eines Ausschnitts (Erweiterung 2) ------------------------------------------
 
     #[Test]
-    public function the_shifts_of_an_event_report_their_staffing(): void
+    public function the_shifts_of_a_room_and_period_report_their_staffing(): void
     {
         $person = $this->worker([], false);
         $staffed = $this->shift(self::MONDAY, '08:00', '16:00', 1);
         $this->assign($staffed, $person);
         $this->shift(self::MONDAY, '16:00', '22:00', 2);
+        $this->shift('2026-11-03', '08:00', '16:00', 4); // anderer Tag
+        // Anderer Raum am selben Tag und Altbestand mit Terminbezug: beides nicht im Ausschnitt.
+        ShiftChangeRecorder::withoutRecording(fn (): Shift => Shift::factory()->create([
+            'event_id' => null, 'room_id' => Room::factory()->create()->id, 'craft_id' => $this->craft->id,
+            'start_date' => self::MONDAY, 'end_date' => self::MONDAY, 'start' => '08:00', 'end' => '16:00',
+        ]));
+        ShiftChangeRecorder::withoutRecording(fn (): Shift => Shift::factory()->create([
+            'event_id' => $this->event->id, 'room_id' => $this->room->id, 'craft_id' => $this->craft->id,
+            'start_date' => self::MONDAY, 'end_date' => self::MONDAY, 'start' => '08:00', 'end' => '16:00',
+        ]));
         $this->actingAsToken($this->planner());
 
-        $response = $this->getJson("/api/v1/ai/events/{$this->event->id}/shifts")->assertOk();
+        $response = $this->getJson(
+            '/api/v1/ai/shifts?from=' . self::MONDAY . '&to=' . self::MONDAY . '&room_id=' . $this->room->id
+        )->assertOk();
 
-        $this->assertSame('Vorstellung', $response->json('event.name'));
-        $this->assertSame(['id' => $this->room->id, 'name' => 'Studio 1'], $response->json('event.room'));
+        $this->assertSame(
+            ['from' => self::MONDAY, 'to' => self::MONDAY, 'room' => ['id' => $this->room->id, 'name' => 'Studio 1'], 'project' => null],
+            $response->json('scope')
+        );
+        $this->assertArrayNotHasKey('event', $response->json());
+        $this->assertSame(['id' => $this->room->id, 'name' => 'Studio 1'], $response->json('shifts.0.room'));
+        $this->assertNull($response->json('shifts.0.project'));
+        $this->assertFalse($response->json('truncated'));
         $this->assertCount(2, $response->json('shifts'));
         $this->assertSame(
             ['id' => $this->qualification->id, 'name' => 'Meister', 'required' => 1, 'staffed' => 1, 'open' => 0],
@@ -722,19 +746,43 @@ final class AiShiftPlanningApiTest extends TestCase
     }
 
     #[Test]
-    public function the_shifts_of_an_event_need_the_shift_plan_permission(): void
+    public function the_shift_overview_needs_the_shift_plan_permission_and_a_period(): void
     {
+        $query = '/api/v1/ai/shifts?from=' . self::MONDAY . '&to=' . self::MONDAY;
+
         $this->actingAsToken(User::factory()->create());
-        $this->getJson("/api/v1/ai/events/{$this->event->id}/shifts")->assertForbidden();
+        $this->getJson($query)->assertForbidden();
 
         $this->actingAsToken($this->planner());
-        $this->getJson('/api/v1/ai/events/999999/shifts')->assertNotFound();
+        $this->getJson($query . '&room_id=999999')->assertNotFound();
+        $this->getJson($query . '&project_id=999999')->assertNotFound();
+        $this->getJson('/api/v1/ai/shifts')->assertUnprocessable()->assertJsonValidationErrors(['from', 'to']);
+        // Der alte Weg ueber den Termin existiert nicht mehr: Schichten haengen nicht an Terminen.
+        $this->getJson("/api/v1/ai/events/{$this->event->id}/shifts")->assertNotFound();
+    }
+
+    #[Test]
+    public function the_shift_overview_filters_by_project(): void
+    {
+        $project = Project::factory()->create(['name' => 'Tosca']);
+        $linked = $this->shift(self::MONDAY, '08:00', '16:00');
+        $linked->forceFill(['project_id' => $project->id])->save();
+        $this->shift(self::MONDAY, '16:00', '22:00');
+        $this->actingAsToken($this->planner());
+
+        $response = $this->getJson(
+            '/api/v1/ai/shifts?from=' . self::MONDAY . '&to=2026-11-08&project_id=' . $project->id
+        )->assertOk();
+
+        $this->assertSame([$linked->id], array_column($response->json('shifts'), 'id'));
+        $this->assertSame(['id' => $project->id, 'name' => 'Tosca'], $response->json('shifts.0.project'));
+        $this->assertSame(['id' => $project->id, 'name' => 'Tosca'], $response->json('scope.project'));
     }
 
     // --- Mehrtaegige Termine (Erweiterung 3) ---------------------------------------------------
 
     #[Test]
-    public function end_day_makes_an_event_multi_day_and_hints_at_unchanged_shifts(): void
+    public function end_day_makes_an_event_multi_day_without_a_hint_about_shifts(): void
     {
         $this->shift(self::MONDAY, '08:00', '16:00');
         $this->actingAsToken($this->adminUser());
@@ -745,7 +793,8 @@ final class AiShiftPlanningApiTest extends TestCase
 
         $this->assertStringStartsWith('2026-11-04T22:00', $response->json('items.0.end'));
         $this->assertStringStartsWith('2026-11-02T08:00', $response->json('items.0.start'));
-        $this->assertContains('shifts_not_extended', array_column($response->json('items.0.conflicts'), 'type'));
+        // Schichten sind eigenstaendig: dass sie stehen bleiben, ist gewollt und kein Hinweis.
+        $this->assertSame([], $response->json('items.0.conflicts'));
         $this->assertSame($before, Event::query()->findOrFail($this->event->id)->end_time->toDateTimeString());
     }
 
@@ -793,7 +842,9 @@ final class AiShiftPlanningApiTest extends TestCase
             [['qualification' => ['id' => $this->qualification->id, 'name' => 'Meister'], 'missing' => 2]],
             $response->json('data.0.open')
         );
-        $this->assertSame(['id' => $this->event->id, 'name' => 'Vorstellung'], $response->json('data.0.event'));
+        $this->assertSame(['id' => $this->room->id, 'name' => 'Studio 1'], $response->json('data.0.room'));
+        $this->assertNull($response->json('data.0.project'));
+        $this->assertArrayNotHasKey('event', $response->json('data.0'));
         $this->assertSame(['shifts' => 1, 'missing' => 2], $response->json('summary'));
     }
 

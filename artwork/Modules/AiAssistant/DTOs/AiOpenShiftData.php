@@ -15,7 +15,7 @@ class AiOpenShiftData extends Data
         public ?AiRefData $craft,
         public ?string $start,
         public ?string $end,
-        public ?AiRefData $event,
+        public ?AiRefData $project,
         public ?AiRefData $room,
         public array $open,
     ) {

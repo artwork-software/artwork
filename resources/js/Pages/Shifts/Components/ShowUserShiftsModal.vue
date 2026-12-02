@@ -322,7 +322,7 @@
                                             stroke="1.5"
                                             classes-button="rounded-md p-1.5 hover:bg-danger-surface transition-colors"
                                             :tooltip-text="t('Delete individual time')"
-                                            @click="deleteIndividualTimeById(individual_time)"
+                                            @click="requestIndividualTimeDelete(individual_time)"
                                         />
                                     </div>
                                 </div>
@@ -364,7 +364,7 @@
                                                 label="Delete"
                                                 :use-translation="true"
                                                 is-delete-button
-                                                @click="deleteIndividualTimeById(individual_time)"
+                                                @click="requestIndividualTimeDelete(individual_time)"
                                                 icon="IconTrash"
                                             />
                                         </div>
@@ -805,6 +805,16 @@
             @updated="handleSeriesUpdated"
         />
 
+        <!-- Serieneintrag löschen: Rückfrage "nur dieser Tag" oder "ganze Serie für diese Person" -->
+        <DeleteIndividualTimeModal
+            v-if="individualTimeToDelete"
+            :individual-time-id="individualTimeToDelete.id"
+            :series-uuid="individualTimeToDelete.series_uuid"
+            :subject="currentSeriesSubject"
+            @close="individualTimeToDelete = null"
+            @deleted="handleIndividualTimeDeleted"
+        />
+
         <AddManualViolationModal
             v-if="showAddViolationModal"
             :user-id="user.element.id"
@@ -993,6 +1003,7 @@ import ConfirmDeleteModal from '@/Layouts/Components/ConfirmDeleteModal.vue';
 import ToolTipComponent from '@/Components/ToolTips/ToolTipComponent.vue';
 import BaseUIButton from '@/Artwork/Buttons/BaseUIButton.vue';
 import IndividualTimeSeriesModal from '@/Pages/Shifts/Components/IndividualTimeSeriesModal.vue';
+import DeleteIndividualTimeModal from '@/Pages/Shifts/Components/DeleteIndividualTimeModal.vue';
 import AddManualViolationModal from '@/Pages/Shifts/Components/AddManualViolationModal.vue';
 import ViolationEditModal from '@/Pages/Shifts/Components/ViolationEditModal.vue';
 import GrantCompensationDayModal from '@/Pages/Shifts/Components/GrantCompensationDayModal.vue';
@@ -1600,6 +1611,35 @@ function removeIndividualTimeFromModal(individualTimeId) {
     originalIndividualTimes.value = originalIndividualTimes.value.filter(
         (individualTime) => individualTime.id !== individualTimeId,
     );
+}
+
+const individualTimeToDelete = ref(null);
+
+// Serieneinträge fragen nach, ob nur der Tag oder die ganze Serie der Person gemeint ist;
+// einzelne Zeiten werden wie bisher direkt gelöscht.
+function requestIndividualTimeDelete(individualTime) {
+    if (individualTime?.id && individualTime.series_uuid) {
+        individualTimeToDelete.value = individualTime;
+        return;
+    }
+
+    deleteIndividualTimeById(individualTime);
+}
+
+function handleIndividualTimeDeleted(scope) {
+    const deleted = individualTimeToDelete.value;
+    individualTimeToDelete.value = null;
+    if (!deleted) return;
+
+    if (scope === 'series') {
+        const idsOfSeries = (props.user.individual_times || [])
+            .filter((individualTime) => individualTime.series_uuid === deleted.series_uuid)
+            .map((individualTime) => individualTime.id);
+        idsOfSeries.forEach((id) => removeIndividualTimeFromModal(id));
+    } else {
+        removeIndividualTimeFromModal(deleted.id);
+    }
+    emit('desiresReload');
 }
 
 async function deleteIndividualTimeById(individualTime) {

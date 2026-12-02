@@ -10,9 +10,12 @@ use Artwork\Modules\IndividualTimes\Http\Requests\UpdateIndividualTimeSeriesRequ
 use Artwork\Modules\IndividualTimes\Models\IndividualTime;
 use Artwork\Modules\IndividualTimes\Models\IndividualTimeSeries;
 use Artwork\Modules\IndividualTimes\Services\IndividualTimeSeriesService;
+use Artwork\Modules\IndividualTimes\Support\OwnIndividualTimeAccess;
 use Artwork\Modules\ServiceProvider\Models\ServiceProvider;
 use Artwork\Modules\Shift\Services\LegalBreakCalculator;
 use Artwork\Modules\User\Models\User;
+use Artwork\Modules\User\Services\WorkingHourCacheService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Auth\AuthManager;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Carbon;
@@ -27,7 +30,8 @@ class IndividualTimeSeriesController extends Controller
 {
     public function __construct(
         protected readonly IndividualTimeSeriesService $individualTimeSeriesService,
-        protected readonly AuthManager $auth
+        protected readonly AuthManager $auth,
+        protected readonly WorkingHourCacheService $workingHourCacheService,
     ) {
     }
 
@@ -231,6 +235,64 @@ class IndividualTimeSeriesController extends Controller
             };
             SafeBroadcast::send(new IndividualTimeChanged($worker->timeable_id, $workerType));
         }
+    }
+
+    /**
+     * Entfernt die Zeiten der Serie für genau eine Person, optional erst ab einem Tag. Andere Personen
+     * derselben Serie bleiben unberührt; die Serie selbst fällt weg, sobald sie keine Zeiten mehr hat.
+     *
+     * Wer eigene Zeiten nur ab heute pflegen darf, löscht die eigene Serie immer erst ab heute:
+     * vergangene Tage können bereits ins Stundenkonto gebucht sein.
+     */
+    public function destroyForSubject(Request $request, IndividualTimeSeries $series): JsonResponse
+    {
+        $data = $request->validate([
+            'subject_type' => ['required', Rule::in(['user', 'freelancer', 'service_provider'])],
+            'subject_id'   => ['required', 'integer'],
+            'from'         => ['nullable', 'date'],
+        ]);
+
+        $subjectType = (string) $data['subject_type'];
+        $subjectId = (int) $data['subject_id'];
+        $from = isset($data['from']) ? Carbon::parse($data['from'])->startOfDay() : null;
+
+        /** @var User $actor */
+        $actor = $this->auth->user();
+        $isSelf = $subjectType === 'user' && $subjectId === (int) $actor->id;
+        if ($isSelf && !OwnIndividualTimeAccess::managesOwnTimesOnAnyDay($actor)) {
+            $today = Carbon::today();
+            $from = ($from === null || $from->lt($today)) ? $today : $from;
+        }
+
+        $this->authorize('deleteForSubject', [$series, $subjectType, $subjectId, $from?->toDateString()]);
+
+        $timeableClass = $this->resolveTimeableClassFromSubjectType($subjectType);
+        $individualTimes = $series->individualTimes()
+            ->where('timeable_type', $timeableClass)
+            ->where('timeable_id', $subjectId)
+            ->when($from !== null, fn ($query) => $query->whereDate('start_date', '>=', $from->toDateString()))
+            ->get();
+
+        // Einzeln löschen: die Model-Events erfassen freigegebene Zeiten als Änderung nach Freigabe
+        DB::transaction(function () use ($individualTimes, $series): void {
+            $individualTimes->each(fn (IndividualTime $individualTime) => $individualTime->delete());
+
+            if (!$series->individualTimes()->exists()) {
+                $series->delete();
+            }
+        });
+
+        $owner = $timeableClass::query()->find($subjectId);
+        if ($owner !== null) {
+            $this->workingHourCacheService->forgetForEntity(WorkingHourCacheService::entityType($owner), $owner->id);
+        }
+
+        SafeBroadcast::send(new IndividualTimeChanged(
+            $subjectId,
+            $this->resolveWorkerTypeFromSubjectType($subjectType),
+        ));
+
+        return response()->json(['deleted' => $individualTimes->count()]);
     }
 
     protected function resolveTimeables(Collection $subjects): Collection

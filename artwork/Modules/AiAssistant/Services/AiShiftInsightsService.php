@@ -64,7 +64,9 @@ class AiShiftInsightsService
         ?int $limit
     ): AiOpenShiftListData {
         $limit = $this->limit($limit);
-        $shifts = $this->plannableShifts($planner, $from, $to, $craftId)->with(['craft', 'event', 'room'])->get();
+        $shifts = $this->plannableShifts($planner, $from, $to, $craftId)
+            ->with(['craft', 'event', 'room', 'project'])
+            ->get();
         $open = $this->planning->openDemand($shifts->modelKeys());
         $names = $this->qualificationNames();
 
@@ -155,7 +157,7 @@ class AiShiftInsightsService
     public function candidates(User $planner, Shift $shift, ?int $qualificationId): AiShiftCandidateListData
     {
         $this->craftScope->assertCanPlanShifts($planner, [$shift]);
-        $shift->loadMissing(['craft', 'event', 'room']);
+        $shift->loadMissing(['craft', 'event', 'room', 'project']);
 
         $open = $this->planning->openDemand([(int) $shift->id])[$shift->id] ?? [];
         $qualificationId ??= $this->firstOpenQualification($open);
@@ -222,10 +224,7 @@ class AiShiftInsightsService
                 craft: AiRefData::make($shift->craft_id, $shift->craft?->name),
                 start: $this->iso($interval[0]),
                 end: $this->iso($interval[1]),
-                event: AiRefData::make(
-                    $shift->event_id,
-                    $shift->event === null ? null : ($shift->event->eventName ?: $shift->event->name)
-                ),
+                project: AiRefData::make($shift->project_id, $shift->project?->name),
                 room: $this->roomOf($shift),
                 qualification: new AiRefData($qualificationId, AiText::truncate($names[$qualificationId] ?? null)),
                 open: $open[$qualificationId],
@@ -427,10 +426,7 @@ class AiShiftInsightsService
             craft: AiRefData::make($shift->craft_id, $shift->craft?->name),
             start: $this->iso($interval[0] ?? null),
             end: $this->iso($interval[1] ?? null),
-            event: AiRefData::make(
-                $shift->event_id,
-                $shift->event === null ? null : ($shift->event->eventName ?: $shift->event->name)
-            ),
+            project: AiRefData::make($shift->project_id, $shift->project?->name),
             room: $this->roomOf($shift),
             open: $demand,
         );

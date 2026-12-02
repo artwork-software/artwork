@@ -21,7 +21,7 @@ class AiReplacementShiftData extends Data
         public AiRefData $qualification,
         public ?string $start,
         public ?string $end,
-        public ?AiRefData $event,
+        public ?AiRefData $project,
         public AiRefData $craft,
         public ?AiPersonData $replacement,
         public array $alternatives,

@@ -113,4 +113,41 @@ final class CalendarControllerTest extends FeatureTestCase
 
         $this->assertTrue(app(GeneralCalendarSettings::class)->project_creation_from_events_enabled);
     }
+
+    #[Test]
+    public function admin_can_limit_overnight_events_to_their_start_day(): void
+    {
+        $this->actingAsAdmin();
+        $this->assertNull(app(GeneralCalendarSettings::class)->overnightCutoff());
+
+        $this->post(route('calendar-settings.store'), [
+            'start' => '08:00',
+            'end' => '20:00',
+            'overnight_events_on_start_day_only' => true,
+            'overnight_events_until' => '05:30',
+        ])->assertRedirect();
+
+        $this->assertSame('05:30', app(GeneralCalendarSettings::class)->overnightCutoff());
+
+        // Andere Formulare der Seite senden die Felder nicht mit, die Einstellung bleibt erhalten
+        $this->post(route('calendar-settings.store'), [
+            'start' => '08:00',
+            'end' => '20:00',
+        ])->assertRedirect();
+
+        $this->assertSame('05:30', app(GeneralCalendarSettings::class)->overnightCutoff());
+    }
+
+    #[Test]
+    public function overnight_cutoff_must_be_a_time(): void
+    {
+        $this->actingAsAdmin();
+
+        $this->post(route('calendar-settings.store'), [
+            'start' => '08:00',
+            'end' => '20:00',
+            'overnight_events_on_start_day_only' => true,
+            'overnight_events_until' => 'morgens',
+        ])->assertSessionHasErrors('overnight_events_until');
+    }
 }

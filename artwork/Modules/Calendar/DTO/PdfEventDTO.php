@@ -2,6 +2,7 @@
 
 namespace Artwork\Modules\Calendar\DTO;
 
+use App\Settings\GeneralCalendarSettings;
 use Artwork\Modules\Calendar\Services\EventCalendarDays;
 use Carbon\Carbon;
 
@@ -61,7 +62,11 @@ class PdfEventDTO
         $this->projectStatus = $projectStatus;
         $this->projectLeaders = $projectLeaders;
         $this->admission_time = $admissionTime;
-        $this->daysOfEvent = collect(EventCalendarDays::between($startTime, $endTime))
+        $this->daysOfEvent = collect(EventCalendarDays::between(
+            $startTime,
+            $endTime,
+            app(GeneralCalendarSettings::class)->overnightCutoff()
+        ))
             ->map(fn($d) => $d->format('d.m.Y'))
             ->toArray();
     }

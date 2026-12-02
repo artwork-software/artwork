@@ -48,6 +48,8 @@ class CalendarController extends Controller
             'day_remarks_enabled' => ['sometimes', 'boolean'],
             'day_remarks_mandatory' => ['sometimes', 'boolean'],
             'project_creation_from_events_enabled' => ['sometimes', 'boolean'],
+            'overnight_events_on_start_day_only' => ['sometimes', 'boolean'],
+            'overnight_events_until' => ['sometimes', 'date_format:H:i'],
         ]);
 
         $calendarSettings = app(GeneralCalendarSettings::class);
@@ -59,6 +61,12 @@ class CalendarController extends Controller
             'project_creation_from_events_enabled',
             true
         );
+        $calendarSettings->overnight_events_on_start_day_only = $request->boolean(
+            'overnight_events_on_start_day_only',
+            $calendarSettings->overnight_events_on_start_day_only
+        );
+        $calendarSettings->overnight_events_until = $validated['overnight_events_until']
+            ?? $calendarSettings->overnight_events_until;
         $calendarSettings->save();
 
         return redirect()->back();

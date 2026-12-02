@@ -513,7 +513,8 @@ class EventController extends Controller
                 $userCalendarSettings
             ),
             $startDate,
-            $endDate
+            $endDate,
+            $isDailyView
         );
 
         return response()->json(['calendar' => $calendar->rooms]);
@@ -668,6 +669,7 @@ class EventController extends Controller
             $rooms,
             $startDate,
             $endDate,
+            $isDailyView,
         );
 
         // Transform Room models to RoomDTOs for frontend compatibility

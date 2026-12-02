@@ -161,13 +161,18 @@ readonly class EventCalendarService
                 ->select(['id', 'first_name', 'last_name', 'position', 'email', 'profile_photo_path', 'deactivated_at'])
                 ->get()->keyBy('id');
 
+        $windowStart = \Carbon\Carbon::parse($startDate)->startOfDay();
+        $windowEnd = \Carbon\Carbon::parse($endDate)->startOfDay();
+
         $eventDTOs = $events->map(function ($event) use (
             $eventTypes,
             $projects,
             $eventStatuses,
             $users,
             $needsProjectStatus,
-            $needsLeaders
+            $needsLeaders,
+            $windowStart,
+            $windowEnd
         ) {
             $project = $projects[$event->project_id] ?? null;
             $creator = $users[$event->user_id ?? null] ?? null;
@@ -192,6 +197,8 @@ readonly class EventCalendarService
                     )->all()
                     : null,
                 admissionTime: $event->admission_time,
+                windowStart: $windowStart,
+                windowEnd: $windowEnd,
             );
         })->groupBy('roomId');
 

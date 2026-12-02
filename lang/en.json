@@ -8004,6 +8004,8 @@
     "Open sidebar": "Open sidebar",
     "You are not allowed to commit this craft.": "You are not allowed to commit this craft.",
     "The period may cover at most one year.": "The period may cover at most one year.",
+    "The period may cover at most :years years.": "The period may cover at most :years years.",
+    "An event may last at most :years years.": "An event may last at most :years years.",
     "Exports are limited to a period of one year.": "Exports are limited to a period of one year.",
     "Calendar week :week does not exist in :year.": "Calendar week :week does not exist in :year.",
     "Too many shifts to copy ({0}, maximum {1}). Please select fewer crafts or target weeks.": "Too many shifts to copy ({0}, maximum {1}). Please select fewer crafts or target weeks.",

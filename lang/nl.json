@@ -8019,6 +8019,8 @@
     "Open sidebar": "Zijbalk openen",
     "You are not allowed to commit this craft.": "Je mag de diensten van dit vakgebied niet definitief vaststellen.",
     "The period may cover at most one year.": "De periode mag maximaal één jaar beslaan.",
+    "The period may cover at most :years years.": "De periode mag maximaal :years jaar beslaan.",
+    "An event may last at most :years years.": "Een afspraak mag maximaal :years jaar duren.",
     "Exports are limited to a period of one year.": "Exports zijn beperkt tot een periode van één jaar.",
     "skipped: target week already committed for this craft": "overgeslagen: de doelweek is voor dit vakgebied al vastgesteld",
     "skipped: target week already requested for approval for this craft": "overgeslagen: voor dit vakgebied is al goedkeuring aangevraagd voor de doelweek",

@@ -6,6 +6,7 @@ use Artwork\Core\FileHandling\Naming\DownloadFileName;
 use Artwork\Core\FileHandling\Naming\StoredFileName;
 use Artwork\Modules\Area\Models\Area;
 use Artwork\Modules\Calendar\Services\CalendarDataService;
+use Artwork\Modules\Calendar\Support\CalendarPeriodLimit;
 use Artwork\Modules\Calendar\Services\EventCalendarService;
 use Artwork\Modules\Calendar\Services\EventExportDisplaySettings;
 use Artwork\Modules\Calendar\Services\ShiftCalendarService;
@@ -127,6 +128,14 @@ class ExportPDFController extends Controller
         $startDate = \Carbon\Carbon::parse($startDate)->startOfDay();
         $endDate   = \Carbon\Carbon::parse($endDate)->endOfDay();
 
+        // Gemeinsame Obergrenze: ein selbst gewählter Zeitraum über fünf Jahre ist ein Eingabefehler (422);
+        // Projektzeitraum und gespeicherter Kalenderfilter werden still gekappt
+        if (!$projectId && ($request->filled('start') || $request->filled('end'))) {
+            CalendarPeriodLimit::assertWithinLimit($startDate, $endDate, 'end');
+        } else {
+            [$startDate, $endDate] = CalendarPeriodLimit::clamp($startDate, $endDate);
+        }
+
         // Räume anhand Filter
         $rooms = $this->calendarDataService->getFilteredRooms(
             $userCalendarFilter,
@@ -193,7 +202,7 @@ class ExportPDFController extends Controller
         }
 
         // Horizontaler Chunk: wie viele Tage pro Seite sichtbar sein sollen
-        $DAYS_PER_PAGE = $request->integer('daysPerPage') ?: 7;
+        $DAYS_PER_PAGE = max(1, $request->integer('daysPerPage') ?: 7);
         $dayChunks = array_chunk($days, $DAYS_PER_PAGE);
 
         // Vertikaler Chunk: wie viele Räume pro Seite
@@ -422,7 +431,7 @@ class ExportPDFController extends Controller
                 $request->string('paperSize'),
                 $request->string('paperOrientation')
             )
-            ->setOption('dpi', (int) $request->float('dpi'));
+            ->setOption('dpi', $this->resolveDpi($request, 72));
 
         $filename = $this->createFilename();
 
@@ -722,6 +731,18 @@ class ExportPDFController extends Controller
 
 
     /**
+     * Auflösung für wkhtmltopdf: die Oberfläche bietet 72 bis 300 DPI an. Werte außerhalb werden auf diesen
+     * Bereich gezogen statt abgelehnt (die Export-Dialoge schließen vor der Antwort und zeigen keine
+     * Feldfehler); fehlende oder leere Angaben ergeben den Standardwert.
+     */
+    private function resolveDpi(Request $request, int $default): int
+    {
+        $dpi = (int) $request->float('dpi', $default);
+
+        return $dpi > 0 ? min(300, max(72, $dpi)) : $default;
+    }
+
+    /**
      * Gemeinsame Eingaben der Kalender-PDF-Exporte. Fehlende/ungültige Werte führten vorher
      * zu 500 (TypeError bei fehlendem Filter, unbekanntes Projekt, unparsbares Datum).
      *
@@ -811,6 +832,11 @@ class ExportPDFController extends Controller
             [$projectStart, $projectEnd] = $this->calendarDataService->getProjectDateRange($project, $today);
             $projectStart = Carbon::parse($projectStart)->startOfMonth();
             $projectEnd = Carbon::parse($projectEnd)->endOfMonth();
+            // Projektzeitraum über die gemeinsame Obergrenze still kappen (höchstens MAX_MONTHS Monate)
+            if (CalendarPeriodLimit::monthCount($projectStart, $projectEnd) > CalendarPeriodLimit::MAX_MONTHS) {
+                $projectEnd = $projectStart->copy()->addMonthsNoOverflow(CalendarPeriodLimit::MAX_MONTHS - 1)
+                    ->endOfMonth();
+            }
 
             $cursor = $projectStart->copy();
             while ($cursor->lte($projectEnd)) {
@@ -836,6 +862,11 @@ class ExportPDFController extends Controller
                 if ($end->lt($start)) {
                     [$start, $end] = [$end->copy()->startOfMonth(), $start->copy()->endOfMonth()];
                 }
+
+                CalendarPeriodLimit::assertMonthCountWithinLimit(
+                    CalendarPeriodLimit::monthCount($start, $end),
+                    'endMonth'
+                );
 
                 $cursor = $start->copy();
                 while ($cursor->lte($end)) {
@@ -946,7 +977,7 @@ class ExportPDFController extends Controller
                 $request->string('paperSize', 'a3'),
                 $request->string('paperOrientation', 'landscape')
             )
-            ->setOption('dpi', (int) $request->float('dpi', 72));
+            ->setOption('dpi', $this->resolveDpi($request, 72));
 
         $filename = $this->createFilename();
 
@@ -1012,6 +1043,8 @@ class ExportPDFController extends Controller
         if ($end->lt($start)) {
             $end = $start->copy()->endOfMonth();
         }
+
+        CalendarPeriodLimit::assertMonthCountWithinLimit(CalendarPeriodLimit::monthCount($start, $end), 'endMonth');
 
         $months = [];
         $cursor = $start->copy();
@@ -1207,7 +1240,7 @@ class ExportPDFController extends Controller
                 $request->string('paperSize', 'a4'),
                 $request->string('paperOrientation', 'landscape')
             )
-            ->setOption('dpi', (int) $request->float('dpi', 96));
+            ->setOption('dpi', $this->resolveDpi($request, 96));
 
         $filename = $this->createFilename();
 

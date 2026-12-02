@@ -16,6 +16,7 @@ use Artwork\Modules\User\Models\UserCalendarSettings;
 use Artwork\Modules\User\Models\UserDailyViewCalendarSettings;
 use Artwork\Modules\Calendar\DTO\RoomDTO;
 use Artwork\Modules\Calendar\Services\CalendarDataService;
+use Artwork\Modules\Calendar\Support\CalendarPeriodLimit;
 use Artwork\Modules\Calendar\Services\CalendarShiftVisibility;
 use Artwork\Modules\Calendar\Services\EventCalendarService;
 use Artwork\Modules\Calendar\Services\EventPlanningCalendarService;
@@ -479,14 +480,9 @@ class EventController extends Controller
             ['start_date' => null, 'end_date' => null]
         );
 
-        // Ungültige Datums-Strings sollen 422 statt 500 liefern
-        $validated = $request->validate([
-            'start_date' => ['required', 'date'],
-            'end_date' => ['required', 'date'],
-        ]);
-
-        $startDate = Carbon::parse($validated['start_date'])->startOfDay();
-        $endDate   = Carbon::parse($validated['end_date'])->endOfDay();
+        // Ungültige Datums-Strings und Zeiträume über die gemeinsame Obergrenze liefern 422 statt 500
+        // bzw. statt Millionen Tages-Objekten (der Kalender lädt selbst monatsweise)
+        [$startDate, $endDate] = CalendarPeriodLimit::validatedRange($request);
 
         $rooms = $this->calendarDataService->getFilteredRooms(
             $userCalendarFilter,
@@ -802,17 +798,22 @@ class EventController extends Controller
             ]
         );
 
-        // Zeitraum aus Request respektieren
+        // Zeitraum aus Request respektieren (ungültige Datums-Strings: 422 statt 500)
         $startDateParam = $request->query('start_date');
         $endDateParam   = $request->query('end_date');
 
         if (!empty($startDateParam) && !empty($endDateParam)) {
+            $request->validate(['start_date' => ['date'], 'end_date' => ['date']]);
             $startDate = Carbon::parse($startDateParam)->startOfDay();
             $endDate   = Carbon::parse($endDateParam)->endOfDay();
         } else {
             [$startDate, $endDate] = $this->calendarDataService
                 ->getCalendarDateRange($userCalendarSettings, $userCalendarFilter, $project);
         }
+
+        // Gemeinsame Obergrenze: kappen statt 422, weil auch gespeicherte Filter und Projektzeiträume
+        // (Projekt-Schichten-Tab schickt den ganzen Projektzeitraum) hier ankommen
+        [$startDate, $endDate] = CalendarPeriodLimit::clamp($startDate, $endDate);
 
         $rooms = $this->calendarDataService->getFilteredRooms(
             $userCalendarFilter,

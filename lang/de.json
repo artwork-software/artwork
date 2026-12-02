@@ -8004,6 +8004,8 @@
     "Open sidebar": "Seitenleiste öffnen",
     "You are not allowed to commit this craft.": "Du darfst dieses Gewerk nicht festschreiben.",
     "The period may cover at most one year.": "Der Zeitraum darf höchstens ein Jahr umfassen.",
+    "The period may cover at most :years years.": "Der Zeitraum darf höchstens :years Jahre umfassen.",
+    "An event may last at most :years years.": "Ein Termin darf höchstens :years Jahre dauern.",
     "Exports are limited to a period of one year.": "Exporte sind auf einen Zeitraum von höchstens einem Jahr begrenzt.",
     "Calendar week :week does not exist in :year.": "Kalenderwoche :week existiert im Jahr :year nicht.",
     "The :attribute must be a valid URL.": ":attribute muss eine gültige URL sein.",

@@ -3123,9 +3123,21 @@ class ProjectController extends Controller
 
         $headerObject->project->project_managers = $project->managerUsers;
 
-        // Exporte (Projektinhalte-Export) stehen im Verlauf, sind aber keine Änderung am Projekt
+        // Exporte (Projektinhalte-Export) stehen im Verlauf, sind aber keine Änderung am Projekt.
+        // Budget-Einträge (alte/neue Zellwerte) wie in history() nur für Personen mit Budgetzugriff.
+        // Der Typ steht unter properties[0] (Liste) oder properties."0" (Objekt mit Herkunft "via").
         $latestActivity = $project->activities()
             ->where(fn ($query) => $query->whereNull('event')->orWhere('event', '!=', 'exported'))
+            ->when(
+                !EnsureUserCanAccessProjectBudget::canAccessProjectBudget($authUser, $project),
+                function ($query): void {
+                    foreach (['properties->[0]->type', 'properties->0->type'] as $typePath) {
+                        $query->where(
+                            fn ($typeQuery) => $typeQuery->whereNull($typePath)->orWhere($typePath, '!=', 'budget')
+                        );
+                    }
+                }
+            )
             ->latest()
             ->first();
         $latestChange  = [];

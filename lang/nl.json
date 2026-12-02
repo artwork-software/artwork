@@ -10121,5 +10121,7 @@
     "Entire series": "Hele reeks",
     "All of your times in this series are deleted.": "Al je tijden in deze reeks worden verwijderd.",
     "The series could not be deleted. Please try again or check your permissions.": "De reeks kon niet worden verwijderd. Probeer het opnieuw of controleer je rechten.",
-    "The individual time could not be deleted. Please try again or check your permissions.": "De afzonderlijke tijd kon niet worden verwijderd. Probeer het opnieuw of controleer je rechten."
+    "The individual time could not be deleted. Please try again or check your permissions.": "De afzonderlijke tijd kon niet worden verwijderd. Probeer het opnieuw of controleer je rechten.",
+    "Enter the Sage endpoint as a path relative to the host, without protocol and host.": "Voer het Sage-endpoint in als pad relatief aan de host, zonder protocol en host.",
+    "This cost unit is already assigned to a project you cannot edit.": "Deze kostendrager is al aan een project gekoppeld dat je niet mag bewerken."
 }

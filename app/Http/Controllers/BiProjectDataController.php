@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use Artwork\Modules\Budget\Http\Middleware\EnsureUserCanAccessProjectBudget;
 use Artwork\Modules\BusinessIntelligence\Enums\BiVisitorModeEnum;
 use Artwork\Modules\BusinessIntelligence\Models\BiAudienceCategory;
 use Artwork\Modules\BusinessIntelligence\Http\Requests\UpdateBiEventDataRequest;
@@ -10,10 +11,13 @@ use Artwork\Modules\BusinessIntelligence\Services\BiDerivedValuesService;
 use Artwork\Modules\BusinessIntelligence\Services\BiProjectDataService;
 use Artwork\Modules\BusinessIntelligence\Services\BiProjectMetricsService;
 use Artwork\Modules\Event\Models\Event;
+use Artwork\Modules\Project\Enum\ProjectTabComponentEnum;
 use Artwork\Modules\Project\Models\Component;
 use Artwork\Modules\Project\Models\Project;
 use Artwork\Modules\Project\Models\ProjectComponentValue;
+use Artwork\Modules\Project\Services\ProjectComponentVisibilityService;
 use Artwork\Modules\Room\Models\Room;
+use Artwork\Modules\User\Models\User;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -23,8 +27,20 @@ class BiProjectDataController extends Controller
     public function __construct(
         private readonly BiProjectDataService $biProjectDataService,
         private readonly BiDerivedValuesService $biDerivedValuesService,
-        private readonly BiProjectMetricsService $biProjectMetricsService
+        private readonly BiProjectMetricsService $biProjectMetricsService,
+        private readonly ProjectComponentVisibilityService $projectComponentVisibilityService
     ) {
+    }
+
+    /**
+     * Wie der Budget-Tab: Sicht auf die Budget-Komponente, ersatzweise Budgetzugriff im Projekt.
+     */
+    private function canSeeProjectBudget(User $user, Project $project): bool
+    {
+        return $this->projectComponentVisibilityService->canSeeComponentTypeInProject(
+            $user,
+            [ProjectTabComponentEnum::BUDGET->value]
+        ) || EnsureUserCanAccessProjectBudget::canAccessProjectBudget($user, $project);
     }
 
     /**
@@ -35,8 +51,11 @@ class BiProjectDataController extends Controller
         return $request->input('scope') === 'plan' ? 'plan' : 'actual';
     }
 
-    public function show(Project $project): JsonResponse
+    public function show(Request $request, Project $project): JsonResponse
     {
+        /** @var User $user */
+        $user = $request->user();
+
         $project->load([
             'biData',
             'biEventData.event',
@@ -96,8 +115,15 @@ class BiProjectDataController extends Controller
             })
             ->values();
 
+        // BI-Felder tragen eigene Sicht-Einstellungen ("Sehen dürfen nur die Folgenden"): nur sichtbare
+        // Felder samt Werten ausliefern.
+        $visibleBiFieldIds = $this->projectComponentVisibilityService->visibleInProjectComponentIds(
+            $user,
+            Component::isBiField()->get()
+        );
         $biCustomFields = Component::isBiField()
             ->select(['id', 'name', 'type', 'data', 'is_bi_field', 'bi_order'])
+            ->whereIn('id', $visibleBiFieldIds)
             ->orderBy('bi_order')
             ->get();
 
@@ -130,10 +156,13 @@ class BiProjectDataController extends Controller
                 ? $this->biProjectMetricsService->forScope('plan')->summary($project)
                 : null,
             'plan_comparison' => $planComparison,
-            'budget_suggestions' => array_merge(
-                $this->biDerivedValuesService->getRevenueSuggestions($project),
-                $this->biDerivedValuesService->getCostSuggestions($project)
-            ),
+            // Summen aus Budgettabelle und Sage-Istwerten nur für Personen, die das Budget auch sehen.
+            'budget_suggestions' => $this->canSeeProjectBudget($user, $project)
+                ? array_merge(
+                    $this->biDerivedValuesService->getRevenueSuggestions($project),
+                    $this->biDerivedValuesService->getCostSuggestions($project)
+                )
+                : null,
             'audience_categories' => BiAudienceCategory::ordered()->get(),
             'audience_category_values' => $this->biProjectDataService->getCategoryValues($project->id),
             'plan_audience_category_values' => $this->biProjectDataService->getCategoryValues($project->id, 'plan'),

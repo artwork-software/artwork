@@ -10339,5 +10339,7 @@
     "Entire series": "Entire series",
     "All of your times in this series are deleted.": "All of your times in this series are deleted.",
     "The series could not be deleted. Please try again or check your permissions.": "The series could not be deleted. Please try again or check your permissions.",
-    "The individual time could not be deleted. Please try again or check your permissions.": "The individual time could not be deleted. Please try again or check your permissions."
+    "The individual time could not be deleted. Please try again or check your permissions.": "The individual time could not be deleted. Please try again or check your permissions.",
+    "Enter the Sage endpoint as a path relative to the host, without protocol and host.": "Enter the Sage endpoint as a path relative to the host, without protocol and host.",
+    "This cost unit is already assigned to a project you cannot edit.": "This cost unit is already assigned to a project you cannot edit."
 }

@@ -198,6 +198,7 @@ use Artwork\Modules\Budget\Http\Middleware\EnsureUserCanAccessProjectBudget;
 use Artwork\Modules\Project\Enum\ProjectTabComponentEnum;
 use Artwork\Modules\Project\Http\Middleware\CanViewProject;
 use Artwork\Modules\Project\Http\Middleware\EnsureUserCanSeeProjectComponent;
+use Artwork\Modules\Project\Http\Middleware\EnsureUserCanWriteProjectComponent;
 use Artwork\Modules\Room\Http\Middleware\CanViewRoom;
 use Artwork\Modules\Shift\Http\Controllers\ProjectShiftPersonalPlanExportController;
 use Artwork\Modules\Shift\Http\Controllers\ShiftCommitWorkflowUserController;
@@ -4617,11 +4618,17 @@ Route::middleware(['auth', 'can:change event settings'])->prefix('bi/tags')->gro
 });
 
 // BI Project Data
-// Lesen erfordert Projekt-Sichtrecht, Schreiben das Projekt-Schreibrecht (ProjectPolicy::update ist
-// deckungsgleich zum Frontend-"canEditComponent"-Kreis). Schreib-Routen bewusst NICHT zusätzlich mit
-// view gestackt: 'write projects'-Inhaber ohne Projektmitgliedschaft haben nicht zwingend view.
+// Lesen erfordert Projekt-Sichtrecht und Sicht auf die BI-Komponente (Komponenten-Einstellung und Tab-
+// Sichtbarkeit wie bei den übrigen Tab-Daten-Endpunkten); wer BI bearbeiten darf, liest auch ohne Tab
+// (Schnellerfassung im BI-Dashboard). Schreiben folgt ProjectPolicy::writeComponentType, deckungsgleich
+// zum Frontend-"canEditComponent": Projekt-Schreibrecht plus Bearbeiten-Einstellung der BI-Komponente.
+// Schreib-Routen bewusst NICHT zusätzlich mit view gestackt: 'write projects'-Inhaber ohne
+// Projektmitgliedschaft haben nicht zwingend view.
 Route::middleware(['auth'])->prefix('projects/{project}/bi')->group(function (): void {
-    Route::middleware(['can:view,project'])->group(function (): void {
+    Route::middleware([
+        'can:view,project',
+        EnsureUserCanSeeProjectComponent::forOrComponentWriters(ProjectTabComponentEnum::BUSINESS_INTELLIGENCE),
+    ])->group(function (): void {
         Route::get('/', [BiProjectDataController::class, 'show'])->name('projects.bi.show');
         Route::get('/room-capacities', [BiProjectDataController::class, 'roomCapacities'])
             ->name('projects.bi.room-capacities');
@@ -4633,7 +4640,9 @@ Route::middleware(['auth'])->prefix('projects/{project}/bi')->group(function ():
             ->name('projects.bi.metrics-summary');
     });
 
-    Route::middleware(['can:update,project'])->group(function (): void {
+    Route::middleware([
+        EnsureUserCanWriteProjectComponent::for(ProjectTabComponentEnum::BUSINESS_INTELLIGENCE),
+    ])->group(function (): void {
         Route::put('/data', [BiProjectDataController::class, 'updateData'])->name('projects.bi.update-data');
         Route::put('/visitor-mode', [BiProjectDataController::class, 'switchVisitorMode'])
             ->name('projects.bi.switch-visitor-mode');

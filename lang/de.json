@@ -10339,5 +10339,7 @@
     "Entire series": "Ganze Serie",
     "All of your times in this series are deleted.": "Alle deine Zeiten dieser Serie werden gelöscht.",
     "The series could not be deleted. Please try again or check your permissions.": "Die Serie konnte nicht gelöscht werden. Bitte versuche es erneut oder prüfe deine Berechtigungen.",
-    "The individual time could not be deleted. Please try again or check your permissions.": "Die individuelle Zeit konnte nicht gelöscht werden. Bitte versuche es erneut oder prüfe deine Berechtigungen."
+    "The individual time could not be deleted. Please try again or check your permissions.": "Die individuelle Zeit konnte nicht gelöscht werden. Bitte versuche es erneut oder prüfe deine Berechtigungen.",
+    "Enter the Sage endpoint as a path relative to the host, without protocol and host.": "Gib den Sage-Endpunkt als Pfad relativ zum Host an, ohne Protokoll und Host.",
+    "This cost unit is already assigned to a project you cannot edit.": "Dieser Kostenträger ist bereits einem Projekt zugeordnet, das du nicht bearbeiten darfst."
 }

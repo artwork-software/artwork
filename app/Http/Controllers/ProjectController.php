@@ -578,6 +578,36 @@ class ProjectController extends Controller
     }
 
     /**
+     * Projektseite: das Projekt-Modell geht roh an Inertia (headerObject.project, project). GEMA und
+     * Kostenträger-Beschreibung nur mit Sicht auf die Budget-Informationen oder Schreibrecht im Projekt
+     * (Bearbeiten-Modals), den Kostenträger zusätzlich mit Sicht auf eine Komponente, die ihn anzeigt.
+     */
+    private function hideBudgetInformationInProjectTab(Project $project, User $user): void
+    {
+        $visibilityService = app(ProjectComponentVisibilityService::class);
+        if (
+            $user->can('update', $project)
+            || $visibilityService->canSeeComponentTypeInProject(
+                $user,
+                [ProjectTabComponentEnum::BUDGET_INFORMATIONS->value]
+            )
+        ) {
+            return;
+        }
+
+        $project->makeHidden(['gema', 'cost_center_description']);
+
+        $canSeeCostCenter = $visibilityService->canSeeComponentTypeInProject($user, [
+            ProjectTabComponentEnum::PROJECT_COST_CENTER_DISPLAY->value,
+            ProjectTabComponentEnum::PROJECT_BASIC_DATA_DISPLAY->value,
+        ]);
+        if (!$canSeeCostCenter) {
+            $project->makeHidden(['cost_center_id', 'cost_center']);
+            $project->unsetRelation('costCenter');
+        }
+    }
+
+    /**
      * Schreibrecht wie ProjectPolicy::update, aber nur aus den bereits geladenen Relationen (keine Query
      * pro Projekt). Abteilungen fehlen bewusst: das Frontend bietet "Edit basic data" nur globalen
      * Schreibrechten und write_auth an (SingleProjectInManagement checkPermission 'edit').
@@ -834,6 +864,8 @@ class ProjectController extends Controller
         }
 
         $departments = Department::whereIn('id', collect($request->assigned_departments)->pluck('id'))->get();
+
+        $this->ensureCostCenterIsAssignable(null, (string) $request->input('cost_center', ''), 'cost_center');
 
         $project = Project::create([
             'name' => $request->name,
@@ -1231,6 +1263,13 @@ class ProjectController extends Controller
         Request $request,
         DatabaseNotificationService $databaseNotificationService
     ): void {
+        // Vor jeder Änderung: ein unbekannter Typ lief sonst bis zum Löschen der Benachrichtigung durch.
+        $request->validate([
+            'type' => ['required', Rule::in(['main', 'sub'])],
+            'position.id' => ['required', 'integer'],
+            'notificationKey' => ['nullable', 'string', 'max:255'],
+        ]);
+
         $budgetData = new stdClass();
         $budgetData->requested_by = Auth::id();
         $budgetData->changeType = BudgetTypeEnum::BUDGET_VERIFICATION_DELETED;
@@ -1378,8 +1417,9 @@ class ProjectController extends Controller
             );
         }
 
+        // Nur die eigene Benachrichtigung (Prüfanfrage, aus der heraus zurückgezogen wird).
         if (($notificationKey = $request->string('notificationKey')->value()) !== '') {
-            $databaseNotificationService->deleteByKey($notificationKey);
+            $databaseNotificationService->deleteByKeyForNotifiable($notificationKey, $request->user());
         }
 
         SafeBroadcast::send(new UpdateBudget($mainPosition->table->project_id));
@@ -2951,8 +2991,9 @@ class ProjectController extends Controller
 
         $this->inventoryUserFilterShareService->getFilterDataForUser($authUser);
 
-        $firstEvent = $this->projectService->getFirstEventInProject($project);
-        $lastEvent  = $this->projectService->getLatestEndingEventInProject($project);
+        // Planungstermine nur mit Planungskalender-Recht (wie Kalender und Exporte).
+        $firstEvent = $this->projectService->getFirstEventInProject($project, $authUser);
+        $lastEvent  = $this->projectService->getLatestEndingEventInProject($project, $authUser);
 
         // components inkl. component sind seit dem load() oben geladen (sortiert nach order) —
         // eine frische Query hydratisierte alles ein zweites Mal (Komponenten, Disclosures)
@@ -2984,6 +3025,8 @@ class ProjectController extends Controller
             ]);
             $headerObject->project->cost_center = $project->costCenter;
         }
+
+        $this->hideBudgetInformationInProjectTab($project, $authUser);
 
         $hasShiftTab    = in_array(ProjectTabComponentEnum::SHIFT_TAB->value, $componentTypes, true);
         $hasCalendarTab = in_array(ProjectTabComponentEnum::CALENDAR->value, $componentTypes, true);
@@ -3696,6 +3739,8 @@ class ProjectController extends Controller
     public function update(UpdateProjectRequest $request, Project $project): JsonResponse|RedirectResponse
     {
         $this->authorize('update', $project);
+        // Vor jeder Änderung prüfen: ein Validierungsfehler danach ließe das Projekt halb geändert zurück.
+        $this->ensureCostCenterIsAssignable($project, (string) $request->input('cost_center', ''), 'cost_center');
         $currentGroupIds = DB::table('project_groups')->where('project_id', '=', $project->id)->pluck('group_id')
             ->map(fn ($id): int => (int) $id)
             ->all();
@@ -3779,21 +3824,33 @@ class ProjectController extends Controller
             }
         }
 
-        $this->projectService->syncCategories(
-            $project,
-            $request->collect('assignedCategoryIds'),
-            $request->input('mainCategoryId')
+        // Eigenschaften nur, wenn sie mitkommen (das Basisdaten-Modal schickt sie nicht und hätte sie sonst
+        // geleert) und die Person die Eigenschaften-Komponente bearbeiten darf.
+        $mayEditAttributes = $request->user()->can(
+            'writeComponentType',
+            [$project, ProjectTabComponentEnum::PROJECT_ATTRIBUTES]
         );
-        $this->projectService->syncSectors(
-            $project,
-            $request->collect('assignedSectorIds'),
-            $request->input('mainSectorId')
-        );
-        $this->projectService->syncGenres(
-            $project,
-            $request->collect('assignedGenreIds'),
-            $request->input('mainGenreId')
-        );
+        if ($mayEditAttributes && $request->has('assignedCategoryIds')) {
+            $this->projectService->syncCategories(
+                $project,
+                $request->collect('assignedCategoryIds'),
+                $request->input('mainCategoryId')
+            );
+        }
+        if ($mayEditAttributes && $request->has('assignedSectorIds')) {
+            $this->projectService->syncSectors(
+                $project,
+                $request->collect('assignedSectorIds'),
+                $request->input('mainSectorId')
+            );
+        }
+        if ($mayEditAttributes && $request->has('assignedGenreIds')) {
+            $this->projectService->syncGenres(
+                $project,
+                $request->collect('assignedGenreIds'),
+                $request->input('mainGenreId')
+            );
+        }
 
         $this->updateProjectState($request, $project);
 
@@ -3921,7 +3978,8 @@ class ProjectController extends Controller
 
     public function updateAttributes(Request $request, Project $project): JsonResponse|RedirectResponse
     {
-        $this->authorize('update', $project);
+        // Wie der Bearbeiten-Stift der Eigenschaften-Komponente (canEditComponent).
+        $this->authorizeProjectComponentEdit($project, ProjectTabComponentEnum::PROJECT_ATTRIBUTES);
 
         $mainCategoryId = $request->input('mainCategoryId');
         $mainGenreId = $request->input('mainGenreId');
@@ -5113,7 +5171,13 @@ class ProjectController extends Controller
 
     public function updateCopyright(Request $request, Project $project): RedirectResponse
     {
-        $this->authorize('update', $project);
+        // Wie der Bearbeiten-Stift der Budget-Informationen (canEditComponent).
+        $this->authorizeProjectComponentEdit($project, ProjectTabComponentEnum::BUDGET_INFORMATIONS);
+        $this->ensureCostCenterIsAssignable(
+            $project,
+            (string) $request->input('cost_center_name', ''),
+            'cost_center_name'
+        );
 
         $oldCostCenter = $project->cost_center_id;
         if (!empty($request->cost_center_name)) {
@@ -5133,6 +5197,11 @@ class ProjectController extends Controller
     public function updateCostCenter(Request $request, Project $project): RedirectResponse
     {
         $this->authorize('update', $project);
+        $this->ensureCostCenterIsAssignable(
+            $project,
+            (string) $request->input('cost_center_name', ''),
+            'cost_center_name'
+        );
 
         $oldCostCenter = $project->cost_center_id;
         $costCenter = null;
@@ -5148,6 +5217,40 @@ class ProjectController extends Controller
         $this->checkProjectCostCenterChanges($project->id, $oldCostCenter, $costCenter->id ?? null);
 
         return Redirect::back();
+    }
+
+    /**
+     * Der Sage-Import ordnet Buchungen über den Kostenträger genau einem Projekt zu. Einen Kostenträger,
+     * den schon ein anderes Projekt nutzt, darf nur übernehmen, wer auch dort schreiben darf: sonst ließen
+     * sich die Buchungen eines fremden Projekts ins eigene umleiten. Unverändert gelassene Zuordnungen
+     * und leere Namen bleiben ungeprüft.
+     *
+     * @throws ValidationException
+     */
+    private function ensureCostCenterIsAssignable(?Project $project, string $costCenterName, string $field): void
+    {
+        if (trim($costCenterName) === '') {
+            return;
+        }
+
+        $costCenter = CostCenter::query()->where('name', $costCenterName)->first();
+        if ($costCenter === null || ($project !== null && (int) $project->cost_center_id === (int) $costCenter->id)) {
+            return;
+        }
+
+        $user = Auth::user();
+        $otherProjects = Project::query()
+            ->where('cost_center_id', $costCenter->id)
+            ->when($project?->exists, fn ($query) => $query->whereKeyNot($project->id))
+            ->get();
+
+        foreach ($otherProjects as $otherProject) {
+            if (!$user->can('update', $otherProject)) {
+                throw ValidationException::withMessages([
+                    $field => __('This cost unit is already assigned to a project you cannot edit.'),
+                ]);
+            }
+        }
     }
 
     private function checkProjectCostCenterChanges($projectId, $oldCostCenter, $newCostCenter): void
@@ -5204,8 +5307,9 @@ class ProjectController extends Controller
                     $addEventsToReturnProject = [];
                     if ($request->boolean('get_first_last_event')) {
                         $addEventsToReturnProject = [
-                        'first_event' => $this->projectService->getFirstEventInProject($project),
-                        'last_event' => $this->projectService->getLastEventInProject($project),
+                        // Planungstermine nur mit Planungskalender-Recht
+                        'first_event' => $this->projectService->getFirstEventInProject($project, $request->user()),
+                        'last_event' => $this->projectService->getLastEventInProject($project, $request->user()),
                         ];
                     }
 

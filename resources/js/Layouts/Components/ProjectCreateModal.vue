@@ -129,6 +129,7 @@
                                     id="costCenter"
                                     v-model="createProjectForm.cost_center"
                                     label="Name of the cost unit"
+                                    :error="createProjectForm.errors.cost_center"
                                 />
                             </div>
 

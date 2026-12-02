@@ -31,6 +31,8 @@ use Illuminate\Http\Request;
 
 class InventoryArticleController extends Controller
 {
+    /** Obergrenze für ID-Listen in Sammelaufrufen; großzügig über der Auswahl in der Oberfläche. */
+    private const MAX_BATCH_IDS = 2000;
 
     public function __construct(
         private readonly InventoryArticleService $inventoryArticleService,
@@ -161,6 +163,37 @@ class InventoryArticleController extends Controller
      * Sammeländerung für mehrere Artikel: Kategorie/Unterkategorie setzen oder Tags hinzufügen bzw.
      * entfernen. Alles oder nichts: scheitert die Prüfung für einen Artikel, bleibt alles unverändert.
      */
+    /**
+     * Prüft eine ID-Liste mit einer einzigen Abfrage auf Dubletten und Existenz. Ersetzt die Regeln
+     * `distinct` und `exists` je Element, die bei langen Listen quadratisch bzw. mit einer Abfrage je ID
+     * rechnen.
+     *
+     * @param array<int, mixed> $ids
+     * @throws \Illuminate\Validation\ValidationException
+     */
+    private function ensureDistinctExistingIds(array $ids, string $table, string $attribute): void
+    {
+        if ($ids === []) {
+            return;
+        }
+
+        $uniqueIds = array_values(array_unique(array_map('intval', $ids)));
+
+        if (count($uniqueIds) !== count($ids)) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                $attribute => [__('validation.distinct', ['attribute' => $attribute])],
+            ]);
+        }
+
+        $existingCount = DB::table($table)->whereIn('id', $uniqueIds)->count();
+
+        if ($existingCount !== count($uniqueIds)) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                $attribute => [__('validation.exists', ['attribute' => $attribute])],
+            ]);
+        }
+    }
+
     public function bulkUpdate(Request $request): JsonResponse
     {
         $articles = $this->selectedArticles($request);
@@ -169,9 +202,10 @@ class InventoryArticleController extends Controller
             'action' => ['required', 'in:category,add_tags,remove_tags'],
             'inventory_category_id' => ['required_if:action,category', 'integer', 'exists:inventory_categories,id'],
             'inventory_sub_category_id' => ['nullable', 'integer', 'exists:inventory_sub_categories,id'],
-            'tag_ids' => ['required_unless:action,category', 'array', 'min:1'],
-            'tag_ids.*' => ['integer', 'distinct', 'exists:inventory_tags,id'],
+            'tag_ids' => ['required_unless:action,category', 'array', 'min:1', 'max:' . self::MAX_BATCH_IDS],
+            'tag_ids.*' => ['integer'],
         ]);
+        $this->ensureDistinctExistingIds($validated['tag_ids'] ?? [], 'inventory_tags', 'tag_ids');
 
         if ($validated['action'] === 'category') {
             $subCategoryId = $validated['inventory_sub_category_id'] ?? null;
@@ -308,8 +342,8 @@ class InventoryArticleController extends Controller
     public function availableStockBatch(Request $request)
     {
         $validated = $request->validate([
-            'article_ids'   => ['required', 'array', 'min:1'],
-            'article_ids.*' => ['integer', 'distinct', 'exists:inventory_articles,id'],
+            'article_ids'   => ['required', 'array', 'min:1', 'max:' . self::MAX_BATCH_IDS],
+            'article_ids.*' => ['integer'],
             'start_date'    => ['required', 'date'],
             'end_date'      => ['required', 'date', 'after_or_equal:start_date'],
             // Uhrzeiten sind optional – nur wenn mitgegeben, wird stundengenau gerechnet
@@ -318,6 +352,8 @@ class InventoryArticleController extends Controller
             'type'          => ['nullable', 'in:intern,extern'],
             'issue_id'      => ['nullable', 'integer', 'min:1'],
         ]);
+
+        $this->ensureDistinctExistingIds($validated['article_ids'], 'inventory_articles', 'article_ids');
 
         $articleIds = array_map('intval', $validated['article_ids']);
         $startDate  = $validated['start_date'];

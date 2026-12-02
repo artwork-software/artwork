@@ -302,8 +302,8 @@ class ChatController extends Controller
             'message' => $this->encryptMessage($plain),
         ]);
 
-        // Chat neu laden (Preview/Reads)
-        $chat->load(['messages.reads', 'messages.reads.user', 'lastMessage.sender']);
+        // Nur die Vorschau laden: die Historie holt das Frontend seitenweise über getChatMessages.
+        $chat->load('lastMessage.sender');
 
         // updated_at aktualisieren, damit Sortierung stimmt
         $chat->touch();

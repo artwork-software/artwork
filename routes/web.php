@@ -3907,7 +3907,9 @@ Route::group(['middleware' => ['auth']], function (): void {
             ->name('chat-system.get-chat-messages');
 
         // post chat-system.send-message
-        Route::post('/send-message/{chat}', [ChatController::class, 'sendMessage'])->name('chat-system.send-message');
+        Route::post('/send-message/{chat}', [ChatController::class, 'sendMessage'])
+            ->middleware('throttle:60,1')
+            ->name('chat-system.send-message');
 
         // patch chat-system.update-chat (rename group chat)
         Route::patch('/update-chat/{chat}', [ChatController::class, 'update'])->name('chat-system.update-chat');

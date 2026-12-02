@@ -18,7 +18,6 @@ class AiPersonShiftData extends Data
         public int $break_minutes,
         public ?AiRefData $craft,
         public ?AiRefData $qualification,
-        public ?AiRefData $event,
         public ?AiRefData $project,
         public ?AiRefData $room,
         public bool $committed,

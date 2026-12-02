@@ -7,12 +7,11 @@ use Artwork\Modules\AiAssistant\DTOs\AiAbsenceData;
 use Artwork\Modules\AiAssistant\DTOs\AiAbsenceListData;
 use Artwork\Modules\AiAssistant\DTOs\AiAvailabilityData;
 use Artwork\Modules\AiAssistant\DTOs\AiAvailabilityListData;
-use Artwork\Modules\AiAssistant\DTOs\AiEventShiftAssigneeData;
-use Artwork\Modules\AiAssistant\DTOs\AiEventShiftData;
-use Artwork\Modules\AiAssistant\DTOs\AiEventShiftQualificationData;
-use Artwork\Modules\AiAssistant\DTOs\AiEventShiftsData;
-use Artwork\Modules\AiAssistant\DTOs\AiEventShiftsEventData;
-use Artwork\Modules\AiAssistant\DTOs\AiEventShiftsSummaryData;
+use Artwork\Modules\AiAssistant\DTOs\AiShiftOverviewAssigneeData;
+use Artwork\Modules\AiAssistant\DTOs\AiShiftOverviewShiftData;
+use Artwork\Modules\AiAssistant\DTOs\AiShiftOverviewQualificationData;
+use Artwork\Modules\AiAssistant\DTOs\AiShiftOverviewData;
+use Artwork\Modules\AiAssistant\DTOs\AiShiftOverviewSummaryData;
 use Artwork\Modules\AiAssistant\DTOs\AiPeriodData;
 use Artwork\Modules\AiAssistant\DTOs\AiRefData;
 use Artwork\Modules\AiAssistant\DTOs\AiScheduleData;
@@ -22,10 +21,10 @@ use Artwork\Modules\AiAssistant\DTOs\AiShiftPlanAssigneeData;
 use Artwork\Modules\AiAssistant\DTOs\AiShiftPlanData;
 use Artwork\Modules\AiAssistant\DTOs\AiShiftPlanQualificationData;
 use Artwork\Modules\AiAssistant\DTOs\AiShiftPlanShiftData;
+use Artwork\Modules\AiAssistant\Support\AiShiftScope;
 use Artwork\Modules\AiAssistant\Support\AiText;
 use Artwork\Modules\Availability\Models\Availability;
 use Artwork\Modules\Craft\Models\Craft;
-use Artwork\Modules\Event\Models\Event;
 use Artwork\Modules\Freelancer\Models\Freelancer;
 use Artwork\Modules\Permission\Enums\PermissionEnum;
 use Artwork\Modules\Role\Enums\RoleEnum;
@@ -112,18 +111,26 @@ class AiShiftReadService
     }
 
     /**
-     * Schichten eines Termins mit Besetzung (ai-shift-planning, Erweiterung 2). Gelesen wird ueber
-     * `Shift::visibleFor()`; der Aufrufer hat „Schichtplan einsehen" bereits geprueft.
+     * Eigenstaendige Schichten eines Ausschnitts (Zeitraum, optional Raum/Projekt/Gewerk) mit
+     * Besetzung (ai-shift-planning, Erweiterung 2). Schichten haengen nicht an Terminen. Gelesen
+     * wird ueber `Shift::visibleFor()`; der Aufrufer hat „Schichtplan einsehen" bereits geprueft.
      */
-    public function eventShifts(User $user, Event $event): AiEventShiftsData
+    public function shiftOverview(User $user, AiShiftScope $scope, ?int $craftId, ?int $limit): AiShiftOverviewData
     {
+        $limit = $this->limit($limit);
+        $craft = $craftId === null ? null : Craft::query()->find($craftId);
+
+        $query = $scope->apply(Shift::query()->visibleFor($user))
+            ->when($craftId !== null, fn (Builder $builder) => $builder->where('craft_id', $craftId));
+        $total = (clone $query)->count();
+
         /** @var Collection<int, Shift> $shifts */
-        $shifts = Shift::query()
-            ->visibleFor($user)
-            ->where('event_id', $event->id)
-            ->with(['craft', 'users', 'freelancer', 'serviceProvider'])
+        $shifts = $query
+            ->with(['craft', 'room', 'project', 'users', 'freelancer', 'serviceProvider'])
             ->orderBy('start_date')
             ->orderBy('start')
+            ->orderBy('id')
+            ->limit($limit)
             ->get();
 
         $staffing = $this->staffingByShift($shifts->modelKeys());
@@ -146,7 +153,7 @@ class AiShiftReadService
                 $totals['staffed'] += min($counts['staffed'], $counts['required']);
                 $totals['open'] += $open;
 
-                $qualifications[] = new AiEventShiftQualificationData(
+                $qualifications[] = new AiShiftOverviewQualificationData(
                     id: $qualificationId,
                     name: AiText::truncate($names[$qualificationId] ?? null),
                     required: $counts['required'],
@@ -155,16 +162,18 @@ class AiShiftReadService
                 );
             }
 
-            $entries[] = new AiEventShiftData(
+            $entries[] = new AiShiftOverviewShiftData(
                 id: $shift->id,
                 craft: AiRefData::make($shift->craft_id, $shift->craft?->name),
+                room: AiRefData::make($shift->room_id, $shift->room?->name),
+                project: AiRefData::make($shift->project_id, $shift->project?->name),
                 start: $this->iso($interval[0] ?? null),
                 end: $this->iso($interval[1] ?? null),
                 committed: (bool) $shift->is_committed,
                 qualifications: $qualifications,
                 assignees: array_map(
-                    static fn (AiShiftPlanAssigneeData $assignee): AiEventShiftAssigneeData
-                        => new AiEventShiftAssigneeData(
+                    static fn (AiShiftPlanAssigneeData $assignee): AiShiftOverviewAssigneeData
+                        => new AiShiftOverviewAssigneeData(
                             name: $assignee->display_name,
                             qualification: $assignee->qualification,
                         ),
@@ -173,25 +182,20 @@ class AiShiftReadService
             );
         }
 
-        $timezone = (string) config('app.timezone');
-
-        return new AiEventShiftsData(
-            event: new AiEventShiftsEventData(
-                id: $event->id,
-                name: AiText::truncate($event->eventName ?: $event->name),
-                start: $event->start_time?->copy()->setTimezone($timezone)->toIso8601String(),
-                end: $event->end_time?->copy()->setTimezone($timezone)->toIso8601String(),
-                room: AiRefData::make($event->room_id, $event->room?->name),
-                project: AiRefData::make($event->project_id, $event->project?->name),
-            ),
+        return new AiShiftOverviewData(
+            scope: $scope->toData(),
+            craft: $craft === null ? null : AiRefData::make($craft->id, $craft->name),
             shifts: $entries,
-            summary: new AiEventShiftsSummaryData(
+            summary: new AiShiftOverviewSummaryData(
                 shifts: count($entries),
                 required: $totals['required'],
                 staffed: $totals['staffed'],
                 open: $totals['open'],
                 fully_staffed: $totals['open'] === 0,
             ),
+            total: $total,
+            limit: $limit,
+            truncated: $total > $limit,
         );
     }
 
@@ -210,7 +214,6 @@ class AiShiftReadService
         $shifts = $query
             ->with([
                 'craft',
-                'event',
                 'project',
                 'users' => fn ($relation) => $relation->where('users.id', $user->id),
             ])
@@ -238,15 +241,12 @@ class AiShiftReadService
         $interval = $pivot === null
             ? null
             : ShiftAssignmentPreflightService::resolvePivotInterval($pivot, $shift);
-        $event = $shift->event;
-
         return new AiShiftData(
             id: $shift->id,
             start: $this->iso($interval[0] ?? null),
             end: $this->iso($interval[1] ?? null),
             craft: AiRefData::make($shift->craft_id, $shift->craft?->name),
             qualification: $this->qualificationFor($pivot),
-            event: AiRefData::make($shift->event_id, $event === null ? null : ($event->eventName ?: $event->name)),
             project: AiRefData::make($shift->project_id, $shift->project?->name),
             committed: (bool) $shift->is_committed,
         );

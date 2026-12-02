@@ -4,7 +4,7 @@ namespace Artwork\Modules\AiAssistant\DTOs;
 
 use Spatie\LaravelData\Data;
 
-class AiEventShiftsSummaryData extends Data
+class AiShiftOverviewSummaryData extends Data
 {
     public function __construct(
         public int $shifts,

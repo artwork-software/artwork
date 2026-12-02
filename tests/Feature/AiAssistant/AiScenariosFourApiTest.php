@@ -152,7 +152,9 @@ final class AiScenariosFourApiTest extends TestCase
         ?Event $event = null
     ): Shift {
         $shift = ShiftChangeRecorder::withoutRecording(fn (): Shift => Shift::factory()->create([
-            'event_id' => ($event ?? $this->event)->id,
+            'event_id' => $event?->id,
+            'room_id' => $this->room->id,
+            'project_id' => $this->project->id,
             'craft_id' => ($craft ?? $this->craft)->id,
             'start_date' => $date,
             'end_date' => $date,
@@ -527,7 +529,8 @@ final class AiScenariosFourApiTest extends TestCase
         $first = $this->makeEvent('Probe A', self::DAY . ' 10:00:00', self::DAY . ' 12:00:00');
         $second = $this->makeEvent('Probe B', self::DAY . ' 14:00:00', self::DAY . ' 16:00:00');
         $this->makeEvent('Belegt', self::DAY . ' 16:30:00', self::DAY . ' 18:00:00', Project::factory()->create(), $stage);
-        $this->shift(self::DAY, '13:00', '17:00', 1, null, $second);
+        // Eigenstaendige Schicht im Raum: bleibt beim Verschieben stehen, ohne Hinweis.
+        $standalone = $this->shift(self::DAY, '13:00', '17:00');
         $args = ['event_ids' => [$first->id, $second->id], 'shift_minutes' => 60, 'room_id' => $stage->id];
         $this->actingAsToken($editor);
 
@@ -538,15 +541,15 @@ final class AiScenariosFourApiTest extends TestCase
         $this->assertStringContainsString('03.11.2026 10:00–12:00 → 03.11.2026 11:00–13:00', $items[$first->id]['label']);
         $this->assertSame($stage->id, $items[$first->id]['room']['id']);
         $this->assertSame([], $items[$first->id]['conflicts']);
-        $types = array_column($items[$second->id]['conflicts'], 'type');
-        $this->assertContains('room_collision', $types);
-        $this->assertContains('shifts_not_moved', $types);
+        $this->assertSame(['room_collision'], array_column($items[$second->id]['conflicts'], 'type'));
         $this->assertSame('10:00', $first->fresh()->start_time->format('H:i'));
 
         $result = $this->execute($editor, 'PATCH', '/api/v1/ai/events/batch', 'update_events', $args)->assertOk()->json();
         $this->assertSame('11:00', $first->fresh()->start_time->format('H:i'));
         $this->assertSame('17:00', $second->fresh()->end_time->format('H:i'));
         $this->assertSame($stage->id, (int) $second->fresh()->room_id);
+        $this->assertSame($this->room->id, (int) $standalone->fresh()->room_id);
+        $this->assertSame('13:00', CarbonImmutable::parse($standalone->fresh()->start)->format('H:i'));
 
         $this->revert($editor, $result['batch_id']);
         $this->assertSame('10:00', $first->fresh()->start_time->format('H:i'));
@@ -555,10 +558,12 @@ final class AiScenariosFourApiTest extends TestCase
     }
 
     #[Test]
-    public function moving_events_to_another_day_moves_their_shift_dates_and_the_undo_moves_them_back(): void
+    public function moving_events_moves_only_legacy_event_bound_shifts_and_the_undo_moves_them_back(): void
     {
         $editor = $this->editor();
-        $shift = $this->shift(self::DAY, '18:00', '23:00');
+        // Altbestand: Schicht mit shifts.event_id. Eigenstaendige Schichten bleiben stehen.
+        $shift = $this->shift(self::DAY, '18:00', '23:00', 1, null, $this->event);
+        $standalone = $this->shift(self::DAY, '18:00', '23:00');
         $args = ['event_ids' => [$this->event->id], 'move_to_day' => '2026-11-06'];
         $this->actingAsToken($editor);
 
@@ -570,6 +575,7 @@ final class AiScenariosFourApiTest extends TestCase
         $result = $this->execute($editor, 'PATCH', '/api/v1/ai/events/batch', 'update_events', $args)->assertOk()->json();
         $this->assertSame('2026-11-06 19:00', $this->event->fresh()->start_time->format('Y-m-d H:i'));
         $this->assertSame('2026-11-06', CarbonImmutable::parse($shift->fresh()->start_date)->toDateString());
+        $this->assertSame(self::DAY, CarbonImmutable::parse($standalone->fresh()->start_date)->toDateString());
 
         $this->revert($editor, $result['batch_id']);
         $this->assertSame(self::DAY . ' 19:00', $this->event->fresh()->start_time->format('Y-m-d H:i'));
@@ -609,11 +615,11 @@ final class AiScenariosFourApiTest extends TestCase
     // --- S13 Schichten anlegen und kopieren -----------------------------------------------------
 
     #[Test]
-    public function shifts_are_created_for_an_event_and_the_undo_deletes_them_while_nobody_is_assigned(): void
+    public function standalone_shifts_are_created_in_a_room_and_the_undo_deletes_them_while_nobody_is_assigned(): void
     {
         $planner = $this->planner();
         $helper = ShiftQualification::factory()->create(['name' => 'Helfer']);
-        $args = ['event_id' => $this->event->id, 'shifts' => [
+        $args = ['room_id' => $this->room->id, 'day' => self::DAY, 'project_id' => $this->project->id, 'shifts' => [
             ['craft_id' => $this->craft->id, 'start' => '17:00', 'end' => '23:30', 'qualifications' => [
                 ['qualification_id' => $this->qualification->id, 'value' => 1],
                 ['qualification_id' => $helper->id, 'value' => 2],
@@ -622,18 +628,24 @@ final class AiScenariosFourApiTest extends TestCase
                 'qualifications' => [['qualification_id' => $this->qualification->id, 'value' => 1]]],
         ]];
         $this->actingAsToken($planner);
-        $count = Shift::query()->where('event_id', $this->event->id)->count();
+        $count = Shift::query()->count();
 
         $preview = $this->postJson('/api/v1/ai/shifts', $args)->assertOk();
         $this->assertSame('create_shifts', $preview->json('tool'));
-        $this->assertSame('Ton · Vorstellung (1× Meister, 2× Helfer)', $preview->json('items.0.label'));
+        $this->assertSame('Ton · ' . $this->project->name . ' (1× Meister, 2× Helfer)', $preview->json('items.0.label'));
+        $this->assertSame($this->room->id, $preview->json('items.0.room.id'));
         $this->assertSame('2026-11-03T17:00:00+01:00', $preview->json('items.0.start'));
         $this->assertSame('2026-11-04T02:00:00+01:00', $preview->json('items.1.end'));
-        $this->assertSame($count, Shift::query()->where('event_id', $this->event->id)->count());
+        $this->assertSame($count, Shift::query()->count());
 
         $result = $this->execute($planner, 'POST', '/api/v1/ai/shifts', 'create_shifts', $args)->assertOk()->json();
         $this->assertCount(2, $result['ids']);
         $first = Shift::query()->findOrFail($result['ids'][0]);
+        // Eigenstaendig: kein Terminbezug, Raum und Projekt wie angegeben.
+        $this->assertNull($first->event_id);
+        $this->assertSame($this->room->id, (int) $first->room_id);
+        $this->assertSame($this->project->id, (int) $first->project_id);
+        $this->assertSame([], $result['links']);
         // Ohne Angabe die gesetzliche Mindestpause (6,5 h → 30 min), mit Angabe der Wert.
         $this->assertSame(30, (int) $first->break_minutes);
         $this->assertSame([1, 2], $first->shiftsQualifications()->orderBy('value')->pluck('value')->map(fn ($v): int => (int) $v)->all());
@@ -650,10 +662,30 @@ final class AiScenariosFourApiTest extends TestCase
     }
 
     #[Test]
+    public function a_shift_is_created_without_a_project(): void
+    {
+        $planner = $this->planner();
+        $args = ['room_id' => $this->room->id, 'day' => self::DAY, 'shifts' => [
+            ['craft_id' => $this->craft->id, 'start' => '09:00', 'end' => '12:00',
+                'qualifications' => [['qualification_id' => $this->qualification->id, 'value' => 1]]],
+        ]];
+        $this->actingAsToken($planner);
+
+        $this->postJson('/api/v1/ai/shifts', $args)->assertOk()->assertJsonPath('items.0.label', 'Ton (1× Meister)');
+
+        $result = $this->execute($planner, 'POST', '/api/v1/ai/shifts', 'create_shifts', $args)->assertOk()->json();
+        $shift = Shift::query()->findOrFail($result['ids'][0]);
+        $this->assertNull($shift->event_id);
+        $this->assertNull($shift->project_id);
+        $this->assertSame($this->room->id, (int) $shift->room_id);
+        $this->assertSame(self::DAY, CarbonImmutable::parse($shift->start_date)->toDateString());
+    }
+
+    #[Test]
     public function creating_shifts_needs_the_planner_right_and_the_craft_scope(): void
     {
         $foreign = Craft::factory()->create(['name' => 'Licht', 'assignable_by_all' => false]);
-        $args = ['event_id' => $this->event->id, 'shifts' => [
+        $args = ['room_id' => $this->room->id, 'day' => self::DAY, 'shifts' => [
             ['craft_id' => $foreign->id, 'start' => '18:00', 'end' => '20:00',
                 'qualifications' => [['qualification_id' => $this->qualification->id, 'value' => 1]]],
         ]];
@@ -663,8 +695,13 @@ final class AiScenariosFourApiTest extends TestCase
 
         $planner = $this->planner();
         $this->actingAsToken($planner);
-        $this->postJson('/api/v1/ai/shifts', array_merge($args, ['event_id' => 999999]))->assertNotFound();
-        $this->postJson('/api/v1/ai/shifts', ['event_id' => $this->event->id, 'shifts' => [
+        $this->postJson('/api/v1/ai/shifts', array_merge($args, ['room_id' => 999999]))->assertNotFound();
+        $this->postJson('/api/v1/ai/shifts', array_merge($args, ['project_id' => 999999]))->assertNotFound();
+        // Ein Termin ist kein Ort fuer eine Schicht: ohne Raum und Tag wird nichts angelegt.
+        $this->postJson('/api/v1/ai/shifts', ['event_id' => $this->event->id, 'shifts' => $args['shifts']])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['room_id', 'day']);
+        $this->postJson('/api/v1/ai/shifts', ['room_id' => $this->room->id, 'day' => self::DAY, 'shifts' => [
             ['craft_id' => $this->craft->id, 'start' => '18:00', 'end' => '20:00', 'qualifications' => []],
         ]])->assertUnprocessable();
         $this->postJson('/api/v1/ai/shifts', $args)
@@ -674,7 +711,7 @@ final class AiScenariosFourApiTest extends TestCase
     }
 
     #[Test]
-    public function copying_shifts_keeps_relative_times_and_skips_assignments_with_violations(): void
+    public function copying_shifts_to_another_day_keeps_times_room_and_project_and_skips_assignments_with_violations(): void
     {
         $planner = $this->planner();
         $fresh = $this->worker('Frisch');
@@ -682,21 +719,31 @@ final class AiScenariosFourApiTest extends TestCase
         $source = $this->shift(self::DAY, '17:00', '23:00', 2);
         $this->assign($source, $fresh);
         $this->assign($source, $tired);
-        // Zieltermin zwei Tage spaeter, eine Stunde frueher; Muede arbeitet dort schon 06–14.
-        $target = $this->makeEvent('Gastspiel', '2026-11-05 18:00:00', '2026-11-05 21:00:00');
+        // Andere Schicht am Quelltag in einem anderen Raum: gehoert nicht zum Ausschnitt.
+        $elsewhere = ShiftChangeRecorder::withoutRecording(fn (): Shift => Shift::factory()->create([
+            'event_id' => null, 'room_id' => Room::factory()->create()->id, 'craft_id' => $this->craft->id,
+            'start_date' => self::DAY, 'end_date' => self::DAY, 'start' => '09:00', 'end' => '11:00',
+            'break_minutes' => 0, 'is_committed' => false,
+        ]));
+        // Zieltag zwei Tage spaeter; Muede arbeitet dort schon 06–14.
         $busy = ShiftChangeRecorder::withoutRecording(fn (): Shift => Shift::factory()->create([
+            'event_id' => null, 'room_id' => Room::factory()->create()->id,
             'craft_id' => $this->craft->id, 'start_date' => '2026-11-05', 'end_date' => '2026-11-05',
             'start' => '06:00', 'end' => '14:00', 'break_minutes' => 0, 'is_committed' => false,
         ]));
         $this->assign($busy, $tired);
-        $args = ['source_event_id' => $this->event->id, 'target_event_id' => $target->id, 'with_assignments' => true];
+        $args = [
+            'source_day' => self::DAY, 'target_day' => '2026-11-05', 'room_id' => $this->room->id,
+            'with_assignments' => true,
+        ];
         $this->actingAsToken($planner);
         $before = [Shift::query()->count(), ShiftWorker::withTrashed()->count(), ShiftRuleViolation::query()->count()];
 
         $preview = $this->postJson('/api/v1/ai/shifts/copy', $args)->assertOk();
         $this->assertSame('copy_shifts', $preview->json('tool'));
-        $this->assertSame('2026-11-05T16:00:00+01:00', $preview->json('items.0.start'));
-        $this->assertSame('2026-11-05T22:00:00+01:00', $preview->json('items.0.end'));
+        $this->assertSame('2026-11-05T17:00:00+01:00', $preview->json('items.0.start'));
+        $this->assertSame('2026-11-05T23:00:00+01:00', $preview->json('items.0.end'));
+        $this->assertSame($this->room->id, $preview->json('items.0.room.id'));
         $assignments = collect($preview->json('items'))->filter(fn (array $item): bool => $item['person'] !== null)->keyBy('person.id');
         $this->assertSame([], $assignments[$fresh->id]['conflicts']);
         $this->assertSame('assignment_skipped', $assignments[$tired->id]['conflicts'][0]['type']);
@@ -705,8 +752,14 @@ final class AiScenariosFourApiTest extends TestCase
         $this->assertSame($before, [Shift::query()->count(), ShiftWorker::withTrashed()->count(), ShiftRuleViolation::query()->count()]);
 
         $result = $this->execute($planner, 'POST', '/api/v1/ai/shifts/copy', 'copy_shifts', $args)->assertOk()->json();
-        $copy = Shift::query()->where('event_id', $target->id)->sole();
-        $this->assertSame('16:00', CarbonImmutable::parse($copy->start)->format('H:i'));
+        $copy = Shift::query()->findOrFail($result['ids'][0]);
+        $this->assertCount(1, $result['ids']);
+        $this->assertNull($copy->event_id);
+        $this->assertSame($this->room->id, (int) $copy->room_id);
+        $this->assertSame($this->project->id, (int) $copy->project_id);
+        $this->assertSame('2026-11-05', CarbonImmutable::parse($copy->start_date)->toDateString());
+        $this->assertSame('17:00', CarbonImmutable::parse($copy->start)->format('H:i'));
+        $this->assertSame(1, Shift::query()->where('room_id', $elsewhere->room_id)->count());
         $this->assertSame(2, (int) $copy->shiftsQualifications()->sum('value'));
         $this->assertSame([$fresh->id], $this->workerIds($copy));
 
@@ -714,6 +767,29 @@ final class AiScenariosFourApiTest extends TestCase
         $this->assertNull(Shift::query()->find($copy->id));
         $this->assertSame([$fresh->id, $tired->id], $this->workerIds($source));
         $this->assertContains('copy_shifts', StoreAiConversationTurnRequest::CONFIRMABLE_TOOLS);
+    }
+
+    #[Test]
+    public function copying_shifts_needs_a_room_or_project_and_shifts_on_the_source_day(): void
+    {
+        $this->shift(self::DAY, '17:00', '23:00');
+        $this->actingAsToken($this->planner());
+
+        $this->postJson('/api/v1/ai/shifts/copy', ['source_day' => self::DAY, 'target_day' => '2026-11-05'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('room_id');
+        $this->postJson('/api/v1/ai/shifts/copy', [
+            'source_day' => self::DAY, 'target_day' => self::DAY, 'room_id' => $this->room->id,
+        ])->assertUnprocessable()->assertJsonValidationErrors('target_day');
+        $this->postJson('/api/v1/ai/shifts/copy', [
+            'source_day' => '2026-11-10', 'target_day' => '2026-11-12', 'project_id' => $this->project->id,
+        ])->assertUnprocessable();
+        $this->postJson('/api/v1/ai/shifts/copy', [
+            'source_day' => self::DAY, 'target_day' => '2026-11-05', 'room_id' => 999999,
+        ])->assertNotFound();
+        $this->postJson('/api/v1/ai/shifts/copy', [
+            'source_day' => self::DAY, 'target_day' => '2026-11-05', 'project_id' => $this->project->id,
+        ])->assertOk()->assertJsonPath('items.0.start', '2026-11-05T17:00:00+01:00');
     }
 }
 

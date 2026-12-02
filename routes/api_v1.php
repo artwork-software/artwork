@@ -153,9 +153,9 @@ Route::middleware(['auth:api', EnsureAiAccessPermission::class, EnsureAiHouseSwi
         Route::post('/ai/shift-plan/suggest', [AiShiftPlanningApiController::class, 'suggest'])
             ->name('api.v1.ai.shift-plan.suggest');
 
-        Route::get('/ai/events/{event}/shifts', [AiShiftApiController::class, 'eventShifts'])
-            ->whereNumber('event')
-            ->name('api.v1.ai.events.shifts');
+        // Schichten sind eigenstaendig (kein Terminbezug): Suche ueber Zeitraum, Raum, Projekt, Gewerk.
+        Route::get('/ai/shifts', [AiShiftApiController::class, 'shifts'])
+            ->name('api.v1.ai.shifts.index');
 
         Route::get('/ai/shifts/open', [AiShiftInsightsApiController::class, 'openShifts'])
             ->name('api.v1.ai.shifts.open');
@@ -182,8 +182,8 @@ Route::middleware(['auth:api', EnsureAiAccessPermission::class, EnsureAiHouseSwi
             ->whereNumber('project')
             ->name('api.v1.ai.projects.budget-summary');
 
-        Route::post('/ai/shift-plan/staff-event', [AiScenarioApiController::class, 'staffEvent'])
-            ->name('api.v1.ai.shift-plan.staff-event');
+        Route::post('/ai/shift-plan/staff', [AiScenarioApiController::class, 'staffShifts'])
+            ->name('api.v1.ai.shift-plan.staff');
 
         Route::get('/ai/absences', [AiScenarioApiController::class, 'absences'])
             ->name('api.v1.ai.absences.index');

@@ -92,7 +92,7 @@ final class AiPersonShiftsApiTest extends TestCase
         $person = User::factory()->create(['first_name' => 'Rhino', 'last_name' => 'Muster']);
         $room = Room::factory()->create(['name' => 'Saal']);
         $project = Project::factory()->create(['name' => 'Faust']);
-        $event = Event::factory()->create([
+        Event::factory()->create([
             'room_id' => $room->id,
             'project_id' => $project->id,
             'event_type_id' => EventType::factory()->create()->id,
@@ -100,11 +100,12 @@ final class AiPersonShiftsApiTest extends TestCase
             'end_time' => '2026-09-16 18:00:00',
             'eventName' => 'Probe',
         ]);
-        $this->assign($this->shift(['event_id' => $event->id, 'project_id' => $project->id]), $person);
-        // Ueber Mitternacht, ohne Termin
+        // Schichten sind eigenstaendig: Raum und optional Projekt, kein Terminbezug.
+        $this->assign($this->shift(['room_id' => $room->id, 'project_id' => $project->id]), $person);
+        // Ueber Mitternacht, ohne Projekt
         $this->assign($this->shift([
             'start_date' => '2026-09-20', 'end_date' => '2026-09-21', 'start' => '22:00', 'end' => '02:00',
-            'break_minutes' => 0, 'event_id' => null, 'project_id' => null,
+            'break_minutes' => 0, 'project_id' => null,
         ]), $person);
         // Ausserhalb des Zeitraums und fremde Schicht
         $this->assign($this->shift(['start_date' => '2026-10-20', 'end_date' => '2026-10-20']), $person);
@@ -125,14 +126,14 @@ final class AiPersonShiftsApiTest extends TestCase
         $this->assertSame(30, $first['break_minutes']);
         $this->assertSame('Ton', $first['craft']['name']);
         $this->assertSame('Meister', $first['qualification']['name']);
-        $this->assertSame('Probe', $first['event']['name']);
+        $this->assertArrayNotHasKey('event', $first);
         $this->assertSame('Faust', $first['project']['name']);
         $this->assertSame('Saal', $first['room']['name']);
         $this->assertStringStartsWith('2026-09-16T10:00:00', $first['start']);
 
         $second = $payload['shifts'][1];
         $this->assertSame(240, $second['minutes']);
-        $this->assertNull($second['event']);
+        $this->assertNull($second['project']);
         $this->assertStringStartsWith('2026-09-21T02:00:00', $second['end']);
     }
 

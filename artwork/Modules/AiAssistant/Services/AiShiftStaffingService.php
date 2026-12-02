@@ -2,16 +2,15 @@
 
 namespace Artwork\Modules\AiAssistant\Services;
 
-use Artwork\Modules\AiAssistant\DTOs\AiEventStaffingData;
+use Artwork\Modules\AiAssistant\DTOs\AiShiftStaffingData;
 use Artwork\Modules\AiAssistant\DTOs\AiRefData;
-use Artwork\Modules\AiAssistant\DTOs\AiStaffingEventData;
 use Artwork\Modules\AiAssistant\DTOs\AiStaffingPickData;
 use Artwork\Modules\AiAssistant\DTOs\AiStaffingTotalsData;
 use Artwork\Modules\AiAssistant\DTOs\AiStaffingUnfilledData;
+use Artwork\Modules\AiAssistant\Support\AiShiftScope;
 use Artwork\Modules\AiAssistant\Support\AiText;
 use Artwork\Modules\Craft\Models\Craft;
 use Artwork\Modules\Craft\Services\CraftScopeService;
-use Artwork\Modules\Event\Models\Event;
 use Artwork\Modules\Freelancer\Models\Freelancer;
 use Artwork\Modules\ServiceProvider\Models\ServiceProvider;
 use Artwork\Modules\Shift\Models\Shift;
@@ -35,7 +34,7 @@ use Symfony\Component\HttpFoundation\Response;
  *
  * @phpstan-import-type Candidate from AiShiftPlanningService
  */
-class AiEventStaffingService
+class AiShiftStaffingService
 {
     public const UNFILLED_NO_PEOPLE = 'no_eligible_people';
 
@@ -57,14 +56,12 @@ class AiEventStaffingService
      */
     public function suggest(
         User $planner,
-        int $eventId,
+        AiShiftScope $scope,
         int $craftId,
         ?int $qualificationId,
         ?array $onlyPeople,
         ?int $maxMinutesPerPersonWeek
-    ): AiEventStaffingData {
-        $event = Event::query()->visibleFor($planner)->find($eventId);
-        abort_if($event === null, Response::HTTP_NOT_FOUND);
+    ): AiShiftStaffingData {
         $craft = Craft::query()->find($craftId);
         abort_if($craft === null, Response::HTTP_NOT_FOUND);
         $this->craftScope->assertCanPlan($planner, [$craftId]);
@@ -74,11 +71,9 @@ class AiEventStaffingService
             $onlyPeople
         );
 
-        $shifts = Shift::query()
-            ->visibleFor($planner)
-            ->where('event_id', $event->id)
+        $shifts = $scope->apply(Shift::query()->visibleFor($planner))
             ->where('craft_id', $craftId)
-            ->with(['craft', 'event', 'room'])
+            ->with(['craft', 'room'])
             ->orderBy('start_date')
             ->orderBy('start')
             ->orderBy('id')
@@ -186,13 +181,8 @@ class AiEventStaffingService
             }
         }
 
-        return new AiEventStaffingData(
-            event: new AiStaffingEventData(
-                id: (int) $event->id,
-                name: AiText::truncate($event->eventName ?: $event->name),
-                start: $event->start_time === null ? null : $this->iso($event->start_time),
-                end: $event->end_time === null ? null : $this->iso($event->end_time),
-            ),
+        return new AiShiftStaffingData(
+            scope: $scope->toData(),
             craft: new AiRefData((int) $craft->id, AiText::truncate($craft->name)),
             picks: $picks,
             unfilled: $unfilled,

@@ -266,7 +266,7 @@ class AiShiftUnassignWriteService
             : ShiftQualification::query()->find($pivot->shift_qualification_id)?->name;
         $label = implode(' · ', array_filter([
             $shift->craft?->name,
-            $event === null ? null : ($event->eventName ?: $event->name),
+            $shift->project?->name,
         ])) . ($qualification ? " ({$qualification})" : '');
         $roomId = $shift->room_id ?? $event?->room_id;
         $timezone = (string) config('app.timezone');

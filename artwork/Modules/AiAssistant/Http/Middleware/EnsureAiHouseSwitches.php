@@ -38,11 +38,9 @@ class EnsureAiHouseSwitches
     ];
 
     /**
-     * Termin-Schichten liegen unter /ai/events, die Auslastung (Schicht-Planzahlen) unter /ai/people; beides
-     * gehört zum Dienstplan.
+     * Die Auslastung (Schicht-Planzahlen) liegt unter /ai/people und gehört zum Dienstplan.
      */
     private const SHIFT_PLAN_PATTERNS = [
-        '#^/api/v1/ai/events/\d+/shifts$#',
         '#^/api/v1/ai/people/[^/]+/\d+/workload$#',
     ];
 

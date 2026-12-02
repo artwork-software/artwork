@@ -53,7 +53,8 @@ class StoreAiShiftAssignmentsRequest extends AiWriteRequest
 
     /**
      * @return list<array{
-     *     event_id: int, craft_id: int, shift_qualification_id: int, start: string, end: string,
+     *     room_id: int, project_id: int|null, craft_id: int, shift_qualification_id: int,
+     *     start: string, end: string,
      *     break_minutes: int|null
      * }>
      */

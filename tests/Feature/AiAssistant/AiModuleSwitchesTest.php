@@ -82,7 +82,7 @@ final class AiModuleSwitchesTest extends TestCase
         return [
             'Dienstplan' => ['/api/v1/ai/shift-plan', 'shift_plan'],
             'Schichtzuweisung' => ['/api/v1/ai/shift-assignments/bulk', 'shift_plan'],
-            'Termin-Schichten' => ['/api/v1/ai/events/5/shifts', 'shift_plan'],
+            'Schichtuebersicht' => ['/api/v1/ai/shifts', 'shift_plan'],
             'Auslastung' => ['/api/v1/ai/people/user/7/workload', 'shift_plan'],
             'Personensuche' => ['/api/v1/ai/people', 'shift_plan'],
             'Abwesenheitsliste' => ['/api/v1/ai/absences', 'shift_plan'],

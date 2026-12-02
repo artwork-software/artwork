@@ -7,16 +7,19 @@ use Spatie\LaravelData\Data;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Antwort von `POST /api/v1/ai/shift-plan/staff-event` (ai-scenarios-3 S3). Schreibt nichts.
+ * Antwort von `POST /api/v1/ai/shift-plan/staff` (ai-scenarios-3 S3). Schreibt nichts.
+ *
+ * `scope` ist der Ausschnitt des Dienstplans (Zeitraum, Raum, Projekt), dessen offene Plaetze
+ * besetzt werden sollen. Schichten haengen nicht an Terminen.
  */
-class AiEventStaffingData extends Data
+class AiShiftStaffingData extends Data
 {
     /**
      * @param AiStaffingPickData[] $picks
      * @param AiStaffingUnfilledData[] $unfilled
      */
     public function __construct(
-        public AiStaffingEventData $event,
+        public AiShiftScopeData $scope,
         public AiRefData $craft,
         public array $picks,
         public array $unfilled,

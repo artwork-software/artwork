@@ -117,7 +117,6 @@ class AiPersonShiftsService
             qualification: $qualificationId === null || !isset($qualifications[$qualificationId])
                 ? null
                 : AiRefData::make($qualificationId, (string) $qualifications[$qualificationId]),
-            event: AiRefData::make($shift->event_id, $event === null ? null : ($event->eventName ?: $event->name)),
             project: AiRefData::make($shift->project_id, $shift->project?->name),
             room: AiRefData::make($room?->id, $room?->name),
             committed: (bool) $shift->is_committed,

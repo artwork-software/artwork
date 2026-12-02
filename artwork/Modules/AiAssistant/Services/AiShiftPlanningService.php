@@ -14,8 +14,8 @@ use Artwork\Modules\AiAssistant\Http\Requests\SuggestAiShiftPlanRequest;
 use Artwork\Modules\AiAssistant\Support\AiText;
 use Artwork\Modules\Craft\Models\Craft;
 use Artwork\Modules\Craft\Services\CraftScopeService;
-use Artwork\Modules\Event\Models\Event;
 use Artwork\Modules\Freelancer\Models\Freelancer;
+use Artwork\Modules\Room\Models\Room;
 use Artwork\Modules\ServiceProvider\Models\ServiceProvider;
 use Artwork\Modules\Shift\Models\Shift;
 use Artwork\Modules\Shift\Models\ShiftWorker;
@@ -85,7 +85,8 @@ class AiShiftPlanningService
      *     fill: string, exclude_weeks: list<string>, exclude_days: list<string>, craft_id: int|null
      * } $options
      * @param list<array{
-     *     event_id: int, craft_id: int, shift_qualification_id: int, start: string, end: string,
+     *     room_id: int, project_id: int|null, craft_id: int, shift_qualification_id: int,
+     *     start: string, end: string,
      *     break_minutes: int|null
      * }> $newShifts
      */
@@ -289,7 +290,7 @@ class AiShiftPlanningService
                     ->where('shift_workers.employable_id', $person->getKey())
                     ->whereNull('shift_workers.deleted_at');
             })
-            ->with(['craft', 'event', 'room'])
+            ->with(['craft', 'event', 'room', 'project'])
             ->get();
 
         $open = $this->openDemand($shifts->modelKeys());
@@ -332,7 +333,8 @@ class AiShiftPlanningService
      * `new_shifts` als hypothetische Schichten (nur innerhalb von `simulate()` aufrufen).
      *
      * @param list<array{
-     *     event_id: int, craft_id: int, shift_qualification_id: int, start: string, end: string,
+     *     room_id: int, project_id: int|null, craft_id: int, shift_qualification_id: int,
+     *     start: string, end: string,
      *     break_minutes: int|null
      * }> $newShifts
      * @return list<Candidate>
@@ -344,19 +346,17 @@ class AiShiftPlanningService
         $candidates = [];
 
         foreach ($newShifts as $index => $row) {
-            $event = Event::query()->visibleFor($planner)->find($row['event_id']);
-            abort_if($event === null, Response::HTTP_NOT_FOUND);
+            $this->assertNewShiftPlace($planner, $row);
 
             [$start, $end] = self::newShiftInterval($row);
             $shift = $this->hypothesis->insertShift(
-                (int) $event->id,
                 $row['craft_id'],
                 $row['shift_qualification_id'],
                 $start,
                 $end,
                 self::breakMinutesFor($row),
-                $event->room_id === null ? null : (int) $event->room_id,
-                $event->project_id === null ? null : (int) $event->project_id,
+                $row['room_id'],
+                $row['project_id'],
             );
 
             $reasons = [];
@@ -384,6 +384,21 @@ class AiShiftPlanningService
         }
 
         return $candidates;
+    }
+
+    /**
+     * Neue Schichten sind eigenstaendig: Raum ist Pflicht, das Projekt optional. Den Raum muss die
+     * planende Person sehen duerfen (sonst 404); das Projekt muss es nur geben, wie in der
+     * Oberflaeche (die Request-Regel `exists:projects,id` prueft das bereits).
+     *
+     * @param array{room_id: int} $row
+     */
+    public function assertNewShiftPlace(User $planner, array $row): void
+    {
+        abort_if(
+            Room::query()->visibleFor($planner)->whereKey($row['room_id'])->doesntExist(),
+            Response::HTTP_NOT_FOUND
+        );
     }
 
     /**
@@ -745,7 +760,7 @@ class AiShiftPlanningService
             end: (string) $this->iso($candidate['end']),
             minutes: $evaluation['minutes'],
             craft: new AiRefData((int) $shift->craft_id, AiText::truncate($shift->craft?->name)),
-            event: AiRefData::make($event?->id, $event === null ? null : ($event->eventName ?: $event->name)),
+            project: AiRefData::make($shift->project_id, $shift->project?->name),
             room: AiRefData::make(
                 $roomId === null ? null : (int) $roomId,
                 $shift->room?->name ?? $event?->room?->name

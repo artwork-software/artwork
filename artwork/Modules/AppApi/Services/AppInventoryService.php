@@ -2,6 +2,8 @@
 
 namespace Artwork\Modules\AppApi\Services;
 
+use Artwork\Modules\ExternalIssue\Models\ExternalIssue;
+use Artwork\Modules\InternalIssue\Models\InternalIssue;
 use Artwork\Modules\Inventory\Models\InventoryArticle;
 use Artwork\Modules\Inventory\Models\InventoryArticleImage;
 use Artwork\Modules\Inventory\Models\InventoryArticleStatus;
@@ -12,6 +14,7 @@ use Artwork\Modules\Inventory\Services\InventoryArticleService;
 use Artwork\Modules\ModuleSettings\Services\ModuleSettingsService;
 use Artwork\Modules\Role\Enums\RoleEnum;
 use Artwork\Modules\User\Models\User;
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Storage;
@@ -63,7 +66,8 @@ class AppInventoryService
     }
 
     /**
-     * One page of the article list, in the web's order (category, subcategory, name).
+     * One page of the article list, in the web's order (category, subcategory, name), optionally
+     * limited to a room (article or unit kept there) or to articles with ready stock.
      *
      * @return array{articles: list<array<string, mixed>>, meta: array{current_page: int, last_page: int, total: int}}
      */
@@ -71,9 +75,19 @@ class AppInventoryService
         ?InventoryCategory $category,
         ?InventorySubCategory $subCategory,
         string $search,
+        ?int $roomId,
+        bool $onlyAvailable,
         int $perPage,
     ): array {
-        $page = $this->articleService->getArticleList($category, $subCategory, $search, perPage: $perPage);
+        $page = $this->articleService->getArticleList(
+            $category,
+            $subCategory,
+            $search,
+            // "Available" is stock in the ready status, the same stock readyQuantity counts
+            statusId: $onlyAvailable ? InventoryArticleStatus::defaultStatusId() : null,
+            perPage: $perPage,
+            roomId: $roomId,
+        );
         /** @var Collection<int, InventoryArticle> $articles */
         $articles = collect($page->items());
         InventoryArticle::preloadPropertyLookups($articles);
@@ -130,9 +144,9 @@ class AppInventoryService
 
     /**
      * What is free in a window: the web's availability (ready stock minus the peak of
-     * overlapping internal and external issues).
+     * overlapping internal and external issues), and the issues that hold stock in it.
      *
-     * @return array{available: float, reserved: float, total: float}
+     * @return array{available: float, reserved: float, total: float, bookings: list<array<string, mixed>>}
      */
     public function availability(InventoryArticle $article, string $start, string $end): array
     {
@@ -142,7 +156,62 @@ class AppInventoryService
             'available' => (float) $stock['available'],
             'reserved' => (float) $stock['reserved'],
             'total' => (float) $stock['total'],
+            'bookings' => $this->bookings($article, $start, $end),
         ];
+    }
+
+    /**
+     * The material issues holding the article in the window, earliest first. Each issue's span is
+     * the one availability counts (an external issue not yet returned stays booked).
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function bookings(InventoryArticle $article, string $start, string $end): array
+    {
+        [$internalIssues, $externalIssues] = $article->issuesBetween($start, $end);
+        [$windowStart, $windowEnd] = InventoryArticle::availabilityWindow($start, $end);
+        $issues = $internalIssues->map(static fn (InternalIssue $issue): array => [
+            $issue,
+            InventoryArticle::usageIntervals(collect([$issue]), collect()),
+        ])->concat($externalIssues->map(static fn (ExternalIssue $issue): array => [
+            $issue,
+            InventoryArticle::usageIntervals(collect(), collect([$issue])),
+        ]));
+
+        $bookings = [];
+        foreach ($issues as [$issue, $intervals]) {
+            foreach ($intervals as [$from, $until, $quantity]) {
+                if ($from >= $windowEnd || $until <= $windowStart) {
+                    continue;
+                }
+                $external = $issue instanceof ExternalIssue;
+                $bookings[] = [
+                    'type' => $external ? 'external' : 'internal',
+                    'name' => $issue->name ?: null,
+                    'borrower' => $external ? ($issue->external_name ?: null) : null,
+                    'project' => $issue->project === null
+                        ? null
+                        : ['id' => $issue->project->id, 'name' => $issue->project->name],
+                    'start' => $this->localDate($from),
+                    // The span ends exclusive; the last booked day is the one before
+                    'end' => $this->localDate($until - 1),
+                    'quantity' => (float) $quantity,
+                ];
+            }
+        }
+
+        usort(
+            $bookings,
+            static fn (array $a, array $b): int => [$a['start'], $a['end']] <=> [$b['start'], $b['end']],
+        );
+
+        return $bookings;
+    }
+
+    /** The intervals are timestamps of local times (Carbon::parse in the app timezone). */
+    private function localDate(int $timestamp): string
+    {
+        return Carbon::createFromTimestamp($timestamp, date_default_timezone_get())->toDateString();
     }
 
     /**

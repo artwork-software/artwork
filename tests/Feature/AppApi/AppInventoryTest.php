@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\AppApi;
 
+use Artwork\Modules\ExternalIssue\Models\ExternalIssue;
 use Artwork\Modules\InternalIssue\Models\InternalIssue;
 use Artwork\Modules\Inventory\Models\InventoryArticle;
 use Artwork\Modules\Inventory\Models\InventoryArticleImage;
@@ -12,6 +13,7 @@ use Artwork\Modules\Inventory\Models\InventoryDetailedQuantityArticle;
 use Artwork\Modules\Inventory\Models\InventorySubCategory;
 use Artwork\Modules\ModuleSettings\Models\ModuleSettings;
 use Artwork\Modules\Permission\Enums\PermissionEnum;
+use Artwork\Modules\Project\Models\Project;
 use Artwork\Modules\Room\Models\Room;
 use Artwork\Modules\User\Models\User;
 use Laravel\Passport\Passport;
@@ -84,6 +86,37 @@ final class AppInventoryTest extends TestCase
         $this->getJson(route('app.v1.inventory.articles', ['category_id' => $sound->id]))
             ->assertJsonCount(1, 'articles')
             ->assertJsonPath('articles.0.name', 'Mikrofon');
+    }
+
+    #[Test]
+    public function theListCanBeLimitedToARoomOrToReadyStock(): void
+    {
+        $roomProperty = $this->property('Lagerort', 'room');
+        $store = Room::factory()->create();
+        $stage = Room::factory()->create();
+        $fresnel = $this->article('Fresnel');
+        $fresnel->properties()->attach($roomProperty->id, ['value' => (string) $store->id]);
+        $fresnel->statusValues()->attach([$this->ready->id => ['value' => 1]]);
+        $mixer = $this->article('Mischpult', quantity: 2, detailed: true);
+        InventoryDetailedQuantityArticle::factory()->create([
+            'inventory_article_id' => $mixer->id,
+            'inventory_article_status_id' => $this->broken->id,
+            'detail_number' => 1,
+            'quantity' => 1,
+        ])->properties()->attach($roomProperty->id, ['value' => (string) $stage->id]);
+
+        $this->getJson(route('app.v1.inventory.articles', ['room_id' => $store->id]))
+            ->assertOk()
+            ->assertJsonCount(1, 'articles')
+            ->assertJsonPath('articles.0.id', $fresnel->id);
+        // A unit kept in the room brings its article into the list
+        $this->getJson(route('app.v1.inventory.articles', ['room_id' => $stage->id]))
+            ->assertJsonCount(1, 'articles')
+            ->assertJsonPath('articles.0.id', $mixer->id);
+        // Only the ready status counts as available; the mixer's unit is broken
+        $this->getJson(route('app.v1.inventory.articles', ['available' => 1]))
+            ->assertJsonCount(1, 'articles')
+            ->assertJsonPath('articles.0.id', $fresnel->id);
     }
 
     #[Test]
@@ -203,7 +236,57 @@ final class AppInventoryTest extends TestCase
             ->assertJsonPath('total', 5);
 
         $this->getJson(route('app.v1.inventory.articles.availability', $range('2026-11-13', '2026-11-14')))
-            ->assertJsonPath('available', 5);
+            ->assertJsonPath('available', 5)
+            ->assertJsonPath('bookings', []);
+    }
+
+    #[Test]
+    public function availabilityListsTheIssuesHoldingTheArticle(): void
+    {
+        // In the future: an overdue external issue would stay booked until today
+        $article = $this->article('Fresnel', quantity: 5);
+        $project = Project::factory()->create(['name' => 'Die Möwe']);
+        $internal = InternalIssue::factory()->create([
+            'name' => 'Probenbedarf',
+            'project_id' => $project->id,
+            'start_date' => '2030-11-10',
+            'start_time' => '14:00',
+            'end_date' => '2030-11-12',
+            'end_time' => '18:00',
+        ]);
+        $internal->articles()->attach($article->id, ['quantity' => 2]);
+        $external = ExternalIssue::factory()->create([
+            'name' => 'Leihe',
+            'project_id' => null,
+            'external_name' => 'Theater am Markt',
+            'issue_date' => '2030-11-09',
+            'return_date' => '2030-11-11',
+        ]);
+        $external->articles()->attach($article->id, ['quantity' => 1]);
+
+        $this->getJson(route('app.v1.inventory.articles.availability', [
+            'article' => $article, 'start' => '2030-11-11', 'end' => '2030-11-11',
+        ]))
+            ->assertOk()
+            ->assertJsonCount(2, 'bookings')
+            ->assertJsonPath('bookings.0', [
+                'type' => 'external',
+                'name' => 'Leihe',
+                'borrower' => 'Theater am Markt',
+                'project' => null,
+                'start' => '2030-11-09',
+                'end' => '2030-11-11',
+                'quantity' => 1,
+            ])
+            ->assertJsonPath('bookings.1', [
+                'type' => 'internal',
+                'name' => 'Probenbedarf',
+                'borrower' => null,
+                'project' => ['id' => $project->id, 'name' => 'Die Möwe'],
+                'start' => '2030-11-10',
+                'end' => '2030-11-12',
+                'quantity' => 2,
+            ]);
     }
 
     private function article(

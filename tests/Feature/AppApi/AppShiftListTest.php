@@ -3,6 +3,7 @@
 namespace Tests\Feature\AppApi;
 
 use Artwork\Modules\Permission\Enums\PermissionEnum;
+use Artwork\Modules\Project\Models\Project;
 use Artwork\Modules\Room\Models\Room;
 use Artwork\Modules\Shift\Models\ShiftQualification;
 use Artwork\Modules\User\Models\User;
@@ -78,5 +79,70 @@ final class AppShiftListTest extends TestCase
         // The planner themself is not assigned — the list shows all workers, unlike
         // the personal shift plan which filters the requesting user out.
         $this->assertNotSame($planner->id, $shiftPayload['workers'][0]['id']);
+    }
+
+    #[Test]
+    public function shiftDetailWithoutShiftPlanPermissionReturns403(): void
+    {
+        $shift = $this->createShiftForUser(User::factory()->create(), now());
+        Passport::actingAs(User::factory()->create(), ['app']);
+
+        $this->getJson(route('app.v1.shift-list.shift', $shift))->assertForbidden();
+    }
+
+    #[Test]
+    public function shiftDetailCarriesDateRoomEventAndStaffContacts(): void
+    {
+        $this->actingAsApiUserWith(PermissionEnum::VIEW_SHIFT_PLAN->value);
+        $worker = User::factory()->create(['phone_number' => '0151 123456']);
+        $room = Room::factory()->create();
+        $date = now()->addDays(3);
+        $shift = $this->createShiftForUser($worker, $date, ['room_id' => $room->id]);
+
+        $response = $this->getJson(route('app.v1.shift-list.shift', $shift))->assertOk();
+
+        $response->assertJsonPath('shift.id', $shift->id)
+            ->assertJsonPath('shift.date', $date->toDateString())
+            ->assertJsonPath('shift.room.id', $room->id)
+            ->assertJsonPath('shift.event.id', $shift->event_id)
+            ->assertJsonPath('shift.event.name', $shift->event->eventName ?? '')
+            ->assertJsonPath('shift.workers.0.name', $worker->full_name)
+            ->assertJsonPath('shift.workers.0.email', $worker->email)
+            ->assertJsonPath('shift.workers.0.phone', '0151 123456')
+            ->assertJsonPath('can_edit', false);
+    }
+
+    #[Test]
+    public function shiftDetailHidesPrivateContactData(): void
+    {
+        $this->actingAsApiUserWith(PermissionEnum::VIEW_SHIFT_PLAN->value);
+        $worker = User::factory()->create([
+            'phone_number' => '0151 123456',
+            'email_private' => true,
+            'phone_private' => true,
+        ]);
+        $shift = $this->createShiftForUser($worker, now());
+
+        $this->getJson(route('app.v1.shift-list.shift', $shift))
+            ->assertOk()
+            ->assertJsonPath('shift.workers.0.email', null)
+            ->assertJsonPath('shift.workers.0.phone', null);
+    }
+
+    #[Test]
+    public function shiftDetailIsEditableForShiftPlannersOfTheProject(): void
+    {
+        $planner = $this->actingAsApiUserWith([
+            PermissionEnum::VIEW_SHIFT_PLAN->value,
+            PermissionEnum::SHIFT_PLANNER->value,
+        ]);
+        $project = Project::factory()->create();
+        $project->users()->attach($planner->id);
+        $shift = $this->createShiftForUser(User::factory()->create(), now(), ['project_id' => $project->id]);
+
+        $this->getJson(route('app.v1.shift-list.shift', $shift))
+            ->assertOk()
+            ->assertJsonPath('shift.project.id', $project->id)
+            ->assertJsonPath('can_edit', true);
     }
 }

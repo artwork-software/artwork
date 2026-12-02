@@ -282,7 +282,7 @@ class AppShiftPlanService
      * The unified polymorphic worker list minus the requesting user.
      *
      * @param array<int, User|Freelancer|ServiceProvider> $workers
-     * @return array<int, array{id: int, type: string, name: string}>
+     * @return array<int, array{id: int, type: string, name: string, email: string|null, phone: string|null}>
      */
     private function mapColleagues(array $workers, User $user): array
     {
@@ -293,10 +293,13 @@ class AppShiftPlanService
                 continue;
             }
 
+            // Contact data of users only, behind their privacy settings like in the web.
             $colleagues[] = [
                 'id' => $worker->id,
                 'type' => WorkerType::of($worker)->value,
                 'name' => WorkerType::displayName($worker),
+                'email' => $worker instanceof User ? ($worker->visibleEmailFor($user) ?: null) : null,
+                'phone' => $worker instanceof User ? ($worker->visiblePhoneNumberFor($user) ?: null) : null,
             ];
         }
 

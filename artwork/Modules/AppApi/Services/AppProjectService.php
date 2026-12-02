@@ -87,7 +87,7 @@ class AppProjectService
             // Freitext plus verknüpfte CRM-Künstler*innen
             'artists' => ($artistText = $project->artistDisplayText()) !== '' ? $artistText : null,
             'state' => $this->serializeState($project->status),
-            'team' => $this->serializeTeam($project),
+            'team' => $this->serializeTeam($user, $project),
             'can_edit_team' => $user->can('update', $project),
             'project_roles' => ProjectRole::query()
                 ->orderBy('name')
@@ -199,7 +199,7 @@ class AppProjectService
      *
      * @return array<int, array<string, mixed>>
      */
-    public function serializeTeam(Project $project): array
+    public function serializeTeam(User $viewer, Project $project): array
     {
         $roleNames = ProjectRole::query()->pluck('name', 'id');
 
@@ -207,6 +207,9 @@ class AppProjectService
             ->map(static fn (User $member): array => [
                 'id' => $member->id,
                 'name' => $member->full_name,
+                // Behind the member's privacy settings, like in the web
+                'email' => $member->visibleEmailFor($viewer) ?: null,
+                'phone' => $member->visiblePhoneNumberFor($viewer) ?: null,
                 'is_manager' => (bool) $member->pivot->is_manager,
                 'can_write' => (bool) $member->pivot->can_write,
                 'access_budget' => (bool) $member->pivot->access_budget,

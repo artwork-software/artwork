@@ -44,14 +44,30 @@ class AppProjectTaskController extends Controller
     public function toggleDone(Request $request, Project $project, Task $task): JsonResponse
     {
         // Tasks hang off checklists, so the route cannot scope them through the project.
-        $checklist = $task->checklist;
-        abort_unless($checklist?->project_id === $project->id, 404);
+        abort_unless($task->checklist?->project_id === $project->id, 404);
         $this->authorize('view', $project);
+
+        return $this->toggle($request, $task);
+    }
+
+    /** Any task the user may tick, e.g. from the dashboard, also on a personal checklist. */
+    public function toggleOwnDone(Request $request, Task $task): JsonResponse
+    {
+        return $this->toggle($request, $task);
+    }
+
+    /** Ticks a task or opens it again; the right to do so is the checklist's, like in the web. */
+    private function toggle(Request $request, Task $task): JsonResponse
+    {
+        $checklist = $task->checklist;
+        abort_if($checklist === null, 404);
         $this->authorize('update', $checklist);
 
         $task = $this->taskService->doneOrUndoneTask($task, $request->user()->id);
 
-        SafeBroadcast::send(new ChecklistUpdated($project->id), true);
+        if ($checklist->project_id !== null) {
+            SafeBroadcast::send(new ChecklistUpdated($checklist->project_id), true);
+        }
 
         return response()->json(['task' => $this->systemComponentService->mapTask($task)]);
     }

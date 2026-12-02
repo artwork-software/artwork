@@ -8,6 +8,7 @@ use Artwork\Modules\EventType\Models\EventType;
 use Artwork\Modules\Holidays\Services\HolidayService;
 use Artwork\Modules\Project\Models\Project;
 use Artwork\Modules\Room\Models\Room;
+use Artwork\Modules\User\Models\User;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -15,7 +16,37 @@ class AppCalendarService
 {
     public function __construct(
         private readonly HolidayService $holidayService,
+        private readonly AppShiftListService $shiftListService,
     ) {
+    }
+
+    /**
+     * One date with its status and shifts; shifts only for viewers of the
+     * Dienstplan. can_edit says whether the project's date editor will take it.
+     *
+     * @return array<string, mixed>
+     */
+    public function eventDetail(User $viewer, Event $event): array
+    {
+        $event->load([
+            'room:id,name',
+            'event_type:id,name,abbreviation,hex_code',
+            'project:id,name',
+            'eventStatus:id,name,color',
+        ]);
+
+        return [
+            'event' => $this->mapEvent($event),
+            'status' => $event->eventStatus !== null
+                ? ['name' => $event->eventStatus->name, 'color' => $event->eventStatus->color]
+                : null,
+            'shifts' => $this->shiftListService->canViewShiftList($viewer)
+                ? $this->shiftListService->shiftsOfEvent($event)
+                : [],
+            'can_edit' => $event->project instanceof Project
+                && $viewer->can('view', $event->project)
+                && $viewer->can('update', $event),
+        ];
     }
 
     /**

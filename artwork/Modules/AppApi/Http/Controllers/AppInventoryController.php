@@ -33,6 +33,8 @@ class AppInventoryController extends Controller
             $request->category(),
             $request->subCategory(),
             $request->search(),
+            $request->roomId(),
+            $request->onlyAvailable(),
             self::PER_PAGE,
         ));
     }

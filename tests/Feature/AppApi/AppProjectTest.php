@@ -1299,6 +1299,33 @@ final class AppProjectTest extends TestCase
     }
 
     #[Test]
+    public function teamMembersShowContactDataBehindTheirPrivacySettings(): void
+    {
+        $project = Project::factory()->create();
+        $viewer = $this->actingAsApiUserWith();
+        $open = User::factory()->create([
+            'email' => 'open@example.org',
+            'phone_number' => '+49 30 1234',
+            'email_private' => false,
+            'phone_private' => false,
+        ]);
+        $private = User::factory()->create([
+            'email' => 'private@example.org',
+            'phone_number' => '+49 30 5678',
+            'email_private' => true,
+            'phone_private' => true,
+        ]);
+        $project->users()->attach([$viewer->id, $open->id, $private->id]);
+
+        $team = collect($this->getJson(route('app.v1.projects.show', $project))->assertOk()->json('project.team'));
+
+        $this->assertSame('open@example.org', $team->firstWhere('id', $open->id)['email']);
+        $this->assertSame('+49 30 1234', $team->firstWhere('id', $open->id)['phone']);
+        $this->assertNull($team->firstWhere('id', $private->id)['email']);
+        $this->assertNull($team->firstWhere('id', $private->id)['phone']);
+    }
+
+    #[Test]
     public function teamMembersCarryRolesAndRightsAndCanBeEdited(): void
     {
         $project = Project::factory()->create();

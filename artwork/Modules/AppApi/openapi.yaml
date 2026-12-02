@@ -108,6 +108,54 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/AppDashboardResponse' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+  /api/app/v1/notifications:
+    get:
+      tags: [App]
+      operationId: appNotifications
+      summary: The user's unread notifications, newest first
+      description: >-
+        The 50 newest unread notifications as plain text (the web's title and
+        description entries) and the total of unread ones.
+      responses:
+        '200':
+          description: Unread notifications
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppNotificationsResponse' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+  /api/app/v1/notifications/{notification}/archive:
+    post:
+      tags: [App]
+      operationId: appArchiveNotification
+      summary: Archive a notification ("Erledigt")
+      description: >-
+        Like in the web, only notifications without a decision button
+        (`can_archive`); the others are answered in the web.
+      parameters:
+        - { name: notification, in: path, required: true, schema: { type: string } }
+      responses:
+        '204': { description: Archived }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/app/v1/tasks/{task}/done:
+    patch:
+      tags: [App]
+      operationId: appToggleOwnTask
+      summary: Toggle a task done/undone outside a project (e.g. from the dashboard)
+      description: >-
+        Same right as in the web (updating the task's checklist), so it also
+        works for tasks on personal checklists.
+      parameters:
+        - { name: task, in: path, required: true, schema: { type: integer } }
+      responses:
+        '200':
+          description: Updated task
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppTaskResponse' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /api/app/v1/shift-plan:
     get:
       tags: [App]
@@ -157,6 +205,22 @@ paths:
               schema: { $ref: '#/components/schemas/AppCalendarResponse' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '422': { $ref: '#/components/responses/ValidationError' }
+  /api/app/v1/calendar/events/{event}:
+    get:
+      tags: [App]
+      operationId: appCalendarEvent
+      summary: One calendar date with its status and shifts
+      parameters:
+        - { $ref: '#/components/parameters/EventId' }
+      responses:
+        '200':
+          description: The date, its shifts (Dienstplan viewers only) and whether the project's date editor takes it
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppCalendarEventResponse' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /api/app/v1/shift-list:
     get:
       tags: [App]
@@ -174,6 +238,22 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '422': { $ref: '#/components/responses/ValidationError' }
+  /api/app/v1/shift-list/shifts/{shift}:
+    get:
+      tags: [App]
+      operationId: appShiftListShift
+      summary: One shift of the Dienstplan with staff contacts
+      parameters:
+        - { $ref: '#/components/parameters/ShiftId' }
+      responses:
+        '200':
+          description: The shift and whether the project's shift editor takes it
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppListShiftResponse' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /api/app/v1/inventory/categories:
     get:
       tags: [App]
@@ -196,11 +276,15 @@ paths:
       description: >-
         Ordered by category, subcategory and name. `q` searches name, inventory
         number and description; a `*` wildcard also searches property values
-        (e.g. a serial number). 30 articles per page.
+        (e.g. a serial number). `room_id` keeps articles kept in that room, or with
+        a unit kept there; `available` keeps articles with stock in the ready
+        status. 30 articles per page.
       parameters:
         - { name: q, in: query, required: false, schema: { type: string, maxLength: 100 } }
         - { name: category_id, in: query, required: false, schema: { type: integer } }
         - { name: subcategory_id, in: query, required: false, schema: { type: integer } }
+        - { name: room_id, in: query, required: false, schema: { type: integer } }
+        - { name: available, in: query, required: false, schema: { type: boolean } }
         - { name: page, in: query, required: false, schema: { type: integer, minimum: 1 } }
       responses:
         '200':
@@ -234,8 +318,8 @@ paths:
       summary: How much of an article is free in a date range
       description: >-
         Ready stock minus the peak of overlapping internal and external material
-        issues in the range, as in the web's planning. Whole days, defaulting to
-        the current week.
+        issues in the range, as in the web's planning, and those issues. Whole
+        days, defaulting to the current week.
       parameters:
         - { $ref: '#/components/parameters/InventoryArticleId' }
         - { $ref: '#/components/parameters/RangeStart' }
@@ -1144,7 +1228,7 @@ components:
         article: { $ref: '#/components/schemas/AppInventoryArticle' }
     AppInventoryAvailabilityResponse:
       type: object
-      required: [start, end, available, reserved, total]
+      required: [start, end, available, reserved, total, bookings]
       properties:
         start: { type: string, format: date }
         end: { type: string, format: date }
@@ -1155,6 +1239,29 @@ components:
         total:
           type: number
           description: Ready stock.
+        bookings:
+          type: array
+          description: The material issues holding the article in the range, earliest first.
+          items: { $ref: '#/components/schemas/AppInventoryBooking' }
+    AppInventoryBooking:
+      type: object
+      required: [type, name, borrower, project, start, end, quantity]
+      properties:
+        type: { type: string, enum: [internal, external] }
+        name: { type: string, nullable: true }
+        borrower:
+          type: string
+          nullable: true
+          description: Who borrowed it; external issues only.
+        project:
+          anyOf: [{ $ref: '#/components/schemas/AppIdName' }]
+          nullable: true
+        start: { type: string, format: date }
+        end:
+          type: string
+          format: date
+          description: Last booked day. An external issue not yet returned stays booked until today.
+        quantity: { type: number }
     AppIdName:
       type: object
       required: [id, name]
@@ -1185,11 +1292,19 @@ components:
         color: { type: string, nullable: true }
     AppColleague:
       type: object
-      required: [id, type, name]
+      required: [id, type, name, email, phone]
       properties:
         id: { type: integer }
         type: { type: string, enum: [user, freelancer, service_provider] }
         name: { type: string }
+        email:
+          type: string
+          nullable: true
+          description: Users only, and only when their privacy settings show it to the viewer.
+        phone:
+          type: string
+          nullable: true
+          description: Users only, and only when their privacy settings show it to the viewer.
     AppPlanShift:
       type: object
       required: [id, name, start, end, break_minutes, description, is_committed, in_workflow, planned_working_hours, craft, event, project, room, colleagues]
@@ -1310,13 +1425,14 @@ components:
           nullable: true
     AppDashboardTask:
       type: object
-      required: [id, name, description, deadline, checklist_name, project_name]
+      required: [id, name, description, deadline, checklist_name, project_id, project_name]
       properties:
         id: { type: integer }
         name: { type: string }
         description: { type: string, nullable: true }
         deadline: { type: string, nullable: true }
         checklist_name: { type: string, nullable: true }
+        project_id: { type: integer, nullable: true, description: The project the task's checklist belongs to. }
         project_name: { type: string, nullable: true }
     AppTimelineRow:
       type: object
@@ -1347,7 +1463,35 @@ components:
         tasks:
           type: array
           items: { $ref: '#/components/schemas/AppDashboardTask' }
-        unread_notifications: { type: integer }
+        unread_notifications:
+          type: integer
+          description: All unread notifications, as GET notifications counts them.
+    AppNotification:
+      type: object
+      required: [id, title, lines, group, created_at, can_archive]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        lines:
+          type: array
+          description: The description entries' texts in order.
+          items: { type: string }
+        group:
+          type: string
+          nullable: true
+          description: The web's notification group, e.g. EVENTS, TASKS, PROJECTS, ROOMS, SHIFTS.
+        created_at: { type: string, format: date-time }
+        can_archive: { type: boolean }
+    AppNotificationsResponse:
+      type: object
+      required: [notifications, unread]
+      properties:
+        notifications:
+          type: array
+          items: { $ref: '#/components/schemas/AppNotification' }
+        unread:
+          type: integer
+          description: All unread notifications, also those beyond the 50 listed.
     AppCalendarEvent:
       type: object
       required: [id, name, description, start, end, all_day, event_type, project, room, status_color]
@@ -1368,6 +1512,27 @@ components:
           anyOf: [{ $ref: '#/components/schemas/AppIdName' }]
           nullable: true
         status_color: { type: string, nullable: true }
+    AppEventStatus:
+      type: object
+      required: [name, color]
+      properties:
+        name: { type: string }
+        color: { type: string, nullable: true }
+    AppCalendarEventResponse:
+      type: object
+      required: [event, status, shifts, can_edit]
+      properties:
+        event: { $ref: '#/components/schemas/AppCalendarEvent' }
+        status:
+          anyOf: [{ $ref: '#/components/schemas/AppEventStatus' }]
+          nullable: true
+        shifts:
+          type: array
+          description: Empty unless the viewer may see the Dienstplan.
+          items: { $ref: '#/components/schemas/AppListShift' }
+        can_edit:
+          type: boolean
+          description: The date belongs to a project and the viewer may edit it there.
     AppCalendarDay:
       type: object
       required: [date, holidays, events]
@@ -1398,9 +1563,10 @@ components:
         is_unavailable: { type: boolean }
     AppListShift:
       type: object
-      required: [id, start, end, break_minutes, description, is_committed, in_workflow, craft, project, required_count, assigned_count, open_count, workers]
+      required: [id, date, start, end, break_minutes, description, is_committed, in_workflow, craft, project, required_count, assigned_count, open_count, workers]
       properties:
         id: { type: integer }
+        date: { type: string, format: date, description: Day the shift starts }
         start: { type: string }
         end: { type: string }
         break_minutes: { type: integer }
@@ -1419,6 +1585,59 @@ components:
         workers:
           type: array
           items: { $ref: '#/components/schemas/AppListWorker' }
+    AppListShiftWorker:
+      allOf:
+        - { $ref: '#/components/schemas/AppListWorker' }
+        - type: object
+          required: [email, phone]
+          properties:
+            email:
+              type: string
+              nullable: true
+              description: Users only, and only when their privacy settings show it to the viewer.
+            phone:
+              type: string
+              nullable: true
+              description: Users only, and only when their privacy settings show it to the viewer.
+    AppListShiftDetail:
+      description: AppListShift with its date, room and staff contacts.
+      type: object
+      required: [id, date, start, end, break_minutes, description, is_committed, in_workflow, craft, project, event, room, required_count, assigned_count, open_count, workers]
+      properties:
+        id: { type: integer }
+        date: { type: string, format: date, description: Day the shift starts }
+        start: { type: string }
+        end: { type: string }
+        break_minutes: { type: integer }
+        description: { type: string, nullable: true }
+        is_committed: { type: boolean }
+        in_workflow: { type: boolean }
+        craft:
+          anyOf: [{ $ref: '#/components/schemas/AppCraft' }]
+          nullable: true
+        project:
+          anyOf: [{ $ref: '#/components/schemas/AppIdName' }]
+          nullable: true
+        event:
+          anyOf: [{ $ref: '#/components/schemas/AppIdName' }]
+          nullable: true
+        room:
+          anyOf: [{ $ref: '#/components/schemas/AppIdName' }]
+          nullable: true
+        required_count: { type: integer }
+        assigned_count: { type: integer }
+        open_count: { type: integer }
+        workers:
+          type: array
+          items: { $ref: '#/components/schemas/AppListShiftWorker' }
+    AppListShiftResponse:
+      type: object
+      required: [shift, can_edit]
+      properties:
+        shift: { $ref: '#/components/schemas/AppListShiftDetail' }
+        can_edit:
+          type: boolean
+          description: The shift belongs to a project and the viewer may plan shifts there.
     AppListRoom:
       type: object
       required: [id, name, shifts]
@@ -1482,10 +1701,18 @@ components:
         name: { type: string }
     AppTeamMember:
       type: object
-      required: [id, name, is_manager, can_write, access_budget, roles]
+      required: [id, name, email, phone, is_manager, can_write, access_budget, roles]
       properties:
         id: { type: integer }
         name: { type: string }
+        email:
+          type: string
+          nullable: true
+          description: Only when the member's privacy settings show it to the viewer.
+        phone:
+          type: string
+          nullable: true
+          description: Only when the member's privacy settings show it to the viewer.
         is_manager: { type: boolean }
         can_write: { type: boolean }
         access_budget: { type: boolean }

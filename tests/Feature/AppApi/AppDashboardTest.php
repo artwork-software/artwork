@@ -55,7 +55,7 @@ final class AppDashboardTest extends TestCase
         ]);
 
         // An open task on the user's checklist; done tasks stay hidden.
-        $checklist = Checklist::factory()->create(['user_id' => $user->id]);
+        $checklist = Checklist::factory()->create(['user_id' => $user->id, 'project_id' => $project->id]);
         $task = Task::factory()->create(['checklist_id' => $checklist->id, 'done' => false]);
         Task::factory()->create(['checklist_id' => $checklist->id, 'done' => true]);
 
@@ -67,6 +67,35 @@ final class AppDashboardTest extends TestCase
         $this->assertSame($projectEvent->id, $response->json('events_today.0.id'));
         $this->assertSame($project->name, $response->json('events_today.0.project.name'));
         $this->assertSame([$task->id], array_column($response->json('tasks'), 'id'));
+        // The app opens the task's project from the dashboard
+        $this->assertSame($project->id, $response->json('tasks.0.project_id'));
+    }
+
+    #[Test]
+    public function tasksOnAPersonalChecklistCanBeTickedFromTheDashboard(): void
+    {
+        $user = $this->actingAsApiUserWith();
+        $own = Checklist::factory()->create(['user_id' => $user->id, 'project_id' => null]);
+        $task = Task::factory()->create(['checklist_id' => $own->id, 'done' => false]);
+        $foreign = Task::factory()->create([
+            'checklist_id' => Checklist::factory()->create([
+                'user_id' => User::factory()->create()->id,
+                'project_id' => null,
+            ])->id,
+            'done' => false,
+        ]);
+
+        $this->getJson(route('app.v1.dashboard'))->assertJsonPath('tasks.0.project_id', null);
+
+        $this->patchJson(route('app.v1.tasks.toggle-done', $task))
+            ->assertOk()
+            ->assertJsonPath('task.done', true);
+        $this->assertTrue($task->fresh()->done);
+        $this->getJson(route('app.v1.dashboard'))->assertJsonPath('tasks', []);
+
+        // Someone else's personal checklist stays closed, like in the web
+        $this->patchJson(route('app.v1.tasks.toggle-done', $foreign))->assertForbidden();
+        $this->assertFalse($foreign->fresh()->done);
     }
 
     #[Test]

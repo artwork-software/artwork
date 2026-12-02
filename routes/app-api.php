@@ -4,6 +4,7 @@ use Artwork\Modules\AppApi\Http\Controllers\AppAuthController;
 use Artwork\Modules\AppApi\Http\Controllers\AppCalendarController;
 use Artwork\Modules\AppApi\Http\Controllers\AppDashboardController;
 use Artwork\Modules\AppApi\Http\Controllers\AppInventoryController;
+use Artwork\Modules\AppApi\Http\Controllers\AppNotificationController;
 use Artwork\Modules\AppApi\Http\Controllers\AppProjectCommentController;
 use Artwork\Modules\AppApi\Http\Controllers\AppProjectComponentValueController;
 use Artwork\Modules\AppApi\Http\Controllers\AppProjectController;
@@ -46,16 +47,23 @@ Route::middleware(['auth:api', 'throttle:api-token', CheckToken::using('app')])-
     Route::post('auth/logout', [AppAuthController::class, 'logout'])->name('auth.logout');
 
     Route::get('dashboard', [AppDashboardController::class, 'show'])->name('dashboard');
+    Route::get('notifications', [AppNotificationController::class, 'index'])->name('notifications');
+    Route::post('notifications/{notification}/archive', [AppNotificationController::class, 'archive'])
+        ->name('notifications.archive');
+    Route::patch('tasks/{task}/done', [AppProjectTaskController::class, 'toggleOwnDone'])->name('tasks.toggle-done');
     // Modul-Schalter wie im Web (ModuleSettingsMiddleware): abgeschaltete Module antworten 403
     Route::middleware(EnsureAppModuleEnabled::class . ':shift_plan')->group(function (): void {
         Route::get('shift-plan', [AppShiftPlanController::class, 'show'])->name('shift-plan');
         Route::get('shift-plan/shifts/{shift}', [AppShiftPlanController::class, 'showShift'])
             ->name('shift-plan.shift');
         Route::get('shift-list', [AppShiftListController::class, 'show'])->name('shift-list');
+        Route::get('shift-list/shifts/{shift}', [AppShiftListController::class, 'showShift'])
+            ->name('shift-list.shift');
     });
-    Route::get('calendar', [AppCalendarController::class, 'show'])
-        ->middleware(EnsureAppModuleEnabled::class . ':room_assignment')
-        ->name('calendar');
+    Route::middleware(EnsureAppModuleEnabled::class . ':room_assignment')->group(function (): void {
+        Route::get('calendar', [AppCalendarController::class, 'show'])->name('calendar');
+        Route::get('calendar/events/{event}', [AppCalendarController::class, 'showEvent'])->name('calendar.event');
+    });
 
     // Der Einlass von Artwork-Tickets; tickets bleibt die Quelle, artwork reicht durch.
     Route::prefix('ticketing/dates')->name('ticketing.')->group(function (): void {

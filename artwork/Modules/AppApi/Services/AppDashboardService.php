@@ -48,10 +48,8 @@ class AppDashboardService
             'next_shift' => $this->nextShift($todayBlock['shifts'], $today),
             'timeline' => $this->timeline($todayBlock['shifts'], $eventsToday),
             'tasks' => $this->getOpenTasks($user),
-            'unread_notifications' => $user->notifications()
-                ->whereDate('created_at', $today->format('Y-m-d'))
-                ->whereNull('read_at')
-                ->count(),
+            // All unread ones, as the app's notification list shows them
+            'unread_notifications' => $user->notifications()->whereNull('read_at')->count(),
         ];
     }
 
@@ -216,6 +214,7 @@ class AppDashboardService
                 'description' => $task->description,
                 'deadline' => $task->deadline ? Carbon::parse($task->deadline)->toIso8601String() : null,
                 'checklist_name' => $task->checklist?->name,
+                'project_id' => $task->checklist?->project?->id,
                 'project_name' => $task->checklist?->project?->name,
             ])
             ->all();

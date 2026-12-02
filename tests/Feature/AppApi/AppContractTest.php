@@ -5,6 +5,7 @@ namespace Tests\Feature\AppApi;
 use Artwork\Modules\Checklist\Models\Checklist;
 use Artwork\Modules\Craft\Models\Craft;
 use Artwork\Modules\EventType\Models\EventType;
+use Artwork\Modules\InternalIssue\Models\InternalIssue;
 use Artwork\Modules\Inventory\Models\InventoryArticle;
 use Artwork\Modules\Inventory\Models\InventoryArticleImage;
 use Artwork\Modules\Inventory\Models\InventoryArticleProperties;
@@ -28,6 +29,7 @@ use Artwork\Modules\Event\Models\Event as EventModel;
 use Artwork\Modules\Ticketing\Models\TicketingConnection;
 use Artwork\Modules\Ticketing\Models\TicketingEventRelease;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 use Laravel\Passport\ClientRepository;
 use Laravel\Passport\Passport;
 use PHPUnit\Framework\Attributes\Test;
@@ -124,12 +126,35 @@ final class AppContractTest extends TestCase
     }
 
     #[Test]
+    public function calendarEventMatchesTheContract(): void
+    {
+        $user = $this->actingAsApiUserWith(PermissionEnum::VIEW_SHIFT_PLAN->value);
+        $shift = $this->createShiftForUser($user, now());
+        $shift->event->update(['is_planning' => false]);
+
+        $this->getJson(route('app.v1.calendar.event', $shift->event))
+            ->assertValidRequest()->assertValidResponse(200);
+        $this->getJson(route('app.v1.calendar.event', 999999))->assertValidResponse(404);
+    }
+
+    #[Test]
     public function shiftListMatchesTheContract(): void
     {
         $user = $this->actingAsApiUserWith(PermissionEnum::VIEW_SHIFT_PLAN->value);
         $this->createShiftForUser($user, now(), ['is_committed' => true]);
 
         $this->getJson(route('app.v1.shift-list'))->assertValidRequest()->assertValidResponse(200);
+    }
+
+    #[Test]
+    public function shiftListShiftMatchesTheContract(): void
+    {
+        $user = $this->actingAsApiUserWith(PermissionEnum::VIEW_SHIFT_PLAN->value);
+        $shift = $this->createShiftForUser($user, now(), ['room_id' => Room::factory()->create()->id]);
+
+        $this->getJson(route('app.v1.shift-list.shift', $shift))
+            ->assertValidRequest()->assertValidResponse(200);
+        $this->getJson(route('app.v1.shift-list.shift', 999999))->assertValidResponse(404);
     }
 
     #[Test]
@@ -269,6 +294,8 @@ final class AppContractTest extends TestCase
 
         $this->patchJson(route('app.v1.projects.tasks.toggle-done', [$project, $created->json('task.id')]))
             ->assertValidRequest()->assertValidResponse(200);
+        $this->patchJson(route('app.v1.tasks.toggle-done', $created->json('task.id')))
+            ->assertValidRequest()->assertValidResponse(200);
     }
 
     #[Test]
@@ -388,9 +415,10 @@ final class AppContractTest extends TestCase
             'description' => null,
         ]);
         $detailed = InventoryArticle::factory()->create(['quantity' => 1, 'is_detailed_quantity' => true]);
+        $roomId = Room::factory()->create()->id;
         $detailed->properties()->attach(
             InventoryArticleProperties::factory()->create(['type' => 'room'])->id,
-            ['value' => (string) Room::factory()->create()->id],
+            ['value' => (string) $roomId],
         );
         InventoryArticleImage::factory()->create([
             'inventory_article_id' => $detailed->id,
@@ -415,8 +443,29 @@ final class AppContractTest extends TestCase
                 ->assertValidRequest()
                 ->assertValidResponse(200);
         }
+        $this->getJson(route('app.v1.inventory.articles', ['room_id' => $roomId, 'available' => 1]))
+            ->assertValidRequest()
+            ->assertValidResponse(200);
+        $issue = InternalIssue::factory()->create(['start_date' => '2030-11-10', 'end_date' => '2030-11-12']);
+        $issue->articles()->attach($plain->id, ['quantity' => 1]);
         $this->getJson(route('app.v1.inventory.articles.availability', [
-            'article' => $plain, 'start' => '2026-11-10', 'end' => '2026-11-12',
-        ]))->assertValidRequest()->assertValidResponse(200);
+            'article' => $plain, 'start' => '2030-11-10', 'end' => '2030-11-12',
+        ]))->assertValidRequest()->assertValidResponse(200)->assertJsonCount(1, 'bookings');
+    }
+
+    #[Test]
+    public function notificationEndpointsMatchTheContract(): void
+    {
+        $user = $this->actingAsApiUserWith();
+        $notification = $user->notifications()->create([
+            'id' => (string) Str::uuid(),
+            'type' => 'Tests\\AppNotification',
+            'data' => ['groupType' => 'TASKS', 'title' => 'Neue Aufgabe', 'description' => [], 'buttons' => []],
+        ]);
+
+        $this->getJson(route('app.v1.notifications'))->assertValidRequest()->assertValidResponse(200);
+        $this->postJson(route('app.v1.notifications.archive', $notification->id))
+            ->assertValidRequest()
+            ->assertValidResponse(204);
     }
 }

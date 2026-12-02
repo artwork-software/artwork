@@ -83,7 +83,7 @@ class AppProjectTeamController extends Controller
             static fn (Project $project) => $project->users()->attach($userId, $pivot),
         );
 
-        return response()->json(['team' => $this->projectService->serializeTeam($project)], 201);
+        return response()->json(['team' => $this->projectService->serializeTeam($request->user(), $project)], 201);
     }
 
     public function update(AppTeamRightsRequest $request, Project $project, User $user): JsonResponse
@@ -104,7 +104,7 @@ class AppProjectTeamController extends Controller
             static fn (Project $project) => $project->users()->updateExistingPivot($user->id, $pivot),
         );
 
-        return response()->json(['team' => $this->projectService->serializeTeam($project)]);
+        return response()->json(['team' => $this->projectService->serializeTeam($request->user(), $project)]);
     }
 
     public function destroy(Request $request, Project $project, User $user): JsonResponse
@@ -123,7 +123,7 @@ class AppProjectTeamController extends Controller
             static fn (Project $project) => $project->users()->detach($user->id),
         );
 
-        return response()->json(['team' => $this->projectService->serializeTeam($project)]);
+        return response()->json(['team' => $this->projectService->serializeTeam($request->user(), $project)]);
     }
 
     private function authorizeTeamEditing(Project $project): void

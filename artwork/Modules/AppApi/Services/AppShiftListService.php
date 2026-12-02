@@ -2,6 +2,13 @@
 
 namespace Artwork\Modules\AppApi\Services;
 
+use Artwork\Modules\Event\Models\Event;
+use Artwork\Modules\ModuleSettings\Services\ModuleSettingsService;
+use Artwork\Modules\Permission\Enums\PermissionEnum;
+use Artwork\Modules\Project\Models\Project;
+use Artwork\Modules\Role\Enums\RoleEnum;
+use Artwork\Modules\Shift\Models\Shift;
+use Artwork\Modules\Shift\Serializers\ShiftListViewSerializer;
 use Artwork\Modules\Shift\Services\ShiftListViewService;
 use Artwork\Modules\User\Models\User;
 use Carbon\Carbon;
@@ -10,7 +17,87 @@ class AppShiftListService
 {
     public function __construct(
         private readonly ShiftListViewService $shiftListViewService,
+        private readonly ShiftListViewSerializer $serializer,
+        private readonly ModuleSettingsService $moduleSettingsService,
     ) {
+    }
+
+    /**
+     * Same conditions as the shift-list endpoints: "view shift plan" and the
+     * shift plan module switched on (admins like in the web).
+     */
+    public function canViewShiftList(User $user): bool
+    {
+        if (!$user->can(PermissionEnum::VIEW_SHIFT_PLAN->value)) {
+            return false;
+        }
+
+        return $this->moduleSettingsService->isModuleVisible('shift_plan')
+            || $user->hasRole(RoleEnum::ARTWORK_ADMIN->value);
+    }
+
+    /**
+     * One shift of the Dienstplan with its date, room and date it belongs to,
+     * the staff's contact data behind their privacy settings, and whether the
+     * viewer may open it in the project's shift editor.
+     *
+     * @return array{shift: array<string, mixed>, can_edit: bool}
+     */
+    public function shiftDetail(User $viewer, Shift $shift): array
+    {
+        $shift->load($this->shiftListViewService->listViewRelations(
+            Carbon::parse($shift->start_date),
+            Carbon::parse($shift->end_date ?? $shift->start_date),
+        ));
+
+        // The list view loads names only; contact data needs the privacy flags too.
+        $contacts = User::query()->whereKey($shift->users->pluck('id'))->get()->keyBy('id');
+        $mapped = $this->mapShift($this->serializer->serializeShift($shift));
+
+        return [
+            'shift' => [
+                ...$mapped,
+                'event' => $shift->event !== null
+                    ? ['id' => $shift->event->id, 'name' => $shift->event->eventName ?? '']
+                    : null,
+                'room' => $shift->room !== null ? ['id' => $shift->room->id, 'name' => $shift->room->name] : null,
+                'workers' => array_map(
+                    static function (array $worker) use ($contacts, $viewer): array {
+                        $contact = $worker['type'] === 'user' ? $contacts->get($worker['id']) : null;
+
+                        return [
+                            ...$worker,
+                            'email' => $contact?->visibleEmailFor($viewer) ?: null,
+                            'phone' => $contact?->visiblePhoneNumberFor($viewer) ?: null,
+                        ];
+                    },
+                    $mapped['workers'],
+                ),
+            ],
+            // The editor is project-scoped (shift.project_id), like the web shift tab.
+            'can_edit' => $shift->project instanceof Project
+                && $viewer->can('view', $shift->project)
+                && $viewer->can('plan-shifts'),
+        ];
+    }
+
+    /**
+     * The shifts of a date in the list shape, ordered by day and start.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function shiftsOfEvent(Event $event): array
+    {
+        $shifts = $event->shifts()
+            ->with($this->shiftListViewService->listViewRelations($event->start_time, $event->end_time))
+            ->orderBy('start_date')
+            ->orderBy('start')
+            ->get();
+
+        return $shifts
+            ->map(fn (Shift $shift): array => $this->mapShift($this->serializer->serializeShift($shift)))
+            ->values()
+            ->all();
     }
 
     /**
@@ -94,6 +181,7 @@ class AppShiftListService
 
         return [
             'id' => $shift['id'],
+            'date' => $shift['start_date'],
             'start' => $shift['start'],
             'end' => $shift['end'],
             'break_minutes' => (int) $shift['break_minutes'],

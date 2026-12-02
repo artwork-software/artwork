@@ -375,7 +375,13 @@ class InventoryArticle extends Model
         ];
     }
 
-    public function getAvailableStock(
+    /**
+     * Interne und externe Ausgaben dieses Artikels, die das Zeitraum-Datum berühren (Vorauswahl nach
+     * Tagen; die Uhrzeit-Genauigkeit kommt über availabilityWindow). Vorgeladene Relationen werden genutzt.
+     *
+     * @return array{0: Collection<int, InternalIssue>, 1: Collection<int, ExternalIssue>}
+     */
+    public function issuesBetween(
         string $startDate,
         string $endDate,
         ?int $excludeIssueId = null,
@@ -425,11 +431,22 @@ class InventoryArticle extends Model
                 ->get();
         }
 
+        return [collect($internalIssues), collect($externalIssues)];
+    }
+
+    public function getAvailableStock(
+        string $startDate,
+        string $endDate,
+        ?int $excludeIssueId = null,
+        ?string $excludeType = null
+    ): array {
+        [$internalIssues, $externalIssues] = $this->issuesBetween($startDate, $endDate, $excludeIssueId, $excludeType);
+
         [$windowStart, $windowEnd] = self::availabilityWindow($startDate, $endDate);
 
         $usedQuantity = self::calculatePeakConcurrentUsage(
-            collect($internalIssues),
-            collect($externalIssues),
+            $internalIssues,
+            $externalIssues,
             $windowStart,
             $windowEnd
         );

@@ -6,6 +6,7 @@ use Artwork\Modules\GeneralSettings\Http\Requests\UpdateBudgetAccountManagementG
 use Artwork\Modules\GeneralSettings\Models\GeneralSettings;
 use Artwork\Modules\GeneralSettings\Services\GeneralSettingsService;
 use Artwork\Modules\Inventory\Enums\InventoryIdentifierTypeEnum;
+use Artwork\Modules\Inventory\Services\InventoryImageOptimizationService;
 use Artwork\Modules\Inventory\Settings\InventoryLendingSettings;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\RedirectResponse;
@@ -46,6 +47,9 @@ class GeneralSettingsController extends Controller
                 $generalSettings->inventory_number_prefix,
             'inventoryArticleImageMaxSizeMb' =>
                 $generalSettings->inventory_article_image_max_size_mb,
+            'inventoryArticleImageKeepOriginal' =>
+                $generalSettings->inventory_article_image_keep_original,
+            'imageOptimization' => app(InventoryImageOptimizationService::class)->status(),
             'shopSettings' => [
                 'shop_enabled' => $lendingSettings->shop_enabled,
                 'shop_title' => $lendingSettings->shop_title,
@@ -115,6 +119,13 @@ class GeneralSettingsController extends Controller
     public function updateInventoryArticleImageMaxSize(Request $request): RedirectResponse
     {
         $this->generalSettingsService->updateInventoryArticleImageMaxSize($request);
+
+        return Redirect::back();
+    }
+
+    public function updateInventoryArticleImageKeepOriginal(Request $request): RedirectResponse
+    {
+        $this->generalSettingsService->updateInventoryArticleImageKeepOriginal($request);
 
         return Redirect::back();
     }

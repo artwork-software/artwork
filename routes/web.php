@@ -165,6 +165,7 @@ use Artwork\Modules\Inventory\Http\Controllers\InventoryArticlePropertiesControl
 use Artwork\Modules\Inventory\Http\Controllers\InventoryArticleStatusController;
 use Artwork\Modules\Inventory\Http\Controllers\InventoryCategoryController;
 use Artwork\Modules\Inventory\Http\Controllers\InventoryIdentifierController;
+use Artwork\Modules\Inventory\Http\Controllers\InventoryImageOptimizationController;
 use Artwork\Modules\Inventory\Http\Controllers\InventorySubCategoryController;
 use Artwork\Modules\Inventory\Http\Controllers\InventoryTagController;
 use Artwork\Modules\Inventory\Http\Controllers\InventoryTagGroupController;
@@ -3839,6 +3840,33 @@ Route::group(['middleware' => ['auth']], function (): void {
                     'updateInventoryArticleImageMaxSize',
                 ])
                 ->name('inventory-management.settings.general.update-article-image-max-size');
+
+                Route::patch('/general/article-image-keep-original', [
+                    GeneralSettingsController::class,
+                    'updateInventoryArticleImageKeepOriginal',
+                ])
+                ->name('inventory-management.settings.general.update-article-image-keep-original');
+
+                Route::get('/general/article-image-optimization', [
+                    InventoryImageOptimizationController::class,
+                    'status',
+                ])
+                ->name('inventory-management.settings.general.article-image-optimization.status');
+                Route::get('/general/article-image-optimization/preview', [
+                    InventoryImageOptimizationController::class,
+                    'preview',
+                ])
+                ->name('inventory-management.settings.general.article-image-optimization.preview');
+                Route::post('/general/article-image-optimization', [
+                    InventoryImageOptimizationController::class,
+                    'start',
+                ])
+                ->name('inventory-management.settings.general.article-image-optimization.start');
+                Route::delete('/general/article-image-optimization', [
+                    InventoryImageOptimizationController::class,
+                    'cancel',
+                ])
+                ->name('inventory-management.settings.general.article-image-optimization.cancel');
 
                 Route::patch('/general/identifiers', [InventoryIdentifierController::class, 'updateSettings'])
                 ->name('inventory-management.settings.general.update-identifiers');

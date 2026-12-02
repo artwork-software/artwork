@@ -21,12 +21,14 @@ class InventoryArticleImage extends Model
         'thumbnail',
         'is_main_image',
         'role',
-        'order'
+        'order',
+        'optimized_at',
     ];
 
     protected $casts = [
         'is_main_image' => 'boolean',
         'role' => InventoryArticleImageRoleEnum::class,
+        'optimized_at' => 'datetime',
     ];
 
     /**

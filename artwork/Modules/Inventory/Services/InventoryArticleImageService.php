@@ -30,6 +30,25 @@ class InventoryArticleImageService
     public const MAX_PIXELS = 25_000_000;
 
     /**
+     * Verkleinerte Speicherung: längste Kante und Qualität. Gemessen an echten Handyfotos (12 bis 20 MP)
+     * bleibt davon rund ein Viertel der Dateigröße übrig, in Bildschirmgröße ohne sichtbaren Unterschied.
+     */
+    public const DOWNSCALE_MAX_DIMENSION = 2400;
+
+    public const DOWNSCALE_QUALITY = 85;
+
+    public const DOWNSCALE_SHRUNK = 'shrunk';
+
+    public const DOWNSCALE_UNCHANGED = 'unchanged';
+
+    public const DOWNSCALE_FAILED = 'failed';
+
+    /**
+     * Formate, die verkleinert werden. Das Format bleibt erhalten, der Pfad ändert sich also nie.
+     */
+    private const DOWNSCALE_FORMATS = ['JPEG' => 'jpeg', 'PNG' => 'png', 'WEBP' => 'webp'];
+
+    /**
      * Store an uploaded article image as-is. Thumbnail generation and HEIC→JPEG conversion run in
      * the queued job; decoding never happens inside the request.
      *
@@ -127,6 +146,161 @@ class InventoryArticleImageService
         } catch (Throwable) {
             return null;
         }
+    }
+
+    /**
+     * Verkleinert ein gespeichertes Bild auf DOWNSCALE_MAX_DIMENSION und ersetzt die Datei am selben Pfad.
+     * Kleinere Bilder, animierte Bilder, SVG und nicht lesbare Dateien bleiben unangetastet. Die Datei
+     * wird nur ersetzt, wenn das Ergebnis kleiner ist.
+     *
+     * @return array{status: string, bytes_before: int, bytes_after: int}
+     */
+    public function downscale(string $imagePath): array
+    {
+        $disk = Storage::disk('public');
+        $result = static fn (string $status, int $before = 0, ?int $after = null): array => [
+            'status' => $status,
+            'bytes_before' => $before,
+            'bytes_after' => $after ?? $before,
+        ];
+
+        if (!class_exists(\Imagick::class) || !$disk->exists($imagePath)) {
+            return $result(self::DOWNSCALE_FAILED);
+        }
+
+        $absolutePath = $disk->path($imagePath);
+        $bytesBefore = (int) filesize($absolutePath);
+        $temporaryPath = $absolutePath . '.optimizing';
+
+        try {
+            $size = $this->readDimensions($absolutePath);
+            if ($size === null || max($size) <= self::DOWNSCALE_MAX_DIMENSION) {
+                return $result(self::DOWNSCALE_UNCHANGED, $bytesBefore);
+            }
+
+            $this->assertPixelBudget($absolutePath);
+
+            $image = new \Imagick();
+            self::applyImagickResourceLimits($image);
+            $image->readImage($absolutePath);
+
+            $format = self::DOWNSCALE_FORMATS[strtoupper($image->getImageFormat())] ?? null;
+            if ($format === null || $image->getNumberImages() > 1) {
+                $image->clear();
+
+                return $result(self::DOWNSCALE_UNCHANGED, $bytesBefore);
+            }
+
+            // Drehung aus den Aufnahmedaten in die Pixel übernehmen, Farbprofil behalten, übrige Metadaten
+            // (Aufnahmeort, Gerät) entfernen.
+            $image->autoOrient();
+            $profiles = $image->getImageProfiles('icc', true);
+            $image->stripImage();
+            if (isset($profiles['icc'])) {
+                $image->profileImage('icc', $profiles['icc']);
+            }
+
+            $landscape = $image->getImageWidth() >= $image->getImageHeight();
+            $image->resizeImage(
+                $landscape ? self::DOWNSCALE_MAX_DIMENSION : 0,
+                $landscape ? 0 : self::DOWNSCALE_MAX_DIMENSION,
+                \Imagick::FILTER_LANCZOS,
+                1
+            );
+
+            $image->setImageFormat($format);
+            if ($format === 'jpeg') {
+                $image->setInterlaceScheme(\Imagick::INTERLACE_JPEG);
+            }
+            if ($format !== 'png') {
+                $image->setImageCompressionQuality(self::DOWNSCALE_QUALITY);
+            }
+
+            $blob = $image->getImageBlob();
+            $image->clear();
+
+            if (strlen($blob) >= $bytesBefore) {
+                return $result(self::DOWNSCALE_UNCHANGED, $bytesBefore);
+            }
+
+            // Erst daneben schreiben, dann umbenennen: die Datei ist nie halb geschrieben sichtbar.
+            file_put_contents($temporaryPath, $blob);
+            rename($temporaryPath, $absolutePath);
+            clearstatcache(true, $absolutePath);
+
+            return $result(self::DOWNSCALE_SHRUNK, $bytesBefore, strlen($blob));
+        } catch (Throwable) {
+            if (is_file($temporaryPath)) {
+                unlink($temporaryPath);
+            }
+
+            return $result(self::DOWNSCALE_FAILED, $bytesBefore);
+        }
+    }
+
+    /**
+     * Vorschau der Verkleinerung, ohne die Datei zu ändern: liefert das verkleinerte Bild als Daten.
+     *
+     * @return array{width: int, height: int, bytes_before: int, bytes_after: int, mime: string, data: string}|null
+     */
+    public function downscalePreview(string $imagePath): ?array
+    {
+        $disk = Storage::disk('public');
+
+        if (!class_exists(\Imagick::class) || !$disk->exists($imagePath)) {
+            return null;
+        }
+
+        $absolutePath = $disk->path($imagePath);
+        $copyPath = self::STORAGE_DIR . '/preview_' . Str::random(16) . '.' . pathinfo($imagePath, PATHINFO_EXTENSION);
+
+        try {
+            $size = $this->readDimensions($absolutePath);
+            if ($size === null || max($size) <= self::DOWNSCALE_MAX_DIMENSION) {
+                return null;
+            }
+
+            $disk->copy($imagePath, $copyPath);
+            $outcome = $this->downscale($copyPath);
+            if ($outcome['status'] !== self::DOWNSCALE_SHRUNK) {
+                return null;
+            }
+
+            // Hochkant aufgenommene Fotos stehen im Dateikopf quer: Maße so angeben, wie das Bild gezeigt wird.
+            $reduced = $this->readDimensions($disk->path($copyPath)) ?? $size;
+            if (($size[0] >= $size[1]) !== ($reduced[0] >= $reduced[1])) {
+                $size = [$size[1], $size[0]];
+            }
+
+            return [
+                'width' => $size[0],
+                'height' => $size[1],
+                'bytes_before' => $outcome['bytes_before'],
+                'bytes_after' => $outcome['bytes_after'],
+                'mime' => (string) $disk->mimeType($copyPath),
+                'data' => base64_encode((string) $disk->get($copyPath)),
+            ];
+        } catch (Throwable) {
+            return null;
+        } finally {
+            $disk->delete($copyPath);
+        }
+    }
+
+    /**
+     * Breite und Höhe aus dem Dateikopf. Null bei Dateien, die kein lesbares Rasterbild sind (SVG, defekt).
+     *
+     * @return array{0: int, 1: int}|null
+     */
+    private function readDimensions(string $absolutePath): ?array
+    {
+        try {
+            $size = getimagesize($absolutePath);
+        } catch (Throwable) {
+            return null;
+        }
+
+        return $size === false ? null : [(int) $size[0], (int) $size[1]];
     }
 
     /**

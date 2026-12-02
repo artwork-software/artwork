@@ -75,6 +75,15 @@
                         {{ imageSizeForm.errors.inventory_article_image_max_size_mb }}
                     </p>
                 </div>
+                <div>
+                    <BaseCheckbox
+                        :model-value="!keepOriginalForm.inventory_article_image_keep_original"
+                        :label="$t('Downscale article images when saving')"
+                        :description="$t('New article images are reduced to a longest edge of {0} pixels after upload. This needs about a quarter of the storage; on screen there is no visible difference. Smaller images stay untouched. This cannot be undone: the original file is not kept.', [imageOptimization.max_dimension])"
+                        @update:model-value="saveKeepOriginal(!$event)"
+                    />
+                </div>
+                <ArticleImageOptimization :initial-state="imageOptimization" />
             </div>
         </div>
 
@@ -470,6 +479,7 @@ import ShopPreview from "@/Pages/InventorySetting/Components/ShopPreview.vue";
 import SearchableSelect from "@/Artwork/Listbox/SearchableSelect.vue";
 import { LABEL_PRESETS, applyLabelPreset, matchingLabelPreset } from "@/Pages/InventorySetting/Components/labelPresets.js";
 import PropertyValuePriceInput from "@/Pages/InventorySetting/Components/PropertyValuePriceInput.vue";
+import ArticleImageOptimization from "@/Pages/InventorySetting/Components/ArticleImageOptimization.vue";
 import {useForm} from "@inertiajs/vue3";
 import {computed} from "vue";
 import {useTranslation} from "@/Composeables/Translation.js";
@@ -490,6 +500,14 @@ const props = defineProps({
     inventoryArticleImageMaxSizeMb: {
         type: Number,
         default: 10
+    },
+    inventoryArticleImageKeepOriginal: {
+        type: Boolean,
+        default: true
+    },
+    imageOptimization: {
+        type: Object,
+        required: true
     },
     identifierSettings: {
         type: Object,
@@ -537,6 +555,17 @@ const imageSizeForm = useForm({
 
 const saveImageMaxSize = () => {
     imageSizeForm.patch(route('inventory-management.settings.general.update-article-image-max-size'), {
+        preserveScroll: true
+    })
+}
+
+const keepOriginalForm = useForm({
+    inventory_article_image_keep_original: props.inventoryArticleImageKeepOriginal
+})
+
+const saveKeepOriginal = (keepOriginal) => {
+    keepOriginalForm.inventory_article_image_keep_original = keepOriginal
+    keepOriginalForm.patch(route('inventory-management.settings.general.update-article-image-keep-original'), {
         preserveScroll: true
     })
 }

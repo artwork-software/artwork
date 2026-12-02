@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use Artwork\Modules\GeneralSettings\Models\GeneralSettings;
 use Artwork\Modules\Inventory\Models\InventoryArticleImage;
 use Artwork\Modules\Inventory\Services\InventoryArticleImageService;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -38,6 +39,8 @@ class GenerateInventoryArticleImageThumbnail implements ShouldQueue
             }
         }
 
+        $this->downscaleUnlessOriginalsAreKept($imageService);
+
         if ($this->articleImage->thumbnail !== null) {
             return;
         }
@@ -46,6 +49,26 @@ class GenerateInventoryArticleImageThumbnail implements ShouldQueue
 
         if ($thumbnail !== null) {
             $this->articleImage->update(['thumbnail' => $thumbnail]);
+        }
+    }
+
+    /**
+     * Neue Bilder werden verkleinert gespeichert, wenn die Inventar-Einstellung das vorsieht.
+     */
+    private function downscaleUnlessOriginalsAreKept(InventoryArticleImageService $imageService): void
+    {
+        if (
+            !$this->articleImage->image
+            || $this->articleImage->optimized_at !== null
+            || app(GeneralSettings::class)->inventory_article_image_keep_original
+        ) {
+            return;
+        }
+
+        $outcome = $imageService->downscale($this->articleImage->image);
+
+        if ($outcome['status'] !== InventoryArticleImageService::DOWNSCALE_FAILED) {
+            $this->articleImage->update(['optimized_at' => now()]);
         }
     }
 }

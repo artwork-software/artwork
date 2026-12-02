@@ -6,6 +6,7 @@ use Illuminate\Broadcasting\PrivateChannel;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 use Illuminate\Queue\SerializesModels;
+use Artwork\Modules\Chat\Models\Chat;
 use Artwork\Modules\Chat\Models\ChatMessage;
 
 class MessageRead implements ShouldBroadcastNow
@@ -25,9 +26,14 @@ class MessageRead implements ShouldBroadcastNow
         $this->readAt = $readAt;
     }
 
-    public function broadcastOn()
+    /**
+     * An die persönlichen Kanäle der aktuellen Mitglieder (Chat::memberChannels).
+     *
+     * @return list<PrivateChannel>
+     */
+    public function broadcastOn(): array
     {
-        return new PrivateChannel('chat.' . $this->chatId);
+        return Chat::memberChannels((int) $this->chatId);
     }
 
     public function broadcastAs()
@@ -38,6 +44,7 @@ class MessageRead implements ShouldBroadcastNow
     public function broadcastWith()
     {
         return [
+            'chat_id' => $this->chatId,
             'message_id' => $this->messageId,
             'reader_id' => $this->readerId,
             'read_at' => $this->readAt,

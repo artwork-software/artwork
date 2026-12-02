@@ -3,6 +3,7 @@
 namespace Artwork\Modules\Chat\Models;
 
 use Artwork\Modules\User\Models\User;
+use Illuminate\Broadcasting\PrivateChannel;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -45,6 +46,29 @@ class Chat extends Model
     public function users(): \Illuminate\Database\Eloquent\Relations\BelongsToMany
     {
         return $this->belongsToMany(User::class, 'chat_users');
+    }
+
+    /**
+     * Persönliche Kanäle `user.{id}` der aktuellen, nicht deaktivierten Mitglieder. Chat-Ereignisse gehen
+     * dorthin statt an einen gemeinsamen Chat-Kanal: wer austritt oder deaktiviert wird, bekommt ab dann
+     * nichts mehr, auch wenn die Websocket-Verbindung offen bleibt.
+     *
+     * @param list<int> $alsoUserIds zusätzliche Empfänger:innen (z. B. die austretende Person für ihre anderen Tabs)
+     * @return list<PrivateChannel>
+     */
+    public static function memberChannels(int $chatId, array $alsoUserIds = []): array
+    {
+        $memberIds = User::query()
+            ->whereNull('users.deactivated_at')
+            ->whereIn('users.id', static fn ($query) => $query->select('user_id')
+                ->from('chat_users')
+                ->where('chat_id', $chatId))
+            ->pluck('users.id')
+            ->all();
+
+        $userIds = array_values(array_unique(array_map('intval', array_merge($memberIds, $alsoUserIds))));
+
+        return array_map(static fn (int $userId): PrivateChannel => new PrivateChannel('user.' . $userId), $userIds);
     }
 
     /**

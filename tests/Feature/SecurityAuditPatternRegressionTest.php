@@ -74,12 +74,9 @@ final class SecurityAuditPatternRegressionTest extends FeatureTestCase
         $this->get(route('users'))
             ->assertOk()
             ->assertInertia(function (AssertableInertia $page): void {
-                $page->has('freelancers.0', function (AssertableInertia $freelancer): void {
-                    $freelancer->missing('salary_per_hour')
-                        ->missing('salary_description')
-                        ->missing('note')
-                        ->etc();
-                });
+                // Seit Sicherheits-Scan 12/2026 (F1) gehen gar keine Freelancer-Daten mehr an die Seite
+                $page->missing('freelancers')
+                    ->missing('serviceProviders');
             });
     }
 

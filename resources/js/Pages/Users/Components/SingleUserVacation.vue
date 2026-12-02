@@ -59,6 +59,7 @@
             <!-- Aktionen: immer sichtbar -->
             <div v-if="canManage" class="flex flex-col justify-center gap-1 pr-2">
                 <BaseUIButton
+                    v-if="canEdit"
                     type="button"
                     hide-icon
                     :aria-label="$t('Edit')"
@@ -128,6 +129,17 @@ const canManage = computed(() =>
     is('artwork admin') ||
     (props.type !== 'freelancer' && props.user?.id === page.props?.auth?.user?.id) ||
     can('can manage availability')
+)
+
+// Arbeitsfrei/Frei setzt nur die Planung: ohne dieses Recht nur löschen, nicht verschieben (Backend prüft genauso)
+const PLANNING_STATUSES = ['OFF_WORK', 'FREE_WORK']
+const canEdit = computed(() =>
+    canManage.value && (
+        !PLANNING_STATUSES.includes(props.entry.vacationType) ||
+        is('artwork admin') ||
+        can('can plan shifts') ||
+        can('can manage availability')
+    )
 )
 
 const formatDate = (value) => {

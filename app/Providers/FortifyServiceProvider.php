@@ -6,10 +6,12 @@ use App\Actions\Fortify\CreateNewUser;
 use App\Actions\Fortify\ResetUserPassword;
 use App\Actions\Fortify\UpdateUserPassword;
 use App\Actions\Fortify\UpdateUserProfileInformation;
+use App\Http\Responses\NeutralFailedPasswordResetResponse;
 use App\Http\Responses\NeutralPasswordResetLinkRequestResponse;
 use Artwork\Modules\ExternalUserManagement\Repository\ExternalUserSourceRepository;
 use Artwork\Modules\ExternalUserManagement\Service\CredentialLoginService;
 use Artwork\Modules\ExternalUserManagement\Service\LoginAccountKey;
+use Artwork\Modules\ExternalUserManagement\Service\TrustedLoginSources;
 use Artwork\Modules\GeneralSettings\Models\GeneralSettings;
 use Artwork\Modules\User\Models\User;
 use Illuminate\Auth\Notifications\ResetPassword;
@@ -17,6 +19,7 @@ use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Config\Repository;
 use Illuminate\Http\Request;
 use Illuminate\Notifications\Messages\MailMessage;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
@@ -24,6 +27,7 @@ use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Laravel\Fortify\Fortify;
 use Laravel\Fortify\Contracts\FailedPasswordResetLinkRequestResponse;
+use Laravel\Fortify\Contracts\FailedPasswordResetResponse;
 use Laravel\Fortify\Contracts\LoginResponse;
 
 class FortifyServiceProvider extends ServiceProvider
@@ -68,12 +72,20 @@ class FortifyServiceProvider extends ServiceProvider
             $email = $request->input(Fortify::username());
             $email = is_string($email) ? $email : '';
 
+            $accountKey = LoginAccountKey::for($email);
+
             return [
                 Limit::perMinute(5)->by($email . $request->ip()),
-                // Pro Konto unabhängig von der IP: bremst Password-Spraying über viele Adressen.
-                // Höchstens 15 Minuten Wartezeit, damit ein Angreifer ein Konto nicht lange sperren kann.
+                // Pro Konto unabhängig von der IP: bremst verteiltes Durchprobieren von Passwörtern.
                 // Schlüssel am aufgelösten Konto: Akzentvarianten derselben Adresse teilen sich einen Eimer.
-                Limit::perMinutes(15, 10)->by('account|' . LoginAccountKey::for($email)),
+                // Gezählt werden nur Fehlversuche. Geräte und IPs, von denen aus sich das Konto schon
+                // angemeldet hat, haben einen eigenen Eimer: Fremde können die Inhaber:in so nicht aussperren.
+                Limit::perMinutes(15, 10)
+                    ->by(
+                        'account|' . $accountKey
+                        . app(TrustedLoginSources::class)->bucketSuffix($accountKey, $request, true)
+                    )
+                    ->after(fn (): bool => !$this->loginSucceeded($request)),
             ];
         });
 
@@ -88,15 +100,35 @@ class FortifyServiceProvider extends ServiceProvider
             return Limit::perMinute(5)->by($email . '|' . $request->ip());
         });
 
-        // Fortify registriert password.email ohne Throttle; die Route existiert erst nach dem Booten.
+        // Neues Passwort setzen: bremst Durchprobieren je Adresse und Herkunft. Der Schlüssel enthält die
+        // IP, damit Fremde das Zurücksetzen eines Kontos nicht für dessen Inhaber:in sperren können.
+        RateLimiter::for('password-update', function (Request $request) {
+            $email = $request->input(Fortify::email());
+            $email = is_string($email) ? Str::lower(trim($email)) : '';
+
+            return [
+                Limit::perMinute(5)->by('password-update|' . $email . '|' . $request->ip()),
+                Limit::perMinute(30)->by('password-update-ip|' . $request->ip()),
+            ];
+        });
+
+        // Fortify registriert password.email und password.update ohne Throttle; die Routen existieren erst
+        // nach dem Booten.
         $this->app->booted(function (): void {
             Route::getRoutes()->getByName('password.email')?->middleware('throttle:password-reset');
+            Route::getRoutes()->getByName('password.update')?->middleware('throttle:password-update');
         });
 
         // Unbekannte E-Mail antwortet wie der Erfolgsfall (keine Nutzer-Enumeration).
         $this->app->singleton(
             FailedPasswordResetLinkRequestResponse::class,
             NeutralPasswordResetLinkRequestResponse::class
+        );
+
+        // Beim Setzen des neuen Passworts: unbekannte E-Mail meldet dasselbe wie ein ungültiger Schlüssel.
+        $this->app->singleton(
+            FailedPasswordResetResponse::class,
+            NeutralFailedPasswordResetResponse::class
         );
 
         ResetPassword::toMailUsing(
@@ -148,5 +180,14 @@ class FortifyServiceProvider extends ServiceProvider
                 }
             };
         });
+    }
+
+    /**
+     * Passwort geprüft: angemeldet oder auf dem Weg zur Zwei-Faktor-Abfrage.
+     */
+    private function loginSucceeded(Request $request): bool
+    {
+        return Auth::guard(config('fortify.guard'))->check()
+            || ($request->hasSession() && $request->session()->has('login.id'));
     }
 }

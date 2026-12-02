@@ -150,6 +150,24 @@ class ShiftController extends Controller
     }
 
     /**
+     * Schichtplätze aus dem Request, reduziert auf Qualifikation und Anzahl. Weitere Schlüssel
+     * (shift_id, overbooked_value) zielten sonst auf fremde, nicht geprüfte Schichten.
+     *
+     * @return array<int, array{shift_qualification_id: int, value: int}>
+     */
+    private function requestedShiftsQualifications(Request $request): array
+    {
+        return collect((array) $request->input('shiftsQualifications', []))
+            ->filter(static fn ($entry): bool => is_array($entry) && isset($entry['shift_qualification_id']))
+            ->map(static fn (array $entry): array => [
+                'shift_qualification_id' => (int) $entry['shift_qualification_id'],
+                'value' => (int) ($entry['value'] ?? 0),
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
      * @param iterable<int|string|null> $craftIds
      */
     private function ensureCanPlanCrafts(iterable $craftIds): void
@@ -223,7 +241,7 @@ class ShiftController extends Controller
                 'shift_group_id',
                 'room_id',
             ]),
-            (array) $request->get('shiftsQualifications', []),
+            $this->requestedShiftsQualifications($request),
             // Nur löschen, wenn das Feld `shiftsQualifications` bewusst leer mitgeschickt wurde (User hat
             // alle Schichtplätze entfernt) — fehlt es (partielles Update), bleibt die Besetzung.
             $request->has('shiftsQualifications') && empty($request->get('shiftsQualifications')),
@@ -339,12 +357,27 @@ class ShiftController extends Controller
     //phpcs:ignore Generic.Metrics.CyclomaticComplexity.TooHigh, Generic.Metrics.NestingLevel.TooHigh
     public function updateCommitments(Request $request, ProjectTabService $projectTabService): RedirectResponse
     {
+        $request->validate([
+            'shifts' => ['required', 'array'],
+            'shifts.*' => ['integer'],
+            'is_committed' => ['required', 'boolean'],
+        ]);
+
+        $isCommitted = $request->boolean('is_committed');
+
+        // Gleicher Guard wie EventController::changeCommitShifts(): bei aktivem Freigabe-Workflow
+        // läuft die Festschreibung ausschließlich über Anfragen; das Aufheben bleibt direkt möglich.
+        if ($isCommitted && $this->generalSettings->shift_commit_workflow_enabled) {
+            abort(422, __('While the approval workflow is active, shifts can only be committed via a request.'));
+        }
+
         $projectId = $request->input('project_id');
         $shiftIds = $request->input('shifts');
-        $updateData = $request->only([
-            'is_committed',
-            'committing_user_id'
-        ]);
+        // Festschreibende Person immer die angemeldete Person, nie aus dem Request
+        $updateData = [
+            'is_committed' => $isCommitted,
+            'committing_user_id' => $isCommitted ? Auth::id() : null,
+        ];
 
         $notificationUsers = [];
 
@@ -1751,7 +1784,7 @@ class ShiftController extends Controller
 
             $this->shiftService->handleGlobalQualificationChange($request->collect('globalQualifications'), $shift);
 
-            foreach ($request->get('shiftsQualifications') as $shiftsQualification) {
+            foreach ($this->requestedShiftsQualifications($request) as $shiftsQualification) {
                 $shiftsQualificationsService->createShiftsQualificationForShift($shift->id, $shiftsQualification);
             }
 
@@ -2052,7 +2085,7 @@ class ShiftController extends Controller
             }
 
             foreach ($createdShifts as $shiftSave) {
-                foreach ($request->get('shiftsQualifications') as $shiftsQualification) {
+                foreach ($this->requestedShiftsQualifications($request) as $shiftsQualification) {
                     $shiftsQualificationsService->createShiftsQualificationForShift(
                         $shiftSave->id,
                         $shiftsQualification

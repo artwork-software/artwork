@@ -355,9 +355,6 @@ class UserController extends Controller
             'roles' => $userService->getAuthUser()->hasRole(RoleEnum::ARTWORK_ADMIN->value)
                 ? Role::query()->whereIn('name', array_column(RoleEnum::cases(), 'value'))->get()
                 : [],
-            // withAssignedCraftIds: sonst je Freelancer/Dienstleister eine craftables-Query beim Serialisieren
-            'freelancers' => Freelancer::query()->withAssignedCraftIds()->get(),
-            'serviceProviders' => ServiceProvider::query()->without('contacts')->withAssignedCraftIds()->get(),
             'permission_presets' => $permissionPresetService->getPermissionPresets()
                 ->map(static fn ($preset): array => [
                     'id' => $preset->id,
@@ -365,7 +362,17 @@ class UserController extends Controller
                     'permissions' => $preset->permissionNames(),
                 ])->values(),
             'catalog' => app(PermissionCatalogPresenter::class)->present(),
-            'invitedUsers' => Invitation::all(),
+            // Offene Einladungen nur für Personalverwaltung (InvitationPolicy::viewAny), ohne Token und Rechte
+            'invitedUsers' => Gate::allows('viewAny', Invitation::class)
+                ? Invitation::query()
+                    ->get(['id', 'email', 'expires_at'])
+                    ->map(static fn (Invitation $invitation): array => [
+                        'id' => $invitation->id,
+                        'email' => $invitation->email,
+                        'expires_at' => $invitation->expires_at?->toIso8601String(),
+                    ])
+                    ->values()
+                : [],
             'userSortEnumNames' => array_map(
                 static function (UserSortEnum $enum): string {
                     return $enum->name;

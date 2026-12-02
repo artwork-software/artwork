@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string $file gespeicherter Name (StoredFileName::forGenerated), zugleich Teil der URL
  * @property string $title
  * @property int $row_count
+ * @property int $size_bytes
  * @property \Illuminate\Support\Carbon $expires_at
  */
 class AiExport extends Model
@@ -28,11 +29,13 @@ class AiExport extends Model
         'file',
         'title',
         'row_count',
+        'size_bytes',
         'expires_at',
     ];
 
     protected $casts = [
         'row_count' => 'integer',
+        'size_bytes' => 'integer',
         'expires_at' => 'datetime',
     ];
 

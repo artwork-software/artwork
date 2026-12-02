@@ -2034,11 +2034,17 @@ Route::group(['middleware' => ['auth']], function (): void {
 
             //artist-residencies.export-pdf
             Route::post('/{project}/{language}/export-pdf', [ArtistResidencyController::class, 'exportPdf'])
-                ->middleware(CanViewProject::class)
+                ->middleware([
+                    CanViewProject::class,
+                    EnsureUserCanSeeProjectComponent::for(ProjectTabComponentEnum::ARTIST_RESIDENCIES),
+                ])
                 ->name('artist-residencies.export-pdf');
             //artist-residencies.export-excel
             Route::get('/{project}/{language}/export-excel', [ArtistResidencyController::class, 'exportExcel'])
-                ->middleware(CanViewProject::class)
+                ->middleware([
+                    CanViewProject::class,
+                    EnsureUserCanSeeProjectComponent::for(ProjectTabComponentEnum::ARTIST_RESIDENCIES),
+                ])
                 ->name('artist-residencies.export-excel');
 
             //artist-residencies.export-per-diem-pdf
@@ -2046,7 +2052,10 @@ Route::group(['middleware' => ['auth']], function (): void {
                 ArtistResidencyController::class,
                 'exportPerDiemPdf',
             ])
-                ->middleware(CanViewProject::class)
+                ->middleware([
+                    CanViewProject::class,
+                    EnsureUserCanSeeProjectComponent::for(ProjectTabComponentEnum::ARTIST_RESIDENCIES),
+                ])
                 ->name('artist-residencies.export-per-diem-pdf');
 
             //artist-residency.export.pdf.download

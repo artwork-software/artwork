@@ -15,7 +15,8 @@ use Illuminate\Validation\ValidationException;
  * Einziger Credential-Pfad des Passwortformulars. Trennt drei Fälle:
  *
  *  - lokale Accounts prüfen ihren lokalen Passwort-Hash,
- *  - OIDC-gebundene Accounts sind am Passwortformular gesperrt (nur SSO-Button),
+ *  - OIDC-gebundene Accounts sind am Passwortformular gesperrt (nur SSO-Button) und
+ *    scheitern dort wie ein falsches Passwort,
  *  - LDAP-Accounts (bekannt oder neu) verifizieren per Bind gegen das Directory.
  *
  * Ein lokaler Account, dessen Passwort nicht passt, kann per erfolgreichem
@@ -40,8 +41,7 @@ class CredentialLoginService
     }
 
     /**
-     * @throws ValidationException wenn der Account IdP-gebunden ist und kein
-     *         Passwort-Login erlaubt ist.
+     * @throws ValidationException wenn das Konto deaktiviert ist (erst nach erfolgreicher Prüfung).
      */
     public function attempt(string $email, string $password): ?User
     {
@@ -57,10 +57,6 @@ class CredentialLoginService
         return $user;
     }
 
-    /**
-     * @throws ValidationException wenn der Account IdP-gebunden ist und kein
-     *         Passwort-Login erlaubt ist.
-     */
     private function attemptCredentials(string $email, string $password): ?User
     {
         $email = trim($email);
@@ -77,12 +73,14 @@ class CredentialLoginService
             $user = null;
         }
 
-        // OIDC-Accounts melden sich ausschließlich über den SSO-Button an – das
-        // Flag ist am Passwortformular die einzige verfügbare OIDC-Information.
+        // OIDC-Accounts melden sich ausschließlich über den SSO-Button an. Am Passwortformular
+        // scheitern sie wie jeder andere Fehlversuch (gleiche Meldung, gleicher Hash-Aufwand): eine
+        // eigene Meldung verriete jedem, dass zu dieser Adresse ein SSO-Konto existiert. Den Hinweis
+        // auf den SSO-Button zeigt die Login-Seite bei jedem Fehlversuch, wenn SSO aktiv ist.
         if ($user !== null && $user->isProvider('oidc')) {
-            throw ValidationException::withMessages([
-                'email' => __('flash-messages.oidc.error.password_login_disabled'),
-            ]);
+            Hash::check($password, self::DUMMY_PASSWORD_HASH);
+
+            return null;
         }
 
         // Lokale Admins nicht gegen das Verzeichnis prüfen: sie werden nicht per E-Mail an LDAP

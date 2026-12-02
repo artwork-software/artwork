@@ -2,6 +2,7 @@
 
 namespace Artwork\Modules\ExternalUserManagement\Service;
 
+use Artwork\Core\Validation\Rules\NotReservedUserEmail;
 use Artwork\Modules\ExternalUserManagement\Exceptions\ExternalIdentityDeletedException;
 use Artwork\Modules\ExternalUserManagement\Exceptions\IdentityLinkConflictException;
 use Artwork\Modules\ExternalUserManagement\Exceptions\UnverifiedExternalEmailException;
@@ -55,8 +56,10 @@ class IdentityResolutionService
         // 1. Primärauflösung über den stabilen Subject-Identifier + Issuer.
         $user = $this->findByProviderIdentity($provider, $subjectId, $issuer);
 
+        $mayAdoptEmail = $this->mayAdoptEmail($source, $provider, $emailVerified);
+
         if ($user !== null) {
-            return $this->refreshProfile($user, $email, $profile);
+            return $this->refreshProfile($user, $email, $profile, $mayAdoptEmail);
         }
 
         // 2. Erstverknüpfung über die E-Mail – bei OIDC nur mit verifiziertem Claim.
@@ -66,7 +69,15 @@ class IdentityResolutionService
                 ->first();
 
             if ($existing !== null) {
-                return $this->linkExistingUser($existing, $provider, $subjectId, $issuer, $email, $profile);
+                return $this->linkExistingUser(
+                    $existing,
+                    $provider,
+                    $subjectId,
+                    $issuer,
+                    $email,
+                    $profile,
+                    $mayAdoptEmail
+                );
             }
         }
 
@@ -94,6 +105,17 @@ class IdentityResolutionService
                 'The artwork account for this external identity was deleted.'
             );
         }
+    }
+
+    /**
+     * Ob eine geänderte Adresse aus dem IdP in users.email übernommen werden darf. Ein unverifizierter
+     * OIDC-Claim lässt sich am IdP oft selbst setzen; ohne diese Prüfung könnte sich ein Konto die Adresse
+     * einer Kollegin aneignen. Wie bei der Provisionierung gilt er nur, wenn die Quelle den Adressen des
+     * IdP ausdrücklich vertraut.
+     */
+    private function mayAdoptEmail(ExternalUserSource $source, string $provider, bool $emailVerified): bool
+    {
+        return $provider === 'ldap' || $emailVerified || $source->trustsIdpEmail();
     }
 
     private function findByProviderIdentity(string $provider, string $subjectId, ?string $issuer): ?User
@@ -124,7 +146,8 @@ class IdentityResolutionService
         string $subjectId,
         ?string $issuer,
         ?string $email,
-        array $profile
+        array $profile,
+        bool $mayAdoptEmail
     ): User {
         // Bereits an dieselbe Verbindung gebunden, nur mit neuem Subject → re-key.
         $sameConnection = $existing->isProvider($provider) && $existing->auth_provider_issuer === $issuer;
@@ -156,7 +179,7 @@ class IdentityResolutionService
         $existing->ad_managed = true;
         $existing->ad_identifier = $subjectId;
 
-        return $this->refreshProfile($existing, $email, $profile);
+        return $this->refreshProfile($existing, $email, $profile, $mayAdoptEmail);
     }
 
     /**
@@ -232,7 +255,7 @@ class IdentityResolutionService
     /**
      * @param array{first_name?: string, last_name?: string} $profile
      */
-    private function refreshProfile(User $user, ?string $email, array $profile): User
+    private function refreshProfile(User $user, ?string $email, array $profile, bool $mayAdoptEmail): User
     {
         $firstName = $profile['first_name'] ?? '';
         $lastName = $profile['last_name'] ?? '';
@@ -245,11 +268,13 @@ class IdentityResolutionService
             $user->last_name = $lastName;
         }
 
-        // E-Mail nur übernehmen, wenn kein anderes Konto sie bereits nutzt —
-        // sonst stirbt der Save an users_email_unique und der Login mit 500.
+        // E-Mail nur übernehmen, wenn der Claim vertrauenswürdig ist, die Adresse nicht reserviert ist und
+        // kein anderes Konto sie bereits nutzt (sonst stirbt der Save an users_email_unique mit 500).
         if (
-            $email !== null
+            $mayAdoptEmail
+            && $email !== null
             && $email !== ''
+            && !NotReservedUserEmail::isReserved($email)
             && !$this->userRepository->getNewModelQuery()
                 ->where('email', $email)
                 ->whereKeyNot($user->getKey())

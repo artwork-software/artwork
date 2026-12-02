@@ -41,12 +41,13 @@ abstract class EventExportService
     /**
      * @throws Throwable
      */
-    final public function downloadBy(string $cacheToken): BinaryFileResponse
+    final public function downloadBy(string $cacheToken, ?int $userId): BinaryFileResponse
     {
-        $this->cachedData = $this->cacheService->getValueByToken($cacheToken);
-        if ($this->cachedData === null) {
+        $cachedData = $this->cacheService->getValueByToken($cacheToken, $userId);
+        if (!$cachedData instanceof Collection) {
             throw new ExportLinkExpiredException();
         }
+        $this->cachedData = $cachedData;
 
         return static::composeExport();
     }
@@ -55,9 +56,9 @@ abstract class EventExportService
      * @throws InvalidArgumentException
      * @throws Throwable
      */
-    final public function cacheExportConfiguration(Collection $configuration): string
+    final public function cacheExportConfiguration(Collection $configuration, ?int $userId): string
     {
-        return $this->cacheService->setValueAndGetCacheTokenValidForTenSeconds($configuration);
+        return $this->cacheService->setValueAndGetCacheTokenValidForTenSeconds($configuration, $userId);
     }
 
     final protected function getFromCachedData(

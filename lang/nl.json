@@ -407,6 +407,7 @@
     "Edit LDAP Source": "LDAP-bron bewerken",
     "or": "of",
     "Sign in with :name": "Aanmelden met {name}",
+    "If you sign in through your organisation's identity provider, please use the SSO button below.": "Meld je je aan via de identiteitsprovider van je organisatie? Gebruik dan de SSO-knop hieronder.",
     "Source Type": "Brontype",
     "LDAP / Active Directory": "LDAP / Active Directory",
     "Identity Provider (OIDC / SSO)": "Identiteitsprovider (OIDC / SSO)",

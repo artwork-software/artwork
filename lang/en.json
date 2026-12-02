@@ -407,6 +407,7 @@
     "Edit LDAP Source": "Edit LDAP Source",
     "or": "or",
     "Sign in with :name": "Sign in with {name}",
+    "If you sign in through your organisation's identity provider, please use the SSO button below.": "If you sign in through your organisation's identity provider, please use the SSO button below.",
     "Source Type": "Source Type",
     "LDAP / Active Directory": "LDAP / Active Directory",
     "Identity Provider (OIDC / SSO)": "Identity Provider (OIDC / SSO)",

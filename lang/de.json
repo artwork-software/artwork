@@ -411,6 +411,7 @@
     "Edit LDAP Source": "LDAP-Quelle bearbeiten",
     "or": "oder",
     "Sign in with :name": "Anmelden mit {name}",
+    "If you sign in through your organisation's identity provider, please use the SSO button below.": "Wenn du dich über den Identity Provider deiner Organisation anmeldest, nutze bitte den SSO-Button unten.",
     "Source Type": "Quellen-Typ",
     "LDAP / Active Directory": "LDAP / Active Directory",
     "Identity Provider (OIDC / SSO)": "Identity Provider (OIDC / SSO)",

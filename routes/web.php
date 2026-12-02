@@ -3490,7 +3490,9 @@ Route::group(['middleware' => ['auth']], function (): void {
             ->name('inventory.articles.usage');
 
         // Side-panel cell-detail JSON endpoint (B8: replaces Inertia partial reload)
+        // Nur für die Inventarplanung (gleiches Recht wie die Planungsseite), liefert volle Ausgabedaten
         Route::get('/articles/planning-cell', [InventoryArticleController::class, 'planningCellDetails'])
+            ->middleware('can:' . PermissionEnum::INVENTORY_DISPOSITION->value)
             ->name('inventory.articles.planning-cell');
 
         // Update user's inventory grid layout preference
@@ -3546,9 +3548,9 @@ Route::group(['middleware' => ['auth']], function (): void {
 
 
 
-    Route::resource('manufacturers', ManufacturerController::class)->only(['index']);
+    // Herstellerliste mit Kontaktdaten: gleiches Recht wie Pflege und Menü
     Route::resource('manufacturers', ManufacturerController::class)
-        ->only(['store', 'update', 'destroy'])
+        ->only(['index', 'store', 'update', 'destroy'])
         ->middleware('can:inventory.settings');
     // Hinweis: Manufacturer-Menü ist im Frontend mit 'inventory.settings' gegated -> deckungsgleich.
 

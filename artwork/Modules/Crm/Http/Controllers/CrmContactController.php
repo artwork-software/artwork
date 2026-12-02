@@ -54,10 +54,22 @@ class CrmContactController extends Controller
             }
         }
 
+        $user = auth()->user();
+        $deptIds = $user->departments?->pluck('id')->toArray() ?? [];
+        $isCrmManager = $user->can(PermissionEnum::CRM_MANAGER->value);
+
+        // Nur in Eigenschaften suchen, die die Person sehen darf; sonst verrät die Trefferliste
+        // Werte vertraulicher Gruppen.
+        $visiblePropertyIds = array_map(
+            'intval',
+            $this->propertyGroupService->getVisiblePropertyIds($user->id, $deptIds, $isCrmManager)
+        );
+
         $contacts = $this->contactService->searchForLinking(
             $request->get('search'),
             $typeId,
-            20
+            20,
+            $visiblePropertyIds
         );
 
         return response()->json($contacts->map(fn ($c) => [

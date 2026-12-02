@@ -133,12 +133,14 @@ final class InviteExistingContactTest extends TestCase
         $this->assertSame($artist->crmContact->id, (int) $first->crm_contact_id);
 
         // Zugang löschen und erneut per E-Mail einladen → bestehender Künstler-Kontakt wird gefunden
+        // (Bindung an einen bestehenden Kontakt über den E-Mail-Abgleich setzt CRM-Einsicht voraus)
         $first->delete();
         $second = $service->invite($this->command([
             'source' => InviteSource::CRM_INDEX,
             'crmContactTypeId' => $type->id,
             'email' => 'artist@example.test',
             'publicFieldValues' => ['name' => 'Egal'],
+            'invitedBy' => $this->actingAsUserWith([PermissionEnum::CRM_VIEW]),
         ]));
 
         $this->assertSame($artist->crmContact->id, (int) $second->crm_contact_id);

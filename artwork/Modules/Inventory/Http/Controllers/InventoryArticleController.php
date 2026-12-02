@@ -655,7 +655,78 @@ class InventoryArticleController extends Controller
             $excludeIssueId,
             $excludeType
         );
-        return response()->json(['data' => $details]);
+        return response()->json(['data' => $this->restrictIssueDetailsToViewableIssues($details)]);
+    }
+
+    /**
+     * Die Nutzungsdaten speisen auch die Verfügbarkeitsanzeige der Ausgabe-Modale (Projekt-Tab), die
+     * Personen ohne Inventardisposition öffnen. Mengen und Zeiträume bleiben für alle sichtbar, damit die
+     * Verfügbarkeit stimmt; Inhalte einer Ausgabe (Ausleiher*in, Kontaktdaten, Projekt, Dateien, Notizen)
+     * nur, wer sie laut MaterialIssuePolicy::view lesen darf.
+     *
+     * @param array<string, mixed> $details
+     * @return array<string, mixed>
+     */
+    private function restrictIssueDetailsToViewableIssues(array $details): array
+    {
+        /** @var User $user */
+        $user = $this->authManager->user();
+
+        if ($user->can(\Artwork\Modules\Permission\Enums\PermissionEnum::INVENTORY_DISPOSITION->value)) {
+            return $details;
+        }
+
+        $details['internal'] = collect($details['internal'] ?? [])
+            ->map(fn (InternalIssue $issue): InternalIssue|array => $user->can('view', $issue)
+                ? $issue
+                : [
+                    'id' => $issue->id,
+                    'restricted' => true,
+                    'name' => null,
+                    'start_date' => $issue->start_date ? Carbon::parse($issue->start_date)->format('Y-m-d') : null,
+                    'start_time' => $issue->start_time,
+                    'end_date' => $issue->end_date ? Carbon::parse($issue->end_date)->format('Y-m-d') : null,
+                    'end_time' => $issue->end_time,
+                    'start_date_time' => $issue->start_date_time,
+                    'end_date_time' => $issue->end_date_time,
+                    'articles' => $this->restrictedIssueArticles($issue->articles),
+                ])
+            ->values()
+            ->all();
+
+        $details['external'] = collect($details['external'] ?? [])
+            ->map(fn (ExternalIssue $issue): ExternalIssue|array => $user->can('view', $issue)
+                ? $issue
+                : [
+                    'id' => $issue->id,
+                    'restricted' => true,
+                    'name' => null,
+                    'issue_date' => $issue->issue_date?->format('Y-m-d'),
+                    'return_date' => $issue->return_date?->format('Y-m-d'),
+                    'issue_date_formatted' => $issue->issue_date_formatted,
+                    'return_date_formatted' => $issue->return_date_formatted,
+                    'articles' => $this->restrictedIssueArticles($issue->articles),
+                ])
+            ->values()
+            ->all();
+
+        return $details;
+    }
+
+    /**
+     * @param \Illuminate\Support\Collection<int, InventoryArticle> $articles
+     * @return array<int, array{id: int, name: string|null, pivot: array{quantity: int}}>
+     */
+    private function restrictedIssueArticles(\Illuminate\Support\Collection $articles): array
+    {
+        return $articles
+            ->map(static fn (InventoryArticle $article): array => [
+                'id' => $article->id,
+                'name' => $article->name,
+                'pivot' => ['quantity' => (int) ($article->pivot->quantity ?? 0)],
+            ])
+            ->values()
+            ->all();
     }
 
     /**

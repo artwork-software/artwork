@@ -4,6 +4,7 @@ namespace Artwork\Modules\ExternalUserManagement\Service;
 
 use Artwork\Core\Mail\MailService;
 use Artwork\Modules\ExternalUserManagement\Exceptions\AdminLockoutException;
+use Artwork\Modules\ExternalUserManagement\Exceptions\AmbiguousDirectoryIdentityException;
 use Artwork\Modules\ExternalUserManagement\Exceptions\ExternalIdentityDeletedException;
 use Artwork\Modules\ExternalUserManagement\Models\ExternalUserSource;
 use Illuminate\Support\Facades\DB;
@@ -44,11 +45,24 @@ class ExternalUserSyncService
         $skipped = 0;
         $notify('info', "Found {$total} users in LDAP");
 
+        // Teilen sich mehrere Einträge denselben Identifier (bei änderbaren Attributen wie mail möglich),
+        // ist die Zuordnung zum Konto nicht eindeutig: keinen davon übernehmen.
+        $identifierCounts = $ldapUsers
+            ->map(static fn (array $ldapUser): string => mb_strtolower((string) ($ldapUser['identifier'] ?? '')))
+            ->filter(static fn (string $identifier): bool => $identifier !== '')
+            ->countBy();
+
         foreach ($ldapUsers as $ldapUser) {
             if (empty($ldapUser['identifier'])) {
                 $skipped++;
                 $notify('warn', 'Skipping user without identifier (dn: ' .
                     ($ldapUser['meta_data']['distinguished_name'] ?? 'unknown') . ')');
+                continue;
+            }
+
+            if (($identifierCounts[mb_strtolower((string) $ldapUser['identifier'])] ?? 0) > 1) {
+                $skipped++;
+                $notify('warn', "Skipping user {$ldapUser['identifier']}: identifier is not unique in the directory");
                 continue;
             }
 
@@ -65,6 +79,9 @@ class ExternalUserSyncService
             } catch (ExternalIdentityDeletedException) {
                 $skipped++;
                 $notify('info', "Skipping user {$ldapUser['identifier']}: account was deleted in artwork");
+            } catch (AmbiguousDirectoryIdentityException) {
+                $skipped++;
+                $notify('warn', "Skipping user {$ldapUser['identifier']}: email link is not unique in the directory");
             } catch (AdminLockoutException) {
                 // Lokale Admin-Konten werden nicht per E-Mail an das Verzeichnis gebunden.
                 $skipped++;

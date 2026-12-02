@@ -3,6 +3,7 @@
 namespace Artwork\Modules\ExternalUserManagement\Service;
 
 use Artwork\Core\Validation\Rules\NotReservedUserEmail;
+use Artwork\Modules\ExternalUserManagement\Exceptions\AmbiguousDirectoryIdentityException;
 use Artwork\Modules\ExternalUserManagement\Exceptions\ExternalIdentityDeletedException;
 use Artwork\Modules\ExternalUserManagement\Exceptions\IdentityLinkConflictException;
 use Artwork\Modules\ExternalUserManagement\Exceptions\UnverifiedExternalEmailException;
@@ -21,7 +22,8 @@ use Spatie\Permission\Models\Role;
  * artwork-User auf und legt bei Bedarf einen an – gemäß Spezifikation §3/§4:
  *
  *  1. Primär über auth_provider_id + Issuer.
- *  2. Erstverknüpfung über die E-Mail (bei OIDC nur mit verifiziertem Claim).
+ *  2. Erstverknüpfung über die E-Mail (bei OIDC nur mit verifiziertem Claim, bei LDAP nur, wenn das
+ *     Verzeichnis die Adresse eindeutig einem Eintrag zuordnet; Admin-Konten nie).
  *  3. Sonst Provisionierung eines IdP-gebundenen Accounts mit Default-Rolle – bei OIDC nur mit
  *     verifizierter E-Mail oder wenn die Quelle den Adressen vertraut, und nie für Identitäten,
  *     deren artwork-Konto gelöscht wurde.
@@ -37,6 +39,7 @@ class IdentityResolutionService
         private readonly UserService $userService,
         private readonly ExternalUserRepository $externalUserRepository,
         private readonly UserCredentialRevocationService $credentialRevocationService,
+        private readonly LdapService $ldapService,
     ) {
     }
 
@@ -70,6 +73,7 @@ class IdentityResolutionService
 
             if ($existing !== null) {
                 return $this->linkExistingUser(
+                    $source,
                     $existing,
                     $provider,
                     $subjectId,
@@ -141,6 +145,7 @@ class IdentityResolutionService
      * @param array{first_name?: string, last_name?: string} $profile
      */
     private function linkExistingUser(
+        ExternalUserSource $source,
         User $existing,
         string $provider,
         string $subjectId,
@@ -161,6 +166,10 @@ class IdentityResolutionService
         // Gilt auch für den Re-Key auf ein neues Subject derselben Verbindung.
         $this->adminLockoutGuard->assertMayLinkByEmail($existing, $provider);
 
+        if ($provider === 'ldap') {
+            $this->assertDirectoryBacksEmailLink($source, $existing, (string) $email, $sameConnection);
+        }
+
         if (!$existing->isIdpBound()) {
             // Lokaler Account wird IdP-gebunden – Admin-Lockout verhindern.
             $this->adminLockoutGuard->assertNotLastLocalAdmin($existing);
@@ -180,6 +189,39 @@ class IdentityResolutionService
         $existing->ad_identifier = $subjectId;
 
         return $this->refreshProfile($existing, $email, $profile, $mayAdoptEmail);
+    }
+
+    /**
+     * Zusätzliche Bedingung für jede Verknüpfung über das LDAP-Attribut mail: Das Verzeichnis muss die
+     * Zuordnung eindeutig belegen. Wer die eigene Adresse auf die einer Kollegin ändert, erzeugt einen
+     * zweiten Eintrag mit derselben Adresse; ein Re-Key setzt voraus, dass die bisher verknüpfte
+     * Identität im Verzeichnis nicht mehr existiert (neu angelegter Eintrag, geänderter Identifier).
+     *
+     * @throws AmbiguousDirectoryIdentityException
+     */
+    private function assertDirectoryBacksEmailLink(
+        ExternalUserSource $source,
+        User $existing,
+        string $email,
+        bool $isRekey
+    ): void {
+        if ($this->ldapService->countEntriesWithEmail($source, $email) > 1) {
+            throw new AmbiguousDirectoryIdentityException(
+                'Several directory entries carry this email address; refusing to link an existing account.'
+            );
+        }
+
+        $previousSubject = (string) $existing->auth_provider_id;
+
+        if (
+            $isRekey
+            && $previousSubject !== ''
+            && $this->ldapService->countEntriesWithIdentifier($source, $previousSubject, false, 1) > 0
+        ) {
+            throw new AmbiguousDirectoryIdentityException(
+                'The directory identity this account is linked to still exists; refusing to re-key it by email.'
+            );
+        }
     }
 
     /**

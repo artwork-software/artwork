@@ -2,6 +2,7 @@
 
 namespace Tests\Unit\Modules\ExternalUserManagement;
 
+use Artwork\Core\Validation\Rules\PublicUrlRule;
 use Artwork\Modules\ExternalUserManagement\Api\OidcApi;
 use Artwork\Modules\ExternalUserManagement\Models\ExternalUserSource;
 use Illuminate\Support\Facades\Http;
@@ -11,6 +12,21 @@ use Tests\TestCase;
 
 final class OidcApiDiscoveryTest extends TestCase
 {
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // Kein echtes DNS: die Endpunkte gelten als öffentlich.
+        PublicUrlRule::resolveUsing(static fn (): array => ['203.0.113.10']);
+    }
+
+    protected function tearDown(): void
+    {
+        PublicUrlRule::resolveUsing(null);
+
+        parent::tearDown();
+    }
+
     private function source(array $config): ExternalUserSource
     {
         $source = new ExternalUserSource();

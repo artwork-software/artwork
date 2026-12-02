@@ -4,12 +4,13 @@ namespace Artwork\Core\Validation\Rules;
 
 use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
+use RuntimeException;
 
 /**
  * Lässt nur URLs zu, deren Host auf öffentliche Adressen zeigt (SSRF-Schutz für Ziele, die der Server
  * selbst aufruft: Webhooks, OIDC-Discovery). Der Hostname wird aufgelöst (A + AAAA), jede Adresse muss
  * öffentlich sein; nicht auflösbare Hosts werden abgelehnt. DNS-Rebinding nach der Validierung deckt
- * die Regel nicht ab.
+ * die Regel nicht ab; dafür gibt es {@see self::pinnedRequestOptions()} für die Prüfung zur Sendezeit.
  */
 class PublicUrlRule implements ValidationRule
 {
@@ -35,55 +36,142 @@ class PublicUrlRule implements ValidationRule
 
     public function validate(string $attribute, mixed $value, Closure $fail): void
     {
-        if (!is_string($value) || trim($value) === '') {
-            $fail(__('The :attribute must be a valid URL.'));
-            return;
-        }
+        $error = self::inspect($value, $this->allowedSchemes)['error'];
 
-        $parts = parse_url($value);
-        if ($parts === false || empty($parts['scheme']) || empty($parts['host'])) {
-            $fail(__('The :attribute must be a valid URL.'));
-            return;
-        }
-
-        if (!in_array(strtolower($parts['scheme']), $this->allowedSchemes, true)) {
-            $fail(__('The :attribute must use one of these schemes: :schemes.', [
+        match ($error) {
+            null => null,
+            'scheme' => $fail(__('The :attribute must use one of these schemes: :schemes.', [
                 'schemes' => implode(', ', $this->allowedSchemes),
-            ]));
-            return;
+            ])),
+            'credentials' => $fail(__('The :attribute must not contain credentials.')),
+            'unresolvable' => $fail(__('The :attribute host could not be resolved.')),
+            'not_public' => $fail(__('The :attribute must point to a public host.')),
+            default => $fail(__('The :attribute must be a valid URL.')),
+        };
+    }
+
+    /**
+     * Prüfung zur Sendezeit: löst den Host erneut auf, verlangt ausschließlich öffentliche Adressen und
+     * liefert Guzzle-Optionen, die die Verbindung auf genau diese Adressen festlegen (kein zweiter
+     * DNS-Lookup, also kein Rebinding zwischen Prüfung und Verbindung) und Weiterleitungen abschalten.
+     *
+     * @param array<int, string> $allowedSchemes
+     * @return array{allow_redirects: false, curl?: array<int, mixed>}
+     * @throws RuntimeException wenn das Ziel nicht öffentlich ist
+     */
+    public static function pinnedRequestOptions(string $url, array $allowedSchemes = ['https']): array
+    {
+        $result = self::inspect($url, $allowedSchemes);
+
+        if ($result['error'] !== null) {
+            throw new RuntimeException(
+                sprintf('Outbound request blocked: target is not allowed (%s).', $result['error'])
+            );
         }
 
-        // Zugangsdaten in der URL (user:pass@host) sind ein klassischer Parser-Trick — nicht erlaubt.
-        if (isset($parts['user']) || isset($parts['pass'])) {
-            $fail(__('The :attribute must not contain credentials.'));
-            return;
+        $options = ['allow_redirects' => false];
+
+        if (filter_var($result['host'], FILTER_VALIDATE_IP) !== false) {
+            return $options;
         }
 
-        $host = rtrim(strtolower(trim($parts['host'], '[]')), '.');
+        $addresses = implode(',', array_map(
+            static fn (string $ip): string => str_contains($ip, ':') ? '[' . $ip . ']' : $ip,
+            $result['ips']
+        ));
 
-        if ($host === 'localhost' || str_ends_with($host, '.localhost')) {
-            $fail(__('The :attribute must point to a public host.'));
-            return;
+        // curl vergleicht den Host der URL wörtlich (bis auf Groß-/Kleinschreibung): beide Schreibweisen
+        // eintragen, sonst löste etwa "host.tld." neben dem Eintrag für "host.tld" doch wieder selbst auf.
+        $entries = [];
+        foreach (array_unique([$result['host'], $result['raw_host']]) as $host) {
+            $entries[] = $host . ':' . $result['port'] . ':' . $addresses;
         }
 
-        $ips = $this->resolve($host);
+        $options['curl'] = [CURLOPT_RESOLVE => $entries];
+
+        return $options;
+    }
+
+    /**
+     * Ob ein Host ausschließlich auf öffentliche Adressen zeigt.
+     */
+    public static function isPublicHost(string $host): bool
+    {
+        $host = rtrim(strtolower(trim($host, '[]')), '.');
+
+        if ($host === '' || $host === 'localhost' || str_ends_with($host, '.localhost')) {
+            return false;
+        }
+
+        $ips = self::resolve($host);
         if ($ips === []) {
-            $fail(__('The :attribute host could not be resolved.'));
-            return;
+            return false;
         }
 
         foreach ($ips as $ip) {
             if (!self::isPublicIp($ip)) {
-                $fail(__('The :attribute must point to a public host.'));
-                return;
+                return false;
             }
         }
+
+        return true;
+    }
+
+    /**
+     * @param array<int, string> $allowedSchemes
+     * @return array{error: string|null, host: string, raw_host: string, port: int, ips: array<int, string>}
+     */
+    private static function inspect(mixed $value, array $allowedSchemes): array
+    {
+        $result = ['error' => 'invalid', 'host' => '', 'raw_host' => '', 'port' => 0, 'ips' => []];
+
+        if (!is_string($value) || trim($value) === '') {
+            return $result;
+        }
+
+        $parts = parse_url($value);
+        if ($parts === false || empty($parts['scheme']) || empty($parts['host'])) {
+            return $result;
+        }
+
+        $scheme = strtolower($parts['scheme']);
+        if (!in_array($scheme, $allowedSchemes, true)) {
+            return ['error' => 'scheme'] + $result;
+        }
+
+        // Zugangsdaten in der URL (user:pass@host) sind ein klassischer Parser-Trick — nicht erlaubt.
+        if (isset($parts['user']) || isset($parts['pass'])) {
+            return ['error' => 'credentials'] + $result;
+        }
+
+        $rawHost = trim($parts['host'], '[]');
+        $host = rtrim(strtolower($rawHost), '.');
+        $result['host'] = $host;
+        $result['raw_host'] = $rawHost;
+        $result['port'] = (int) ($parts['port'] ?? ($scheme === 'http' ? 80 : 443));
+
+        if ($host === 'localhost' || str_ends_with($host, '.localhost')) {
+            return ['error' => 'not_public'] + $result;
+        }
+
+        $ips = self::resolve($host);
+        if ($ips === []) {
+            return ['error' => 'unresolvable'] + $result;
+        }
+
+        foreach ($ips as $ip) {
+            if (!self::isPublicIp($ip)) {
+                return ['error' => 'not_public'] + $result;
+            }
+        }
+
+        return ['error' => null, 'ips' => $ips] + $result;
     }
 
     /**
      * @return array<int, string>
      */
-    private function resolve(string $host): array
+    private static function resolve(string $host): array
     {
         if (filter_var($host, FILTER_VALIDATE_IP) !== false) {
             return [$host];

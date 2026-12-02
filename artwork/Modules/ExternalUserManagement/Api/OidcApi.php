@@ -4,6 +4,7 @@ namespace Artwork\Modules\ExternalUserManagement\Api;
 
 use Artwork\Modules\ExternalUserManagement\Models\ExternalUserSource;
 use Artwork\Modules\ExternalUserManagement\Socialite\GenericOidcProvider;
+use Artwork\Modules\ExternalUserManagement\Support\OidcEndpointGuard;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -153,7 +154,9 @@ class OidcApi implements ExternalUserManagementApi
             'scopes' => $config['scopes'] ?? ['openid', 'profile', 'email'],
         ]);
 
-        return $provider->setOpenidConfig($discovery)->enablePKCE();
+        return $provider->setOpenidConfig($discovery)
+            ->setDiscoveryUrl($this->discoveryUrl($config))
+            ->enablePKCE();
     }
 
     /**
@@ -193,7 +196,8 @@ class OidcApi implements ExternalUserManagementApi
         $discovery = Http::acceptJson()
             ->connectTimeout(5)
             ->timeout(10)
-            // Keine Redirects (SSRF): die Discovery-URL ist gegen private Netze geprüft, ein 302 nicht.
+            // SSRF: Prüfung zur Sendezeit, Verbindung nur an die geprüften Adressen, keine Redirects.
+            ->withOptions(OidcEndpointGuard::requestOptions($url, $url))
             ->withoutRedirecting()
             ->retry(2, 200)
             ->get($url)
@@ -205,6 +209,14 @@ class OidcApi implements ExternalUserManagementApi
         foreach (['authorization_endpoint', 'token_endpoint', 'userinfo_endpoint'] as $key) {
             if (!empty($discovery[$key])) {
                 self::assertHttps((string) $discovery[$key], $key);
+            }
+        }
+
+        // Token und Userinfo ruft der Server selbst auf: nur öffentliche Hosts oder der IdP-Host der
+        // gespeicherten Discovery-URL (der Socialite-Client prüft jeden Aufruf zusätzlich zur Sendezeit).
+        foreach (['token_endpoint', 'userinfo_endpoint'] as $key) {
+            if (!empty($discovery[$key])) {
+                OidcEndpointGuard::requestOptions((string) $discovery[$key], $url);
             }
         }
 

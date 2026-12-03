@@ -178,11 +178,7 @@ class InventoryIdentifierService
         $identifiers = collect();
 
         foreach ($articles as $article) {
-            $owners = $article->is_detailed_quantity && $article->detailedArticleQuantities->isNotEmpty()
-                ? $article->detailedArticleQuantities
-                : collect([$article]);
-
-            foreach ($owners as $owner) {
+            foreach ($this->labelOwners($article) as $owner) {
                 // das Etikett eines Einzelstücks nennt seinen Artikel: ohne das eine Abfrage je Etikett
                 if ($owner instanceof InventoryDetailedQuantityArticle) {
                     $owner->setRelation('article', $article);
@@ -195,6 +191,31 @@ class InventoryIdentifierService
         }
 
         return $identifiers;
+    }
+
+    /**
+     * Ob für den Artikel beim Etikettendruck noch eine Kennung dieser Art erzeugt würde.
+     */
+    public function needsGeneratedIdentifier(InventoryArticle $article, InventoryIdentifierTypeEnum $type): bool
+    {
+        $article->loadMissing(['identifiers', 'detailedArticleQuantities.identifiers']);
+
+        return $this->labelOwners($article)->contains(
+            static fn (InventoryArticle|InventoryDetailedQuantityArticle $owner): bool => $owner->identifiers
+                ->firstWhere('type', $type) === null
+        );
+    }
+
+    /**
+     * Was ein Etikett bekommt: die Einzelstücke eines Artikels mit Einzelstücken, sonst der Artikel selbst.
+     *
+     * @return \Illuminate\Support\Collection<int, InventoryArticle|InventoryDetailedQuantityArticle>
+     */
+    private function labelOwners(InventoryArticle $article): \Illuminate\Support\Collection
+    {
+        return $article->is_detailed_quantity && $article->detailedArticleQuantities->isNotEmpty()
+            ? $article->detailedArticleQuantities->toBase()
+            : collect([$article]);
     }
 
     private function ensureTypeEnabled(InventoryIdentifierTypeEnum $type): void

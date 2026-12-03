@@ -20,6 +20,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Notifications\Notification;
 use Illuminate\Support\Facades\Notification as NotificationFacade;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 
 class InventoryShopRequestService
@@ -31,28 +32,125 @@ class InventoryShopRequestService
     ) {
     }
 
-    /** So viele Anfragen nimmt der Shop an einem Tag insgesamt an. */
+    /**
+     * Notbremse über alle Absender: Ist sie erreicht, nimmt der Shop an diesem Tag nur noch die erste Anfrage
+     * je Absender (IP) an. Wenige Fremde können so nicht alle übrigen Kund:innen aussperren.
+     */
     public const DAILY_LIMIT = 150;
 
-    /** So viele Anfragen (und Bestätigungsmails) gehen an einem Tag höchstens an dieselbe E-Mail-Adresse. */
+    /** Feste Obergrenze des Tages, die erst sehr viele verschiedene Absender erreichen. */
+    public const DAILY_HARD_LIMIT = 1000;
+
+    /** So viele Anfragen nimmt der Shop binnen 24 Stunden von einem Absender (IP) an. */
+    public const DAILY_LIMIT_PER_IP = 30;
+
+    /** So viele Anfragen nimmt der Shop binnen 24 Stunden je E-Mail-Adresse und Absender (IP) an. */
     public const DAILY_LIMIT_PER_EMAIL = 3;
 
     /**
-     * Tagesgrenzen gegen eine Flut anonymer Anfragen: insgesamt und je E-Mail-Adresse. Die Grenze je Adresse
-     * verhindert auch, dass das Formular Bestätigungsmails an fremde Postfächer in Serie verschickt.
+     * So viele Eingangsbestätigungen gehen binnen 24 Stunden höchstens an dasselbe Postfach, gleich von welchem
+     * Absender. Gezählt wird die vereinheitlichte Adresse (siehe normalizedEmail()).
      */
-    public function dailyLimitReached(?string $email): bool
-    {
-        $since = now()->startOfDay();
+    public const DAILY_RECEIPTS_PER_EMAIL = 3;
 
-        if (InventoryShopRequest::query()->where('created_at', '>=', $since)->count() >= self::DAILY_LIMIT) {
+    /** So viele Eingangsbestätigungen löst ein Absender (IP) binnen 24 Stunden höchstens aus. */
+    public const DAILY_RECEIPTS_PER_IP = 10;
+
+    private const LIMIT_WINDOW_SECONDS = 86400;
+
+    /**
+     * Grenzen gegen eine Flut anonymer Anfragen. Zuerst zählt der einzelne Absender (IP sowie Adresse und IP),
+     * die Grenze über alle Absender ist nur eine Notbremse: Wer heute noch nicht angefragt hat, kommt auch
+     * dann durch. Erst die feste Obergrenze weist alle ab.
+     */
+    public function dailyLimitReached(?string $email, ?string $senderIp = null): bool
+    {
+        $sentToday = InventoryShopRequest::query()->where('created_at', '>=', now()->startOfDay())->count();
+
+        if ($sentToday >= self::DAILY_HARD_LIMIT) {
             return true;
         }
 
-        return filled($email) && InventoryShopRequest::query()
-            ->where('created_at', '>=', $since)
-            ->where('email', $email)
-            ->count() >= self::DAILY_LIMIT_PER_EMAIL;
+        if (blank($senderIp)) {
+            return $sentToday >= self::DAILY_LIMIT;
+        }
+
+        $sentFromIp = RateLimiter::attempts($this->senderKey($senderIp));
+
+        if ($sentFromIp >= self::DAILY_LIMIT_PER_IP || ($sentToday >= self::DAILY_LIMIT && $sentFromIp > 0)) {
+            return true;
+        }
+
+        return filled($email)
+            && RateLimiter::attempts($this->senderEmailKey($email, $senderIp)) >= self::DAILY_LIMIT_PER_EMAIL;
+    }
+
+    /**
+     * Vereinheitlichte Adresse für die Zählung je Postfach: Kleinschreibung, ohne "+Zusatz" und bei Gmail ohne
+     * Punkte. Sonst kämen über name+1@, name+2@ … beliebig viele Bestätigungen im selben Postfach an.
+     */
+    public static function normalizedEmail(string $email): string
+    {
+        $email = mb_strtolower(trim($email));
+        $at = mb_strrpos($email, '@');
+
+        if ($at === false) {
+            return $email;
+        }
+
+        $local = explode('+', mb_substr($email, 0, $at), 2)[0];
+        $domain = mb_substr($email, $at + 1);
+
+        if (in_array($domain, ['gmail.com', 'googlemail.com'], true)) {
+            $local = str_replace('.', '', $local);
+            $domain = 'gmail.com';
+        }
+
+        return $local . '@' . $domain;
+    }
+
+    /**
+     * Eingangsbestätigung an die anfragende Person, solange weder ihr Postfach noch der Absender seine
+     * Tagesgrenze erreicht hat. Die Anfrage selbst gilt auch ohne Mail; die Bestätigungsseite zeigt den Link.
+     *
+     * @return bool ob eine Bestätigung verschickt wird
+     */
+    public function sendReceipt(InventoryShopRequest $request, ?string $senderIp = null): bool
+    {
+        if (!$request->email) {
+            return false;
+        }
+
+        $mailboxKey = 'shop-receipt-mailbox:' . sha1(self::normalizedEmail($request->email));
+        $senderKey = 'shop-receipt-sender:' . sha1((string) $senderIp);
+
+        if (
+            RateLimiter::tooManyAttempts($mailboxKey, self::DAILY_RECEIPTS_PER_EMAIL)
+            || (filled($senderIp) && RateLimiter::tooManyAttempts($senderKey, self::DAILY_RECEIPTS_PER_IP))
+        ) {
+            return false;
+        }
+
+        RateLimiter::hit($mailboxKey, self::LIMIT_WINDOW_SECONDS);
+        if (filled($senderIp)) {
+            RateLimiter::hit($senderKey, self::LIMIT_WINDOW_SECONDS);
+        }
+
+        // Die Anfrage ist gespeichert: ein Fehler beim Benachrichtigen darf sie nicht scheitern lassen
+        return rescue(
+            fn (): bool => $this->mailRequester($request, new InventoryShopRequestReceivedNotification($request)),
+            false
+        );
+    }
+
+    private function senderKey(string $senderIp): string
+    {
+        return 'shop-request-sender:' . sha1($senderIp);
+    }
+
+    private function senderEmailKey(string $email, string $senderIp): string
+    {
+        return 'shop-request-sender-email:' . sha1(self::normalizedEmail($email) . '|' . $senderIp);
     }
 
     /**
@@ -61,7 +159,7 @@ class InventoryShopRequestService
      * @param array<string, mixed> $data
      * @param array<int, array{id: int|string, quantity: int|string}> $items
      */
-    public function create(array $data, array $items): ?InventoryShopRequest
+    public function create(array $data, array $items, ?string $senderIp = null): ?InventoryShopRequest
     {
         $quantities = collect($items)->mapWithKeys(
             static fn (array $item): array => [(int) $item['id'] => max(1, (int) $item['quantity'])]
@@ -121,10 +219,17 @@ class InventoryShopRequestService
             return $request;
         });
 
+        if (filled($senderIp)) {
+            RateLimiter::hit($this->senderKey($senderIp), self::LIMIT_WINDOW_SECONDS);
+            if (filled($request->email)) {
+                RateLimiter::hit($this->senderEmailKey($request->email, $senderIp), self::LIMIT_WINDOW_SECONDS);
+            }
+        }
+
         // Die Anfrage ist gespeichert: ein Fehler beim Benachrichtigen darf sie nicht scheitern lassen.
-        // Beides läuft über die Warteschlange, das Absenden wartet nicht darauf.
+        // Das läuft über die Warteschlange, das Absenden wartet nicht darauf. Die Eingangsbestätigung an die
+        // anfragende Person verschickt sendReceipt().
         rescue(static fn () => NotifyDispositionOfShopRequestJob::dispatch($request));
-        rescue(fn () => $this->mailRequester($request, new InventoryShopRequestReceivedNotification($request)));
 
         return $request;
     }
@@ -182,15 +287,17 @@ class InventoryShopRequestService
     private function mailRequester(
         InventoryShopRequest $request,
         Notification $notification
-    ): void {
+    ): bool {
         // ohne E-Mail-Adresse (Anfrage vor Ort) gibt es nichts zu senden
         if (!$request->email) {
-            return;
+            return false;
         }
 
         // ohne Anzeigenamen: der Name kommt ungeprüft aus dem öffentlichen Formular
         NotificationFacade::route('mail', $request->email)
             ->notify($notification->locale(app()->getLocale()));
+
+        return true;
     }
 
     public function markConverted(

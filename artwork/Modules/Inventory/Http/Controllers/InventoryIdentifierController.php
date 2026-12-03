@@ -14,7 +14,10 @@ use Artwork\Modules\Inventory\Models\InventoryIdentifier;
 use Artwork\Modules\Inventory\Services\InventoryIdentifierService;
 use Artwork\Modules\Inventory\Services\InventoryLabelService;
 use Artwork\Modules\Inventory\Services\InventoryShopCatalogService;
+use Artwork\Modules\Inventory\Services\InventoryTagPermissionService;
 use Artwork\Modules\Inventory\Settings\InventoryLendingSettings;
+use Artwork\Modules\Role\Enums\RoleEnum;
+use Artwork\Modules\User\Models\User;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -31,6 +34,7 @@ class InventoryIdentifierController extends Controller
         private readonly InventoryLabelService $labelService,
         private readonly InventoryLendingSettings $settings,
         private readonly InventoryShopCatalogService $shopCatalog,
+        private readonly InventoryTagPermissionService $tagPermissions,
     ) {
     }
 
@@ -113,6 +117,10 @@ class InventoryIdentifierController extends Controller
     public function store(StoreInventoryIdentifierRequest $request): JsonResponse
     {
         $owner = $request->owner();
+        $this->authorizeTagAccess(
+            $request->user(),
+            $owner instanceof InventoryDetailedQuantityArticle ? $owner->article()->withTrashed()->first() : $owner
+        );
         $type = InventoryIdentifierTypeEnum::from($request->validated('type'));
 
         $identifier = $request->filled('value')
@@ -128,8 +136,9 @@ class InventoryIdentifierController extends Controller
         return response()->json($this->identifierPayload($identifier), 201);
     }
 
-    public function destroy(InventoryIdentifier $inventoryIdentifier): JsonResponse
+    public function destroy(Request $request, InventoryIdentifier $inventoryIdentifier): JsonResponse
     {
+        $this->authorizeTagAccess($request->user(), $this->owningArticle($inventoryIdentifier));
         $inventoryIdentifier->delete();
 
         return response()->json(status: 204);
@@ -208,6 +217,35 @@ class InventoryIdentifierController extends Controller
         return Redirect::guest(route('login'));
     }
 
+    /**
+     * Kennungen anlegen und löschen ist ein Schreibvorgang am Artikel: Es gilt derselbe Schutz durch
+     * eingeschränkte Tags wie beim Bearbeiten des Artikels.
+     */
+    private function authorizeTagAccess(User $user, ?InventoryArticle $article): void
+    {
+        if ($article === null || $user->hasRole(RoleEnum::ARTWORK_ADMIN->value)) {
+            return;
+        }
+
+        abort_unless(
+            $this->tagPermissions->userCanEditArticle($user, $article),
+            403,
+            'Dieser Artikel ist über eingeschränkte Tags geschützt.'
+        );
+    }
+
+    /**
+     * Artikel, zu dem eine Kennung gehört, auch wenn er oder das Einzelstück im Papierkorb liegt.
+     */
+    private function owningArticle(InventoryIdentifier $identifier): ?InventoryArticle
+    {
+        $owner = $identifier->identifiable()->withTrashed()->first();
+
+        return $owner instanceof InventoryDetailedQuantityArticle
+            ? $owner->article()->withTrashed()->first()
+            : ($owner instanceof InventoryArticle ? $owner : null);
+    }
+
     private function isVisibleInShop(int $articleId): bool
     {
         return $this->settings->shop_enabled && $this->shopCatalog->findVisible($articleId) !== null;
@@ -229,8 +267,19 @@ class InventoryIdentifierController extends Controller
             $contentMode = InventoryIdentifierContentModeEnum::tryFrom((string) $request->validated('content_mode'))
                 ?? $this->settings->defaultContentMode();
 
+            $articles = InventoryArticle::query()
+                ->whereIn('id', $request->validated('article_ids'))
+                ->with(['identifiers', 'detailedArticleQuantities.identifiers'])
+                ->orderBy('name')
+                ->get();
+            // Drucken vorhandener Codes ist frei; wo ein Code neu entsteht, gilt der Schutz durch Tags
+            $articles
+                ->filter(fn (InventoryArticle $article): bool => $this->identifierService
+                    ->needsGeneratedIdentifier($article, $type))
+                ->each(fn (InventoryArticle $article) => $this->authorizeTagAccess($request->user(), $article));
+
             $identifiers = $identifiers->toBase()->merge($this->identifierService->ensureForArticles(
-                InventoryArticle::query()->whereIn('id', $request->validated('article_ids'))->orderBy('name')->get(),
+                $articles,
                 $type,
                 $contentMode,
                 $request->user()

@@ -46,6 +46,15 @@ class InventoryShopCatalogService
     /** So lange gilt die gemerkte Liste verfügbarer Artikel höchstens (Statusmengen ändern den Schlüssel nicht). */
     private const AVAILABLE_CACHE_SECONDS = 600;
 
+    /**
+     * Alle gemerkten Listen verfügbarer Artikel liegen unter diesem einen Schlüssel. Der Zeitraum kommt von
+     * Unbekannten: je Zeitraum ein eigener Eintrag ließe den Cache (beim Datei-Cache dauerhaft) wachsen.
+     */
+    private const AVAILABLE_CACHE_KEY = 'inventory_shop_available';
+
+    /** So viele Zeiträume merkt sich der Shop gleichzeitig; ältere fallen heraus. */
+    private const AVAILABLE_CACHE_PERIODS = 12;
+
     /** So lange gilt die Auswahl "ähnliche Artikel" eines Artikels. */
     private const SLOW_CHANGING_CACHE_SECONDS = 600;
 
@@ -251,16 +260,16 @@ class InventoryShopCatalogService
 
     /**
      * IDs aller im Zeitraum verfügbaren Shop-Artikel. Die Bewertung läuft über den ganzen sichtbaren Bestand
-     * und wird kurz gemerkt: Blättern und Filtern rechnen dann nicht jedes Mal neu. Der Schlüssel enthält den
-     * Stand von Ausgaben und Artikeln, eine neue Ausleihe oder Rückgabe gilt deshalb sofort.
+     * und wird kurz gemerkt: Blättern und Filtern rechnen dann nicht jedes Mal neu. Der Stand von Ausgaben und
+     * Artikeln gehört zum gemerkten Eintrag, eine neue Ausleihe oder Rückgabe gilt deshalb sofort. Gemerkt
+     * werden nur die zuletzt gefragten Zeiträume unter einem festen Schlüssel, damit beliebige Zeiträume aus
+     * der Adresse keine unbegrenzte Zahl von Cache-Einträgen erzeugen.
      *
      * @return array<int, int>
      */
     public function availableArticleIds(string $startDate, string $endDate): array
     {
-        $key = 'inventory_shop_available:' . sha1(implode('|', [
-            $startDate,
-            $endDate,
+        $fingerprint = sha1(implode('|', [
             // überfällige Ausleihen bleiben "bis heute" reserviert: das Ergebnis gilt nur für den Tag
             Carbon::today()->toDateString(),
             (string) DB::table('external_issues')->max('updated_at'),
@@ -271,28 +280,43 @@ class InventoryShopCatalogService
             (string) DB::table('inventory_detailed_quantity_articles')->max('updated_at'),
             (string) DB::table('inventory_categories')->max('updated_at'),
         ]));
+        $period = $startDate . '|' . $endDate;
 
-        return Cache::remember($key, self::AVAILABLE_CACHE_SECONDS, function () use ($startDate, $endDate): array {
-            $available = [];
+        $cached = Cache::get(self::AVAILABLE_CACHE_KEY);
+        $periods = is_array($cached) && ($cached['fingerprint'] ?? null) === $fingerprint
+            && is_array($cached['periods'] ?? null)
+                ? $cached['periods']
+                : [];
 
-            $this->visibleArticlesQuery()
-                ->with([
-                    'statusValues',
-                    'detailedArticleQuantities:id,inventory_article_id,inventory_article_status_id,quantity',
-                ])
-                ->select(['inventory_articles.id', 'quantity', 'is_detailed_quantity'])
-                ->chunkById(self::AVAILABILITY_CHUNK, function ($articles) use (&$available, $startDate, $endDate): void {
-                    $this->preloadStock($articles, $startDate, $endDate);
+        if (isset($periods[$period]) && is_array($periods[$period])) {
+            return $periods[$period];
+        }
 
-                    foreach ($articles as $article) {
-                        if ($article->getAvailableStock($startDate, $endDate)['available'] > 0) {
-                            $available[] = $article->id;
-                        }
+        $available = [];
+
+        $this->visibleArticlesQuery()
+            ->with([
+                'statusValues',
+                'detailedArticleQuantities:id,inventory_article_id,inventory_article_status_id,quantity',
+            ])
+            ->select(['inventory_articles.id', 'quantity', 'is_detailed_quantity'])
+            ->chunkById(self::AVAILABILITY_CHUNK, function ($articles) use (&$available, $startDate, $endDate): void {
+                $this->preloadStock($articles, $startDate, $endDate);
+
+                foreach ($articles as $article) {
+                    if ($article->getAvailableStock($startDate, $endDate)['available'] > 0) {
+                        $available[] = $article->id;
                     }
-                }, 'inventory_articles.id', 'id');
+                }
+            }, 'inventory_articles.id', 'id');
 
-            return $available;
-        });
+        $periods[$period] = $available;
+        Cache::put(self::AVAILABLE_CACHE_KEY, [
+            'fingerprint' => $fingerprint,
+            'periods' => array_slice($periods, -self::AVAILABLE_CACHE_PERIODS, preserve_keys: true),
+        ], self::AVAILABLE_CACHE_SECONDS);
+
+        return $available;
     }
 
     public function findVisible(int $articleId): ?InventoryArticle

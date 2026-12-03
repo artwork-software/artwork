@@ -301,27 +301,34 @@ class InventoryShopController extends Controller
     {
         // Bots bekommen dieselbe Antwort wie Menschen, gespeichert wird nichts
         if (!$request->isLikelyBot()) {
-            // Obergrenze über alle Adressen hinweg: eine Flut von Anfragen soll die Verwaltung nicht lahmlegen
-            if ($this->requestService->dailyLimitReached($request->validated('email'))) {
+            // Grenzen je Absender und eine Notbremse über alle: eine Flut soll die Verwaltung nicht lahmlegen
+            if ($this->requestService->dailyLimitReached($request->validated('email'), $request->ip())) {
                 return Redirect::back()->withErrors([
                     'items' => __('Too many requests have been sent today. Please try again tomorrow or contact us directly.'),
                 ]);
             }
 
-            $created = $this->requestService->create($request->validated(), $request->validated('items'));
+            $created = $this->requestService->create(
+                $request->validated(),
+                $request->validated('items'),
+                $request->ip()
+            );
 
             if ($created === null) {
                 return Redirect::back()->withErrors([
                     'items' => __('The selected articles are no longer available in the shop.'),
                 ]);
             }
+
+            $receiptSent = $this->requestService->sendReceipt($created, $request->ip());
         }
 
         // Nummer und Angaben der Anfrage einmalig für die Bestätigungsseite: an der Kasse nennt man die Nummer
         return Redirect::route('shop.requests.sent')->with('shop_request_sent', isset($created) ? [
             'number' => $created->id,
             'name' => $created->name,
-            'has_email' => $created->email !== null,
+            // ob eine Eingangsbestätigung unterwegs ist (nicht bei Anfragen ohne Adresse oder über der Tagesgrenze)
+            'has_email' => $receiptSent ?? false,
             'status_url' => route('shop.requests.status', ['token' => $created->public_token]),
         ] : null);
     }

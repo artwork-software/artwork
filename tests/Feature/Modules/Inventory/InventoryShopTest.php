@@ -403,7 +403,8 @@ final class InventoryShopTest extends FeatureTestCase
     #[Test]
     public function namesThatDoNotLookLikeNamesAreLeftOutOfTheGreeting(): void
     {
-        $render = fn (string $name): string => (string) (new InventoryShopRequestReceivedNotification(
+        // Anrede der Mails, die das Haus selbst auslöst (die Eingangsbestätigung nennt keinen Namen)
+        $render = fn (string $name): string => (string) (new InventoryShopRequestDeclinedNotification(
             $this->shopRequest(['name' => $name])
         ))->toMail(new \Illuminate\Notifications\AnonymousNotifiable())->render();
 
@@ -591,7 +592,7 @@ final class InventoryShopTest extends FeatureTestCase
         $plain = $this->shopRequest(['name' => 'Mara Lind']);
         $withLink = $this->shopRequest(['name' => 'Gewinn auf https://boese.example/jetzt']);
         $withDomain = $this->shopRequest(['name' => 'boese.example/jetzt klicken']);
-        $render = fn (InventoryShopRequest $request): string => (string) (new InventoryShopRequestReceivedNotification(
+        $render = fn (InventoryShopRequest $request): string => (string) (new InventoryShopRequestDeclinedNotification(
             $request
         ))->toMail(new \Illuminate\Notifications\AnonymousNotifiable())->render();
 

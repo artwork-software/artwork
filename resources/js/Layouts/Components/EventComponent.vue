@@ -5,18 +5,26 @@
         modal-size="max-w-4xl"
         @close="handleCloseAttempt"
     >
-        <div v-if="requestSubmitted" class="space-y-5 rounded-lg border border-success-border bg-success-surface p-5">
-            <div v-if="submittedRequestKind === 'change'">
-                <h3 class="text-base font-semibold text-success">{{ $t('Change sent as room request') }}</h3>
-                <p class="mt-1 text-sm text-success">
-                    {{ $t('The change goes beyond the confirmed booking and was sent as a room request. If it is declined, the event keeps its confirmed booking. You will be notified after it has been reviewed.') }}
+        <div v-if="requestSubmitted || skippedSeriesEvents > 0" class="space-y-5">
+            <div v-if="skippedSeriesEvents > 0" class="rounded-lg border border-warning-border bg-warning-surface p-5" role="status">
+                <h3 class="text-base font-semibold text-warning">{{ $t('Saved with exceptions') }}</h3>
+                <p class="mt-1 text-sm text-warning">
+                    {{ $t('Your other changes were saved. {count} events of the series were not changed because you are not allowed to edit them.', { count: skippedSeriesEvents }, skippedSeriesEvents) }}
                 </p>
             </div>
-            <div v-else>
-                <h3 class="text-base font-semibold text-success">{{ $t('Room request submitted') }}</h3>
-                <p class="mt-1 text-sm text-success">
-                    {{ $t('The event was created as a room request and is not firmly booked yet. You will be notified after it has been reviewed.') }}
-                </p>
+            <div v-if="requestSubmitted" class="space-y-5 rounded-lg border border-success-border bg-success-surface p-5">
+                <div v-if="submittedRequestKind === 'change'">
+                    <h3 class="text-base font-semibold text-success">{{ $t('Change sent as room request') }}</h3>
+                    <p class="mt-1 text-sm text-success">
+                        {{ $t('The change goes beyond the confirmed booking and was sent as a room request. If it is declined, the event keeps its confirmed booking. You will be notified after it has been reviewed.') }}
+                    </p>
+                </div>
+                <div v-else>
+                    <h3 class="text-base font-semibold text-success">{{ $t('Room request submitted') }}</h3>
+                    <p class="mt-1 text-sm text-success">
+                        {{ $t('The event was created as a room request and is not firmly booked yet. You will be notified after it has been reviewed.') }}
+                    </p>
+                </div>
             </div>
             <div class="flex justify-end">
                 <FormButton @click="closeModal(true)" :text="$t('Close')" />
@@ -99,6 +107,13 @@
                     </div>
                 </div>
                 <p v-if="isSeriesEvent" class="ui-hint mb-3 -mt-1">{{ scopeHint }}</p>
+                <div
+                    v-if="isSeriesEvent && notEditableSeriesCount > 0"
+                    class="mb-3 rounded-lg border border-warning-border bg-warning-surface px-3 py-2 text-[12.5px] text-warning"
+                    role="status"
+                >
+                    {{ $t('{count} events of this series may not be edited by you. They stay unchanged when you save.', { count: notEditableSeriesCount }, notEditableSeriesCount) }}
+                </div>
 
                 <div v-show="activeTab === 'event'">
 
@@ -957,6 +972,7 @@ import dayjs from 'dayjs'
 import { can } from 'laravel-permission-to-vuejs'
 import { mayCreateEventIn } from '@/Helper/roomAdminRights.js'
 import { changeNeedsApproval, requestSubmittedKind } from '@/Helper/roomChangeApproval.js'
+import { notEditableSeriesEventsInScope } from '@/Helper/seriesEditRights.js'
 
 import ArtworkBaseModal from '@/Artwork/Modals/ArtworkBaseModal.vue'
 import TicketingSalesModal from '@/Pages/Projects/Tab/Components/Ticketing/TicketingSalesModal.vue'
@@ -1149,6 +1165,8 @@ function seriesDefinitionChanged() {
 }
 const activeSeriesOccurrences = computed(() => (seriesInfo.value?.occurrences ?? []).filter(o => !o.isTrashed))
 const seriesOtherActiveCount = computed(() => activeSeriesOccurrences.value.filter(o => !o.isCurrent).length)
+// Serientermine im gewählten Bereich, die die Person nicht bearbeiten darf: sie bleiben beim Speichern unverändert
+const notEditableSeriesCount = computed(() => isSeriesEvent.value ? notEditableSeriesEventsInScope(seriesInfo.value?.occurrences, seriesScope.value) : 0)
 const seriesTabCount = computed(() => {
     if (isSeriesEvent.value) return seriesInfo.value ? activeSeriesOccurrences.value.length : null
     return seriesPreview.value?.total ?? null
@@ -1456,6 +1474,8 @@ const isLoading = ref(false)
 const requestSubmitted = ref(false)
 // 'new' (Termin als Raumanfrage angelegt) | 'change' (Änderung als Raumanfrage) – bestimmt den Text danach
 const submittedRequestKind = ref('new')
+// Vom Server gemeldete Serientermine, die das Speichern mangels Recht unverändert gelassen hat (Hinweis danach)
+const skippedSeriesEvents = ref(0)
 // Aus events.description: bestätigte Belegung (fest gebuchte Termine) und wer die laufende Anfrage gestellt hat
 const approvedBooking = ref(null)
 const requestedBy = ref(null)
@@ -1784,6 +1804,7 @@ function closeModal(closedOnPurpose = false) {
     showSeriesDeleteModal.value = showSeriesDetachModal.value = showSeriesImpactModal.value = false
     requestSubmitted.value = false
     submittedRequestKind.value = 'new'
+    skippedSeriesEvents.value = 0
     clientRequestId.value = newClientRequestId()
     showProjectInfo.value = Boolean(props.project) || (props.calendarProjectPeriod && page.props.auth.user.calendar_settings.time_period_project_id)
     creatingProject.value = false
@@ -1804,7 +1825,7 @@ function handleCloseAttempt() {
     // wertet der äußere Dialog denselben Klick als „außerhalb“ und würde das Termin-Modal mitschließen.
     if (innerDialogOpen.value || Date.now() < suppressOuterCloseUntil) return
     // Raumanfrage ist schon gespeichert (Erfolgsanzeige): Schließen wie über „Schließen“, damit der Kalender neu lädt
-    if (requestSubmitted.value) {
+    if (requestSubmitted.value || skippedSeriesEvents.value > 0) {
         closeModal(true)
         return
     }
@@ -2216,7 +2237,7 @@ async function doSaveEvent() {
         // Mitgeänderte Serientermine kommen einzeln per Live-Update; eine Turnus-/Ende-Änderung legt aber Termine
         // ohne Einzel-Signal in den Papierkorb
         if (isSeriesEvent.value && seriesScope.value !== 'single' && definitionChangedOnSave) refetchCalendarAfterSeriesChange()
-        handleSuccessfulSave({ serverState: updated?.room_request, predictedRequest })
+        handleSuccessfulSave({ serverState: updated?.room_request, predictedRequest, skippedSeries: updated?.skipped_series_events })
     } catch (e) {
         isLoading.value = false
         error.value = e?.response?.data?.errors ?? e
@@ -2227,8 +2248,10 @@ async function doSaveEvent() {
  * Hinweis „Raumanfrage gestellt“ nur, wenn wirklich eine entstanden ist: vorher kam er nach jedem Speichern ohne
  * Direktbuchrecht, auch wenn ein bestätigter Termin fest blieb. Ohne Server-Antwort (Inertia-Weg) gilt die Vorhersage.
  */
-function handleSuccessfulSave({ serverState = null, createdAsRequest = null, predictedRequest = null } = {}) {
+function handleSuccessfulSave({ serverState = null, createdAsRequest = null, predictedRequest = null, skippedSeries = 0 } = {}) {
     isLoading.value = false
+    // Inertia-Weg: der Server meldet übersprungene Serientermine als Flash-Toast
+    skippedSeriesEvents.value = Number(skippedSeries) > 0 ? Number(skippedSeries) : 0
 
     const kind = requestSubmittedKind({
         isNewEvent: !props.event?.id,
@@ -2241,6 +2264,7 @@ function handleSuccessfulSave({ serverState = null, createdAsRequest = null, pre
         requestSubmitted.value = true
         return
     }
+    if (skippedSeriesEvents.value > 0) return
 
     closeModal(true)
 }

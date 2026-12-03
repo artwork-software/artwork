@@ -580,6 +580,61 @@ final class SecurityScanProjectEventRegressionTest extends FeatureTestCase
     }
 
     #[Test]
+    public function series_info_tells_which_siblings_the_user_may_edit(): void
+    {
+        [$first, , $roomA, $roomB] = $this->seriesAcrossTwoRooms();
+        $this->actingAs($this->adminOf($roomA));
+
+        $occurrences = $this->getJson(route('events.series.show', $first))
+            ->assertSuccessful()
+            ->json('occurrences');
+
+        $this->assertSame(
+            [true, true, true, false, false],
+            array_map(static fn (array $occurrence): bool => $occurrence['canEdit'], $occurrences)
+        );
+        $this->assertSame(
+            [$roomA->id, $roomA->id, $roomA->id, $roomB->id, $roomB->id],
+            array_map(static fn (array $occurrence): int => $occurrence['roomId'], $occurrences)
+        );
+    }
+
+    #[Test]
+    public function inertia_series_edit_reports_skipped_siblings_as_flash(): void
+    {
+        [$first, , $roomA] = $this->seriesAcrossTwoRooms();
+        $this->actingAs($this->adminOf($roomA));
+
+        $this->withHeaders(['X-Inertia' => 'true'])
+            ->put(route('events.update', $first), $this->updatePayload($first, [
+                'eventName' => 'Neuer Name',
+                'seriesScope' => 'all',
+            ]))
+            ->assertSessionHas(
+                'success',
+                trans_choice(
+                    'Saved. :count event of the series was left unchanged because you are not allowed to edit it.'
+                    . '|Saved. :count events of the series were left unchanged because you are not allowed to edit them.',
+                    2,
+                    ['count' => 2]
+                )
+            );
+    }
+
+    #[Test]
+    public function inertia_series_edit_without_skipped_siblings_sets_no_flash(): void
+    {
+        [$first] = $this->seriesAcrossTwoRooms();
+
+        $this->withHeaders(['X-Inertia' => 'true'])
+            ->put(route('events.update', $first), $this->updatePayload($first, [
+                'eventName' => 'Alle geändert',
+                'seriesScope' => 'all',
+            ]))
+            ->assertSessionMissing('success');
+    }
+
+    #[Test]
     public function shortening_a_series_trashes_only_siblings_the_user_may_delete(): void
     {
         [$first, $series, $roomA] = $this->seriesAcrossTwoRooms();

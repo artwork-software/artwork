@@ -10347,5 +10347,9 @@
     "The individual time could not be deleted. Please try again or check your permissions.": "The individual time could not be deleted. Please try again or check your permissions.",
     "Enter the Sage endpoint as a path relative to the host, without protocol and host.": "Enter the Sage endpoint as a path relative to the host, without protocol and host.",
     "This cost unit is already assigned to a project you cannot edit.": "This cost unit is already assigned to a project you cannot edit.",
-    "You are not allowed to change these contact details yourself. Please ask a person with edit rights or an administrator to approve.": "You are not allowed to change these contact details yourself. Please ask a person with edit rights or an administrator to approve."
+    "You are not allowed to change these contact details yourself. Please ask a person with edit rights or an administrator to approve.": "You are not allowed to change these contact details yourself. Please ask a person with edit rights or an administrator to approve.",
+    "Saved with exceptions": "Saved with exceptions",
+    "{count} events of this series may not be edited by you. They stay unchanged when you save.": "1 event of this series may not be edited by you. It stays unchanged when you save. | {count} events of this series may not be edited by you. They stay unchanged when you save.",
+    "Your other changes were saved. {count} events of the series were not changed because you are not allowed to edit them.": "Your other changes were saved. 1 event of the series was not changed because you are not allowed to edit it. | Your other changes were saved. {count} events of the series were not changed because you are not allowed to edit them.",
+    "Saved. :count event of the series was left unchanged because you are not allowed to edit it.|Saved. :count events of the series were left unchanged because you are not allowed to edit them.": "Saved. :count event of the series was left unchanged because you are not allowed to edit it.|Saved. :count events of the series were left unchanged because you are not allowed to edit them."
 }

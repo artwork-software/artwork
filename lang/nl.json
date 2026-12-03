@@ -10129,5 +10129,9 @@
     "The individual time could not be deleted. Please try again or check your permissions.": "De afzonderlijke tijd kon niet worden verwijderd. Probeer het opnieuw of controleer je rechten.",
     "Enter the Sage endpoint as a path relative to the host, without protocol and host.": "Voer het Sage-endpoint in als pad relatief aan de host, zonder protocol en host.",
     "This cost unit is already assigned to a project you cannot edit.": "Deze kostendrager is al aan een project gekoppeld dat je niet mag bewerken.",
-    "You are not allowed to change these contact details yourself. Please ask a person with edit rights or an administrator to approve.": "Je mag deze contactgegevens zelf niet wijzigen. Laat de wijzigingen goedkeuren door iemand met bewerkingsrechten of een beheerder."
+    "You are not allowed to change these contact details yourself. Please ask a person with edit rights or an administrator to approve.": "Je mag deze contactgegevens zelf niet wijzigen. Laat de wijzigingen goedkeuren door iemand met bewerkingsrechten of een beheerder.",
+    "Saved with exceptions": "Opgeslagen met uitzonderingen",
+    "{count} events of this series may not be edited by you. They stay unchanged when you save.": "1 afspraak uit deze reeks mag je niet bewerken. Die blijft bij het opslaan ongewijzigd. | {count} afspraken uit deze reeks mag je niet bewerken. Die blijven bij het opslaan ongewijzigd.",
+    "Your other changes were saved. {count} events of the series were not changed because you are not allowed to edit them.": "Je overige wijzigingen zijn opgeslagen. 1 afspraak uit de reeks is niet gewijzigd, omdat je die niet mag bewerken. | Je overige wijzigingen zijn opgeslagen. {count} afspraken uit de reeks zijn niet gewijzigd, omdat je die niet mag bewerken.",
+    "Saved. :count event of the series was left unchanged because you are not allowed to edit it.|Saved. :count events of the series were left unchanged because you are not allowed to edit them.": "Opgeslagen. :count afspraak uit de reeks bleef ongewijzigd, omdat je die niet mag bewerken.|Opgeslagen. :count afspraken uit de reeks bleven ongewijzigd, omdat je die niet mag bewerken."
 }

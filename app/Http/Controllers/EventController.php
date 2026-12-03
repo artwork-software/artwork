@@ -2370,7 +2370,15 @@ class EventController extends Controller
         $freshEvent = $event->fresh();
         SafeBroadcast::send(new EventCreated($freshEvent, $freshEvent->room_id));
 
+        // Serientermine ohne eigenes Bearbeiten-/Löschrecht, die unverändert geblieben sind
+        $skippedSeriesEvents = count(array_unique($skippedSeriesEventIds)) + $skippedSeriesTrashCount;
+
         if ($request->header('X-Inertia')) {
+            // Der Inertia-Weg bekommt keine JSON-Antwort: der Hinweis kommt als Flash-Toast
+            if ($skippedSeriesEvents > 0) {
+                session()->flash('success', $this->skippedSeriesEventsMessage($skippedSeriesEvents));
+            }
+
             return null;
         }
 
@@ -2382,9 +2390,18 @@ class EventController extends Controller
                 $isOpenRequest => 'pending',
                 default => 'none',
             },
-            // Serientermine ohne eigenes Bearbeiten-/Löschrecht, die unverändert geblieben sind
-            'skipped_series_events' => count(array_unique($skippedSeriesEventIds)) + $skippedSeriesTrashCount,
+            'skipped_series_events' => $skippedSeriesEvents,
         ]);
+    }
+
+    private function skippedSeriesEventsMessage(int $count): string
+    {
+        return trans_choice(
+            'Saved. :count event of the series was left unchanged because you are not allowed to edit it.'
+            . '|Saved. :count events of the series were left unchanged because you are not allowed to edit them.',
+            $count,
+            ['count' => $count]
+        );
     }
 
     /**

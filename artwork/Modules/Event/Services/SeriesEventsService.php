@@ -368,12 +368,19 @@ class SeriesEventsService
         $now = Carbon::now();
         $siblings = Event::withTrashed()
             ->where('series_id', $series->id)
-            ->with('room:id,name')
+            ->with(['room', 'creator:id', 'project'])
             ->withCount('shifts')
             ->orderBy('start_time')
             ->get();
 
-        $occurrences = $siblings->map(static function (Event $sibling) use ($event, $now): array {
+        // Ob die Person den Termin selbst bearbeiten darf: Serienänderungen lassen fremde Termine unverändert
+        // (propagateToSiblings), der Dialog kündigt das vor dem Speichern an.
+        $actingUser = Auth::user();
+        $mayEdit = static fn (Event $sibling): bool => !$actingUser instanceof User
+            || $sibling->trashed()
+            || $actingUser->can('update', $sibling);
+
+        $occurrences = $siblings->map(static function (Event $sibling) use ($event, $now, $mayEdit): array {
             return [
                 'id' => $sibling->id,
                 'start' => Carbon::parse($sibling->start_time)->format('Y-m-d H:i'),
@@ -387,6 +394,7 @@ class SeriesEventsService
                 'isPast' => Carbon::parse($sibling->end_time)->lt($now),
                 'isCurrent' => $sibling->id === $event->id,
                 'shiftsCount' => (int) $sibling->shifts_count,
+                'canEdit' => $mayEdit($sibling),
             ];
         })->values()->all();
 

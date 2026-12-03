@@ -411,6 +411,7 @@
     "Edit LDAP Source": "LDAP-Quelle bearbeiten",
     "or": "oder",
     "Sign in with :name": "Anmelden mit {name}",
+    "If you sign in through your organisation's identity provider, please use the SSO button below.": "Wenn du dich über den Identity Provider deiner Organisation anmeldest, nutze bitte den SSO-Button unten.",
     "Source Type": "Quellen-Typ",
     "LDAP / Active Directory": "LDAP / Active Directory",
     "Identity Provider (OIDC / SSO)": "Identity Provider (OIDC / SSO)",
@@ -4127,6 +4128,7 @@
     "Ungrouped tags": "Nicht gruppierte Tags",
     "Tags without a group will still be available in filters, but are not grouped.": "Tags ohne Gruppe sind weiterhin in Filtern verfügbar, aber nicht gruppiert.",
     "Restricted": "Eingeschränkt",
+    "Further booking (no access to details)": "Weitere Belegung (keine Einsicht in Details)",
     "Delete tag": "Tag löschen",
     "Edit group": "Gruppe bearbeiten",
     "Delete group": "Gruppe löschen",
@@ -5096,6 +5098,7 @@
     "The external person will see all components of the selected tab(s), regardless of their visibility settings. Consider creating a dedicated tab for external access.": "Die externe Person sieht alle Komponenten der ausgewählten Tabs, unabhängig von deren Sichtbarkeitseinstellungen. Erwäge, einen dedizierten Tab für externen Zugriff anzulegen.",
     "You do not have access to the selected project.": "Du hast keinen Zugriff auf das ausgewählte Projekt.",
     "This email belongs to an internal user account.": "Diese E-Mail-Adresse gehört zu einem internen Nutzer*innenkonto.",
+    "This email address belongs to an existing contact. Only persons with access to the CRM can invite it.": "Diese E-Mail-Adresse gehört zu einem bestehenden Kontakt. Nur Personen mit Zugriff auf das CRM können sie einladen.",
     "The selected contact type is not invitable for external access.": "Der gewählte Kontakttyp ist nicht für externen Zugriff einlade-fähig.",
     "You have been invited to :company": "Du wurdest zu :company eingeladen",
     ":invitedBy has invited you to enter your data in :company.": ":invitedBy hat dich eingeladen, deine Daten in :company zu erfassen.",
@@ -8004,6 +8007,8 @@
     "Open sidebar": "Seitenleiste öffnen",
     "You are not allowed to commit this craft.": "Du darfst dieses Gewerk nicht festschreiben.",
     "The period may cover at most one year.": "Der Zeitraum darf höchstens ein Jahr umfassen.",
+    "The period may cover at most :years years.": "Der Zeitraum darf höchstens :years Jahre umfassen.",
+    "An event may last at most :years years.": "Ein Termin darf höchstens :years Jahre dauern.",
     "Exports are limited to a period of one year.": "Exporte sind auf einen Zeitraum von höchstens einem Jahr begrenzt.",
     "Calendar week :week does not exist in :year.": "Kalenderwoche :week existiert im Jahr :year nicht.",
     "The :attribute must be a valid URL.": ":attribute muss eine gültige URL sein.",
@@ -10339,5 +10344,8 @@
     "Entire series": "Ganze Serie",
     "All of your times in this series are deleted.": "Alle deine Zeiten dieser Serie werden gelöscht.",
     "The series could not be deleted. Please try again or check your permissions.": "Die Serie konnte nicht gelöscht werden. Bitte versuche es erneut oder prüfe deine Berechtigungen.",
-    "The individual time could not be deleted. Please try again or check your permissions.": "Die individuelle Zeit konnte nicht gelöscht werden. Bitte versuche es erneut oder prüfe deine Berechtigungen."
+    "The individual time could not be deleted. Please try again or check your permissions.": "Die individuelle Zeit konnte nicht gelöscht werden. Bitte versuche es erneut oder prüfe deine Berechtigungen.",
+    "Enter the Sage endpoint as a path relative to the host, without protocol and host.": "Gib den Sage-Endpunkt als Pfad relativ zum Host an, ohne Protokoll und Host.",
+    "This cost unit is already assigned to a project you cannot edit.": "Dieser Kostenträger ist bereits einem Projekt zugeordnet, das du nicht bearbeiten darfst.",
+    "You are not allowed to change these contact details yourself. Please ask a person with edit rights or an administrator to approve.": "Diese Kontaktdaten dürftest du selbst nicht ändern. Bitte lass die Änderungen von einer Person mit Bearbeitungsrecht oder einem Admin freigeben."
 }

@@ -2,7 +2,7 @@
     <div class="w-full">
         <div class="w-full flex items-center">
             <div class="text-text-subtle text-md">{{$t('Cost unit:')}} {{ project?.cost_center?.name }}</div>
-            <IconEdit :class="[!this.inSidebar ? 'text-black' : 'text-white', 'ml-auto w-6 h-6 p-1 rounded-full ']" @click="openCopyrightModal"/>
+            <IconEdit v-if="canEditComponent" :class="[!this.inSidebar ? 'text-black' : 'text-white', 'ml-auto w-6 h-6 p-1 rounded-full ']" @click="openCopyrightModal"/>
             <ProjectCopyrightModal
                 :show="showCopyrightModal"
                 @close-modal="closeCopyrightModal"
@@ -225,7 +225,8 @@ export default {
     props: [
         'loadedProjectInformation',
         'project',
-        'inSidebar'
+        'inSidebar',
+        'canEditComponent'
     ],
     data() {
         return {

@@ -407,6 +407,7 @@
     "Edit LDAP Source": "Edit LDAP Source",
     "or": "or",
     "Sign in with :name": "Sign in with {name}",
+    "If you sign in through your organisation's identity provider, please use the SSO button below.": "If you sign in through your organisation's identity provider, please use the SSO button below.",
     "Source Type": "Source Type",
     "LDAP / Active Directory": "LDAP / Active Directory",
     "Identity Provider (OIDC / SSO)": "Identity Provider (OIDC / SSO)",
@@ -4104,6 +4105,7 @@
     "Ungrouped tags": "Ungrouped tags",
     "Tags without a group will still be available in filters, but are not grouped.": "Tags without a group will still be available in filters, but are not grouped.",
     "Restricted": "Restricted",
+    "Further booking (no access to details)": "Further booking (no access to details)",
     "Delete tag": "Delete tag",
     "Edit group": "Edit group",
     "Delete group": "Delete group",
@@ -5048,6 +5050,7 @@
     "The external person will see all components of the selected tab(s), regardless of their visibility settings. Consider creating a dedicated tab for external access.": "The external person will see all components of the selected tab(s), regardless of their visibility settings. Consider creating a dedicated tab for external access.",
     "You do not have access to the selected project.": "You do not have access to the selected project.",
     "This email belongs to an internal user account.": "This email belongs to an internal user account.",
+    "This email address belongs to an existing contact. Only persons with access to the CRM can invite it.": "This email address belongs to an existing contact. Only persons with access to the CRM can invite it.",
     "The selected contact type is not invitable for external access.": "The selected contact type is not invitable for external access.",
     "You have been invited to :company": "You have been invited to :company",
     ":invitedBy has invited you to enter your data in :company.": ":invitedBy has invited you to enter your data in :company.",
@@ -8004,6 +8007,8 @@
     "Open sidebar": "Open sidebar",
     "You are not allowed to commit this craft.": "You are not allowed to commit this craft.",
     "The period may cover at most one year.": "The period may cover at most one year.",
+    "The period may cover at most :years years.": "The period may cover at most :years years.",
+    "An event may last at most :years years.": "An event may last at most :years years.",
     "Exports are limited to a period of one year.": "Exports are limited to a period of one year.",
     "Calendar week :week does not exist in :year.": "Calendar week :week does not exist in :year.",
     "Too many shifts to copy ({0}, maximum {1}). Please select fewer crafts or target weeks.": "Too many shifts to copy ({0}, maximum {1}). Please select fewer crafts or target weeks.",
@@ -10339,5 +10344,8 @@
     "Entire series": "Entire series",
     "All of your times in this series are deleted.": "All of your times in this series are deleted.",
     "The series could not be deleted. Please try again or check your permissions.": "The series could not be deleted. Please try again or check your permissions.",
-    "The individual time could not be deleted. Please try again or check your permissions.": "The individual time could not be deleted. Please try again or check your permissions."
+    "The individual time could not be deleted. Please try again or check your permissions.": "The individual time could not be deleted. Please try again or check your permissions.",
+    "Enter the Sage endpoint as a path relative to the host, without protocol and host.": "Enter the Sage endpoint as a path relative to the host, without protocol and host.",
+    "This cost unit is already assigned to a project you cannot edit.": "This cost unit is already assigned to a project you cannot edit.",
+    "You are not allowed to change these contact details yourself. Please ask a person with edit rights or an administrator to approve.": "You are not allowed to change these contact details yourself. Please ask a person with edit rights or an administrator to approve."
 }

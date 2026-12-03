@@ -8,7 +8,6 @@ use Artwork\Modules\ExternalUserManagement\Service\CredentialLoginService;
 use Artwork\Modules\ExternalUserManagement\Service\LdapService;
 use Artwork\Modules\User\Models\User;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Validation\ValidationException;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Feature\FeatureTestCase;
 
@@ -39,9 +38,45 @@ final class CredentialLoginServiceTest extends FeatureTestCase
             'auth_provider_id' => 'subject-1',
         ]);
 
-        $this->expectException(ValidationException::class);
+        $this->assertNull(app(CredentialLoginService::class)->attempt('sso@example.com', 'whatever'));
+    }
 
-        app(CredentialLoginService::class)->attempt('sso@example.com', 'whatever');
+    /**
+     * Das Passwortformular darf nicht verraten, dass eine Adresse zu einem SSO-Konto gehört: OIDC-Konto,
+     * unbekannte Adresse und falsches Passwort bekommen dieselbe Antwort.
+     */
+    #[Test]
+    public function web_login_answers_an_oidc_account_like_an_unknown_email(): void
+    {
+        User::factory()->create([
+            'email' => 'sso@example.com',
+            'password' => Hash::make('whatever'),
+            'auth_provider' => 'oidc',
+            'auth_provider_id' => 'subject-1',
+        ]);
+
+        $oidcErrors = $this->from('/login')
+            ->post('/login', ['email' => 'sso@example.com', 'password' => 'whatever'])
+            ->assertRedirect('/login')
+            ->assertSessionHasErrors('email')
+            ->getSession()
+            ->get('errors')
+            ->getBag('default')
+            ->get('email');
+        $this->assertGuest();
+
+        $this->flushSession();
+
+        $unknownErrors = $this->from('/login')
+            ->post('/login', ['email' => 'unknown@example.com', 'password' => 'whatever'])
+            ->assertRedirect('/login')
+            ->getSession()
+            ->get('errors')
+            ->getBag('default')
+            ->get('email');
+
+        $this->assertSame($unknownErrors, $oidcErrors);
+        $this->assertSame([__('auth.failed')], $oidcErrors);
     }
 
     #[Test]

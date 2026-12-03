@@ -14,6 +14,11 @@ use Illuminate\Auth\Access\HandlesAuthorization;
  * Projekt-/Abteilungs-Zugehörigkeit und Task-Zuweisung geben zusätzlich Sicht bzw. Schreibrecht.
  * Sicht über das Projekt setzt bei Listen aus einem Tab zusätzlich Sicht auf diesen Tab voraus.
  * Private Listen bleiben auch im Projekt privat: Projektteam und Projektrechte öffnen sie nicht.
+ *
+ * update = mitarbeiten (Aufgaben abhaken und hinzufügen), das darf auch das Projektteam ohne
+ * Schreibrecht. manage = Liste und vorhandene Aufgaben umbauen (bearbeiten, löschen, verschieben,
+ * umsortieren, duplizieren, Privat-Status und Zuweisungen ändern): wie update, aber Teammitglieder
+ * ohne Schreibrecht im Projekt sind ausgenommen.
  */
 class ChecklistPolicy
 {
@@ -55,6 +60,19 @@ class ChecklistPolicy
 
         return $this->isSharedWith($user, $checklist)
             || $this->canAccessProject($user, $checklist, 'update');
+    }
+
+    public function manage(User $user, Checklist $checklist): bool
+    {
+        if ($this->hasPersonalAccess($user, $checklist) || $this->isAssignedToAnyTask($user, $checklist)) {
+            return true;
+        }
+
+        if ($checklist->private || $this->isInTabHiddenFrom($user, $checklist)) {
+            return false;
+        }
+
+        return $this->canAccessProject($user, $checklist, 'update');
     }
 
     public function delete(User $user, Checklist $checklist): bool

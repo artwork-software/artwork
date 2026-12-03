@@ -13,6 +13,8 @@ use Artwork\Modules\ExternalAccess\Enums\InviteSource;
 use Artwork\Modules\ExternalAccess\Exceptions\AccessNotActiveException;
 use Artwork\Modules\ExternalAccess\Exceptions\ConfidentialMandatoryFieldsMissingException;
 use Artwork\Modules\ExternalAccess\Exceptions\EmailLinkedToOtherContactException;
+use Artwork\Modules\ExternalAccess\Exceptions\ExistingContactRequiresCrmViewException;
+use Artwork\Modules\Permission\Enums\PermissionEnum;
 use Artwork\Modules\ExternalAccess\Exceptions\InternalUserEmailConflictException;
 use Artwork\Modules\ExternalAccess\Exceptions\UnsupportedContactTypeException;
 use Artwork\Modules\ExternalAccess\Models\ExternalAccess;
@@ -258,7 +260,11 @@ class ExternalAccessService
         if ($existing !== null) {
             // Bisher reiner Tab-Zugang: Selbstpflege braucht einen eigenen Kontakt (sonst Fehler 500 bei „Meine Daten“)
             if ($existing->crm_contact_id === null) {
-                $crmContact = $this->resolveCrmContactByEmail($email) ?? $this->createCrmContactFor($command, $email);
+                $crmContact = $this->resolveCrmContactByEmail($email);
+                if ($crmContact !== null) {
+                    $this->guardInviterMayLinkExistingContact($command);
+                }
+                $crmContact ??= $this->createCrmContactFor($command, $email);
                 $existing->forceFill(['crm_contact_id' => $crmContact->id])->save();
             }
 
@@ -268,6 +274,8 @@ class ExternalAccessService
         // Path 2: email belongs to an existing CRM entity, but no external access yet.
         $crmContact = $this->resolveCrmContactByEmail($email);
         if ($crmContact !== null) {
+            $this->guardInviterMayLinkExistingContact($command);
+
             return $this->externalAccessRepository->create([
                 'email' => $email,
                 'crm_contact_id' => $crmContact->id,
@@ -278,6 +286,20 @@ class ExternalAccessService
 
         // Path 3: unknown email -> create source entity + CRM contact + external access.
         return $this->createFullSet($command, $email);
+    }
+
+    /**
+     * Gleiche Hürde wie StoreExternalInvitationRequest bei crm_contact_id: Wer das CRM nicht sehen darf,
+     * soll die eingeladene Adresse auch nicht über den E-Mail-Abgleich an einen bestehenden Kontakt hängen
+     * und dessen Daten über den externen Zugang lesen.
+     *
+     * @throws ExistingContactRequiresCrmViewException
+     */
+    private function guardInviterMayLinkExistingContact(InviteExternalCommand $command): void
+    {
+        if (!$command->invitedBy->can(PermissionEnum::CRM_VIEW->value)) {
+            throw ExistingContactRequiresCrmViewException::make();
+        }
     }
 
     private function reuseExistingExternalAccess(

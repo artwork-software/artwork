@@ -2,9 +2,18 @@
 
 namespace App\Http\Requests;
 
+use Artwork\Modules\Craft\Models\Craft;
+use Artwork\Modules\Craft\Services\CraftScopeService;
 use Artwork\Modules\Shift\Rules\IsoWeekExists;
+use Artwork\Modules\User\Models\User;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Validator;
 
+/**
+ * Festschreibungs-Anfrage im Freigabe-Workflow. Wie bei der direkten Festschreibung
+ * (CommitShiftsRequest) dürfen Nicht-Admins nur Gewerke einreichen, die sie planen dürfen
+ * (CraftScopeService); fremde Gewerke → 422.
+ */
 class StoreShiftPlanRequestRequest extends FormRequest
 {
     /**
@@ -33,5 +42,40 @@ class StoreShiftPlanRequestRequest extends FormRequest
             'craft_ids' => ['required_without:craft_id', 'array', 'min:1'],
             'craft_ids.*' => ['integer', 'distinct', 'exists:crafts,id'],
         ];
+    }
+
+    public function withValidator(Validator $validator): void
+    {
+        $validator->after(function (Validator $validator): void {
+            if ($validator->errors()->isNotEmpty()) {
+                return;
+            }
+
+            /** @var User|null $user */
+            $user = $this->user();
+            if ($user === null) {
+                return;
+            }
+
+            $craftIds = $this->input('craft_ids');
+            if (!is_array($craftIds) || $craftIds === []) {
+                $craftIds = [$this->input('craft_id')];
+            }
+
+            $forbidden = app(CraftScopeService::class)->forbiddenCraftIds(
+                $user,
+                array_values(array_filter(array_map('intval', $craftIds)))
+            );
+            if ($forbidden === []) {
+                return;
+            }
+
+            $names = Craft::query()->whereKey($forbidden)->orderBy('name')->pluck('name')->all();
+            $validator->errors()->add(
+                'craft_ids',
+                __('You are not allowed to commit this craft.')
+                    . ($names !== [] ? ' (' . implode(', ', $names) . ')' : '')
+            );
+        });
     }
 }

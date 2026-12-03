@@ -58,30 +58,34 @@ class ProjectFilePolicy
         return false;
     }
 
-    public function create(User $user, Project $project, ?int $tabId = null): bool
+    /**
+     * Hochladen setzt Schreibrecht im Projekt voraus (ProjectPolicy::update, wie die Upload-Bereiche der
+     * Dokumente-Komponenten im Frontend). Das globale Leserecht "view projects" reicht nicht. Budget-Dokumente
+     * laden zusätzlich die Personen mit Budget-Rolle hoch (dieselbe Regel wie canManage). Team-Mitglieder behalten
+     * das Hochladen wie bisher.
+     */
+    public function create(User $user, Project $project, ?int $tabId = null, bool $budgetDocument = false): bool
     {
         // Hochladen in einen Tab setzt Sicht auf diesen Tab voraus
         if ($tabId !== null && !$this->projectComponentVisibilityService->canSeeTab($user, $tabId)) {
             return false;
         }
 
-        // Check if user is a team member
-        $isTeamMember = false;
-        foreach ($project->departments as $department) {
-            if ($department->users->contains($user->id)) {
-                $isTeamMember = true;
-                break;
-            }
+        if ($user->can('update', $project)) {
+            return true;
         }
 
-        // Check if user is attached to the project
-        $isAttachedToProject = $project->users()->where('user_id', $user->id)->exists();
+        if (
+            $budgetDocument && $tabId === null && (
+                $user->can(PermissionEnum::GLOBAL_PROJECT_BUDGET_ADMIN->value) ||
+                $project->access_budget->contains('id', $user->id)
+            )
+        ) {
+            return true;
+        }
 
-        return $isAttachedToProject ||
-            $user->projects->contains($project->id) ||
-            $project->users->contains($user->id) ||
-            $isTeamMember ||
-            $user->can(PermissionEnum::PROJECT_VIEW->value);
+        // Team-Mitglieder ohne Schreibrecht wie bisher (zugewiesene Abteilungen deckt ProjectPolicy::update ab)
+        return $project->users()->where('user_id', $user->id)->exists();
     }
 
     public function update(User $user, ProjectFile $projectFile): bool

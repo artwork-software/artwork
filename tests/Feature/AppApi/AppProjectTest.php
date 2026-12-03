@@ -709,7 +709,9 @@ final class AppProjectTest extends TestCase
     #[Test]
     public function roomChangeWithoutDirectBookingRightBecomesARoomRequest(): void
     {
+        // Anfragerecht im Zielraum nötig, wie beim Anlegen dort (Sicherheits-Scan 12/2026, F88)
         $user = User::factory()->create();
+        $user->givePermissionTo(PermissionEnum::EVENT_REQUEST->value);
         $project = Project::factory()->create();
         $project->users()->attach($user->id);
         $oldRoom = Room::factory()->create(['everyone_can_book' => false]);

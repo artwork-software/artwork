@@ -4,6 +4,7 @@ namespace Artwork\Modules\Calendar\DTO;
 
 use Artwork\Modules\Calendar\Services\EventCalendarDays;
 use Carbon\Carbon;
+use Carbon\CarbonInterface;
 
 class PdfEventDTO
 {
@@ -44,6 +45,8 @@ class PdfEventDTO
         ?string $projectStatus = null,
         ?array $projectLeaders = null,
         ?string $admissionTime = null,
+        ?CarbonInterface $windowStart = null,
+        ?CarbonInterface $windowEnd = null,
     ) {
         $this->id = $id;
         $this->start = Carbon::parse($startTime)->format('Y-m-d H:i');
@@ -61,8 +64,13 @@ class PdfEventDTO
         $this->projectStatus = $projectStatus;
         $this->projectLeaders = $projectLeaders;
         $this->admission_time = $admissionTime;
-        $this->daysOfEvent = collect(EventCalendarDays::between($startTime, $endTime))
+        // Mit Export-Zeitraum nur die Tage der Schnittmenge (Termin über Jahrtausende nicht Tag für Tag)
+        $days = $windowStart !== null && $windowEnd !== null
+            ? EventCalendarDays::betweenWithin($startTime, $endTime, $windowStart, $windowEnd)
+            : EventCalendarDays::between($startTime, $endTime);
+        $this->daysOfEvent = collect($days)
             ->map(fn($d) => $d->format('d.m.Y'))
+            ->values()
             ->toArray();
     }
 }

@@ -18,12 +18,18 @@ trait MapRoomsToContentForCalendar
         $period = collect(CarbonPeriod::create($startDate, '1 day', $endDate))
             ->mapWithKeys(fn($date) => [$date->format('d.m.Y') => ['events' => [], 'shifts' => []]])
             ->toArray();
-        $roomsData = $rooms->map(function ($room) use ($period) {
+        // Termine und Schichten nur über die Schnittmenge mit dem angefragten Zeitraum aufspannen:
+        // ein Termin über Jahrtausende darf nicht Tag für Tag materialisiert werden
+        $windowStart = Carbon::parse($startDate)->startOfDay();
+        $windowEnd = Carbon::parse($endDate)->startOfDay();
+        $roomsData = $rooms->map(function ($room) use ($period, $windowStart, $windowEnd) {
             $content = $period;
 
             $groupedEvents = $room->events->flatMap(
-                function ($eventDTO) {
-                    return collect(EventCalendarDays::between($eventDTO->start, $eventDTO->end))
+                function ($eventDTO) use ($windowStart, $windowEnd) {
+                    return collect(
+                        EventCalendarDays::betweenWithin($eventDTO->start, $eventDTO->end, $windowStart, $windowEnd)
+                    )
                         ->map(fn($date) => [
                             'date' => $date->format('d.m.Y'),
                             'event' => $eventDTO,
@@ -43,9 +49,11 @@ trait MapRoomsToContentForCalendar
             $groupedShifts = collect($roomShifts)->flatMap(
                 fn($shiftDTO) => $shiftDTO->startDate && $shiftDTO->endDate
                     ? collect(
-                        CarbonPeriod::create(
+                        EventCalendarDays::clip(
                             Carbon::parse($shiftDTO->startDate),
-                            Carbon::parse($shiftDTO->endDate)
+                            Carbon::parse($shiftDTO->endDate),
+                            $windowStart,
+                            $windowEnd
                         )
                     )->map(fn($date) => [
                         'date' => $date->format('d.m.Y'),

@@ -169,7 +169,10 @@ class CalendarService
                     'subEvents.event.room',
                     'timelines'
                 ]
-            )->orderBy('start_time');
+            )
+            // Planungstermine nur mit Planungskalender-Recht (wie Hauptkalender und Planungskalender-API)
+            ->visiblePlanningFor(Auth::user())
+            ->orderBy('start_time');
 
         // Group events by room and date
         $eventsByRoomAndDate = [];

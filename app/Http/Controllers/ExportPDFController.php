@@ -6,6 +6,7 @@ use Artwork\Core\FileHandling\Naming\DownloadFileName;
 use Artwork\Core\FileHandling\Naming\StoredFileName;
 use Artwork\Modules\Area\Models\Area;
 use Artwork\Modules\Calendar\Services\CalendarDataService;
+use Artwork\Modules\Calendar\Support\CalendarPeriodLimit;
 use Artwork\Modules\Calendar\Services\EventCalendarService;
 use Artwork\Modules\Calendar\Services\EventExportDisplaySettings;
 use Artwork\Modules\Calendar\Services\ShiftCalendarService;
@@ -15,6 +16,8 @@ use Artwork\Modules\EventType\Models\EventType;
 use Artwork\Modules\Holidays\Models\Holiday;
 use Artwork\Modules\Project\Models\Project;
 use Artwork\Modules\Project\Models\ProjectRole;
+use Artwork\Modules\Project\Enum\ProjectTabComponentEnum;
+use Artwork\Modules\Project\Services\ProjectComponentVisibilityService;
 use Artwork\Modules\Project\Services\ProjectService;
 use Artwork\Modules\Room\Models\Room;
 use Artwork\Modules\Permission\Enums\PermissionEnum;
@@ -125,6 +128,14 @@ class ExportPDFController extends Controller
         $startDate = \Carbon\Carbon::parse($startDate)->startOfDay();
         $endDate   = \Carbon\Carbon::parse($endDate)->endOfDay();
 
+        // Gemeinsame Obergrenze: ein selbst gewählter Zeitraum über fünf Jahre ist ein Eingabefehler (422);
+        // Projektzeitraum und gespeicherter Kalenderfilter werden still gekappt
+        if (!$projectId && ($request->filled('start') || $request->filled('end'))) {
+            CalendarPeriodLimit::assertWithinLimit($startDate, $endDate, 'end');
+        } else {
+            [$startDate, $endDate] = CalendarPeriodLimit::clamp($startDate, $endDate);
+        }
+
         // Räume anhand Filter
         $rooms = $this->calendarDataService->getFilteredRooms(
             $userCalendarFilter,
@@ -191,7 +202,7 @@ class ExportPDFController extends Controller
         }
 
         // Horizontaler Chunk: wie viele Tage pro Seite sichtbar sein sollen
-        $DAYS_PER_PAGE = $request->integer('daysPerPage') ?: 7;
+        $DAYS_PER_PAGE = max(1, $request->integer('daysPerPage') ?: 7);
         $dayChunks = array_chunk($days, $DAYS_PER_PAGE);
 
         // Vertikaler Chunk: wie viele Räume pro Seite
@@ -420,7 +431,7 @@ class ExportPDFController extends Controller
                 $request->string('paperSize'),
                 $request->string('paperOrientation')
             )
-            ->setOption('dpi', (int) $request->float('dpi'));
+            ->setOption('dpi', $this->resolveDpi($request, 72));
 
         $filename = $this->createFilename();
 
@@ -720,6 +731,18 @@ class ExportPDFController extends Controller
 
 
     /**
+     * Auflösung für wkhtmltopdf: die Oberfläche bietet 72 bis 300 DPI an. Werte außerhalb werden auf diesen
+     * Bereich gezogen statt abgelehnt (die Export-Dialoge schließen vor der Antwort und zeigen keine
+     * Feldfehler); fehlende oder leere Angaben ergeben den Standardwert.
+     */
+    private function resolveDpi(Request $request, int $default): int
+    {
+        $dpi = (int) $request->float('dpi', $default);
+
+        return $dpi > 0 ? min(300, max(72, $dpi)) : $default;
+    }
+
+    /**
      * Gemeinsame Eingaben der Kalender-PDF-Exporte. Fehlende/ungültige Werte führten vorher
      * zu 500 (TypeError bei fehlendem Filter, unbekanntes Projekt, unparsbares Datum).
      *
@@ -809,6 +832,11 @@ class ExportPDFController extends Controller
             [$projectStart, $projectEnd] = $this->calendarDataService->getProjectDateRange($project, $today);
             $projectStart = Carbon::parse($projectStart)->startOfMonth();
             $projectEnd = Carbon::parse($projectEnd)->endOfMonth();
+            // Projektzeitraum über die gemeinsame Obergrenze still kappen (höchstens MAX_MONTHS Monate)
+            if (CalendarPeriodLimit::monthCount($projectStart, $projectEnd) > CalendarPeriodLimit::MAX_MONTHS) {
+                $projectEnd = $projectStart->copy()->addMonthsNoOverflow(CalendarPeriodLimit::MAX_MONTHS - 1)
+                    ->endOfMonth();
+            }
 
             $cursor = $projectStart->copy();
             while ($cursor->lte($projectEnd)) {
@@ -834,6 +862,11 @@ class ExportPDFController extends Controller
                 if ($end->lt($start)) {
                     [$start, $end] = [$end->copy()->startOfMonth(), $start->copy()->endOfMonth()];
                 }
+
+                CalendarPeriodLimit::assertMonthCountWithinLimit(
+                    CalendarPeriodLimit::monthCount($start, $end),
+                    'endMonth'
+                );
 
                 $cursor = $start->copy();
                 while ($cursor->lte($end)) {
@@ -944,7 +977,7 @@ class ExportPDFController extends Controller
                 $request->string('paperSize', 'a3'),
                 $request->string('paperOrientation', 'landscape')
             )
-            ->setOption('dpi', (int) $request->float('dpi', 72));
+            ->setOption('dpi', $this->resolveDpi($request, 72));
 
         $filename = $this->createFilename();
 
@@ -1010,6 +1043,8 @@ class ExportPDFController extends Controller
         if ($end->lt($start)) {
             $end = $start->copy()->endOfMonth();
         }
+
+        CalendarPeriodLimit::assertMonthCountWithinLimit(CalendarPeriodLimit::monthCount($start, $end), 'endMonth');
 
         $months = [];
         $cursor = $start->copy();
@@ -1205,7 +1240,7 @@ class ExportPDFController extends Controller
                 $request->string('paperSize', 'a4'),
                 $request->string('paperOrientation', 'landscape')
             )
-            ->setOption('dpi', (int) $request->float('dpi', 96));
+            ->setOption('dpi', $this->resolveDpi($request, 96));
 
         $filename = $this->createFilename();
 
@@ -1358,8 +1393,15 @@ class ExportPDFController extends Controller
         );
     }
 
-    public function exportDailyViewShiftPlanInProject(Project $project, bool $privacyMode): Response
-    {
+    /**
+     * Die Route verlangt nur "can view shift plan". Das Projektteam (Rollen, E-Mail-Adressen) erscheint im PDF
+     * nur für Personen, die das Projekt und seine Team-Komponente sehen dürfen (wie projects.tabs.team).
+     */
+    public function exportDailyViewShiftPlanInProject(
+        Project $project,
+        bool $privacyMode,
+        ProjectComponentVisibilityService $projectComponentVisibilityService,
+    ): Response {
         /** @var User $user */
         $user = $this->authManager->user();
         $today = Carbon::now()->format('Y-m-d_H:i:s');
@@ -1380,8 +1422,14 @@ class ExportPDFController extends Controller
         $projectRoles = ProjectRole::query()->pluck('name', 'id')->toArray();
 
         $groupedUsersByRole = [];
+        $mayViewProjectTeam = $user->can('view', $project)
+            && $projectComponentVisibilityService->canSeeComponentTypeInProject(
+                $user,
+                [ProjectTabComponentEnum::PROJECT_TEAM->value]
+            );
+        $teamMembers = $mayViewProjectTeam ? $project->users : collect();
 
-        foreach ($project->users as $projUser) {
+        foreach ($teamMembers as $projUser) {
             $raw = $projUser->pivot->roles
                 ?? $projUser->pivot_roles
                 ?? [];

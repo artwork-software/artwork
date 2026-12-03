@@ -103,7 +103,7 @@ class AiTaskCreateService
                 $assigneeIds,
             );
 
-            if ($checklist->project_id !== null) {
+            if ($checklist->belongsInProjectHistory()) {
                 $this->changeService->saveFromBuilder(
                     $this->changeService
                         ->createBuilder()

@@ -17,6 +17,25 @@ class StoreIndividualTimeSeriesRequest extends FormRequest
     public const MAX_SPAN_DAYS = 731;
 
     /**
+     * Höchstzahl der Personen je Serie in einem Request; großzügig über jeder realen Gewerksgröße.
+     */
+    public const MAX_SUBJECTS = 2000;
+
+    /**
+     * Jede Person (Typ + ID) nur einmal, Reihenfolge der ersten Nennung.
+     *
+     * @param array<int, array{type: string, id: int|string}> $subjects
+     * @return array<int, array{type: string, id: int|string}>
+     */
+    public static function uniqueSubjects(array $subjects): array
+    {
+        return collect($subjects)
+            ->unique(static fn (array $subject): string => $subject['type'] . ':' . (int) $subject['id'])
+            ->values()
+            ->all();
+    }
+
+    /**
      * Validierungs-Closure für end_date: höchstens MAX_SPAN_DAYS nach start_date.
      */
     public static function maxSpanRule(Request $request): Closure
@@ -64,7 +83,7 @@ class StoreIndividualTimeSeriesRequest extends FormRequest
             'weekdays.*' => ['integer', 'between:1,7'],
 
             // Ausgewählte Subjekte (User, Freelancer, ServiceProvider)
-            'subjects'          => ['required', 'array', 'min:1'],
+            'subjects'          => ['required', 'array', 'min:1', 'max:' . self::MAX_SUBJECTS],
             'subjects.*.type'   => ['required', 'string', 'in:user,freelancer,service_provider'],
             'subjects.*.id'     => ['required', 'integer', 'min:1'],
         ];

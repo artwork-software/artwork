@@ -26,6 +26,12 @@ class Sage100Client implements SageClient
             return null;
         }
 
+        if ($this->safeEndpoint() === null) {
+            report(new \RuntimeException('Sage endpoint points to another host than the Sage host. Request refused.'));
+
+            return null;
+        }
+
         return Http::baseUrl($this->domain)
             ->withBasicAuth($this->user, $this->password)
             ->withOptions([
@@ -53,7 +59,7 @@ class Sage100Client implements SageClient
 
         try {
             return $client
-                ->get($this->endpoint, $query)
+                ->get($this->safeEndpoint(), $query)
                 ->json('$resources') ?? [];
         } catch (\Throwable $t) {
             report($t);
@@ -63,9 +69,14 @@ class Sage100Client implements SageClient
 
     public function testConnection(): bool
     {
+        $client = $this->client();
+        if (!$client instanceof PendingRequest) {
+            return false;
+        }
+
         try {
-            return $this->client()->get(
-                $this->endpoint,
+            return $client->get(
+                $this->safeEndpoint(),
                 [
                     "startIndex" => 0,
                     "count" => 1,
@@ -75,5 +86,36 @@ class Sage100Client implements SageClient
             report($t);
             return false;
         }
+    }
+
+    /**
+     * Der Endpunkt darf das Ziel nie vom Host weg verlegen: Laravel ignoriert die baseUrl, sobald der
+     * Pfad mit http:// oder https:// beginnt, und schickte die Basic-Auth-Daten dann dorthin. Relative
+     * Pfade gehen unverändert durch; volle URLs (Altbestand) nur mit Schema, Host und Port des Hosts.
+     */
+    private function safeEndpoint(): ?string
+    {
+        $endpoint = trim((string) $this->endpoint);
+
+        if (!preg_match('/^[a-z][a-z0-9+.\-]*:/i', $endpoint) && !preg_match('#^[/\\\\]{2}#', $endpoint)) {
+            return $endpoint;
+        }
+
+        return $this->origin($endpoint) !== null && $this->origin($endpoint) === $this->origin((string) $this->domain)
+            ? $endpoint
+            : null;
+    }
+
+    private function origin(string $url): ?string
+    {
+        $parts = parse_url($url);
+        if (!is_array($parts) || !isset($parts['scheme'], $parts['host']) || isset($parts['user'])) {
+            return null;
+        }
+
+        $scheme = strtolower($parts['scheme']);
+        $port = $parts['port'] ?? ($scheme === 'https' ? 443 : ($scheme === 'http' ? 80 : null));
+
+        return $scheme . '://' . strtolower($parts['host']) . ':' . $port;
     }
 }

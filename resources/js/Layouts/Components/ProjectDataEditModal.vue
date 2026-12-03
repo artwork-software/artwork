@@ -62,6 +62,7 @@
                 id="projectDataEditCostCenter"
                 v-model="cost_center"
                 label="Name of the cost unit"
+                :error="costCenterError"
             />
 
             <div v-if="!project.is_group || hasGroup" class="space-y-2">
@@ -250,6 +251,7 @@ export default {
             uploadKeyVisualFeedback: "",
             assignedUsers: this.project.users.filter(user => user.pivot.is_manager),
             cost_center: this.project.cost_center ? this.project.cost_center.name : "",
+            costCenterError: "",
             showStateRequiredError: false,
             processing: false,
             isDraggingKeyVisual: false,
@@ -289,6 +291,7 @@ export default {
                 return;
             }
             this.processing = true;
+            this.costCenterError = "";
             router.patch(route('projects.update', {project: this.project.id}), {
                 name: this.name,
                 selectedGroup: this.selectedGroup,
@@ -301,6 +304,9 @@ export default {
                 preserveScroll: true,
                 onSuccess: () => {
                     this.closeModal(true);
+                },
+                onError: (errors) => {
+                    this.costCenterError = errors?.cost_center ?? "";
                 },
                 onFinish: () => {
                     this.processing = false;

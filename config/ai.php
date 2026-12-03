@@ -56,6 +56,15 @@ return [
     'export_retention_days' => (int) env('AI_EXPORT_RETENTION_DAYS', 7),
 
     /*
+     * Kontingente der KI-Exporte: je Person hoechstens so viele Dateien und Bytes; darueber faellt
+     * der aelteste Export der Person weg. Ist der Gesamtbestand voll, lehnt artwork neue Exporte ab,
+     * bis ai:purge-exports aufgeraeumt hat.
+     */
+    'export_max_per_user' => (int) env('AI_EXPORT_MAX_PER_USER', 100),
+    'export_max_bytes_per_user' => (int) env('AI_EXPORT_MAX_MB_PER_USER', 250) * 1024 * 1024,
+    'export_max_bytes_total' => (int) env('AI_EXPORT_MAX_MB_TOTAL', 5120) * 1024 * 1024,
+
+    /*
      * Tagesfenster fuer Raumbelegung und freie Slots (B1 §5). Ausserhalb wird weder Belegung
      * gezaehlt noch ein freier Slot angeboten — ein Raum ist um 3 Uhr morgens zwar frei, aber
      * kein sinnvoller Vorschlag.

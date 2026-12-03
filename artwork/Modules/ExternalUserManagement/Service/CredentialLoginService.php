@@ -2,20 +2,24 @@
 
 namespace Artwork\Modules\ExternalUserManagement\Service;
 
+use Artwork\Modules\ExternalUserManagement\Api\LdapApi;
 use Artwork\Modules\ExternalUserManagement\Exceptions\AdminLockoutException;
+use Artwork\Modules\ExternalUserManagement\Exceptions\AmbiguousDirectoryIdentityException;
 use Artwork\Modules\ExternalUserManagement\Exceptions\IdentityLinkConflictException;
 use Artwork\Modules\ExternalUserManagement\Exceptions\LdapAuthenticationFailedException;
 use Artwork\Modules\ExternalUserManagement\Models\ExternalUserSource;
 use Artwork\Modules\ExternalUserManagement\Repository\ExternalUserSourceRepository;
 use Artwork\Modules\User\Models\User;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 
 /**
  * Einziger Credential-Pfad des Passwortformulars. Trennt drei Fälle:
  *
  *  - lokale Accounts prüfen ihren lokalen Passwort-Hash,
- *  - OIDC-gebundene Accounts sind am Passwortformular gesperrt (nur SSO-Button),
+ *  - OIDC-gebundene Accounts sind am Passwortformular gesperrt (nur SSO-Button) und
+ *    scheitern dort wie ein falsches Passwort,
  *  - LDAP-Accounts (bekannt oder neu) verifizieren per Bind gegen das Directory.
  *
  * Ein lokaler Account, dessen Passwort nicht passt, kann per erfolgreichem
@@ -40,8 +44,7 @@ class CredentialLoginService
     }
 
     /**
-     * @throws ValidationException wenn der Account IdP-gebunden ist und kein
-     *         Passwort-Login erlaubt ist.
+     * @throws ValidationException wenn das Konto deaktiviert ist (erst nach erfolgreicher Prüfung).
      */
     public function attempt(string $email, string $password): ?User
     {
@@ -57,10 +60,6 @@ class CredentialLoginService
         return $user;
     }
 
-    /**
-     * @throws ValidationException wenn der Account IdP-gebunden ist und kein
-     *         Passwort-Login erlaubt ist.
-     */
     private function attemptCredentials(string $email, string $password): ?User
     {
         $email = trim($email);
@@ -77,12 +76,14 @@ class CredentialLoginService
             $user = null;
         }
 
-        // OIDC-Accounts melden sich ausschließlich über den SSO-Button an – das
-        // Flag ist am Passwortformular die einzige verfügbare OIDC-Information.
+        // OIDC-Accounts melden sich ausschließlich über den SSO-Button an. Am Passwortformular
+        // scheitern sie wie jeder andere Fehlversuch (gleiche Meldung, gleicher Hash-Aufwand): eine
+        // eigene Meldung verriete jedem, dass zu dieser Adresse ein SSO-Konto existiert. Den Hinweis
+        // auf den SSO-Button zeigt die Login-Seite bei jedem Fehlversuch, wenn SSO aktiv ist.
         if ($user !== null && $user->isProvider('oidc')) {
-            throw ValidationException::withMessages([
-                'email' => __('flash-messages.oidc.error.password_login_disabled'),
-            ]);
+            Hash::check($password, self::DUMMY_PASSWORD_HASH);
+
+            return null;
         }
 
         // Lokale Admins nicht gegen das Verzeichnis prüfen: sie werden nicht per E-Mail an LDAP
@@ -165,6 +166,10 @@ class CredentialLoginService
             }
 
             try {
+                if ($this->identifierIsAmbiguous($source, (string) $profile['identifier'])) {
+                    return null;
+                }
+
                 $user = $this->identityResolutionService->resolveAndLink(
                     $source,
                     (string) $profile['identifier'],
@@ -187,6 +192,15 @@ class CredentialLoginService
                 $existsInIdp = false;
 
                 return null;
+            } catch (AmbiguousDirectoryIdentityException $e) {
+                // Das Verzeichnis belegt die Zuordnung per E-Mail nicht eindeutig: nicht verknüpfen. Ein
+                // noch lokales Konto behält seinen lokalen Login, sonst wäre es ausgesperrt.
+                Log::warning('LDAP login did not link an account by email: ' . $e->getMessage(), [
+                    'source_id' => $source->id,
+                ]);
+                $existsInIdp = false;
+
+                return null;
             } catch (IdentityLinkConflictException $e) {
                 // E-Mail gehört zu einem Konto, das an eine andere Quelle gebunden
                 // ist → Login ablehnen statt 500.
@@ -203,6 +217,29 @@ class CredentialLoginService
         }
 
         return null;
+    }
+
+    /**
+     * Ob ein änderbarer Identifier (mail, uid, sAMAccountName, userPrincipalName) im Verzeichnis mehrfach
+     * vorkommt. Dann ließe sich ein fremdes, schon verknüpftes Konto übernehmen, indem man das Attribut am
+     * eigenen Eintrag auf den Wert der Kollegin setzt: Die Anmeldung wird abgelehnt und protokolliert.
+     */
+    private function identifierIsAmbiguous(ExternalUserSource $source, string $identifier): bool
+    {
+        if (!LdapApi::hasMutableIdentifier($source->config ?? [])) {
+            return false;
+        }
+
+        if ($this->ldapService->countEntriesWithIdentifier($source, $identifier) <= 1) {
+            return false;
+        }
+
+        Log::warning('LDAP login refused: the identifier attribute value is not unique in the directory.', [
+            'source_id' => $source->id,
+            'identifier_attribute' => LdapApi::identifierAttribute($source->config ?? []),
+        ]);
+
+        return true;
     }
 
     /**

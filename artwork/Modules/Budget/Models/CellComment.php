@@ -5,6 +5,7 @@ namespace Artwork\Modules\Budget\Models;
 use Artwork\Core\Database\Models\Model;
 use Artwork\Modules\User\Models\Traits\BelongsToUser;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 /**
@@ -26,4 +27,12 @@ class CellComment extends Model
         'user_id',
         'description'
     ];
+
+    /**
+     * @return BelongsTo<ColumnCell, $this>
+     */
+    public function cell(): BelongsTo
+    {
+        return $this->belongsTo(ColumnCell::class, 'column_cell_id', 'id', 'cell');
+    }
 }

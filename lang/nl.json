@@ -407,6 +407,7 @@
     "Edit LDAP Source": "LDAP-bron bewerken",
     "or": "of",
     "Sign in with :name": "Aanmelden met {name}",
+    "If you sign in through your organisation's identity provider, please use the SSO button below.": "Meld je je aan via de identiteitsprovider van je organisatie? Gebruik dan de SSO-knop hieronder.",
     "Source Type": "Brontype",
     "LDAP / Active Directory": "LDAP / Active Directory",
     "Identity Provider (OIDC / SSO)": "Identiteitsprovider (OIDC / SSO)",
@@ -4101,6 +4102,7 @@
     "Ungrouped tags": "Tags zonder groep",
     "Tags without a group will still be available in filters, but are not grouped.": "Tags zonder groep blijven beschikbaar als filter, maar worden niet gegroepeerd.",
     "Restricted": "Beperkt",
+    "Further booking (no access to details)": "Andere reservering (geen inzage in details)",
     "Delete tag": "Tag verwijderen",
     "Edit group": "Groep bewerken",
     "Delete group": "Groep verwijderen",
@@ -5045,6 +5047,7 @@
     "The external person will see all components of the selected tab(s), regardless of their visibility settings. Consider creating a dedicated tab for external access.": "De externe persoon ziet alle onderdelen van de geselecteerde tabbladen, ongeacht de zichtbaarheidinstellingen. Overweeg een apart tabblad voor externe toegang.",
     "You do not have access to the selected project.": "Je hebt geen toegang tot het geselecteerde project.",
     "This email belongs to an internal user account.": "Dit e-mailadres hoort bij een intern gebruikersaccount.",
+    "This email address belongs to an existing contact. Only persons with access to the CRM can invite it.": "Dit e-mailadres hoort bij een bestaand contact. Alleen personen met toegang tot het CRM kunnen het uitnodigen.",
     "The selected contact type is not invitable for external access.": "Het geselecteerde contacttype kan niet worden uitgenodigd voor externe toegang.",
     "You have been invited to :company": "Je bent uitgenodigd voor :company",
     ":invitedBy has invited you to enter your data in :company.": ":invitedBy heeft je uitgenodigd om je gegevens in te vullen bij :company.",
@@ -8019,6 +8022,8 @@
     "Open sidebar": "Zijbalk openen",
     "You are not allowed to commit this craft.": "Je mag de diensten van dit vakgebied niet definitief vaststellen.",
     "The period may cover at most one year.": "De periode mag maximaal één jaar beslaan.",
+    "The period may cover at most :years years.": "De periode mag maximaal :years jaar beslaan.",
+    "An event may last at most :years years.": "Een afspraak mag maximaal :years jaar duren.",
     "Exports are limited to a period of one year.": "Exports zijn beperkt tot een periode van één jaar.",
     "skipped: target week already committed for this craft": "overgeslagen: de doelweek is voor dit vakgebied al vastgesteld",
     "skipped: target week already requested for approval for this craft": "overgeslagen: voor dit vakgebied is al goedkeuring aangevraagd voor de doelweek",
@@ -10121,5 +10126,8 @@
     "Entire series": "Hele reeks",
     "All of your times in this series are deleted.": "Al je tijden in deze reeks worden verwijderd.",
     "The series could not be deleted. Please try again or check your permissions.": "De reeks kon niet worden verwijderd. Probeer het opnieuw of controleer je rechten.",
-    "The individual time could not be deleted. Please try again or check your permissions.": "De afzonderlijke tijd kon niet worden verwijderd. Probeer het opnieuw of controleer je rechten."
+    "The individual time could not be deleted. Please try again or check your permissions.": "De afzonderlijke tijd kon niet worden verwijderd. Probeer het opnieuw of controleer je rechten.",
+    "Enter the Sage endpoint as a path relative to the host, without protocol and host.": "Voer het Sage-endpoint in als pad relatief aan de host, zonder protocol en host.",
+    "This cost unit is already assigned to a project you cannot edit.": "Deze kostendrager is al aan een project gekoppeld dat je niet mag bewerken.",
+    "You are not allowed to change these contact details yourself. Please ask a person with edit rights or an administrator to approve.": "Je mag deze contactgegevens zelf niet wijzigen. Laat de wijzigingen goedkeuren door iemand met bewerkingsrechten of een beheerder."
 }

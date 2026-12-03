@@ -6,6 +6,7 @@ use Artwork\Modules\Availability\Services\AvailabilityConflictService;
 use Artwork\Modules\Availability\Services\AvailabilitySeriesService;
 use Artwork\Modules\Availability\Services\AvailabilityService;
 use Artwork\Modules\Change\Services\ChangeService;
+use Artwork\Modules\Craft\Services\CraftScopeService;
 use Artwork\Modules\Freelancer\Models\Freelancer;
 use Artwork\Modules\Notification\Services\NotificationService;
 use Artwork\Modules\Scheduling\Services\SchedulingService;
@@ -147,6 +148,21 @@ class VacationController extends Controller
         );
     }
 
+    /**
+     * Arbeitsfrei (OFF_WORK) und Frei (FREE_WORK) setzt nur die Planung. Wer einen solchen Eintrag
+     * verschiebt oder als Serie neu anlegt, ohne den Status setzen zu dürfen, würde ihn sonst für sich
+     * vervielfältigen. Löschen bleibt den Eigentümer:innen erlaubt.
+     */
+    private function ensureMayKeepPlanningStatus(Vacation $vacation): void
+    {
+        $planningStatuses = [VacationEnum::OFF_WORK->value, VacationEnum::FREE_WORK->value];
+        if (!in_array((string) $vacation->type, $planningStatuses, true)) {
+            return;
+        }
+
+        $this->authorizeAvailabilityStatusChange();
+    }
+
     public function checkVacation(
         Request $request,
         User $user
@@ -227,10 +243,10 @@ class VacationController extends Controller
         // (e.g. the shift-plan modal, which asks the planner first and may keep the assignments).
         // Festgeschriebene Schichten bleiben immer bestehen (Stundenabrechnung).
         if ($request->boolean('remove_from_shifts', true)) {
-            $shifts = $user->shifts()
+            $shifts = $this->onlyPlannableShifts($user->shifts()
                 ->where('event_start_day', $day)
                 ->where('shifts.is_committed', false)
-                ->get();
+                ->get());
             foreach ($shifts as $shift) {
                 $shift->users()->detach($user->id);
                 // Parität zu ShiftWorkerService::removeFromShift: durch diese Schicht
@@ -310,10 +326,10 @@ class VacationController extends Controller
 
         // Festgeschriebene Schichten bleiben immer bestehen (Stundenabrechnung).
         if ($request->boolean('remove_from_shifts', true)) {
-            $shifts = $freelancer->shifts()
+            $shifts = $this->onlyPlannableShifts($freelancer->shifts()
                 ->where('event_start_day', $day)
                 ->where('shifts.is_committed', false)
-                ->get();
+                ->get());
             foreach ($shifts as $shift) {
                 $shift->freelancer()->detach($freelancer->id);
                 app(\Artwork\Modules\Project\Services\ProjectDayAssignmentService::class)
@@ -390,10 +406,10 @@ class VacationController extends Controller
 
         // Festgeschriebene Schichten bleiben immer bestehen (Stundenabrechnung).
         if ($request->boolean('remove_from_shifts', true)) {
-            $shifts = $serviceProvider->shifts()
+            $shifts = $this->onlyPlannableShifts($serviceProvider->shifts()
                 ->where('event_start_day', $day)
                 ->where('shifts.is_committed', false)
-                ->get();
+                ->get());
             foreach ($shifts as $shift) {
                 $shift->serviceProvider()->detach($serviceProvider->id);
                 app(\Artwork\Modules\Project\Services\ProjectDayAssignmentService::class)
@@ -403,6 +419,32 @@ class VacationController extends Controller
 
         $this->broadcastShiftPlanUpdates($shiftsOnDay);
         $this->broadcastWorkerAvailability($serviceProvider);
+    }
+
+    /**
+     * Nur Schichten aus Gewerken, die die handelnde Person planen darf (CraftScopeService): wie bei
+     * jedem anderen Weg, eine Person aus einer Schicht zu nehmen. Schichten fremder Gewerke bleiben
+     * besetzt und zeigen dort die Abwesenheit als Konflikt.
+     *
+     * @param Collection<int, \Artwork\Modules\Shift\Models\Shift> $shifts
+     * @return Collection<int, \Artwork\Modules\Shift\Models\Shift>
+     */
+    private function onlyPlannableShifts(Collection $shifts): Collection
+    {
+        $actor = auth()->user();
+        if ($shifts->isEmpty() || $actor === null) {
+            return $shifts;
+        }
+
+        $plannableCraftIds = app(CraftScopeService::class)->plannableCraftIdsFor($actor);
+        if ($plannableCraftIds === null) {
+            return $shifts;
+        }
+
+        return $shifts->filter(
+            static fn ($shift): bool => $shift->craft_id === null
+                || in_array((int) $shift->craft_id, $plannableCraftIds, true)
+        )->values();
     }
 
     /**
@@ -481,6 +523,8 @@ class VacationController extends Controller
                     }
                 }
             } else {
+                // Verschiebt den Eintrag unter Beibehaltung der Art (z. B. Arbeitsfrei)
+                $this->ensureMayKeepPlanningStatus($vacation);
                 $this->vacationService->update(
                     $updateVacationRequest,
                     $vacation,
@@ -510,6 +554,11 @@ class VacationController extends Controller
 
         $vacationer = $vacation->vacationer_type::find($vacation->vacationer_id);
         abort_if($vacationer === null, 404);
+
+        // Eine Abwesenheit wird mit der bisherigen Art neu angelegt (auch als Serie)
+        if ($createVacationRequest->type === 'vacation') {
+            $this->ensureMayKeepPlanningStatus($vacation);
+        }
 
         DB::transaction(function () use (
             $createVacationRequest,

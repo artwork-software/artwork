@@ -175,10 +175,21 @@ final class TabShowTest extends TestCase
     #[Test]
     public function tab_show_returns_404_for_unknown_project_or_tab(): void
     {
-        // Route model binding runs (SubstituteBindings) before the auth
-        // middleware in the external group, so unknown ids 404 regardless of auth.
-        $response = $this->get('/external/projects/999999/tabs/999999');
+        // Login und Gültigkeit werden vor dem Route-Model-Binding geprüft: nur angemeldete Externe
+        // bekommen für unbekannte IDs ein 404, Anonyme landen wie bei bekannten IDs am Login.
+        $this->get('/external/projects/999999/tabs/999999')
+            ->assertRedirect(route('external.login.form'));
 
-        $response->assertNotFound();
+        $external = ExternalAccess::factory()->active()->create();
+        ExternalAccessScope::factory()->create([
+            'external_access_id' => $external->id,
+            'project_id' => Project::factory()->create()->id,
+            'project_tab_id' => ProjectTab::factory()->create()->id,
+            'valid_from' => now()->subDay(),
+            'valid_to' => now()->addDay(),
+        ]);
+        $this->actingAs($external, 'external');
+
+        $this->get('/external/projects/999999/tabs/999999')->assertNotFound();
     }
 }

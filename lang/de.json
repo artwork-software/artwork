@@ -10346,5 +10346,6 @@
     "The series could not be deleted. Please try again or check your permissions.": "Die Serie konnte nicht gelöscht werden. Bitte versuche es erneut oder prüfe deine Berechtigungen.",
     "The individual time could not be deleted. Please try again or check your permissions.": "Die individuelle Zeit konnte nicht gelöscht werden. Bitte versuche es erneut oder prüfe deine Berechtigungen.",
     "Enter the Sage endpoint as a path relative to the host, without protocol and host.": "Gib den Sage-Endpunkt als Pfad relativ zum Host an, ohne Protokoll und Host.",
-    "This cost unit is already assigned to a project you cannot edit.": "Dieser Kostenträger ist bereits einem Projekt zugeordnet, das du nicht bearbeiten darfst."
+    "This cost unit is already assigned to a project you cannot edit.": "Dieser Kostenträger ist bereits einem Projekt zugeordnet, das du nicht bearbeiten darfst.",
+    "You are not allowed to change these contact details yourself. Please ask a person with edit rights or an administrator to approve.": "Diese Kontaktdaten dürftest du selbst nicht ändern. Bitte lass die Änderungen von einer Person mit Bearbeitungsrecht oder einem Admin freigeben."
 }

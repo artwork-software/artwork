@@ -10128,5 +10128,6 @@
     "The series could not be deleted. Please try again or check your permissions.": "De reeks kon niet worden verwijderd. Probeer het opnieuw of controleer je rechten.",
     "The individual time could not be deleted. Please try again or check your permissions.": "De afzonderlijke tijd kon niet worden verwijderd. Probeer het opnieuw of controleer je rechten.",
     "Enter the Sage endpoint as a path relative to the host, without protocol and host.": "Voer het Sage-endpoint in als pad relatief aan de host, zonder protocol en host.",
-    "This cost unit is already assigned to a project you cannot edit.": "Deze kostendrager is al aan een project gekoppeld dat je niet mag bewerken."
+    "This cost unit is already assigned to a project you cannot edit.": "Deze kostendrager is al aan een project gekoppeld dat je niet mag bewerken.",
+    "You are not allowed to change these contact details yourself. Please ask a person with edit rights or an administrator to approve.": "Je mag deze contactgegevens zelf niet wijzigen. Laat de wijzigingen goedkeuren door iemand met bewerkingsrechten of een beheerder."
 }

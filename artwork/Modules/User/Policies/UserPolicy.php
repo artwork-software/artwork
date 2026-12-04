@@ -95,6 +95,34 @@ class UserPolicy
             ]);
     }
 
+    /**
+     * Nutzer*innen-Übersicht: "Nutzer*innen-Übersicht sehen" oder ein Personal-Recht, das es im Katalog enthält
+     * (Personalverwaltung, Externe, Teams, private Kontaktdaten). Admins via Gate::before. Ein reiner
+     * Bildschirm-Zugang sieht die Liste nicht. Frontend-Spiegel: Menüpunkt „Nutzer*innen“ in Layouts/SubMenu.vue.
+     */
+    public const STAFF_LIST_PERMISSIONS = [
+        PermissionEnum::USERS_VIEW,
+        PermissionEnum::MA_MANAGER,
+        PermissionEnum::EXTERNAL_MANAGER,
+        PermissionEnum::TEAM_UPDATE,
+        PermissionEnum::CAN_VIEW_PRIVATE_USER_INFO,
+    ];
+
+    public function viewStaffList(User $user): bool
+    {
+        return $user->canAny(
+            array_map(static fn (PermissionEnum $permission) => $permission->value, self::STAFF_LIST_PERMISSIONS)
+        );
+    }
+
+    /**
+     * Profilseite einer Person: die eigene immer, fremde nur mit Zugang zur Nutzer*innen-Übersicht.
+     */
+    public function viewProfile(User $user, User $targetUser): bool
+    {
+        return $user->is($targetUser) || $this->viewStaffList($user);
+    }
+
     public function delete(User $user, User $model): bool
     {
         return $user->id === $model->id;

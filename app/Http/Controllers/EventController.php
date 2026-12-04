@@ -81,6 +81,7 @@ use Artwork\Modules\ServiceProvider\Http\Resources\ServiceProviderShiftPlanResou
 use Artwork\Modules\ServiceProvider\Services\ServiceProviderService;
 use Artwork\Modules\Shift\Models\Shift;
 use Artwork\Modules\Shift\Models\ShiftPresetGroup;
+use Artwork\Modules\Shift\Models\SingleShiftPreset;
 use Artwork\Modules\Shift\Services\GlobalQualificationService;
 use Artwork\Modules\Shift\Services\ShiftFreelancerService;
 use Artwork\Modules\Shift\Services\ShiftListViewService;
@@ -1214,6 +1215,13 @@ class EventController extends Controller
             'calendarWarningText' => $calendarWarningText,
             'rooms' => static fn () => Room::listWithEffectiveAdminIds(['id', 'name', 'position', 'area_id']),
             'shiftTimePresets' => fn () => $this->shiftTimePresetService->getAll(),
+            // Schichtvorlagen für den Dialog „Schicht hinzufügen“ (liest page.props.singleShiftPresets),
+            // gleicher Cache wie die Wochenansicht (ShiftPlanService::getMeta)
+            'singleShiftPresets' => fn () => Cache::remember(
+                SingleShiftPreset::SHIFT_PLAN_CACHE_KEY,
+                now()->addHours(12),
+                fn () => $this->singleShiftPresetService->getAllPresets()
+            ),
             'shiftGroups' => fn () => $this->shiftGroupService->getAllShiftGroups(),
             'globalQualifications' => fn () => $this->globalQualificationService->getAll(),
             'currentUserCrafts' => fn () => $this->craftService->getCraftsForShiftCreation($user),

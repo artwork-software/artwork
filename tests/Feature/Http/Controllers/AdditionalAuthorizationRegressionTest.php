@@ -39,6 +39,9 @@ final class AdditionalAuthorizationRegressionTest extends FeatureTestCase
             $this->actingAsUserWith(PermissionEnum::MA_MANAGER->value, $actor);
         } elseif ($access === 'admin') {
             $this->actingAsAdmin($actor);
+        } elseif ($access === 'none') {
+            // Fremde Profile öffnet nur, wer die Nutzer*innen-Übersicht sehen darf
+            $this->actingAsUserWith(PermissionEnum::USERS_VIEW->value, $actor);
         }
         $canViewContacts = in_array($access, ['self', 'private', 'admin'], true);
         $canViewTerms = in_array($access, ['manager', 'admin'], true);
@@ -72,7 +75,7 @@ final class AdditionalAuthorizationRegressionTest extends FeatureTestCase
     #[Test]
     public function public_profile_contacts_remain_visible(): void
     {
-        $this->actingAs(User::factory()->create());
+        $this->actingAsUserWith(PermissionEnum::USERS_VIEW->value);
         $target = User::factory()->create(['email_private' => false, 'phone_private' => false, 'phone_number' => '01234']);
         $this->get(route('user.edit.info', $target))->assertOk()->assertInertia(
             fn (AssertableInertia $page) => $page

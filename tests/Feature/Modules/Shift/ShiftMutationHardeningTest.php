@@ -303,6 +303,44 @@ final class ShiftMutationHardeningTest extends FeatureTestCase
     }
 
     #[Test]
+    public function assigning_a_person_with_shift_update_returns_the_changed_shift(): void
+    {
+        // Listenansicht: zeigt die eingeteilte Person sofort, auch wenn der WebSocket verzögert ankommt
+        $this->actingAsAdmin();
+        $shift = $this->standaloneShift(Craft::factory()->create());
+        $worker = User::factory()->create();
+        $qualification = ShiftQualification::factory()->create();
+
+        $response = $this->postJson(route('shift.assignUserByType', $shift), [
+            'userId' => $worker->id,
+            'userType' => 0,
+            'shiftQualificationId' => $qualification->id,
+            'withShiftUpdate' => true,
+        ])->assertOk();
+
+        $this->assertSame($shift->id, $response->json('shift.id'));
+        $this->assertSame($shift->room_id, $response->json('roomId'));
+        $assigned = collect($response->json('shift.workers'))->firstWhere('id', $worker->id);
+        $this->assertNotNull($assigned);
+        $this->assertSame($qualification->id, (int) $assigned['pivot']['shift_qualification_id']);
+    }
+
+    #[Test]
+    public function assigning_a_person_without_shift_update_keeps_the_plain_response(): void
+    {
+        $this->actingAsAdmin();
+        $shift = $this->standaloneShift(Craft::factory()->create());
+
+        $response = $this->postJson(route('shift.assignUserByType', $shift), [
+            'userId' => User::factory()->create()->id,
+            'userType' => 0,
+            'shiftQualificationId' => ShiftQualification::factory()->create()->id,
+        ])->assertOk();
+
+        $this->assertSame('1', $response->getContent());
+    }
+
+    #[Test]
     public function adding_a_function_slot_returns_the_changed_shift(): void
     {
         $this->actingAsAdmin();

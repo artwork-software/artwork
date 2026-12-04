@@ -896,7 +896,7 @@ class ShiftController extends Controller
         VacationConflictService $vacationConflictService,
         AvailabilityConflictService $availabilityConflictService,
         ChangeService $changeService,
-    ): bool|RedirectResponse {
+    ): bool|JsonResponse|RedirectResponse {
         if (!auth()->user()?->can('plan-shifts')) {
             abort(403, __('You need the permission "Plan shifts" for this.'));
         }
@@ -943,14 +943,15 @@ class ShiftController extends Controller
                 $isOverbooked
             );
 
-            SafeBroadcast::send(new AssignUserToShift(
+            $assignUpdate = new AssignUserToShift(
                 $shift,
                 $shift->event_id ? $shift->event?->room_id : $shift->room_id,
                 $request->get('userId'),
                 $request->get('userType')
-            ));
+            );
+            SafeBroadcast::send($assignUpdate);
 
-            return $isShiftTab ? $this->redirector->back() : true;
+            return $this->assignedToShiftResponse($request, $assignUpdate, $isShiftTab);
         }
 
         $serviceToUse->assignToShift(
@@ -979,12 +980,29 @@ class ShiftController extends Controller
             }
         }
 
-        SafeBroadcast::send(new AssignUserToShift(
+        $assignUpdate = new AssignUserToShift(
             $shift,
             $shift->event_id ? $shift->event?->room_id : $shift->room_id,
             $request->get('userId'),
             $request->get('userType')
-        ));
+        );
+        SafeBroadcast::send($assignUpdate);
+
+        return $this->assignedToShiftResponse($request, $assignUpdate, $isShiftTab);
+    }
+
+    /**
+     * withShiftUpdate (Liste/Tagesansicht per axios): gespeicherter Stand wie der Broadcast, damit die eigene
+     * Ansicht die eingeteilte Person sofort zeigt, auch wenn der WebSocket verzögert oder gar nicht ankommt.
+     */
+    private function assignedToShiftResponse(
+        Request $request,
+        AssignUserToShift $assignUpdate,
+        bool $isShiftTab
+    ): bool|JsonResponse|RedirectResponse {
+        if ($request->boolean('withShiftUpdate')) {
+            return response()->json($assignUpdate->broadcastWith());
+        }
 
         return $isShiftTab ? $this->redirector->back() : true;
     }

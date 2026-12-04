@@ -14,9 +14,19 @@ return new PermissionModuleDefinition(
     icon: 'IconUsers',
     navOrder: 40,
     moduleSetting: 'users',
-    hint: 'Everyone sees the staff list and edits their own profile. '
-        . 'These permissions concern other people\'s data, invitations, external workers and teams.',
+    hint: 'Everyone edits their own profile. '
+        . 'These permissions concern the staff list, other people\'s data, invitations, external workers and teams.',
     extras: [
+        new PermissionDefinition(
+            name: PermissionEnum::USERS_VIEW,
+            title: 'View staff list',
+            effect: 'Can see the staff list and the profiles of other people',
+            unlocks: ['Menu "Users"', 'Profile pages of other people'],
+            allows: ['Read only'],
+            requires: [$module],
+            personas: [Persona::HR, Persona::SHIFT_PLANNING],
+            note: 'Without this permission, people only open their own profile, e.g. for a shared screen login.',
+        ),
         new PermissionDefinition(
             name: PermissionEnum::MA_MANAGER,
             title: 'HR administration',
@@ -37,7 +47,7 @@ return new PermissionModuleDefinition(
                 'Read and edit conditions and hourly rates of external workers',
             ],
             requires: [$module],
-            implies: [PermissionEnum::EXTERNAL_MANAGER],
+            implies: [PermissionEnum::EXTERNAL_MANAGER, PermissionEnum::USERS_VIEW],
             personas: [Persona::HR],
             note: 'Paying out overtime additionally requires "Pay out overtime". '
                 . 'Assigning permissions to other people remains reserved for artwork admins.',
@@ -57,6 +67,7 @@ return new PermissionModuleDefinition(
                 'Maintain work profiles, crafts, qualifications and absences of external workers',
             ],
             requires: [$module],
+            implies: [PermissionEnum::USERS_VIEW],
             personas: [Persona::HR, Persona::SHIFT_PLANNING],
             note: 'Only external workers – in-house staff and invitations remain part of "HR administration", which includes this permission.',
         ),
@@ -70,6 +81,7 @@ return new PermissionModuleDefinition(
                 'Add and remove team members',
             ],
             requires: [$module],
+            implies: [PermissionEnum::USERS_VIEW],
             personas: [Persona::HR],
             note: 'Does not allow editing other people\'s profile data – that belongs to "HR administration".',
         ),
@@ -82,6 +94,7 @@ return new PermissionModuleDefinition(
                 'Profile pages of freelancers and service providers',
             ],
             allows: ['Read only'],
+            implies: [PermissionEnum::USERS_VIEW],
             personas: [Persona::HR, Persona::SHIFT_PLANNING],
             note: 'Second effect: opens the profile pages of freelancers and service providers even without duty roster permissions.',
         ),

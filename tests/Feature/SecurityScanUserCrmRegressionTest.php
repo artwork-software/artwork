@@ -43,7 +43,7 @@ final class SecurityScanUserCrmRegressionTest extends FeatureTestCase
         Freelancer::factory()->create(['email' => 'freelancer@example.test', 'street' => 'Geheimweg 1']);
         ServiceProvider::factory()->create();
         Invitation::factory()->create(['email' => 'invitee@example.test']);
-        $this->actingAsUserWith([]);
+        $this->actingAsUserWith([PermissionEnum::USERS_VIEW->value]);
 
         $this->get(route('users'))
             ->assertOk()
@@ -463,7 +463,7 @@ final class SecurityScanUserCrmRegressionTest extends FeatureTestCase
     {
         $admin = $this->adminUser();
         $target = $this->actingAsUserWith([PermissionEnum::CAN_VIEW_PRIVATE_USER_INFO->value]);
-        $this->actingAsUserWith([]);
+        $this->actingAsUserWith([PermissionEnum::USERS_VIEW->value]);
 
         $this->get(route('user.edit.info', $admin))
             ->assertOk()

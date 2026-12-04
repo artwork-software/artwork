@@ -234,6 +234,8 @@ class UserController extends Controller
         UserService $userService,
         MembersManagementRequest $request
     ): Response|ResponseFactory {
+        $this->authorize('viewStaffList', User::class);
+
         $saveFilterAndSort = $request->boolean('saveFilterAndSort');
         $userUserManagementSetting = $userUserManagementSettingService
             ->getFromUser($userService->getAuthUser())
@@ -510,6 +512,8 @@ class UserController extends Controller
 
     public function editUserInfo(User $user): Response|ResponseFactory
     {
+        $this->authorize('viewProfile', $user);
+
         return inertia('Users/UserInfoPage', [
             'user_to_edit' => new UserShowResource($user),
             'currentTab' => 'info',

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { bulkBookingModeIn, findRoom, isRoomAdminOf, mayAnswerRoomRequestIn, mayCreateEventIn, roomAdminIds } from '../../resources/js/Helper/roomAdminRights.js';
+import { bulkBookingModeIn, creatableRoomIdsIn, findRoom, isRoomAdminOf, mayAnswerRoomRequestIn, mayCreateAnyEvent, mayCreateEventIn, mayUseCalendarMultiEdit, roomAdminIds } from '../../resources/js/Helper/roomAdminRights.js';
 
 test('room admins count as id list and as user objects', () => {
     assert.deepEqual(roomAdminIds({ admins: [3, 5] }), [3, 5]);
@@ -95,4 +95,43 @@ test('mayAnswerRoomRequestIn: without room admins the room creator answers when 
     assert.equal(mayAnswerRoomRequestIn({ ...base, userId: 8 }), true);
     assert.equal(mayAnswerRoomRequestIn({ ...base, userId: 9 }), false);
     assert.equal(mayAnswerRoomRequestIn({ ...base, userId: 9, canBookWithoutRequest: true }), true);
+});
+
+const noCalendarRights = {
+    isAdmin: false,
+    canRequestRooms: false,
+    canBookWithoutRequest: false,
+    canEditPlanning: false,
+    canPlanFixed: false,
+};
+
+test('read-only accounts may create events nowhere and get no multi-edit', () => {
+    const rooms = [{ id: 1, admins: [2], requestable_by: [3] }];
+    const creatable = creatableRoomIdsIn({ rooms, userId: 9, ...noCalendarRights });
+
+    assert.deepEqual([...creatable], []);
+    assert.equal(mayCreateAnyEvent(creatable), false);
+    assert.equal(mayUseCalendarMultiEdit({ creatableRoomIds: creatable, canWriteProjects: false }), false);
+});
+
+test('calendar rights allow creating in every room', () => {
+    for (const right of ['isAdmin', 'canRequestRooms', 'canBookWithoutRequest', 'canEditPlanning', 'canPlanFixed']) {
+        const creatable = creatableRoomIdsIn({ rooms: [{ id: 1 }], userId: 9, ...noCalendarRights, [right]: true });
+
+        assert.equal(creatable, null, right);
+        assert.equal(mayCreateAnyEvent(creatable), true, right);
+    }
+});
+
+test('room roles allow creating only in those rooms', () => {
+    const rooms = { 1: { id: 1, admins: [{ id: 9 }] }, 2: { id: 2, requestable_by: ['9'] }, 3: { id: 3, admins: [4] } };
+    const creatable = creatableRoomIdsIn({ rooms, userId: 9, ...noCalendarRights });
+
+    assert.deepEqual([...creatable].sort(), [1, 2]);
+    assert.equal(mayCreateAnyEvent(creatable), true);
+    assert.equal(mayUseCalendarMultiEdit({ creatableRoomIds: creatable, canWriteProjects: false }), true);
+});
+
+test('project write rights keep the multi-edit for editing without create rights', () => {
+    assert.equal(mayUseCalendarMultiEdit({ creatableRoomIds: new Set(), canWriteProjects: true }), true);
 });

@@ -69,7 +69,7 @@ final class SecurityAuditPatternRegressionTest extends FeatureTestCase
     public function users_page_does_not_expose_freelancer_salary(): void
     {
         Freelancer::factory()->create(['salary_per_hour' => 55, 'salary_description' => 'Tagessatz']);
-        $this->actingAsUserWith([]);
+        $this->actingAsUserWith([PermissionEnum::USERS_VIEW->value]);
 
         $this->get(route('users'))
             ->assertOk()

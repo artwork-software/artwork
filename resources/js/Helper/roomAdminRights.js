@@ -145,3 +145,46 @@ export function bulkBookingModeIn({
 
     return canRequestRooms || isRequestableByUser ? 'request' : 'none';
 }
+
+/**
+ * In welchen Räumen darf die Person Termine anlegen (Plus-Knopf in der Zelle)? `null` heißt: in allen, weil ein
+ * Kalenderrecht (mayCreateEventIn) raumunabhängig gilt. Sonst nur Räume mit eigener Rolle (Raumadmin,
+ * anfrageberechtigt).
+ *
+ * @param {{rooms: Array<object>|Record<string, object>|null|undefined, userId: number|null|undefined,
+ *          isAdmin: boolean, canRequestRooms: boolean, canBookWithoutRequest: boolean, canEditPlanning: boolean,
+ *          canPlanFixed: boolean}} context
+ * @returns {Set<number>|null}
+ */
+export function creatableRoomIdsIn({rooms, ...rights}) {
+    if (mayCreateEventIn({room: null, ...rights})) {
+        return null;
+    }
+    const list = Array.isArray(rooms) ? rooms : Object.values(rooms ?? {});
+
+    return new Set(list
+        .filter((room) => mayCreateEventIn({room, ...rights}))
+        .map((room) => Number(room.id)));
+}
+
+/**
+ * Darf die Person im Kalender überhaupt Termine anlegen (Knopf "Termin hinzufügen")?
+ *
+ * @param {Set<number>|null} creatableRoomIds Ergebnis von creatableRoomIdsIn
+ * @returns {boolean}
+ */
+export function mayCreateAnyEvent(creatableRoomIds) {
+    return creatableRoomIds === null || creatableRoomIds.size > 0;
+}
+
+/**
+ * Lohnt der Multi-Edit? Er legt in Zellen an, dupliziert, verschiebt, bearbeitet und löscht Termine. Ohne
+ * Anlegerecht bleibt nur das Bearbeiten über ein Projekt-Schreibrecht ("write projects"); wer beides nicht hat,
+ * kann keine der Aktionen ausführen.
+ *
+ * @param {{creatableRoomIds: Set<number>|null, canWriteProjects: boolean}} context
+ * @returns {boolean}
+ */
+export function mayUseCalendarMultiEdit({creatableRoomIds, canWriteProjects}) {
+    return mayCreateAnyEvent(creatableRoomIds) || canWriteProjects;
+}

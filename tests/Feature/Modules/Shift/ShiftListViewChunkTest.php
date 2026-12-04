@@ -3,9 +3,11 @@
 namespace Tests\Feature\Modules\Shift;
 
 use Artwork\Core\Http\Middleware\HandleInertiaRequests;
+use Artwork\Modules\Craft\Models\Craft;
 use Artwork\Modules\Event\Models\Event;
 use Artwork\Modules\Permission\Enums\PermissionEnum;
 use Artwork\Modules\Shift\Models\Shift;
+use Artwork\Modules\Shift\Models\SingleShiftPreset;
 use Artwork\Modules\Shift\Services\ShiftListViewService;
 use Artwork\Modules\User\Enums\UserFilterTypes;
 use Artwork\Modules\User\Models\User;
@@ -129,6 +131,32 @@ final class ShiftListViewChunkTest extends FeatureTestCase
         $this->assertContains('2026-07-07', $days);
         $this->assertContains('2026-06-29', $days);
         $this->assertNotContains('2026-07-08', $days);
+    }
+
+    #[Test]
+    public function the_page_delivers_the_shift_templates_for_the_add_shift_dialog(): void
+    {
+        // „Schicht hinzufügen“ liest page.props.singleShiftPresets — ohne die Prop blieb die Vorlagenliste leer
+        $this->plannerWithPeriod();
+        $craft = Craft::factory()->create();
+        $preset = SingleShiftPreset::factory()->create([
+            'name' => 'Ton Abenddienst',
+            'start_time' => '18:00:00',
+            'end_time' => '23:00:00',
+            'break_duration' => 30,
+            'craft_id' => $craft->id,
+        ]);
+
+        $props = $this->get(route('shifts.plan.list-view'), [
+            'X-Inertia' => 'true',
+            'X-Inertia-Version' => app(HandleInertiaRequests::class)->version(request()),
+        ])->assertOk()->json('props');
+
+        $delivered = collect($props['singleShiftPresets'])->firstWhere('id', $preset->id);
+        $this->assertNotNull($delivered);
+        $this->assertSame('Ton Abenddienst', $delivered['name']);
+        $this->assertSame($craft->id, $delivered['craft']['id']);
+        $this->assertArrayHasKey('shifts_qualifications', $delivered);
     }
 
     #[Test]

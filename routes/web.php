@@ -3869,6 +3869,13 @@ Route::group(['middleware' => ['auth']], function (): void {
                 Route::post('/properties/reorder', [InventoryArticlePropertiesController::class, 'reorder'])
                 ->name('inventory-management.settings.properties.reorder');
 
+            // in welchen (Unter-)Kategorien eine Eigenschaft geführt wird
+                Route::patch('/properties/{inventoryArticleProperty}/assignments', [
+                    InventoryArticlePropertiesController::class,
+                    'updateAssignments',
+                ])
+                ->name('inventory-management.settings.properties.assignments');
+
             // inventory-management.settings.categories.create
                 Route::post('/categories/create', [InventoryCategoryController::class, 'store'])
                 ->name('inventory-management.settings.categories.create');
@@ -3876,6 +3883,12 @@ Route::group(['middleware' => ['auth']], function (): void {
             // update inventory-management.settings.categories.update
                 Route::patch('/categories/{inventoryCategory}/update', [InventoryCategoryController::class, 'update'])
                 ->name('inventory-management.settings.categories.update');
+
+                Route::post('/categories/{inventoryCategory}/duplicate', [
+                    InventoryCategoryController::class,
+                    'duplicate',
+                ])
+                ->name('inventory-management.settings.categories.duplicate');
 
             // delete inventory-management.settings.categories.subcategories.delete
                 Route::delete('/sub-categories/{inventorySubCategory}/destroy', [

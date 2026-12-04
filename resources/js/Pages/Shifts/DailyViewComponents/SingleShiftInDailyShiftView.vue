@@ -1116,9 +1116,13 @@ const assignUser = (droppedUser, shiftQualificationId, sourceUser = null, isOver
             shiftQualificationId: shiftQualificationId,
             seriesShiftData: seriesShiftData.value,
             craft_abbreviation: droppedUser.value.craft_abbreviation,
-            isOverbooked: isOverbooked
+            isOverbooked: isOverbooked,
+            // Gespeicherten Stand direkt übernehmen, statt allein auf den WebSocket zu warten
+            withShiftUpdate: true,
         },
-    ).catch(() => {
+    ).then(({ data }) => {
+        if (data?.shift) applySavedShift?.(data)
+    }, () => {
         // Bei Fehler: Delta zurücknehmen
         deltas.value = {
             ...deltas.value,

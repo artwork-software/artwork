@@ -60,6 +60,36 @@ class EventRoomBookingService
     }
 
     /**
+     * Raumwechsel eines bestehenden Termins (Termin-Dialog, App): im Zielraum gelten dieselben Rechte wie beim
+     * Anlegen dort (EventController::resolveRoomBookingOption bzw. EventPolicy::create/book). Feste Termine
+     * bucht man dort direkt oder fragt an, geplante Termine legt man dort direkt an. Geplante Termine verschiebt
+     * außerdem, wer geplante Termine bearbeiten darf (wie Mehrfachbearbeitung und Serien, mayBookDirectly).
+     * Bei "Termine immer direkt buchbar" genügt für feste Termine das Anlegerecht im Zielraum.
+     *
+     * @param bool $asFixedBooking die Änderung wird zugleich als feste Buchung gespeichert (Zusage einer Anfrage):
+     *        dann genügt das Anfragerecht nicht
+     */
+    public function mayMoveInto(User $user, bool $isPlanning, Room $room, bool $asFixedBooking = false): bool
+    {
+        if ($isPlanning) {
+            return $user->can('book', [Event::class, $room, false, true])
+                || $this->mayBookDirectly($user, true, $room);
+        }
+
+        if ($this->eventSettingsService->alwaysDirectBooking()) {
+            return $user->can('create', [Event::class, $room]);
+        }
+
+        if ($user->can('book', [Event::class, $room, false, false])) {
+            return true;
+        }
+
+        return !$asFixedBooking
+            && $user->can('create', [Event::class, $room])
+            && $user->can('book', [Event::class, $room, true, false]);
+    }
+
+    /**
      * Verschobene Termine ohne Buchungsrecht im Zielraum werden dort zur Raumanfrage; die Raumadmins
      * erfahren von den neuen Anfragen (bereits offene meldet der Aufrufer als geänderte Anfragen).
      *

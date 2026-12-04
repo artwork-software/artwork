@@ -19,7 +19,7 @@ class ManufacturerController extends Controller
     public function index(Request $request)
     {
         $search = $request->get('search');
-        $perPage = $request->get('entitiesPerPage', 10);
+        $perPage = min(max((int) $request->get('entitiesPerPage', 10), 1), 500);
 
         $manufacturers = $this->service->getAll($search, $perPage);
 

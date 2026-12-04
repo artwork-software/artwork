@@ -7,7 +7,10 @@ use Illuminate\Contracts\Validation\Validator;
 /**
  * POST /api/v1/ai/shifts (ai-scenarios-4 S13; Werkzeug `create_shifts`).
  *
- * Je Schicht Gewerk, Beginn/Ende (H:i), optional Start-/Endtag (Standard: Tag des Terminbeginns;
+ * Schichten sind eigenstaendig und haengen nicht an Terminen: angelegt wird in einem Raum
+ * (`room_id`) an einem Tag (`day`); `project_id` verknuepft die Schichten optional mit einem Projekt.
+ *
+ * Je Schicht Gewerk, Beginn/Ende (H:i), optional Start-/Endtag (Standard: `day`;
  * Ende vor/gleich Beginn = Folgetag), Pause (ohne Angabe die gesetzliche Mindestpause), Beschreibung
  * und die Plaetze je Funktion.
  */
@@ -21,7 +24,9 @@ class StoreAiShiftsRequest extends AiWriteRequest
     public function rules(): array
     {
         return array_merge($this->writeRules(), [
-            'event_id' => ['required', 'integer'],
+            'room_id' => ['required', 'integer'],
+            'day' => ['required', 'date_format:Y-m-d'],
+            'project_id' => ['nullable', 'integer'],
             'shifts' => ['required', 'array', 'min:1', 'max:' . self::MAX_SHIFTS],
             'shifts.*.craft_id' => ['required', 'integer', 'exists:crafts,id'],
             'shifts.*.start' => ['required', 'date_format:H:i'],

@@ -51,6 +51,8 @@ class ProjectTabBulkEditService
             ])
             // hasTimelines im Resource ohne exists()-Query pro Termin
             ->withExists('timelines')
+            // Planungstermine nur mit Planungskalender-Recht (wie Projektkalender und Exporte)
+            ->visiblePlanningFor($user)
             ->orderBy('start_time', 'asc')
             // Eventtypen filtern (nur diese zulassen, wenn gesetzt)
             ->when(!empty($userCalendarFilter?->event_type_ids), function ($q) use ($userCalendarFilter): void {

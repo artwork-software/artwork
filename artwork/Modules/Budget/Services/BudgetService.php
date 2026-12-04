@@ -4,6 +4,7 @@ namespace Artwork\Modules\Budget\Services;
 
 use Artwork\Modules\Budget\DTOs\MatchRelevantProjectGroupDTO;
 use Artwork\Modules\Budget\Enums\BudgetTypeEnum;
+use Artwork\Modules\Budget\Http\Middleware\EnsureUserCanAccessProjectBudget;
 use Artwork\Modules\Budget\Models\BudgetManagementAccount;
 use Artwork\Modules\GeneralSettings\Models\GeneralSettings;
 use Artwork\Modules\Budget\Models\BudgetManagementCostUnit;
@@ -232,18 +233,32 @@ class BudgetService
             $this->budgetCacheService->setBudgetPayload($project->id, $cachedPayload);
         }
 
-        $table = $cachedPayload['table'];
+        $viewer = Auth::user();
+        // Wie im Frontend (hasBudgetAccess): Admin, globaler Budgetzugriff oder access_budget im Team.
+        $hasBudgetAccess = EnsureUserCanAccessProjectBudget::canAccessProjectBudget($viewer, $project);
+        // Wie SubPositionComponent::handleCellClick: Buchungsdetails mit Budgetzugriff oder Sage-Recht.
+        $canViewSageDetails = $hasBudgetAccess || (bool) $viewer?->canAny([
+            PermissionEnum::VIEW_PROJECT_SAGE_DATA->value,
+            PermissionEnum::VIEW_GLOBAL_SAGE_DATA->value,
+        ]);
+
+        // Ohne Budgetzugriff bleibt die Tabelle lesbar; Kommentare, Kalkulationen, verknüpfte
+        // Finanzierungsquellen und (ohne Sage-Recht) die Sage-Buchungsdetails werden entfernt.
+        $table = $hasBudgetAccess
+            ? $cachedPayload['table']
+            : $this->withoutRestrictedCellDetails($cachedPayload['table']->toArray(), $canViewSageDetails);
 
         // Request-specific data (always fresh). Ausgewählte Zellen/Zeilen/Summen nur aus der Tabelle
-        // dieses Projekts – sonst ließen sich über die Query-Parameter fremde Budgets lesen.
-        $selectedCell = request('selectedCell')
+        // dieses Projekts – sonst ließen sich über die Query-Parameter fremde Budgets lesen. Ihre
+        // Detail-Dialoge öffnen nur Personen mit Budgetzugriff.
+        $selectedCell = $hasBudgetAccess && request('selectedCell')
             ? ColumnCell::query()
                 ->whereKey(request('selectedCell'))
                 ->whereIn('column_id', $this->columnIdsOfTable($tableId))
                 ->first()
             : null;
 
-        $selectedRow = request('selectedRow')
+        $selectedRow = $hasBudgetAccess && request('selectedRow')
             ? SubPositionRow::query()
                 ->whereKey(request('selectedRow'))
                 ->whereIn('sub_position_id', $this->subPositionIdsOfTable($tableId))
@@ -252,7 +267,7 @@ class BudgetService
 
         $templates = $this->budgetCacheService->getTemplates();
 
-        $selectedSumDetail = $this->resolveSelectedSumDetail($tableId);
+        $selectedSumDetail = $hasBudgetAccess ? $this->resolveSelectedSumDetail($tableId) : null;
 
         //load commented budget items setting for given user
         Auth::user()->load(['commentedBudgetItemsSetting']);
@@ -261,8 +276,9 @@ class BudgetService
 
         $staticLookups = $this->budgetCacheService->getStaticLookups();
 
+        // Keine Finanzierungsquellen im Payload: das Frontend sucht sie über money_sources.search
+        // (nur id, name, is_group); die vollen Datensätze brauchen das Finanzierungsquellen-Recht.
         $loadedProjectInformation['BudgetTab'] = [
-            'moneySources' => $staticLookups['moneySources'],
             'budget' => [
                 'table' => $table,
                 'selectedCell' => $selectedCell?->load([
@@ -282,7 +298,6 @@ class BudgetService
                 'templates' => $templates,
                 'columnCalculatedNames' => $cachedPayload['columnCalculatedNames'],
             ],
-            'projectMoneySources' => $project->moneySources()->get(),
             'contractTypes' => $staticLookups['contractTypes'],
             'companyTypes' => $staticLookups['companyTypes'],
             'currencies' => $staticLookups['currencies'],
@@ -292,6 +307,46 @@ class BudgetService
         ];
 
         return $loadedProjectInformation;
+    }
+
+    /**
+     * Budgettabelle für Personen ohne Budgetzugriff: Zellwerte und Summen bleiben, Kommentare,
+     * Kalkulationen und verknüpfte Finanzierungsquellen fallen weg. Ohne Sage-Recht bleiben von den
+     * Sage-Buchungen nur Betrag und Sammelbuchungs-Kennzeichen (für die Summen der Sage-Spalte).
+     * Arbeitet auf einer Array-Kopie, damit der gecachte Payload unverändert bleibt.
+     *
+     * @param array<string, mixed> $table
+     * @return array<string, mixed>
+     */
+    private function withoutRestrictedCellDetails(array $table, bool $canViewSageDetails): array
+    {
+        foreach ($table['main_positions'] ?? [] as $mainIndex => $mainPosition) {
+            foreach ($mainPosition['sub_positions'] ?? [] as $subIndex => $subPosition) {
+                foreach ($subPosition['sub_position_rows'] ?? [] as $rowIndex => $row) {
+                    foreach ($row['cells'] ?? [] as $cellIndex => $cell) {
+                        $cell['comments'] = [];
+                        $cell['calculations'] = [];
+                        $cell['linked_money_source'] = null;
+
+                        if (!$canViewSageDetails) {
+                            $cell['sage_assigned_data'] = array_map(
+                                static fn (array $booking): array => [
+                                    'id' => $booking['id'] ?? null,
+                                    'buchungsbetrag' => $booking['buchungsbetrag'] ?? null,
+                                    'is_collective_booking' => $booking['is_collective_booking'] ?? false,
+                                ],
+                                $cell['sage_assigned_data'] ?? []
+                            );
+                        }
+
+                        $table['main_positions'][$mainIndex]['sub_positions'][$subIndex]
+                            ['sub_position_rows'][$rowIndex]['cells'][$cellIndex] = $cell;
+                    }
+                }
+            }
+        }
+
+        return $table;
     }
 
     /**

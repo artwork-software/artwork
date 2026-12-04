@@ -17,6 +17,7 @@ use Artwork\Modules\Project\Models\Project;
 use Artwork\Modules\Project\Enum\ProjectTabComponentEnum;
 use Artwork\Modules\Project\Events\UpdateProjectContractsDocuments;
 use Artwork\Modules\Project\Services\ProjectTabService;
+use Artwork\Modules\User\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Artwork\Modules\DocumentRequest\Models\DocumentRequest;
@@ -127,12 +128,17 @@ class ContractController extends Controller
                 true
             );
 
-        abort_unless(
-            $fulfilsOwnRequest
-            || $user->can('update', $project)
-            || ($user->can(PermissionEnum::CONTRACT_EDIT_UPLOAD->value) && $user->can('view', $project)),
-            403
-        );
+        abort_unless($fulfilsOwnRequest || $this->mayPlaceContractsIn($user, $project), 403);
+    }
+
+    /**
+     * Verträge in ein Projekt legen (hochladen oder dorthin verschieben): Schreibrecht im Projekt oder
+     * Vertragsrecht mit Projektsicht.
+     */
+    private function mayPlaceContractsIn(User $user, Project $project): bool
+    {
+        return $user->can('update', $project)
+            || ($user->can(PermissionEnum::CONTRACT_EDIT_UPLOAD->value) && $user->can('view', $project));
     }
 
     public function download(Contract $contract): StreamedResponse
@@ -213,6 +219,21 @@ class ContractController extends Controller
     {
         $this->authorize('update', $contract);
         $data = $request->data();
+
+        // Verschieben in ein anderes Projekt nur mit denselben Rechten wie beim Hochladen dorthin.
+        $targetProjectId = $data['project_id'] ?? null;
+        if (
+            $targetProjectId !== null
+            && $targetProjectId !== ''
+            && (int) $targetProjectId !== (int) $contract->project_id
+        ) {
+            abort_unless(
+                is_numeric($targetProjectId)
+                && $this->mayPlaceContractsIn($request->user(), Project::query()->findOrFail((int) $targetProjectId)),
+                403
+            );
+        }
+
         $data['accessibleUsers'] = $request->accessibleUsers;
         $data['accessibleDepartments'] = $request->accessibleDepartments;
 

@@ -68,7 +68,7 @@ final class ApprovalServiceTest extends TestCase
     #[Test]
     public function approve_all_writes_fields_and_syncs_crm(): void
     {
-        $inviter = User::factory()->create();
+        $inviter = $this->inviterWithEditRights();
         [$submission, $fl] = $this->pending($inviter, [
             ['field_key' => 'first_name', 'old' => 'Ada', 'new' => 'Augusta'],
             ['field_key' => 'zip_code', 'old' => null, 'new' => '10117'],
@@ -86,7 +86,7 @@ final class ApprovalServiceTest extends TestCase
     #[Test]
     public function reject_all_writes_no_fields(): void
     {
-        $inviter = User::factory()->create();
+        $inviter = $this->inviterWithEditRights();
         [$submission, $fl] = $this->pending($inviter, [
             ['field_key' => 'first_name', 'old' => 'Ada', 'new' => 'Augusta'],
         ]);
@@ -101,7 +101,7 @@ final class ApprovalServiceTest extends TestCase
     #[Test]
     public function partial_decisions_set_partially_approved(): void
     {
-        $inviter = User::factory()->create();
+        $inviter = $this->inviterWithEditRights();
         [$submission, $fl] = $this->pending($inviter, [
             ['field_key' => 'first_name', 'old' => 'Ada', 'new' => 'Augusta'],
             ['field_key' => 'zip_code', 'old' => null, 'new' => '10117'],
@@ -121,7 +121,7 @@ final class ApprovalServiceTest extends TestCase
     #[Test]
     public function non_whitelisted_field_throws(): void
     {
-        $inviter = User::factory()->create();
+        $inviter = $this->inviterWithEditRights();
         [$submission] = $this->pending($inviter, [
             ['field_key' => 'salary_per_hour', 'old' => null, 'new' => '999'],
         ]);
@@ -133,7 +133,7 @@ final class ApprovalServiceTest extends TestCase
     #[Test]
     public function confidential_property_apply_throws(): void
     {
-        $inviter = User::factory()->create();
+        $inviter = $this->inviterWithEditRights();
         [$submission, $fl, $external] = $this->pending($inviter, []);
 
         $group = CrmPropertyGroup::query()->create(['name' => 'Vertraulich', 'is_confidential' => true]);
@@ -155,7 +155,7 @@ final class ApprovalServiceTest extends TestCase
     #[Test]
     public function non_inviter_non_admin_cannot_review(): void
     {
-        $inviter = User::factory()->create();
+        $inviter = $this->inviterWithEditRights();
         [$submission] = $this->pending($inviter, [['field_key' => 'zip_code', 'old' => null, 'new' => '1']]);
         $stranger = User::factory()->create();
 
@@ -166,7 +166,7 @@ final class ApprovalServiceTest extends TestCase
     #[Test]
     public function admin_can_review_any_submission(): void
     {
-        $inviter = User::factory()->create();
+        $inviter = $this->inviterWithEditRights();
         [$submission, $fl] = $this->pending($inviter, [['field_key' => 'zip_code', 'old' => null, 'new' => '10117']]);
         $admin = $this->adminUser();
 
@@ -178,7 +178,7 @@ final class ApprovalServiceTest extends TestCase
     #[Test]
     public function already_decided_submission_throws_on_second_review(): void
     {
-        $inviter = User::factory()->create();
+        $inviter = $this->inviterWithEditRights();
         [$submission] = $this->pending($inviter, [['field_key' => 'zip_code', 'old' => null, 'new' => '10117']]);
 
         $this->service()->approveAll($submission, $inviter);
@@ -190,7 +190,7 @@ final class ApprovalServiceTest extends TestCase
     #[Test]
     public function approving_email_change_updates_external_access_email(): void
     {
-        $inviter = User::factory()->create();
+        $inviter = $this->inviterWithEditRights();
         [$submission, $fl, $external] = $this->pending($inviter, [
             ['field_key' => 'email', 'old' => 'ada@example.test', 'new' => 'new@example.test'],
         ]);
@@ -204,7 +204,7 @@ final class ApprovalServiceTest extends TestCase
     #[Test]
     public function approving_phone_change_does_not_touch_external_access_email(): void
     {
-        $inviter = User::factory()->create();
+        $inviter = $this->inviterWithEditRights();
         [$submission, $fl, $external] = $this->pending($inviter, [
             ['field_key' => 'phone_number', 'old' => null, 'new' => '+49 30 1234'],
         ]);
@@ -218,7 +218,7 @@ final class ApprovalServiceTest extends TestCase
     #[Test]
     public function approving_email_change_to_existing_external_email_throws(): void
     {
-        $inviter = User::factory()->create();
+        $inviter = $this->inviterWithEditRights();
         ExternalAccess::factory()->create(['email' => 'taken@example.test']);
         [$submission] = $this->pending($inviter, [
             ['field_key' => 'email', 'old' => 'ada@example.test', 'new' => 'taken@example.test'],

@@ -21,7 +21,7 @@ class AiShiftPickData extends Data
         public string $end,
         public int $minutes,
         public AiRefData $craft,
-        public ?AiRefData $event,
+        public ?AiRefData $project,
         public ?AiRefData $room,
     ) {
     }

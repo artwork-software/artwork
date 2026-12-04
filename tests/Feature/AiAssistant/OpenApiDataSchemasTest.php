@@ -62,7 +62,7 @@ final class OpenApiDataSchemasTest extends TestCase
             '/api/v1/ai/actions/{action}' => 'AiPendingActionData',
             '/api/v1/ai/people' => 'AiPersonListData',
             '/api/v1/ai/people/{type}/{id}/workload' => 'AiPersonWorkloadData',
-            '/api/v1/ai/events/{event}/shifts' => 'AiEventShiftsData',
+            '/api/v1/ai/shifts' => 'AiShiftOverviewData',
             '/api/v1/ai/shifts/open' => 'AiOpenShiftListData',
             '/api/v1/ai/shifts/{shift}/candidates' => 'AiShiftCandidateListData',
             '/api/v1/ai/shift-rule-violations' => 'AiRuleViolationListData',
@@ -132,7 +132,7 @@ final class OpenApiDataSchemasTest extends TestCase
         foreach (
             [
                 '/api/v1/ai/shift-plan/suggest' => 'AiShiftSuggestionData',
-                '/api/v1/ai/shift-plan/staff-event' => 'AiEventStaffingData',
+                '/api/v1/ai/shift-plan/staff' => 'AiShiftStaffingData',
                 '/api/v1/ai/people/common-free-slots' => 'AiCommonSlotsData',
                 '/api/v1/ai/shift-plan/replacements' => 'AiReplacementSuggestionData',
             ] as $path => $schema

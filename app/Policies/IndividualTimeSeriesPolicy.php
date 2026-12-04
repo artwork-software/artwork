@@ -77,6 +77,34 @@ class IndividualTimeSeriesPolicy
         );
     }
 
+    /**
+     * Löschen der Serie nur für eine Person, optional ab einem Tag: geprüft wird genau diese Person. Für die
+     * eigene Person zählt der früheste betroffene Tag (ohne "ab" der früheste eigene Eintrag der Serie).
+     */
+    public function deleteForSubject(
+        User $user,
+        IndividualTimeSeries $individualTimeSeries,
+        string $subjectType,
+        int $subjectId,
+        ?string $from = null
+    ): bool {
+        $earliest = $from ?? $individualTimeSeries->individualTimes()
+            ->where('timeable_type', match ($subjectType) {
+                'freelancer' => Freelancer::class,
+                'service_provider' => ServiceProvider::class,
+                default => User::class,
+            })
+            ->where('timeable_id', $subjectId)
+            ->min('start_date');
+
+        return self::managesSubject(
+            $user,
+            $subjectType,
+            $subjectId,
+            [$earliest !== null ? (string) $earliest : null]
+        );
+    }
+
     private function earliestDateOf(IndividualTimeSeries $individualTimeSeries): ?string
     {
         $earliest = $individualTimeSeries->individualTimes()->min('start_date');

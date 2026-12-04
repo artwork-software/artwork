@@ -715,7 +715,8 @@ const navigation = ref([
                 href: route('work-time-request.index'),
                 icon: 'IconTimelineEventPlus',
                 current: route().current('work-time-request.index'),
-                has_permission: moduleIsVisible('shift_plan'),
+                // Anfragen stellt man aus dem eigenen Einsatzplan; ohne Dienstplan-Recht bleibt die Seite leer
+                has_permission: moduleIsVisible('shift_plan') && (can('can view own roster') || can('can view shift plan') || can('can plan shifts') || can('can manage workers') || is('artwork admin')),
             },
 
             // --- NEU: Prüfungsanfragen ---
@@ -830,7 +831,8 @@ const navigation = ref([
         current: route().current('users'),
         isMenu: false,
         showToolTipForItem: false,
-        has_permission: moduleIsVisible('users'),
+        // Spiegel von UserPolicy::viewStaffList
+        has_permission: moduleIsVisible('users') && (is('artwork admin') || can('users.view | can manage workers | can manage external workers | teammanagement | can view private user info')),
         prefetch: false,
     },
     {

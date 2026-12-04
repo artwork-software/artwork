@@ -19,7 +19,6 @@ class AiShiftData extends Data
         public ?string $end,
         public ?AiRefData $craft,
         public ?string $qualification,
-        public ?AiRefData $event,
         public ?AiRefData $project,
         public bool $committed,
     ) {

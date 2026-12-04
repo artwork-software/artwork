@@ -117,7 +117,9 @@ class AiScenarioFourApiController extends Controller
     {
         return $this->shifts->create(
             $this->planner($request->user()),
-            (int) $request->validated('event_id'),
+            (int) $request->validated('room_id'),
+            (string) $request->validated('day'),
+            $request->validated('project_id') === null ? null : (int) $request->validated('project_id'),
             $request->shifts(),
             AiWriteIntent::fromRequest($request),
         );
@@ -127,8 +129,10 @@ class AiScenarioFourApiController extends Controller
     {
         return $this->shifts->copy(
             $this->planner($request->user()),
-            (int) $request->validated('source_event_id'),
-            (int) $request->validated('target_event_id'),
+            (string) $request->validated('source_day'),
+            (string) $request->validated('target_day'),
+            $request->intOrNull('room_id'),
+            $request->intOrNull('project_id'),
             $request->intOrNull('craft_id'),
             $request->boolean('with_assignments'),
             AiWriteIntent::fromRequest($request),

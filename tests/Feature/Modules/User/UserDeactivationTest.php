@@ -161,7 +161,7 @@ final class UserDeactivationTest extends FeatureTestCase
     #[Test]
     public function admin_ids_are_only_sent_to_people_who_may_deactivate(): void
     {
-        $this->actingAsUserWith([]);
+        $this->actingAsUserWith([PermissionEnum::USERS_VIEW->value]);
         $this->get(route('users'))->assertInertia(
             fn (AssertableInertia $page) => $page->where('adminUserIds', [])
         );
@@ -331,7 +331,7 @@ final class UserDeactivationTest extends FeatureTestCase
             $this->assertSame([$deactivated->id], $deactivatedIds->all());
         });
 
-        $this->actingAs(User::factory()->create());
+        $this->actingAsUserWith(PermissionEnum::USERS_VIEW->value);
         $this->get(route('users'))->assertInertia(function (AssertableInertia $page) use ($deactivated): void {
             $this->assertSame([], $page->toArray()['props']['deactivatedUsers']);
             $this->assertFalse(collect($page->toArray()['props']['users'])->pluck('id')->contains($deactivated->id));

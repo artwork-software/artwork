@@ -9,6 +9,22 @@ class InventoryArticleProperties extends Model
 {
     use HasFactory;
 
+    /** Typen, die sich in den Einstellungen anlegen lassen */
+    public const array CREATABLE_TYPES = [
+        'text',
+        'number',
+        'date',
+        'year',
+        'time',
+        'datetime-local',
+        'checkbox',
+        'selection',
+        'file',
+    ];
+
+    /** Typen der mitgelieferten Eigenschaften „Raum“ und „Hersteller“: weder anlegbar noch änderbar */
+    public const array SYSTEM_TYPES = ['room', 'manufacturer'];
+
     protected $fillable = [
         'name',
         'type',
@@ -40,7 +56,8 @@ class InventoryArticleProperties extends Model
 
     public function scopeFilterable($query)
     {
-        return $query->where('is_filterable', true);
+        // Nach Dateien lässt sich nicht filtern, auch wenn der Schalter aus dem Altbestand noch gesetzt ist
+        return $query->where('is_filterable', true)->where('type', '!=', 'file');
     }
 
     public function scopeOrdered($query)

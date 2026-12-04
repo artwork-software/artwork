@@ -188,7 +188,8 @@ final class ExternalInvitationControllerTest extends TestCase
     public function inviting_an_email_held_by_a_standalone_contact_reuses_it_instead_of_duplicating(): void
     {
         Notification::fake();
-        $this->actingAsUserWith([PermissionEnum::INVITE_EXTERNAL]);
+        // Bindung an einen bestehenden Kontakt über den E-Mail-Abgleich setzt CRM-Einsicht voraus
+        $this->actingAsUserWith([PermissionEnum::INVITE_EXTERNAL, PermissionEnum::CRM_VIEW]);
         $type = $this->contactType('sponsor');
 
         // Pre-existing standalone CRM contact (no source entity) whose email lives in the

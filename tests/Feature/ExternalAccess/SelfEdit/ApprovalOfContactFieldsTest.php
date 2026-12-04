@@ -11,7 +11,6 @@ use Artwork\Modules\ExternalAccess\Enums\ExternalSubmissionStatus;
 use Artwork\Modules\ExternalAccess\Models\ExternalAccess;
 use Artwork\Modules\ExternalAccess\Services\ExternalSelfEditSubmissionService;
 use Artwork\Modules\ExternalAccess\Services\ExternalSubmissionApprovalService;
-use Artwork\Modules\User\Models\User;
 use Illuminate\Support\Facades\Notification;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Feature\ExternalAccess\ExternalAccessTestCase as TestCase;
@@ -22,7 +21,7 @@ final class ApprovalOfContactFieldsTest extends TestCase
     public function standalone_contact_display_name_and_property_are_applied_only_after_approval(): void
     {
         Notification::fake();
-        $inviter = User::factory()->create();
+        $inviter = $this->inviterWithEditRights();
         $type = CrmContactType::query()->create(['name' => 'Agentur', 'slug' => 'agency']);
         $group = CrmPropertyGroup::query()->create(['name' => 'Kontakt', 'is_confidential' => false]);
         $property = CrmProperty::query()->create([

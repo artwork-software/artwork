@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use Artwork\Modules\CompanyType\Models\CompanyType;
+use Artwork\Modules\Contract\Models\Contract;
 use Artwork\Modules\Contract\Models\ContractType;
 use Artwork\Modules\Crm\Models\CrmPropertyGroup;
 use Artwork\Modules\Crm\Services\CrmContactService;
@@ -218,6 +219,23 @@ class DocumentRequestController extends Controller
             $this->authorizeProjectReference($validated['project_id']);
         }
 
+        if (
+            array_key_exists('requested_id', $validated)
+            && (int) $validated['requested_id'] !== (int) $documentRequest->requested_id
+        ) {
+            $this->authorizeReassignment(
+                $documentRequest,
+                array_key_exists('project_id', $validated) ? $validated['project_id'] : $documentRequest->project_id
+            );
+        }
+
+        if (
+            !empty($validated['contract_id'])
+            && (int) $validated['contract_id'] !== (int) $documentRequest->contract_id
+        ) {
+            $this->authorizeContractLink((int) $validated['contract_id']);
+        }
+
         $documentRequest->update($validated);
 
         // If contract was uploaded and status changed to completed, notify requester
@@ -252,6 +270,30 @@ class DocumentRequestController extends Controller
     }
 
     /**
+     * Wer eine Anfrage zugewiesen bekommt, darf den Vertrag in deren Projekt hochladen, auch ohne
+     * Projektrecht (ContractController::authorizeContractStore). Neu zuweisen darf bei Anfragen mit
+     * Projekt deshalb nur, wer die Anfrage erstellt hat oder das Projekt sieht; sonst könnte man sich
+     * selbst eintragen und so in fremde Projekte hochladen.
+     */
+    private function authorizeReassignment(DocumentRequest $documentRequest, mixed $projectId): void
+    {
+        if ($projectId === null || (int) $documentRequest->requester_id === (int) Auth::id()) {
+            return;
+        }
+
+        $this->authorize('view', Project::findOrFail((int) $projectId));
+    }
+
+    /**
+     * Verknüpft werden nur Verträge, die die Person selbst sehen darf: die Anfrage zeigt Dateinamen
+     * des Vertrags allen Beteiligten.
+     */
+    private function authorizeContractLink(int $contractId): void
+    {
+        $this->authorize('view', Contract::findOrFail($contractId));
+    }
+
+    /**
      * Remove the specified document request.
      */
     public function destroy(DocumentRequest $documentRequest): RedirectResponse
@@ -269,6 +311,7 @@ class DocumentRequestController extends Controller
         $validated = $request->validate([
             'contract_id' => 'required|exists:contracts,id',
         ]);
+        $this->authorizeContractLink((int) $validated['contract_id']);
 
         $documentRequest->update([
             'contract_id' => $validated['contract_id'],

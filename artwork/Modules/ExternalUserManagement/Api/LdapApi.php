@@ -30,6 +30,25 @@ class LdapApi implements ExternalUserManagementApi
     ];
 
     /**
+     * Identifier, die das Verzeichnis selbst vergibt und die sich nie ändern. Alle übrigen erlaubten
+     * Attribute (mail, uid, sAMAccountName, userPrincipalName) lassen sich ändern, je nach Verzeichnis
+     * auch durch die Person selbst.
+     */
+    public const IMMUTABLE_IDENTIFIER_ATTRIBUTES = [
+        'objectGUID',
+        'objectSid',
+        'entryUUID',
+    ];
+
+    /**
+     * @param array<string, mixed> $config
+     */
+    public static function hasMutableIdentifier(array $config): bool
+    {
+        return !in_array(self::identifierAttribute($config), self::IMMUTABLE_IDENTIFIER_ATTRIBUTES, true);
+    }
+
+    /**
      * @param array<string, mixed> $config
      */
     public static function identifierAttribute(array $config): string
@@ -245,6 +264,63 @@ class LdapApi implements ExternalUserManagementApi
             ])
             ->values()
             ->all();
+    }
+
+    /**
+     * Zählt die Einträge (höchstens $limit), deren konfiguriertes Identifier-Attribut den Wert trägt.
+     *
+     * @param bool $withinUserFilter false = im ganzen Base-DN suchen, nicht nur unter dem user_filter
+     */
+    public function countEntriesWithIdentifier(
+        ExternalUserSource $source,
+        string $identifier,
+        bool $withinUserFilter = true,
+        int $limit = 2
+    ): int {
+        $attribute = self::identifierAttribute($source->config ?? []);
+
+        return $this->countEntriesWithAttribute($source, $attribute, $identifier, $withinUserFilter, $limit);
+    }
+
+    /**
+     * Zählt die Einträge unter dem user_filter (höchstens $limit), die diese Adresse im mail-Attribut tragen.
+     */
+    public function countEntriesWithEmail(ExternalUserSource $source, string $email, int $limit = 2): int
+    {
+        return $this->countEntriesWithAttribute($source, 'mail', $email, true, $limit);
+    }
+
+    private function countEntriesWithAttribute(
+        ExternalUserSource $source,
+        string $attribute,
+        string $value,
+        bool $withinUserFilter,
+        int $limit
+    ): int {
+        $connectionName = $this->registerConnection($source);
+        $config = $source->config ?? [];
+
+        $query = LdapUser::on($connectionName)->select([$attribute]);
+
+        if ($withinUserFilter) {
+            $query->rawFilter($this->normalizeFilter($config['user_filter'] ?? null));
+        }
+
+        $filterValue = LdapIdentifier::toFilterValue($attribute, $value);
+
+        if ($filterValue !== null) {
+            $query->whereRaw($attribute, '=', $filterValue);
+        } else {
+            $query->where($attribute, '=', $value);
+        }
+
+        $baseDn = $config['base_dn'] ?? '';
+
+        if ($baseDn !== '') {
+            $query->in($baseDn);
+        }
+
+        return $query->limit($limit)->get()->take($limit)->count();
     }
 
     public function fetchUserGroups(

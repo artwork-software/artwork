@@ -260,7 +260,7 @@ final class DirectBookingSettingTest extends FeatureTestCase
 
         $this->assertTrue($shared['event_direct_booking_only']);
         $this->assertFalse($shared['canSeeIncomingRequests']);
-        $this->assertFalse($shared['canSeeEventVerifications']);
+        $this->assertFalse(value($shared['canSeeEventVerifications']));
     }
 
     #[Test]

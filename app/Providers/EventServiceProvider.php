@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Http\Middleware\UpdateUserStatus;
+use App\Listeners\RememberTrustedLoginSource;
 use App\Listeners\SkipNotificationsForDeactivatedUsers;
 use App\Listeners\UpdateUserOnLogout;
 use Artwork\Modules\Budget\Events\BudgetUpdated;
@@ -24,6 +25,7 @@ use Artwork\Modules\Currency\Models\Currency;
 use Artwork\Modules\MoneySource\Models\MoneySource;
 use Artwork\Modules\Workflow\Events\WorkflowTriggered;
 use Artwork\Modules\Workflow\Listeners\AutoStartWorkflowListener;
+use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Auth\Listeners\SendEmailVerificationNotification;
@@ -35,6 +37,9 @@ class EventServiceProvider extends ServiceProvider
     protected $listen = [
         Registered::class => [
             SendEmailVerificationNotification::class,
+        ],
+        Login::class => [
+            RememberTrustedLoginSource::class,
         ],
         Logout::class => [
             UpdateUserOnLogout::class,
@@ -61,6 +66,8 @@ class EventServiceProvider extends ServiceProvider
 
         // je Request ein Sammelhinweis (siehe RoomRequestInboxNotifier)
         $this->app->scoped(\Artwork\Modules\Event\Services\RoomRequestInboxNotifier::class);
+        // je Request eine gebündelte Meldung über neue Regelverstöße (siehe ShiftRuleViolationNotifier)
+        $this->app->scoped(\Artwork\Modules\Shift\Services\ShiftRuleViolationNotifier::class);
     }
 
     public function boot(): void
@@ -100,10 +107,26 @@ class EventServiceProvider extends ServiceProvider
                 \Illuminate\Queue\Events\JobFailed::class,
                 \Illuminate\Console\Events\CommandFinished::class,
             ],
-            static function (): void {
+            static function (object $event): void {
                 if (app()->resolved(\Artwork\Modules\Event\Services\RoomRequestInboxNotifier::class)) {
                     app(\Artwork\Modules\Event\Services\RoomRequestInboxNotifier::class)->flush();
                 }
+                // Sofort ausgeführte Jobs (Verbindung "sync") laufen mitten im Request oder im äußeren Job.
+                // Ihr Ende darf die Bündelung nicht vorzeitig abschließen; gesendet wird am Ende des Ganzen.
+                $isNestedSyncJob = ($event->connectionName ?? null) === 'sync';
+                if (
+                    !$isNestedSyncJob
+                    && app()->resolved(\Artwork\Modules\Shift\Services\ShiftRuleViolationNotifier::class)
+                ) {
+                    app(\Artwork\Modules\Shift\Services\ShiftRuleViolationNotifier::class)->flush();
+                }
+            }
+        );
+
+        // Neue Regelverstöße an die hinterlegten Personen melden, gebündelt nach der Antwort
+        \Artwork\Modules\Shift\Models\ShiftRuleViolation::created(
+            static function (\Artwork\Modules\Shift\Models\ShiftRuleViolation $violation): void {
+                app(\Artwork\Modules\Shift\Services\ShiftRuleViolationNotifier::class)->record($violation);
             }
         );
 

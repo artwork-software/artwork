@@ -16,6 +16,7 @@ use Artwork\Modules\User\Models\UserCalendarSettings;
 use Artwork\Modules\User\Models\UserDailyViewCalendarSettings;
 use Artwork\Modules\Calendar\DTO\RoomDTO;
 use Artwork\Modules\Calendar\Services\CalendarDataService;
+use Artwork\Modules\Calendar\Support\CalendarPeriodLimit;
 use Artwork\Modules\Calendar\Services\CalendarShiftVisibility;
 use Artwork\Modules\Calendar\Services\EventCalendarService;
 use Artwork\Modules\Calendar\Services\EventPlanningCalendarService;
@@ -80,6 +81,7 @@ use Artwork\Modules\ServiceProvider\Http\Resources\ServiceProviderShiftPlanResou
 use Artwork\Modules\ServiceProvider\Services\ServiceProviderService;
 use Artwork\Modules\Shift\Models\Shift;
 use Artwork\Modules\Shift\Models\ShiftPresetGroup;
+use Artwork\Modules\Shift\Models\SingleShiftPreset;
 use Artwork\Modules\Shift\Services\GlobalQualificationService;
 use Artwork\Modules\Shift\Services\ShiftFreelancerService;
 use Artwork\Modules\Shift\Services\ShiftListViewService;
@@ -479,14 +481,9 @@ class EventController extends Controller
             ['start_date' => null, 'end_date' => null]
         );
 
-        // Ungültige Datums-Strings sollen 422 statt 500 liefern
-        $validated = $request->validate([
-            'start_date' => ['required', 'date'],
-            'end_date' => ['required', 'date'],
-        ]);
-
-        $startDate = Carbon::parse($validated['start_date'])->startOfDay();
-        $endDate   = Carbon::parse($validated['end_date'])->endOfDay();
+        // Ungültige Datums-Strings und Zeiträume über die gemeinsame Obergrenze liefern 422 statt 500
+        // bzw. statt Millionen Tages-Objekten (der Kalender lädt selbst monatsweise)
+        [$startDate, $endDate] = CalendarPeriodLimit::validatedRange($request);
 
         $rooms = $this->calendarDataService->getFilteredRooms(
             $userCalendarFilter,
@@ -802,17 +799,22 @@ class EventController extends Controller
             ]
         );
 
-        // Zeitraum aus Request respektieren
+        // Zeitraum aus Request respektieren (ungültige Datums-Strings: 422 statt 500)
         $startDateParam = $request->query('start_date');
         $endDateParam   = $request->query('end_date');
 
         if (!empty($startDateParam) && !empty($endDateParam)) {
+            $request->validate(['start_date' => ['date'], 'end_date' => ['date']]);
             $startDate = Carbon::parse($startDateParam)->startOfDay();
             $endDate   = Carbon::parse($endDateParam)->endOfDay();
         } else {
             [$startDate, $endDate] = $this->calendarDataService
                 ->getCalendarDateRange($userCalendarSettings, $userCalendarFilter, $project);
         }
+
+        // Gemeinsame Obergrenze: kappen statt 422, weil auch gespeicherte Filter und Projektzeiträume
+        // (Projekt-Schichten-Tab schickt den ganzen Projektzeitraum) hier ankommen
+        [$startDate, $endDate] = CalendarPeriodLimit::clamp($startDate, $endDate);
 
         $rooms = $this->calendarDataService->getFilteredRooms(
             $userCalendarFilter,
@@ -1213,6 +1215,13 @@ class EventController extends Controller
             'calendarWarningText' => $calendarWarningText,
             'rooms' => static fn () => Room::listWithEffectiveAdminIds(['id', 'name', 'position', 'area_id']),
             'shiftTimePresets' => fn () => $this->shiftTimePresetService->getAll(),
+            // Schichtvorlagen für den Dialog „Schicht hinzufügen“ (liest page.props.singleShiftPresets),
+            // gleicher Cache wie die Wochenansicht (ShiftPlanService::getMeta)
+            'singleShiftPresets' => fn () => Cache::remember(
+                SingleShiftPreset::SHIFT_PLAN_CACHE_KEY,
+                now()->addHours(12),
+                fn () => $this->singleShiftPresetService->getAllPresets()
+            ),
             'shiftGroups' => fn () => $this->shiftGroupService->getAllShiftGroups(),
             'globalQualifications' => fn () => $this->globalQualificationService->getAll(),
             'currentUserCrafts' => fn () => $this->craftService->getCraftsForShiftCreation($user),
@@ -1680,6 +1689,40 @@ class EventController extends Controller
     }
 
     /**
+     * Raumwechsel im Termin-Dialog (F24/F88): im Zielraum gelten dieselben Rechte wie beim Anlegen eines Termins
+     * dort (EventRoomBookingService::mayMoveInto). Ohne Recht 403, bevor etwas geändert wird. Wird die Änderung
+     * zugleich als Zusage gespeichert, braucht es im Zielraum das Direktbuchrecht.
+     */
+    private function authorizeRoomChange(EventUpdateRequest $request, Event $event, bool $resultsInFixedBooking): void
+    {
+        if (!$request->has('roomId') || $request->input('roomId') === null) {
+            return;
+        }
+
+        $targetRoomId = (int) $request->input('roomId');
+        if ($targetRoomId === (int) $event->room_id) {
+            return;
+        }
+
+        $targetRoom = Room::query()->find($targetRoomId);
+        if ($targetRoom === null) {
+            return;
+        }
+
+        /** @var User $user */
+        $user = $this->authManager->user();
+        abort_unless(
+            app(EventRoomBookingService::class)->mayMoveInto(
+                $user,
+                (bool) $event->is_planning,
+                $targetRoom,
+                $resultsInFixedBooking
+            ),
+            403
+        );
+    }
+
+    /**
      * Raumrechte einer Person in einem Raum (ohne "Termine immer direkt buchbar" – das prüfen die Aufrufer).
      *
      * @return array{canBookDirectly: bool, canRequest: bool}
@@ -1873,6 +1916,10 @@ class EventController extends Controller
         if ($shouldAcceptRoomRequest) {
             $this->authorize('answerRoomRequest', $event);
         }
+
+        // Raumwechsel: im Zielraum dieselben Rechte wie beim Anlegen dort (direkt buchen oder anfragen), vor jeder
+        // Änderung. Gilt über propagateToSiblings auch für die Serientermine, die in denselben Raum wandern.
+        $this->authorizeRoomChange($request, $event, $shouldAcceptRoomRequest);
 
         // Reichweite der Bearbeitung bei Serienterminen (single | following | all).
         // allSeriesEvents ist der Alt-Parameter (RoomRequestDialogComponent) und bedeutet „all“.
@@ -2257,6 +2304,11 @@ class EventController extends Controller
         $diffStartMinutes = $oldEventStartDateDays->diffInRealMinutes($newEventStartDateDays, false);
         $diffEndMinutes   = $oldEventEndDateDays->diffInRealMinutes($newEventEndDateDays, false);
 
+        // Serientermine, die die Person nicht bearbeiten bzw. löschen darf, bleiben unverändert (Antwort meldet sie)
+        /** @var array<int, int> $skippedSeriesEventIds */
+        $skippedSeriesEventIds = [];
+        $skippedSeriesTrashCount = 0;
+
         // try schon vor propagateToSiblings (läuft ohne Transaktion): scheitert es beim k-ten Geschwister, sind
         // die vorherigen bereits als Anfrage gespeichert und müssen im finally trotzdem gemeldet werden
         try {
@@ -2277,11 +2329,12 @@ class EventController extends Controller
                     (int) $diffStartMinutes,
                     (int) $diffEndMinutes,
                     $propertiesChanged ? $newEventPropertyIds : null,
-                    $deferredRoomRequestEventIds
+                    $deferredRoomRequestEventIds,
+                    $skippedSeriesEventIds
                 );
             }
 
-            $this->handleSeriesDefinitionOnUpdate(
+            $skippedSeriesTrashCount = $this->handleSeriesDefinitionOnUpdate(
                 $request,
                 $event,
                 $seriesScope,
@@ -2325,7 +2378,15 @@ class EventController extends Controller
         $freshEvent = $event->fresh();
         SafeBroadcast::send(new EventCreated($freshEvent, $freshEvent->room_id));
 
+        // Serientermine ohne eigenes Bearbeiten-/Löschrecht, die unverändert geblieben sind
+        $skippedSeriesEvents = count(array_unique($skippedSeriesEventIds)) + $skippedSeriesTrashCount;
+
         if ($request->header('X-Inertia')) {
+            // Der Inertia-Weg bekommt keine JSON-Antwort: der Hinweis kommt als Flash-Toast
+            if ($skippedSeriesEvents > 0) {
+                session()->flash('success', $this->skippedSeriesEventsMessage($skippedSeriesEvents));
+            }
+
             return null;
         }
 
@@ -2337,7 +2398,18 @@ class EventController extends Controller
                 $isOpenRequest => 'pending',
                 default => 'none',
             },
+            'skipped_series_events' => $skippedSeriesEvents,
         ]);
+    }
+
+    private function skippedSeriesEventsMessage(int $count): string
+    {
+        return trans_choice(
+            'Saved. :count event of the series was left unchanged because you are not allowed to edit it.'
+            . '|Saved. :count events of the series were left unchanged because you are not allowed to edit them.',
+            $count,
+            ['count' => $count]
+        );
     }
 
     /**
@@ -3214,6 +3286,8 @@ class EventController extends Controller
      * @param array{roomId: ?int, isPlanning: bool, templateEventId: int}|null $rolloutTarget Ergebnis der
      *        Raumrechte-Prüfung vor dem Speichern (seriesRolloutTarget); null = keine Prüfung, weil zu dem
      *        Zeitpunkt keine neuen Termine zu erwarten waren
+     * @return int Termine, die laut Definitionsänderung in den Papierkorb sollten, die die Person aber nicht
+     *         löschen darf (bleiben stehen)
      */
     private function handleSeriesDefinitionOnUpdate(
         Request $request,
@@ -3222,26 +3296,26 @@ class EventController extends Controller
         array $propertyIds,
         bool $asRoomRequest = false,
         ?array $rolloutTarget = null
-    ): void {
+    ): int {
         if (!$this->requestsSeriesDefinition($request)) {
-            return;
+            return 0;
         }
 
         $definitionInput = $this->seriesDefinitionInput($request);
 
         if (!$event->is_series) {
             $this->seriesEventsService->createSeriesForEvent($event, $definitionInput, $propertyIds, $asRoomRequest);
-            return;
+            return 0;
         }
 
         if ($scope === SeriesEventsService::SCOPE_SINGLE) {
-            return;
+            return 0;
         }
 
         /** @var SeriesEvents|null $series */
         $series = SeriesEvents::query()->find($event->series_id);
         if (!$series) {
-            return;
+            return 0;
         }
 
         // Ungeprüft (vor dem Speichern entstand laut Plan nichts, die Zeitverschiebung hat das geändert):
@@ -3253,14 +3327,14 @@ class EventController extends Controller
                 && !$this->eventSettingsService->alwaysDirectBooking();
         }
 
-        $this->seriesEventsService->applyDefinitionChange(
+        return $this->seriesEventsService->applyDefinitionChange(
             $event,
             $series,
             $definitionInput,
             $propertyIds,
             $asRoomRequest,
             $rolloutTarget['templateEventId'] ?? null
-        );
+        )['skipped'];
     }
 
     /**

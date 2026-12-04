@@ -69,6 +69,13 @@
                                 <JetInputError :message="errors.email" />
                                 <JetInputError :message="errors.password" />
                                 <JetInputError :message="form.error" />
+                                <!-- Für jeden Fehlversuch gleich: der Server verrät nicht, ob die Adresse ein SSO-Konto ist -->
+                                <p
+                                    v-if="errors.email && identityProviderSources && identityProviderSources.length"
+                                    class="text-xs text-text-muted"
+                                >
+                                    {{ $t("If you sign in through your organisation's identity provider, please use the SSO button below.") }}
+                                </p>
                             </div>
 
                             <!-- Remember + Passwort vergessen -->

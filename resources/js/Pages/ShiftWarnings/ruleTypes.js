@@ -82,6 +82,15 @@ export const RULE_TYPES = {
         valueKind: 'time',
         placeholder: '14:00',
         hint: 'Checks whether a shift conflicts with a half day off. Value = time of day: a morning off requires the shift to start at or after this time, an afternoon off requires it to end at or before.',
+        configFields: [
+            {
+                key: 'include_planned',
+                kind: 'bool',
+                default: false,
+                label: 'Also check planned half days off',
+                hint: 'Besides granted substitute half days, half days off entered as day status "Free" (morning or afternoon) are checked as well.',
+            },
+        ],
     },
     halfDayOffOnSpecialDay: {
         label: 'No half day off on special days',

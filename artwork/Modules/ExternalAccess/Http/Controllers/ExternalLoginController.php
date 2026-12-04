@@ -26,7 +26,7 @@ class ExternalLoginController extends Controller
 
     public function requestLink(RequestLoginLinkRequest $request): RedirectResponse
     {
-        $this->externalLoginService->requestLoginLink(
+        $this->externalLoginService->requestLoginLinkFromLoginForm(
             strtolower(trim((string) $request->input('email'))),
             $request->ip(),
             $request->userAgent(),

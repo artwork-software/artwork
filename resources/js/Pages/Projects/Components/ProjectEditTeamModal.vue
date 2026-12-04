@@ -109,6 +109,7 @@
                         />
 
                         <button
+                            v-if="mayRemoveFromTeam(user)"
                             type="button"
                             @click="deleteUserFromProjectTeam(user)"
                             class="flex-shrink-0 rounded-full p-1 text-text-subtle transition hover:bg-surface-sunken hover:text-danger"
@@ -270,7 +271,7 @@ import BaseUIButton from '@/Artwork/Buttons/BaseUIButton.vue'
 import BaseInput from '@/Artwork/Inputs/BaseInput.vue'
 import ProjectTeamPermissionsDropdown from '@/Pages/Projects/Components/ProjectTeamPermissionsDropdown.vue'
 import TeamIconCollection from '@/Layouts/Components/TeamIconCollection.vue'
-import {is} from "laravel-permission-to-vuejs";
+import {can, is} from "laravel-permission-to-vuejs";
 
 defineOptions({
     name: 'ProjectEditTeamModal',
@@ -478,6 +479,19 @@ const checkUserAuth = (user) => {
     return typeof (/* @ts-ignore */ hasAdminRole) === 'function'
         ? /* @ts-ignore */ hasAdminRole()
         : false
+}
+
+/**
+ * Projektleitungen entfernen nur Projektleitung, Ersteller:in und Personen mit „Projekte verwalten“
+ * (ProjectTeamService::mayChangeManagers). Für alle anderen behält das Backend sie still im Team,
+ * daher hier kein Entfernen-Knopf.
+ */
+const mayRemoveFromTeam = (user) => {
+    if (!user.pivot_is_manager) return true
+    return !!props.userIsProjectManager
+        || !!props.userIsProjectCreator
+        || is('artwork admin')
+        || can('management projects')
 }
 
 const addRoleToUser = (user, role) => {

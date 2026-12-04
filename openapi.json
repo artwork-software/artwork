@@ -1902,9 +1902,9 @@
                 }
             }
         },
-        "/api/v1/ai/shift-plan/staff-event": {
+        "/api/v1/ai/shift-plan/staff": {
             "post": {
-                "operationId": "v1.ai.shift-plan.staff-event",
+                "operationId": "v1.ai.shift-plan.staff",
                 "tags": [
                     "AiScenarioApi"
                 ],
@@ -1913,18 +1913,18 @@
                     "content": {
                         "application/json": {
                             "schema": {
-                                "$ref": "#/components/schemas/StaffAiEventRequest"
+                                "$ref": "#/components/schemas/StaffAiShiftsRequest"
                             }
                         }
                     }
                 },
                 "responses": {
                     "200": {
-                        "description": "`AiEventStaffingData`",
+                        "description": "`AiShiftStaffingData`",
                         "content": {
                             "application/json": {
                                 "schema": {
-                                    "$ref": "#/components/schemas/AiEventStaffingData"
+                                    "$ref": "#/components/schemas/AiShiftStaffingData"
                                 }
                             }
                         }
@@ -2512,6 +2512,114 @@
                         "$ref": "#/components/responses/ValidationException"
                     }
                 }
+            },
+            "get": {
+                "operationId": "v1.ai.shifts.index",
+                "summary": "Eigenstaendige Schichten eines Zeitraums mit Besetzung, optional eingegrenzt auf Raum,\nProjekt und Gewerk (ai-shift-planning, Erweiterung 2). Schichten haengen nicht an Terminen:\nfuer „die Schichten einer Vorstellung\" Raum und Tag des Termins (oder das Projekt) angeben.\nRechte wie beim Dienstplan-Ausschnitt; unbekannter Raum oder unbekanntes Projekt → 404",
+                "tags": [
+                    "AiShiftApi"
+                ],
+                "parameters": [
+                    {
+                        "name": "from",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "format": "date-time"
+                        }
+                    },
+                    {
+                        "name": "to",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "format": "date-time"
+                        }
+                    },
+                    {
+                        "name": "room_id",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "integer",
+                                "null"
+                            ]
+                        }
+                    },
+                    {
+                        "name": "project_id",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "integer",
+                                "null"
+                            ]
+                        }
+                    },
+                    {
+                        "name": "craft_id",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "integer",
+                                "null"
+                            ]
+                        }
+                    },
+                    {
+                        "name": "limit",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "integer",
+                                "null"
+                            ],
+                            "minimum": 1
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "`AiShiftOverviewData`",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AiShiftOverviewData"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "An error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string",
+                                            "description": "Error overview.",
+                                            "examples": [
+                                                ""
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "message"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    }
+                }
             }
         },
         "/api/v1/ai/shifts/copy": {
@@ -2976,84 +3084,6 @@
                     },
                     "422": {
                         "$ref": "#/components/responses/ValidationException"
-                    }
-                }
-            }
-        },
-        "/api/v1/ai/events/{event}/shifts": {
-            "get": {
-                "operationId": "v1.ai.events.shifts",
-                "summary": "Schichten eines Termins mit Besetzung (ai-shift-planning, Erweiterung 2). Rechte wie beim\nDienstplan-Ausschnitt; unbekannter Termin → 404",
-                "tags": [
-                    "AiShiftApi"
-                ],
-                "parameters": [
-                    {
-                        "name": "event",
-                        "in": "path",
-                        "required": true,
-                        "schema": {
-                            "type": "integer"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "`AiEventShiftsData`",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/AiEventShiftsData"
-                                }
-                            }
-                        }
-                    },
-                    "403": {
-                        "description": "An error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "message": {
-                                            "type": "string",
-                                            "description": "Error overview.",
-                                            "examples": [
-                                                ""
-                                            ]
-                                        }
-                                    },
-                                    "required": [
-                                        "message"
-                                    ]
-                                }
-                            }
-                        }
-                    },
-                    "404": {
-                        "description": "An error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "message": {
-                                            "type": "string",
-                                            "description": "Error overview.",
-                                            "examples": [
-                                                ""
-                                            ]
-                                        }
-                                    },
-                                    "required": [
-                                        "message"
-                                    ]
-                                }
-                            }
-                        }
-                    },
-                    "401": {
-                        "$ref": "#/components/responses/AuthenticationException"
                     }
                 }
             }
@@ -4566,7 +4596,7 @@
                             "null"
                         ]
                     },
-                    "event": {
+                    "project": {
                         "anyOf": [
                             {
                                 "$ref": "#/components/schemas/AiRefData"
@@ -5525,241 +5555,6 @@
                 ],
                 "title": "AiEventListData"
             },
-            "AiEventShiftAssigneeData": {
-                "type": "object",
-                "properties": {
-                    "name": {
-                        "type": "string"
-                    },
-                    "qualification": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
-                    }
-                },
-                "required": [
-                    "name"
-                ],
-                "title": "AiEventShiftAssigneeData"
-            },
-            "AiEventShiftData": {
-                "type": "object",
-                "properties": {
-                    "id": {
-                        "type": "integer"
-                    },
-                    "craft": {
-                        "anyOf": [
-                            {
-                                "$ref": "#/components/schemas/AiRefData"
-                            },
-                            {
-                                "type": "null"
-                            }
-                        ]
-                    },
-                    "start": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
-                    },
-                    "end": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
-                    },
-                    "committed": {
-                        "type": "boolean"
-                    },
-                    "qualifications": {
-                        "type": "array",
-                        "items": {
-                            "$ref": "#/components/schemas/AiEventShiftQualificationData"
-                        }
-                    },
-                    "assignees": {
-                        "type": "array",
-                        "items": {
-                            "$ref": "#/components/schemas/AiEventShiftAssigneeData"
-                        }
-                    }
-                },
-                "required": [
-                    "id",
-                    "committed",
-                    "qualifications",
-                    "assignees"
-                ],
-                "title": "AiEventShiftData"
-            },
-            "AiEventShiftQualificationData": {
-                "type": "object",
-                "properties": {
-                    "id": {
-                        "type": "integer"
-                    },
-                    "name": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
-                    },
-                    "required": {
-                        "type": "integer"
-                    },
-                    "staffed": {
-                        "type": "integer"
-                    },
-                    "open": {
-                        "type": "integer"
-                    }
-                },
-                "required": [
-                    "id",
-                    "required",
-                    "staffed",
-                    "open"
-                ],
-                "title": "AiEventShiftQualificationData"
-            },
-            "AiEventShiftsData": {
-                "type": "object",
-                "properties": {
-                    "event": {
-                        "$ref": "#/components/schemas/AiEventShiftsEventData"
-                    },
-                    "shifts": {
-                        "type": "array",
-                        "items": {
-                            "$ref": "#/components/schemas/AiEventShiftData"
-                        }
-                    },
-                    "summary": {
-                        "$ref": "#/components/schemas/AiEventShiftsSummaryData"
-                    }
-                },
-                "required": [
-                    "event",
-                    "shifts",
-                    "summary"
-                ],
-                "title": "AiEventShiftsData"
-            },
-            "AiEventShiftsEventData": {
-                "type": "object",
-                "properties": {
-                    "id": {
-                        "type": "integer"
-                    },
-                    "name": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
-                    },
-                    "start": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
-                    },
-                    "end": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
-                    },
-                    "room": {
-                        "anyOf": [
-                            {
-                                "$ref": "#/components/schemas/AiRefData"
-                            },
-                            {
-                                "type": "null"
-                            }
-                        ]
-                    },
-                    "project": {
-                        "anyOf": [
-                            {
-                                "$ref": "#/components/schemas/AiRefData"
-                            },
-                            {
-                                "type": "null"
-                            }
-                        ]
-                    }
-                },
-                "required": [
-                    "id"
-                ],
-                "title": "AiEventShiftsEventData"
-            },
-            "AiEventShiftsSummaryData": {
-                "type": "object",
-                "properties": {
-                    "shifts": {
-                        "type": "integer"
-                    },
-                    "required": {
-                        "type": "integer"
-                    },
-                    "staffed": {
-                        "type": "integer"
-                    },
-                    "open": {
-                        "type": "integer"
-                    },
-                    "fully_staffed": {
-                        "type": "boolean"
-                    }
-                },
-                "required": [
-                    "shifts",
-                    "required",
-                    "staffed",
-                    "open",
-                    "fully_staffed"
-                ],
-                "title": "AiEventShiftsSummaryData"
-            },
-            "AiEventStaffingData": {
-                "type": "object",
-                "properties": {
-                    "event": {
-                        "$ref": "#/components/schemas/AiStaffingEventData"
-                    },
-                    "craft": {
-                        "$ref": "#/components/schemas/AiRefData"
-                    },
-                    "picks": {
-                        "type": "array",
-                        "items": {
-                            "$ref": "#/components/schemas/AiStaffingPickData"
-                        }
-                    },
-                    "unfilled": {
-                        "type": "array",
-                        "items": {
-                            "$ref": "#/components/schemas/AiStaffingUnfilledData"
-                        }
-                    },
-                    "totals": {
-                        "$ref": "#/components/schemas/AiStaffingTotalsData"
-                    }
-                },
-                "required": [
-                    "event",
-                    "craft",
-                    "picks",
-                    "unfilled",
-                    "totals"
-                ],
-                "title": "AiEventStaffingData"
-            },
             "AiEventStatsGroupData": {
                 "type": "object",
                 "properties": {
@@ -6265,7 +6060,7 @@
                             "null"
                         ]
                     },
-                    "event": {
+                    "project": {
                         "anyOf": [
                             {
                                 "$ref": "#/components/schemas/AiRefData"
@@ -6569,16 +6364,6 @@
                         ]
                     },
                     "qualification": {
-                        "anyOf": [
-                            {
-                                "$ref": "#/components/schemas/AiRefData"
-                            },
-                            {
-                                "type": "null"
-                            }
-                        ]
-                    },
-                    "event": {
                         "anyOf": [
                             {
                                 "$ref": "#/components/schemas/AiRefData"
@@ -7064,7 +6849,7 @@
                             "null"
                         ]
                     },
-                    "event": {
+                    "project": {
                         "anyOf": [
                             {
                                 "$ref": "#/components/schemas/AiRefData"
@@ -7618,16 +7403,6 @@
                             "null"
                         ]
                     },
-                    "event": {
-                        "anyOf": [
-                            {
-                                "$ref": "#/components/schemas/AiRefData"
-                            },
-                            {
-                                "type": "null"
-                            }
-                        ]
-                    },
                     "project": {
                         "anyOf": [
                             {
@@ -7729,6 +7504,199 @@
                 ],
                 "title": "AiShiftListData"
             },
+            "AiShiftOverviewAssigneeData": {
+                "type": "object",
+                "properties": {
+                    "name": {
+                        "type": "string"
+                    },
+                    "qualification": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    }
+                },
+                "required": [
+                    "name"
+                ],
+                "title": "AiShiftOverviewAssigneeData"
+            },
+            "AiShiftOverviewData": {
+                "type": "object",
+                "properties": {
+                    "scope": {
+                        "$ref": "#/components/schemas/AiShiftScopeData"
+                    },
+                    "craft": {
+                        "anyOf": [
+                            {
+                                "$ref": "#/components/schemas/AiRefData"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "shifts": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/AiShiftOverviewShiftData"
+                        }
+                    },
+                    "summary": {
+                        "$ref": "#/components/schemas/AiShiftOverviewSummaryData"
+                    },
+                    "total": {
+                        "type": "integer"
+                    },
+                    "limit": {
+                        "type": "integer"
+                    },
+                    "truncated": {
+                        "type": "boolean"
+                    }
+                },
+                "required": [
+                    "scope",
+                    "shifts",
+                    "summary",
+                    "total",
+                    "limit",
+                    "truncated"
+                ],
+                "title": "AiShiftOverviewData"
+            },
+            "AiShiftOverviewQualificationData": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer"
+                    },
+                    "name": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "required": {
+                        "type": "integer"
+                    },
+                    "staffed": {
+                        "type": "integer"
+                    },
+                    "open": {
+                        "type": "integer"
+                    }
+                },
+                "required": [
+                    "id",
+                    "required",
+                    "staffed",
+                    "open"
+                ],
+                "title": "AiShiftOverviewQualificationData"
+            },
+            "AiShiftOverviewShiftData": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer"
+                    },
+                    "craft": {
+                        "anyOf": [
+                            {
+                                "$ref": "#/components/schemas/AiRefData"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "room": {
+                        "anyOf": [
+                            {
+                                "$ref": "#/components/schemas/AiRefData"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "project": {
+                        "anyOf": [
+                            {
+                                "$ref": "#/components/schemas/AiRefData"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "start": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "end": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "committed": {
+                        "type": "boolean"
+                    },
+                    "qualifications": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/AiShiftOverviewQualificationData"
+                        }
+                    },
+                    "assignees": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/AiShiftOverviewAssigneeData"
+                        }
+                    }
+                },
+                "required": [
+                    "id",
+                    "committed",
+                    "qualifications",
+                    "assignees"
+                ],
+                "title": "AiShiftOverviewShiftData"
+            },
+            "AiShiftOverviewSummaryData": {
+                "type": "object",
+                "properties": {
+                    "shifts": {
+                        "type": "integer"
+                    },
+                    "required": {
+                        "type": "integer"
+                    },
+                    "staffed": {
+                        "type": "integer"
+                    },
+                    "open": {
+                        "type": "integer"
+                    },
+                    "fully_staffed": {
+                        "type": "boolean"
+                    }
+                },
+                "required": [
+                    "shifts",
+                    "required",
+                    "staffed",
+                    "open",
+                    "fully_staffed"
+                ],
+                "title": "AiShiftOverviewSummaryData"
+            },
             "AiShiftPickData": {
                 "type": "object",
                 "properties": {
@@ -7759,7 +7727,7 @@
                     "craft": {
                         "$ref": "#/components/schemas/AiRefData"
                     },
-                    "event": {
+                    "project": {
                         "anyOf": [
                             {
                                 "$ref": "#/components/schemas/AiRefData"
@@ -7978,6 +7946,42 @@
                 ],
                 "title": "AiShiftRuleData"
             },
+            "AiShiftScopeData": {
+                "type": "object",
+                "properties": {
+                    "from": {
+                        "type": "string"
+                    },
+                    "to": {
+                        "type": "string"
+                    },
+                    "room": {
+                        "anyOf": [
+                            {
+                                "$ref": "#/components/schemas/AiRefData"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "project": {
+                        "anyOf": [
+                            {
+                                "$ref": "#/components/schemas/AiRefData"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    }
+                },
+                "required": [
+                    "from",
+                    "to"
+                ],
+                "title": "AiShiftScopeData"
+            },
             "AiShiftSkipData": {
                 "type": "object",
                 "properties": {
@@ -8011,6 +8015,40 @@
                     "reason"
                 ],
                 "title": "AiShiftSkipData"
+            },
+            "AiShiftStaffingData": {
+                "type": "object",
+                "properties": {
+                    "scope": {
+                        "$ref": "#/components/schemas/AiShiftScopeData"
+                    },
+                    "craft": {
+                        "$ref": "#/components/schemas/AiRefData"
+                    },
+                    "picks": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/AiStaffingPickData"
+                        }
+                    },
+                    "unfilled": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/AiStaffingUnfilledData"
+                        }
+                    },
+                    "totals": {
+                        "$ref": "#/components/schemas/AiStaffingTotalsData"
+                    }
+                },
+                "required": [
+                    "scope",
+                    "craft",
+                    "picks",
+                    "unfilled",
+                    "totals"
+                ],
+                "title": "AiShiftStaffingData"
             },
             "AiShiftSuggestionData": {
                 "type": "object",
@@ -8067,36 +8105,6 @@
                     "months"
                 ],
                 "title": "AiShiftTotalsData"
-            },
-            "AiStaffingEventData": {
-                "type": "object",
-                "properties": {
-                    "id": {
-                        "type": "integer"
-                    },
-                    "name": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
-                    },
-                    "start": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
-                    },
-                    "end": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
-                    }
-                },
-                "required": [
-                    "id"
-                ],
-                "title": "AiStaffingEventData"
             },
             "AiStaffingPickData": {
                 "type": "object",
@@ -8701,7 +8709,7 @@
             },
             "CopyAiShiftsRequest": {
                 "type": "object",
-                "description": "POST /api/v1/ai/shifts/copy (ai-scenarios-4 S13; Werkzeug `copy_shifts`).",
+                "description": "POST /api/v1/ai/shifts/copy (ai-scenarios-4 S13; Werkzeug `copy_shifts`).\n\nKopiert die eigenstaendigen Schichten eines Tages (`source_day`) auf einen anderen Tag\n(`target_day`). Eingegrenzt wird ueber `room_id` und/oder `project_id` (mindestens eins),\noptional ein Gewerk. Raum, Projekt und Uhrzeiten bleiben; Schichten haengen nicht an Terminen.",
                 "properties": {
                     "dry_run": {
                         "type": "boolean"
@@ -8713,11 +8721,25 @@
                         ],
                         "format": "uuid"
                     },
-                    "source_event_id": {
-                        "type": "integer"
+                    "source_day": {
+                        "type": "string",
+                        "format": "date"
                     },
-                    "target_event_id": {
-                        "type": "integer"
+                    "target_day": {
+                        "type": "string",
+                        "format": "date"
+                    },
+                    "room_id": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ]
+                    },
+                    "project_id": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ]
                     },
                     "craft_id": {
                         "type": [
@@ -8730,8 +8752,8 @@
                     }
                 },
                 "required": [
-                    "source_event_id",
-                    "target_event_id"
+                    "source_day",
+                    "target_day"
                 ],
                 "title": "CopyAiShiftsRequest"
             },
@@ -9192,12 +9214,29 @@
                 ],
                 "title": "RoomApiResource"
             },
-            "StaffAiEventRequest": {
+            "StaffAiShiftsRequest": {
                 "type": "object",
-                "description": "POST /api/v1/ai/shift-plan/staff-event (ai-scenarios-3 S3). Schreibt nichts.",
+                "description": "POST /api/v1/ai/shift-plan/staff (ai-scenarios-3 S3). Schreibt nichts.\n\nBesetzungsvorschlag fuer die offenen Plaetze eines Gewerks in einem Ausschnitt des Dienstplans:\nZeitraum (`from`/`to`, ganze Tage) und mindestens Raum oder Projekt. Schichten haengen nicht an\nTerminen; fuer eine Vorstellung also deren Raum und Tag (oder das Projekt) angeben.",
                 "properties": {
-                    "event_id": {
-                        "type": "integer"
+                    "from": {
+                        "type": "string",
+                        "format": "date"
+                    },
+                    "to": {
+                        "type": "string",
+                        "format": "date"
+                    },
+                    "room_id": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ]
+                    },
+                    "project_id": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ]
                     },
                     "craft_id": {
                         "type": "integer"
@@ -9244,10 +9283,11 @@
                     }
                 },
                 "required": [
-                    "event_id",
+                    "from",
+                    "to",
                     "craft_id"
                 ],
-                "title": "StaffAiEventRequest"
+                "title": "StaffAiShiftsRequest"
             },
             "StoreAiAbsenceRequest": {
                 "type": "object",
@@ -9855,8 +9895,14 @@
                         "items": {
                             "type": "object",
                             "properties": {
-                                "event_id": {
+                                "room_id": {
                                     "type": "integer"
+                                },
+                                "project_id": {
+                                    "type": [
+                                        "integer",
+                                        "null"
+                                    ]
                                 },
                                 "craft_id": {
                                     "type": "integer"
@@ -9879,7 +9925,7 @@
                                 }
                             },
                             "required": [
-                                "event_id",
+                                "room_id",
                                 "craft_id",
                                 "shift_qualification_id",
                                 "start",
@@ -9896,7 +9942,7 @@
             },
             "StoreAiShiftsRequest": {
                 "type": "object",
-                "description": "POST /api/v1/ai/shifts (ai-scenarios-4 S13; Werkzeug `create_shifts`).\n\nJe Schicht Gewerk, Beginn/Ende (H:i), optional Start-/Endtag (Standard: Tag des Terminbeginns;\nEnde vor/gleich Beginn = Folgetag), Pause (ohne Angabe die gesetzliche Mindestpause), Beschreibung\nund die Plaetze je Funktion.",
+                "description": "POST /api/v1/ai/shifts (ai-scenarios-4 S13; Werkzeug `create_shifts`).\n\nSchichten sind eigenstaendig und haengen nicht an Terminen: angelegt wird in einem Raum\n(`room_id`) an einem Tag (`day`); `project_id` verknuepft die Schichten optional mit einem Projekt.\n\nJe Schicht Gewerk, Beginn/Ende (H:i), optional Start-/Endtag (Standard: `day`;\nEnde vor/gleich Beginn = Folgetag), Pause (ohne Angabe die gesetzliche Mindestpause), Beschreibung\nund die Plaetze je Funktion.",
                 "properties": {
                     "dry_run": {
                         "type": "boolean"
@@ -9908,8 +9954,18 @@
                         ],
                         "format": "uuid"
                     },
-                    "event_id": {
+                    "room_id": {
                         "type": "integer"
+                    },
+                    "day": {
+                        "type": "string",
+                        "format": "date"
+                    },
+                    "project_id": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ]
                     },
                     "shifts": {
                         "type": "array",
@@ -9988,7 +10044,8 @@
                     }
                 },
                 "required": [
-                    "event_id",
+                    "room_id",
+                    "day",
                     "shifts"
                 ],
                 "title": "StoreAiShiftsRequest"
@@ -10198,8 +10255,14 @@
                         "items": {
                             "type": "object",
                             "properties": {
-                                "event_id": {
+                                "room_id": {
                                     "type": "integer"
+                                },
+                                "project_id": {
+                                    "type": [
+                                        "integer",
+                                        "null"
+                                    ]
                                 },
                                 "craft_id": {
                                     "type": "integer"
@@ -10222,7 +10285,7 @@
                                 }
                             },
                             "required": [
-                                "event_id",
+                                "room_id",
                                 "craft_id",
                                 "shift_qualification_id",
                                 "start",

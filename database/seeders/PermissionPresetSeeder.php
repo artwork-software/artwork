@@ -25,6 +25,7 @@ class PermissionPresetSeeder extends Seeder
             PermissionEnum::DAY_REMARKS_VIEW,
             PermissionEnum::CONTRACT_SEE_DOWNLOAD,
             PermissionEnum::INVENTORY_VIEW,
+            PermissionEnum::USERS_VIEW,
         ];
 
         return [

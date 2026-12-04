@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use Artwork\Modules\ExternalUserManagement\Service\LoginAccountKey;
+use Artwork\Modules\ExternalUserManagement\Service\TrustedLoginSources;
 use Artwork\Modules\Project\Models\Project;
 use Dedoc\Scramble\Scramble;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -12,6 +13,7 @@ use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 use Laravel\Passport\AccessToken;
+use Symfony\Component\HttpFoundation\Response;
 
 class RouteServiceProvider extends ServiceProvider
 {
@@ -96,14 +98,20 @@ class RouteServiceProvider extends ServiceProvider
             $email = Str::lower(is_string($email) ? $email : '');
             $ip = (string) $request->ip();
 
+            $accountKey = LoginAccountKey::for($email);
+            // Die App-Routen haben keine Cookie-Verschlüsselung: dort zählt nur die IP als bekannte Herkunft.
+            $trustedSuffix = app(TrustedLoginSources::class)->bucketSuffix($accountKey, $request, false);
+
             return [
                 Limit::perMinute(10)->by('app-login:ip:' . $ip),
                 Limit::perMinute(5)->by('app-login:identity:' . hash('sha256', $email . '|' . $ip)),
-                // Pro Konto unabhängig von der IP (wie der Web-Login): bremst Password-Spraying und das
-                // Durchprobieren von 2FA-Codes über viele Adressen; höchstens 15 Minuten Wartezeit.
-                // Schlüssel am aufgelösten Konto: Akzentvarianten derselben Adresse teilen sich einen Eimer.
+                // Pro Konto unabhängig von der IP (wie der Web-Login): bremst verteiltes Durchprobieren von
+                // Passwörtern und 2FA-Codes. Schlüssel am aufgelösten Konto: Akzentvarianten derselben
+                // Adresse teilen sich einen Eimer. Gezählt werden nur Fehlversuche; IPs, von denen aus sich
+                // das Konto schon angemeldet hat, haben einen eigenen Eimer, damit Fremde nicht aussperren.
                 Limit::perMinutes(15, 10)
-                    ->by('app-login:account:' . hash('sha256', LoginAccountKey::for($email))),
+                    ->by('app-login:account:' . hash('sha256', $accountKey . $trustedSuffix))
+                    ->after(fn (Response $response): bool => $response->getStatusCode() !== Response::HTTP_OK),
             ];
         });
 

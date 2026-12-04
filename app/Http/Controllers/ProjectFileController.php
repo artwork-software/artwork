@@ -66,7 +66,8 @@ class ProjectFileController extends Controller
     public function store(FileUpload $request, Project $project, ProjectController $projectController): void
     {
         $tabId = $request->filled('tabId') ? $request->integer('tabId') : null;
-        $this->authorize('create', [ProjectFile::class, $project, $tabId]);
+        $isBudgetDocument = $tabId === null && $request->boolean('budgetDocument');
+        $this->authorize('create', [ProjectFile::class, $project, $tabId, $isBudgetDocument]);
 
         if (!Storage::exists("project_files")) {
             Storage::makeDirectory("project_files");
@@ -101,7 +102,7 @@ class ProjectFileController extends Controller
             'name' => $original_name,
             'basename' => $basename,
             // Upload aus den Budget-Informationen (ProjectFileUploadModal): nur Freigabeliste und Admins
-            'is_budget_document' => $tabId === null && $request->boolean('budgetDocument'),
+            'is_budget_document' => $isBudgetDocument,
         ]);
 
         $projectFile->accessingUsers()->sync(collect($request->accessibleUsers));

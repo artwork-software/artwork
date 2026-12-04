@@ -435,7 +435,7 @@ final class SecurityAuditBusinessLogicRegressionTest extends FeatureTestCase
     {
         $blade = file_get_contents(resource_path('views/app.blade.php'));
 
-        $this->assertStringContainsString('@json(auth()->check() ? auth()->user()->objPermissions() : 0)', $blade);
+        $this->assertStringContainsString('@json(auth()->user() instanceof \\Artwork\\Modules\\User\\Models\\User ? auth()->user()->objPermissions() : 0)', $blade);
         $this->assertStringNotContainsString('jsPermissions():0 !!}', $blade);
     }
 }

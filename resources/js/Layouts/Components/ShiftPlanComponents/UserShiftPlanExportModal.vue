@@ -87,6 +87,7 @@
 <script setup>
 import { ref } from 'vue'
 import axios from 'axios'
+import { showAppToast, t } from '@/Helper/appToast'
 import { usePage } from '@inertiajs/vue3'
 import ArtworkBaseModal from '@/Artwork/Modals/ArtworkBaseModal.vue'
 import ArtworkBaseListbox from '@/Artwork/Listbox/ArtworkBaseListbox.vue'
@@ -186,6 +187,20 @@ const processing = ref(false)
 // Bewusst KEIN Inertia-Router: ein reiner Datei-Download über axios (Blob) vermeidet den
 // 409-Conflict, mit dem Inertia::location() auf Inertia-Requests antwortet. Der Controller
 // liefert für einen Nicht-Inertia-Request ein normales 302→Download.
+/**
+ * Bei responseType 'blob' kommt auch die Fehlerantwort als Blob: erste Validierungsmeldung herauslesen.
+ */
+const blobErrorMessage = async (error) => {
+    const data = error?.response?.data
+    if (!(data instanceof Blob)) return null
+    try {
+        const parsed = JSON.parse(await data.text())
+        return Object.values(parsed?.errors ?? {}).flat().find(Boolean) || parsed?.message || null
+    } catch {
+        return null
+    }
+}
+
 const createPdf = async () => {
     if (processing.value) return
 
@@ -247,6 +262,7 @@ const createPdf = async () => {
         emit('close')
     } catch (error) {
         console.error('Export fehlgeschlagen:', error)
+        showAppToast('error', (await blobErrorMessage(error)) || t('Export failed. Please try again.'))
     } finally {
         processing.value = false
     }

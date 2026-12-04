@@ -357,6 +357,12 @@
                         {{ $t('All times will be stored as individual times per selected person and date. They can later be found via the series (UUID).') }}
                     </span>
                 </div>
+                <BaseAlertComponent
+                    v-if="deleteError"
+                    message="The series could not be deleted. Please try again or check your permissions."
+                    use-translation
+                    type="error"
+                />
                 <div class="flex justify-end gap-2">
                     <BaseUIButton
                         :label="$t('Cancel')"
@@ -403,6 +409,7 @@ import ArtworkBaseModal from '@/Artwork/Modals/ArtworkBaseModal.vue';
 import BaseInput from '@/Artwork/Inputs/BaseInput.vue';
 import BaseUIButton from '@/Artwork/Buttons/BaseUIButton.vue';
 import ArtworkBaseDeleteModal from '@/Artwork/Modals/ArtworkBaseDeleteModal.vue';
+import BaseAlertComponent from '@/Components/Alerts/BaseAlertComponent.vue';
 import { useLegalBreak } from '@/Composeables/useLegalBreak';
 import { useAutoBreak } from '@/Composeables/useAutoBreak';
 import LegalBreakHint from '@/Components/Inputs/LegalBreakHint.vue';
@@ -456,6 +463,7 @@ const isSearching = ref(false);
 const searchTimeout = ref<number | null>(null);
 const isSubmitting = ref(false);
 const showDeleteModal = ref(false);
+const deleteError = ref(false);
 // Auto-Pause nach ArbZG (leeres Feld befüllen, nicht-manuelle Werte anheben,
 // manuelle Werte nie still überschreiben); nicht bei "ganztägig".
 const startTimeRef = computed(() => form.start_time);
@@ -715,11 +723,15 @@ function submit() {
 async function deleteSeries() {
     if (!props.seriesUuid ) return;
     isSubmitting.value = true;
+    deleteError.value = false;
     try {
         await axios.delete(route('individual-time-series.destroy', { series: props.seriesUuid  }));
         emit('updated');
         showDeleteModal.value = false;
         handleClose();
+    } catch {
+        showDeleteModal.value = false;
+        deleteError.value = true;
     } finally {
         isSubmitting.value = false;
     }

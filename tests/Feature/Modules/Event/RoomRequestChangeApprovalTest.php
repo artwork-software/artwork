@@ -366,8 +366,9 @@ final class RoomRequestChangeApprovalTest extends FeatureTestCase
         $otherRoom = Room::factory()->create(['everyone_can_book' => false]);
         $otherRoom->users()->attach($otherRoomAdmin->id, ['is_admin' => true, 'can_request' => false]);
 
-        // Raumadmin des bisherigen Raums verschiebt in einen Raum, in dem er nicht direkt buchen darf
-        $this->actingAs($this->roomAdmin);
+        // Raumadmin des bisherigen Raums verschiebt in einen Raum, in dem er nicht direkt buchen, aber anfragen darf
+        // (ohne Anfragerecht im Zielraum gibt es 403, siehe SecurityScanProjectEventRegressionTest)
+        $this->actingAsUserWith([PermissionEnum::EVENT_REQUEST], $this->roomAdmin);
         $this->putJson(route('events.update', $event), $this->updatePayload($event, ['roomId' => $otherRoom->id]))
             ->assertSuccessful()
             ->assertJsonPath('room_request', 'created');

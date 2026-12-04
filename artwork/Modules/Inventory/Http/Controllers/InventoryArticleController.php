@@ -9,10 +9,12 @@ use Artwork\Modules\InternalIssue\Models\InternalIssue;
 use Artwork\Modules\Inventory\Http\Requests\StoreInventoryArticleRequest;
 use Artwork\Modules\Inventory\Http\Requests\UpdateInventoryArticleRequest;
 use Artwork\Modules\Inventory\Models\InventoryArticle;
+use Artwork\Modules\Inventory\Models\InventoryArticleProperties;
 use Artwork\Modules\Inventory\Models\InventoryArticleStatus;
 use Artwork\Modules\Inventory\Models\InventoryDetailedQuantityArticle;
 use Artwork\Modules\Inventory\Models\InventoryPropertyValue;
 use Artwork\Modules\Inventory\Services\InventoryArticleService;
+use Artwork\Modules\Inventory\Services\InventoryCategorySchemaService;
 use Artwork\Modules\Inventory\Services\InventoryPlanningService;
 use Artwork\Modules\Inventory\Services\InventoryUserFilterService;
 use Artwork\Modules\Inventory\Services\InventoryUserFilterShareService;
@@ -25,12 +27,15 @@ use Illuminate\Auth\AuthManager;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class InventoryArticleController extends Controller
 {
+    /** Obergrenze für ID-Listen in Sammelaufrufen; großzügig über der Auswahl in der Oberfläche. */
+    private const MAX_BATCH_IDS = 2000;
 
     public function __construct(
         private readonly InventoryArticleService $inventoryArticleService,
@@ -161,6 +166,37 @@ class InventoryArticleController extends Controller
      * Sammeländerung für mehrere Artikel: Kategorie/Unterkategorie setzen oder Tags hinzufügen bzw.
      * entfernen. Alles oder nichts: scheitert die Prüfung für einen Artikel, bleibt alles unverändert.
      */
+    /**
+     * Prüft eine ID-Liste mit einer einzigen Abfrage auf Dubletten und Existenz. Ersetzt die Regeln
+     * `distinct` und `exists` je Element, die bei langen Listen quadratisch bzw. mit einer Abfrage je ID
+     * rechnen.
+     *
+     * @param array<int, mixed> $ids
+     * @throws \Illuminate\Validation\ValidationException
+     */
+    private function ensureDistinctExistingIds(array $ids, string $table, string $attribute): void
+    {
+        if ($ids === []) {
+            return;
+        }
+
+        $uniqueIds = array_values(array_unique(array_map('intval', $ids)));
+
+        if (count($uniqueIds) !== count($ids)) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                $attribute => [__('validation.distinct', ['attribute' => $attribute])],
+            ]);
+        }
+
+        $existingCount = DB::table($table)->whereIn('id', $uniqueIds)->count();
+
+        if ($existingCount !== count($uniqueIds)) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                $attribute => [__('validation.exists', ['attribute' => $attribute])],
+            ]);
+        }
+    }
+
     public function bulkUpdate(Request $request): JsonResponse
     {
         $articles = $this->selectedArticles($request);
@@ -169,9 +205,10 @@ class InventoryArticleController extends Controller
             'action' => ['required', 'in:category,add_tags,remove_tags'],
             'inventory_category_id' => ['required_if:action,category', 'integer', 'exists:inventory_categories,id'],
             'inventory_sub_category_id' => ['nullable', 'integer', 'exists:inventory_sub_categories,id'],
-            'tag_ids' => ['required_unless:action,category', 'array', 'min:1'],
-            'tag_ids.*' => ['integer', 'distinct', 'exists:inventory_tags,id'],
+            'tag_ids' => ['required_unless:action,category', 'array', 'min:1', 'max:' . self::MAX_BATCH_IDS],
+            'tag_ids.*' => ['integer'],
         ]);
+        $this->ensureDistinctExistingIds($validated['tag_ids'] ?? [], 'inventory_tags', 'tag_ids');
 
         if ($validated['action'] === 'category') {
             $subCategoryId = $validated['inventory_sub_category_id'] ?? null;
@@ -308,8 +345,8 @@ class InventoryArticleController extends Controller
     public function availableStockBatch(Request $request)
     {
         $validated = $request->validate([
-            'article_ids'   => ['required', 'array', 'min:1'],
-            'article_ids.*' => ['integer', 'distinct', 'exists:inventory_articles,id'],
+            'article_ids'   => ['required', 'array', 'min:1', 'max:' . self::MAX_BATCH_IDS],
+            'article_ids.*' => ['integer'],
             'start_date'    => ['required', 'date'],
             'end_date'      => ['required', 'date', 'after_or_equal:start_date'],
             // Uhrzeiten sind optional – nur wenn mitgegeben, wird stundengenau gerechnet
@@ -318,6 +355,8 @@ class InventoryArticleController extends Controller
             'type'          => ['nullable', 'in:intern,extern'],
             'issue_id'      => ['nullable', 'integer', 'min:1'],
         ]);
+
+        $this->ensureDistinctExistingIds($validated['article_ids'], 'inventory_articles', 'article_ids');
 
         $articleIds = array_map('intval', $validated['article_ids']);
         $startDate  = $validated['start_date'];
@@ -613,6 +652,24 @@ class InventoryArticleController extends Controller
         $propertyId = $validated['property_id'];
         $value = $validated['value'] ?? null;
 
+        // Ein Pflichtfeld lässt sich nicht leeren: dieselbe Regel wie beim Speichern des Formulars
+        if (trim((string) $value) === '') {
+            $article = InventoryArticle::withTrashed()->find($inventoryDetailedQuantityArticle->inventory_article_id);
+            $required = app(InventoryCategorySchemaService::class)->requiredPropertyIds(
+                $article?->inventory_category_id,
+                $article?->inventory_sub_category_id,
+                [$propertyId]
+            );
+
+            if ($required !== []) {
+                throw ValidationException::withMessages([
+                    'value' => [__('The required field “:name” is missing.', [
+                        'name' => InventoryArticleProperties::query()->whereKey($propertyId)->value('name'),
+                    ])],
+                ]);
+            }
+        }
+
         InventoryPropertyValue::updateOrCreate(
             [
                 'inventory_propertyable_type' => InventoryDetailedQuantityArticle::class,
@@ -655,7 +712,78 @@ class InventoryArticleController extends Controller
             $excludeIssueId,
             $excludeType
         );
-        return response()->json(['data' => $details]);
+        return response()->json(['data' => $this->restrictIssueDetailsToViewableIssues($details)]);
+    }
+
+    /**
+     * Die Nutzungsdaten speisen auch die Verfügbarkeitsanzeige der Ausgabe-Modale (Projekt-Tab), die
+     * Personen ohne Inventardisposition öffnen. Mengen und Zeiträume bleiben für alle sichtbar, damit die
+     * Verfügbarkeit stimmt; Inhalte einer Ausgabe (Ausleiher*in, Kontaktdaten, Projekt, Dateien, Notizen)
+     * nur, wer sie laut MaterialIssuePolicy::view lesen darf.
+     *
+     * @param array<string, mixed> $details
+     * @return array<string, mixed>
+     */
+    private function restrictIssueDetailsToViewableIssues(array $details): array
+    {
+        /** @var User $user */
+        $user = $this->authManager->user();
+
+        if ($user->can(\Artwork\Modules\Permission\Enums\PermissionEnum::INVENTORY_DISPOSITION->value)) {
+            return $details;
+        }
+
+        $details['internal'] = collect($details['internal'] ?? [])
+            ->map(fn (InternalIssue $issue): InternalIssue|array => $user->can('view', $issue)
+                ? $issue
+                : [
+                    'id' => $issue->id,
+                    'restricted' => true,
+                    'name' => null,
+                    'start_date' => $issue->start_date ? Carbon::parse($issue->start_date)->format('Y-m-d') : null,
+                    'start_time' => $issue->start_time,
+                    'end_date' => $issue->end_date ? Carbon::parse($issue->end_date)->format('Y-m-d') : null,
+                    'end_time' => $issue->end_time,
+                    'start_date_time' => $issue->start_date_time,
+                    'end_date_time' => $issue->end_date_time,
+                    'articles' => $this->restrictedIssueArticles($issue->articles),
+                ])
+            ->values()
+            ->all();
+
+        $details['external'] = collect($details['external'] ?? [])
+            ->map(fn (ExternalIssue $issue): ExternalIssue|array => $user->can('view', $issue)
+                ? $issue
+                : [
+                    'id' => $issue->id,
+                    'restricted' => true,
+                    'name' => null,
+                    'issue_date' => $issue->issue_date?->format('Y-m-d'),
+                    'return_date' => $issue->return_date?->format('Y-m-d'),
+                    'issue_date_formatted' => $issue->issue_date_formatted,
+                    'return_date_formatted' => $issue->return_date_formatted,
+                    'articles' => $this->restrictedIssueArticles($issue->articles),
+                ])
+            ->values()
+            ->all();
+
+        return $details;
+    }
+
+    /**
+     * @param \Illuminate\Support\Collection<int, InventoryArticle> $articles
+     * @return array<int, array{id: int, name: string|null, pivot: array{quantity: int}}>
+     */
+    private function restrictedIssueArticles(\Illuminate\Support\Collection $articles): array
+    {
+        return $articles
+            ->map(static fn (InventoryArticle $article): array => [
+                'id' => $article->id,
+                'name' => $article->name,
+                'pivot' => ['quantity' => (int) ($article->pivot->quantity ?? 0)],
+            ])
+            ->values()
+            ->all();
     }
 
     /**

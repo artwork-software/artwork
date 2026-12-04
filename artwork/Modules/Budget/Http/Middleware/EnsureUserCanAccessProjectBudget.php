@@ -103,6 +103,18 @@ class EnsureUserCanAccessProjectBudget
     ];
 
     /**
+     * Route-gebundene Models, die unwrap() erst auf ihr Budget-Model zurückführt.
+     */
+    private const WRAPPED_MODELS = [
+        CellComment::class,
+        CellCalculation::class,
+        RowComment::class,
+        SageAssignedDataComment::class,
+        SumMoneySource::class,
+        SumComment::class,
+    ];
+
+    /**
      * Routen, die eine Vorlage nur als Quelle lesen und in ein Projekt übernehmen.
      */
     private const TEMPLATE_SOURCE_ROUTES = [
@@ -266,7 +278,12 @@ class EnsureUserCanAccessProjectBudget
                 continue;
             }
 
-            $projectId = $this->resolveFromModel($this->unwrap($parameter));
+            $unwrapped = $this->unwrap($parameter);
+            // Kommentar/Kalkulation ohne auflösbares Budget-Model: nie über eine mitgeschickte eigene
+            // project_id freischalten (fail closed).
+            abort_if($unwrapped === $parameter && in_array($parameter::class, self::WRAPPED_MODELS, true), 403);
+
+            $projectId = $this->resolveFromModel($unwrapped);
             if ($projectId !== null) {
                 $projectIds[] = $projectId;
             }
@@ -441,7 +458,7 @@ class EnsureUserCanAccessProjectBudget
     private function unwrap(Model $model): Model
     {
         return match (true) {
-            $model instanceof CellComment => $model->cell ?? $model,
+            $model instanceof CellComment => ColumnCell::withTrashed()->find($model->column_cell_id) ?? $model,
             $model instanceof CellCalculation => ColumnCell::withTrashed()->find($model->cell_id) ?? $model,
             $model instanceof RowComment =>
                 SubPositionRow::withTrashed()->find($model->sub_position_row_id) ?? $model,

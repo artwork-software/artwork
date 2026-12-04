@@ -8,7 +8,6 @@ use Artwork\Modules\AiAssistant\DTOs\AiPersonRefData;
 use Artwork\Modules\AiAssistant\DTOs\AiRefData;
 use Artwork\Modules\AiAssistant\DTOs\AiWriteConflictData;
 use Artwork\Modules\AiAssistant\DTOs\AiWriteItemData;
-use Artwork\Modules\AiAssistant\DTOs\AiWriteLinkData;
 use Artwork\Modules\AiAssistant\DTOs\AiWritePreviewData;
 use Artwork\Modules\AiAssistant\DTOs\AiWriteResultData;
 use Artwork\Modules\AiAssistant\DTOs\AiWriteSummaryData;
@@ -16,8 +15,9 @@ use Artwork\Modules\AiAssistant\Support\AiText;
 use Artwork\Modules\AiAssistant\Support\AiWriteIntent;
 use Artwork\Modules\Craft\Models\Craft;
 use Artwork\Modules\Craft\Services\CraftScopeService;
-use Artwork\Modules\Event\Models\Event;
 use Artwork\Modules\Freelancer\Models\Freelancer;
+use Artwork\Modules\Project\Models\Project;
+use Artwork\Modules\Room\Models\Room;
 use Artwork\Modules\ServiceProvider\Models\ServiceProvider;
 use Artwork\Modules\Shift\Models\Shift;
 use Artwork\Modules\Shift\Models\ShiftQualification;
@@ -35,14 +35,16 @@ use Symfony\Component\HttpFoundation\Response;
 /**
  * Schichten anlegen und kopieren (ai-scenarios-4 S13) — Werkzeuge `create_shifts` und `copy_shifts`.
  *
- * Angelegt wird wie beim Anlegen in der Oberflaeche (`ShiftController::storeShiftWithoutEvent()`):
- * `ShiftService::save()`, ohne Pause die gesetzliche Mindestpause, Plaetze ueber
- * `ShiftsQualificationsService`, danach `CreatedShiftsPublisher` (Broadcast nach dem Commit). Hier mit
- * Termin: Raum und Projekt kommen vom Termin. Rechte: Schichtplaner (Controller) und Gewerks-Scope
+ * Schichten sind eigenstaendig und haengen nicht an Terminen: angelegt wird wie in der Oberflaeche
+ * (`ShiftController::storeShiftWithoutEvent()`) mit Raum, Tag und Gewerk; ein Projekt ist optional
+ * und wird nur bei Bedarf verknuepft. `ShiftService::save()`, ohne Pause die gesetzliche
+ * Mindestpause, Plaetze ueber `ShiftsQualificationsService`, danach `CreatedShiftsPublisher`
+ * (Broadcast nach dem Commit). Rechte: Schichtplaner (Controller) und Gewerks-Scope
  * (`missing_permission` → 403). Die Vorschau beschreibt nur (nichts wird angelegt).
  *
- * Kopieren: die Schichten des Quelltermins (optional ein Gewerk) mit Uhrzeiten relativ zum
- * Terminbeginn, Pause, Beschreibung und allen Plaetzen. Mit `with_assignments` werden die
+ * Kopieren: die Schichten eines Tages (eingegrenzt ueber Raum und/oder Projekt, optional ein
+ * Gewerk) auf einen anderen Tag, mit gleichen Uhrzeiten, Raum, Projekt, Pause, Beschreibung und
+ * allen Plaetzen. Mit `with_assignments` werden die
  * Zuweisungen mitgenommen — aber nur, wer dabei regelkonform bleibt: Bewertung wie `assign_shifts`
  * (`AiShiftAssignmentWriteService::previewItems()`) gegen die hypothetisch angelegten Schichten,
  * je Person alle ihre Zuweisungen zusammen. Wer einen Konflikt haette, wird uebersprungen
@@ -53,7 +55,8 @@ use Symfony\Component\HttpFoundation\Response;
  * eingetragen ist, sonst 409 (`AiActionBatchService`).
  *
  * @phpstan-type ShiftSpec array{
- *     craft_id: int, start: Carbon, end: Carbon, break_minutes: int, description: string|null,
+ *     craft_id: int, room_id: int, project_id: int|null, start: Carbon, end: Carbon,
+ *     break_minutes: int, description: string|null,
  *     qualifications: list<array{qualification_id: int, value: int}>, source_shift_id: int|null
  * }
  */
@@ -62,6 +65,8 @@ class AiShiftCreateWriteService
     public const TOOL_CREATE = 'create_shifts';
 
     public const TOOL_COPY = 'copy_shifts';
+
+    public const MAX_COPIED_SHIFTS = 60;
 
     public function __construct(
         private readonly CraftScopeService $craftScope,
@@ -83,13 +88,19 @@ class AiShiftCreateWriteService
      */
     public function create(
         User $planner,
-        int $eventId,
+        int $roomId,
+        string $day,
+        ?int $projectId,
         array $rows,
         AiWriteIntent $intent
     ): AiWritePreviewData|AiWriteResultData {
-        $event = $this->visibleEvent($planner, $eventId);
-        $specs = array_map(fn (array $row): array => $this->specFromRow($event, $row), $rows);
-        $items = $this->shiftItems($planner, $event, $specs);
+        $room = $this->visibleRoom($planner, $roomId);
+        $project = $projectId === null ? null : $this->existingProject($projectId);
+        $specs = array_map(
+            fn (array $row): array => $this->specFromRow($room, $project, $day, $row),
+            $rows
+        );
+        $items = $this->shiftItems($planner, $specs);
 
         if ($intent->dryRun) {
             return new AiWritePreviewData(true, self::TOOL_CREATE, $items, $this->summarize(self::TOOL_CREATE, $items));
@@ -100,7 +111,7 @@ class AiShiftCreateWriteService
         DB::beginTransaction();
 
         try {
-            $created = array_map(fn (array $spec): Shift => $this->createShift($event, $spec), $specs);
+            $created = array_map(fn (array $spec): Shift => $this->createShift($spec), $specs);
             $batch = $this->batchRecorder->record($planner, self::TOOL_CREATE, $this->shiftBatchItems($created));
             $this->actionGuard->complete($planner, (string) $intent->actionId, $batch?->id);
 
@@ -113,38 +124,53 @@ class AiShiftCreateWriteService
 
         $this->publish($created);
 
-        return $this->result(self::TOOL_CREATE, $event, $created, $this->stripConflicts($items, $created), $batch);
+        return $this->result(self::TOOL_CREATE, $created, $this->stripConflicts($items, $created), $batch);
     }
 
     public function copy(
         User $planner,
-        int $sourceEventId,
-        int $targetEventId,
+        string $sourceDay,
+        string $targetDay,
+        ?int $roomId,
+        ?int $projectId,
         ?int $craftId,
         bool $withAssignments,
         AiWriteIntent $intent
     ): AiWritePreviewData|AiWriteResultData {
-        $source = $this->visibleEvent($planner, $sourceEventId);
-        $target = $this->visibleEvent($planner, $targetEventId);
+        if ($roomId !== null) {
+            $this->visibleRoom($planner, $roomId);
+        }
+        if ($projectId !== null) {
+            $this->existingProject($projectId);
+        }
         abort_if($craftId !== null && Craft::query()->whereKey($craftId)->doesntExist(), Response::HTTP_NOT_FOUND);
 
         $sourceShifts = Shift::query()
             ->visibleFor($planner)
-            ->where('event_id', $source->id)
+            ->whereNull('event_id')
+            ->whereNotNull('room_id')
+            ->whereDate('start_date', $sourceDay)
+            ->when($roomId !== null, static fn ($query) => $query->where('room_id', $roomId))
+            ->when($projectId !== null, static fn ($query) => $query->where('project_id', $projectId))
             ->when($craftId !== null, static fn ($query) => $query->where('craft_id', $craftId))
             ->with(['shiftsQualifications', 'craft'])
-            ->orderBy('start_date')
             ->orderBy('start')
             ->orderBy('id')
             ->get();
         abort_if(
             $sourceShifts->isEmpty(),
             Response::HTTP_UNPROCESSABLE_ENTITY,
-            'Der Quelltermin hat keine Schichten' . ($craftId === null ? '.' : ' in diesem Gewerk.')
+            'Am Quelltag gibt es dort keine Schichten' . ($craftId === null ? '.' : ' in diesem Gewerk.')
+        );
+        abort_if(
+            $sourceShifts->count() > self::MAX_COPIED_SHIFTS,
+            Response::HTTP_UNPROCESSABLE_ENTITY,
+            'Zu viele Schichten auf einmal (hoechstens ' . self::MAX_COPIED_SHIFTS
+                . '). Bitte nach Raum, Projekt oder Gewerk eingrenzen.'
         );
 
         $offset = (int) round(
-            Carbon::parse($source->start_time)->diffInMinutes(Carbon::parse($target->start_time), false)
+            Carbon::parse($sourceDay)->startOfDay()->diffInDays(Carbon::parse($targetDay)->startOfDay(), false)
         );
         $specs = [];
         foreach ($sourceShifts as $shift) {
@@ -156,12 +182,12 @@ class AiShiftCreateWriteService
 
         $assignments = $withAssignments ? $this->sourceAssignments($specs) : [];
         $items = array_merge(
-            $this->shiftItems($planner, $target, $specs),
+            $this->shiftItems($planner, $specs),
             $assignments === [] ? [] : $this->hypothesis->simulate(
                 fn (): array => $this->assignmentItems(
                     $planner,
                     $assignments,
-                    $this->hypotheticalShifts($target, $specs)
+                    $this->hypotheticalShifts($specs)
                 )
             )
         );
@@ -175,7 +201,7 @@ class AiShiftCreateWriteService
         DB::beginTransaction();
 
         try {
-            $created = array_map(fn (array $spec): Shift => $this->createShift($target, $spec), $specs);
+            $created = array_map(fn (array $spec): Shift => $this->createShift($spec), $specs);
             [$assignmentItems, $performed, $workerBatchItems] = $this->copyAssignments(
                 $planner,
                 $assignments,
@@ -203,15 +229,27 @@ class AiShiftCreateWriteService
 
         $shiftItems = $this->stripConflicts(array_slice($items, 0, count($specs)), $created);
 
-        return $this->result(self::TOOL_COPY, $target, $created, array_merge($shiftItems, $assignmentItems), $batch);
+        return $this->result(self::TOOL_COPY, $created, array_merge($shiftItems, $assignmentItems), $batch);
     }
 
-    private function visibleEvent(User $planner, int $eventId): Event
+    private function visibleRoom(User $planner, int $roomId): Room
     {
-        $event = Event::query()->visibleFor($planner)->with('room')->find($eventId);
-        abort_if($event === null, Response::HTTP_NOT_FOUND);
+        $room = Room::query()->visibleFor($planner)->find($roomId);
+        abort_if($room === null, Response::HTTP_NOT_FOUND);
 
-        return $event;
+        return $room;
+    }
+
+    /**
+     * Wie in der Oberflaeche: wer Schichten plant, darf sie mit jedem Projekt verknuepfen (der
+     * Dienstplan zeigt Projektnamen ohnehin). Verlangt wird nur, dass es das Projekt gibt.
+     */
+    private function existingProject(int $projectId): Project
+    {
+        $project = Project::query()->find($projectId);
+        abort_if($project === null, Response::HTTP_NOT_FOUND);
+
+        return $project;
     }
 
     /**
@@ -222,9 +260,9 @@ class AiShiftCreateWriteService
      * } $row
      * @return ShiftSpec
      */
-    private function specFromRow(Event $event, array $row): array
+    private function specFromRow(Room $room, ?Project $project, string $day, array $row): array
     {
-        $startDay = $row['start_day'] ?? Carbon::parse($event->start_time)->toDateString();
+        $startDay = $row['start_day'] ?? $day;
         $start = Carbon::parse($startDay . ' ' . $row['start']);
         $end = Carbon::parse(($row['end_day'] ?? $startDay) . ' ' . $row['end']);
 
@@ -240,6 +278,8 @@ class AiShiftCreateWriteService
 
         return [
             'craft_id' => $row['craft_id'],
+            'room_id' => (int) $room->id,
+            'project_id' => $project === null ? null : (int) $project->id,
             'start' => $start,
             'end' => $end,
             'break_minutes' => LegalBreakCalculator::resolveBreakMinutes(
@@ -256,7 +296,7 @@ class AiShiftCreateWriteService
     /**
      * @return ShiftSpec|null
      */
-    private function specFromShift(Shift $shift, int $offsetMinutes): ?array
+    private function specFromShift(Shift $shift, int $offsetDays): ?array
     {
         $interval = AiShiftPlanningService::intervalOf($shift);
         if ($interval === null) {
@@ -275,8 +315,10 @@ class AiShiftCreateWriteService
 
         return [
             'craft_id' => (int) $shift->craft_id,
-            'start' => $interval[0]->copy()->addMinutes($offsetMinutes),
-            'end' => $interval[1]->copy()->addMinutes($offsetMinutes),
+            'room_id' => (int) $shift->room_id,
+            'project_id' => $shift->project_id === null ? null : (int) $shift->project_id,
+            'start' => $interval[0]->copy()->addDays($offsetDays),
+            'end' => $interval[1]->copy()->addDays($offsetDays),
             'break_minutes' => (int) $shift->break_minutes,
             'description' => $shift->description,
             'qualifications' => $qualifications,
@@ -317,14 +359,13 @@ class AiShiftCreateWriteService
      * @param list<ShiftSpec> $specs
      * @return list<Shift>
      */
-    private function hypotheticalShifts(Event $target, array $specs): array
+    private function hypotheticalShifts(array $specs): array
     {
         $now = now();
         $shifts = [];
 
         foreach ($specs as $spec) {
             $shiftId = (int) DB::table('shifts')->insertGetId([
-                'event_id' => $target->id,
                 'craft_id' => $spec['craft_id'],
                 'start_date' => $spec['start']->toDateString(),
                 'end_date' => $spec['end']->toDateString(),
@@ -336,8 +377,8 @@ class AiShiftCreateWriteService
                 'shift_uuid' => (string) Str::uuid(),
                 'event_start_day' => $spec['start']->toDateString(),
                 'event_end_day' => $spec['end']->toDateString(),
-                'room_id' => $target->room_id,
-                'project_id' => $target->project_id,
+                'room_id' => $spec['room_id'],
+                'project_id' => $spec['project_id'],
                 'created_at' => $now,
                 'updated_at' => $now,
             ]);
@@ -352,7 +393,7 @@ class AiShiftCreateWriteService
                 ]);
             }
 
-            $shifts[] = Shift::query()->with(['craft', 'event', 'room'])->findOrFail($shiftId);
+            $shifts[] = Shift::query()->with(['craft', 'room'])->findOrFail($shiftId);
         }
 
         return $shifts;
@@ -500,13 +541,17 @@ class AiShiftCreateWriteService
      * @param list<ShiftSpec> $specs
      * @return list<AiWriteItemData>
      */
-    private function shiftItems(User $planner, Event $event, array $specs): array
+    private function shiftItems(User $planner, array $specs): array
     {
         $plannable = $this->craftScope->plannableCraftIdsFor($planner);
         $crafts = Craft::query()->whereIn('id', array_column($specs, 'craft_id'))->pluck('name', 'id')->all();
         $names = ShiftQualification::query()->pluck('name', 'id')->all();
         $timezone = (string) config('app.timezone');
-        $eventRef = AiRefData::make($event->id, AiText::truncate($event->eventName ?: $event->name));
+        $rooms = Room::query()->whereIn('id', array_column($specs, 'room_id'))->pluck('name', 'id')->all();
+        $projects = Project::query()
+            ->whereIn('id', array_filter(array_column($specs, 'project_id')))
+            ->pluck('name', 'id')
+            ->all();
         $items = [];
 
         foreach ($specs as $spec) {
@@ -519,7 +564,7 @@ class AiShiftCreateWriteService
                 $conflicts[] = new AiWriteConflictData(
                     AiWriteConflictData::MISSING_PERMISSION,
                     'Dieses Gewerk darf die planende Person nicht planen.',
-                    $eventRef
+                    null
                 );
             }
 
@@ -528,11 +573,11 @@ class AiShiftCreateWriteService
                 id: null,
                 label: AiText::truncate(implode(' · ', array_filter([
                     $crafts[$spec['craft_id']] ?? null,
-                    $event->eventName ?: $event->name,
+                    $spec['project_id'] === null ? null : ($projects[$spec['project_id']] ?? null),
                 ])) . ($places === '' ? '' : " ({$places})")),
                 start: $spec['start']->copy()->setTimezone($timezone)->toIso8601String(),
                 end: $spec['end']->copy()->setTimezone($timezone)->toIso8601String(),
-                room: AiRefData::make($event->room_id, $event->room?->name),
+                room: AiRefData::make($spec['room_id'], $rooms[$spec['room_id']] ?? null),
                 conflicts: $conflicts,
             );
         }
@@ -541,24 +586,21 @@ class AiShiftCreateWriteService
     }
 
     /**
-     * Wie `ShiftController::storeShiftWithoutEvent()`, mit Termin.
+     * Wie `ShiftController::storeShiftWithoutEvent()`: eigenstaendige Schicht im Raum, Projekt optional.
      *
      * @param ShiftSpec $spec
      */
-    private function createShift(Event $event, array $spec): Shift
+    private function createShift(array $spec): Shift
     {
         $shift = new Shift([
-            'event_id' => $event->id,
             'start_date' => $spec['start']->toDateString(),
             'end_date' => $spec['end']->toDateString(),
             'start' => $spec['start']->format('H:i'),
             'end' => $spec['end']->format('H:i'),
             'break_minutes' => $spec['break_minutes'],
             'description' => $spec['description'],
-            'room_id' => $event->room_id,
-            'project_id' => $event->project_id,
-            'event_start_day' => $spec['start']->toDateString(),
-            'event_end_day' => $spec['end']->toDateString(),
+            'room_id' => $spec['room_id'],
+            'project_id' => $spec['project_id'],
             'shift_uuid' => (string) Str::uuid(),
         ]);
         $shift->craft()->associate($spec['craft_id']);
@@ -571,7 +613,7 @@ class AiShiftCreateWriteService
             ]);
         }
 
-        return $shift->fresh(['craft', 'event', 'room']) ?? $shift;
+        return $shift->fresh(['craft', 'room']) ?? $shift;
     }
 
     /**
@@ -643,7 +685,6 @@ class AiShiftCreateWriteService
      */
     private function result(
         string $tool,
-        Event $event,
         array $created,
         array $items,
         ?\Artwork\Modules\AiAssistant\Support\RecordedBatch $batch
@@ -655,10 +696,7 @@ class AiShiftCreateWriteService
             undo_until: $batch?->undoUntil,
             ids: array_map(static fn (Shift $shift): int => (int) $shift->id, $created),
             items: $items,
-            links: [new AiWriteLinkData(
-                id: (int) $event->id,
-                url: route('dashboard.redirect-to-calendar', $event->id),
-            )],
+            links: [],
             summary: $this->summarize($tool, $items),
         );
     }

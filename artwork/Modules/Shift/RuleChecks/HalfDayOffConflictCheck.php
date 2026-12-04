@@ -3,13 +3,16 @@
 namespace Artwork\Modules\Shift\RuleChecks;
 
 use Artwork\Modules\Shift\Models\ShiftRule;
+use Artwork\Modules\Shift\Support\ShiftRuleConfig;
 use Artwork\Modules\User\Models\User;
 use Carbon\Carbon;
 use Carbon\CarbonPeriod;
 use Illuminate\Support\Collection;
 
 /**
- * Checks conflicts between granted half compensation days off (HFT) and shifts on the same day.
+ * Checks conflicts between half days off (HFT) and shifts on the same day. By default only granted
+ * half compensation days off count; with the config option include_planned, half days off entered
+ * as day status "Free" (morning or afternoon) are checked as well.
  *
  * The threshold time T is encoded in $rule->individual_number_value as a decimal hour
  * (14:00 -> 14.0, 14:30 -> 14.5). Per granted half day on a date:
@@ -30,8 +33,13 @@ class HalfDayOffConflictCheck extends AbstractRuleCheck
         $thresholdHour = (int) floor($rule->individual_number_value);
         $thresholdMinute = (int) round(($rule->individual_number_value - $thresholdHour) * 60);
 
-        // Preload all granted halves for the whole range once and group by date (avoids a per-day query).
-        $halvesByDate = $this->getGrantedHalvesByDate($user, $startDate, $endDate);
+        // Preload all half days off for the whole range once and group by date (avoids a per-day query).
+        $halvesByDate = $this->getHalfDaysOffByDate(
+            $user,
+            $startDate,
+            $endDate,
+            (bool) ShiftRuleConfig::get($rule, 'include_planned')
+        );
 
         foreach (CarbonPeriod::create($startDate, $endDate) as $date) {
             $halves = $halvesByDate->get($date->format('Y-m-d')) ?? collect();

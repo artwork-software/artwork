@@ -11,6 +11,8 @@ use Illuminate\Validation\Rule;
 
 class UpdateInventoryArticleRequest extends FormRequest
 {
+    use ValidatesRequiredInventoryProperties;
+
     public function authorize(): bool
     {
         return true; // Passe ggf. Rechte hier an

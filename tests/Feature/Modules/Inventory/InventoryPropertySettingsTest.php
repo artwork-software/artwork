@@ -3,10 +3,14 @@
 namespace Tests\Feature\Modules\Inventory;
 
 use Artwork\Modules\Inventory\Models\InventoryArticle;
+use Artwork\Modules\Inventory\Models\InventoryArticleFilterPreset;
+use Artwork\Modules\Inventory\Models\InventoryArticleFilterState;
 use Artwork\Modules\Inventory\Models\InventoryArticleProperties;
 use Artwork\Modules\Inventory\Models\InventoryCategory;
 use Artwork\Modules\Inventory\Models\InventoryDetailedQuantityArticle;
 use Artwork\Modules\Inventory\Models\InventorySubCategory;
+use Artwork\Modules\Inventory\Models\InventoryUserFilter;
+use Artwork\Modules\User\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\Test;
@@ -628,6 +632,90 @@ final class InventoryPropertySettingsTest extends FeatureTestCase
 
         $this->assertSame(0, $first->fresh()->order);
         $this->assertSame(1, $second->fresh()->order);
+    }
+
+    #[Test]
+    public function renaming_a_selection_value_follows_into_saved_filters(): void
+    {
+        $color = $this->property('Farbe', ['type' => 'selection', 'select_values' => ['Rot', 'Blau']]);
+        $size = $this->property('Größe', ['type' => 'selection', 'select_values' => ['Rot', 'Klein']]);
+        $user = auth()->user();
+        $plain = InventoryUserFilter::query()->create([
+            'user_id' => $user->id,
+            'property_filters' => [$color->id => 'Rot', $size->id => 'Rot'],
+        ]);
+        $wrapped = InventoryUserFilter::query()->create([
+            'user_id' => User::factory()->create()->id,
+            'property_filters' => [$color->id => ['value' => 'Rot'], $size->id => ['value' => 'Klein']],
+        ]);
+        $filters = [
+            ['property_id' => $color->id, 'operator' => 'like', 'value' => 'Rot'],
+            ['property_id' => $color->id, 'operator' => 'like', 'value' => 'Ro'],
+            ['property_id' => $size->id, 'operator' => 'like', 'value' => 'Rot'],
+        ];
+        $preset = InventoryArticleFilterPreset::query()->create([
+            'user_id' => $user->id,
+            'name' => 'Rote Sachen',
+            'filters' => $filters,
+        ]);
+        $state = InventoryArticleFilterState::query()->create([
+            'user_id' => $user->id,
+            'inventory_category_id' => $this->category->id,
+            'filters' => $filters,
+        ]);
+
+        $this->patch($this->updateRoute($color), $this->payload([
+            'id' => $color->id,
+            'name' => 'Farbe',
+            'type' => 'selection',
+            'select_values' => ['Dunkelrot', 'Blau'],
+            'select_value_renames' => [['from' => 'Rot', 'to' => 'Dunkelrot']],
+        ]))->assertOk();
+
+        $this->assertEquals(
+            [$color->id => 'Dunkelrot', $size->id => 'Rot'],
+            $plain->fresh()->property_filters
+        );
+        $this->assertEquals(
+            [$color->id => ['value' => 'Dunkelrot'], $size->id => ['value' => 'Klein']],
+            $wrapped->fresh()->property_filters
+        );
+        $expected = [
+            ['property_id' => $color->id, 'operator' => 'like', 'value' => 'Dunkelrot'],
+            ['property_id' => $color->id, 'operator' => 'like', 'value' => 'Ro'],
+            ['property_id' => $size->id, 'operator' => 'like', 'value' => 'Rot'],
+        ];
+        $this->assertEquals($expected, $preset->fresh()->filters);
+        $this->assertEquals($expected, $state->fresh()->filters);
+    }
+
+    #[Test]
+    public function swapping_two_selection_values_swaps_them_in_saved_filters(): void
+    {
+        $grade = $this->property('Klasse', ['type' => 'selection', 'select_values' => ['A', 'B']]);
+        $first = InventoryUserFilter::query()->create([
+            'user_id' => auth()->id(),
+            'property_filters' => [$grade->id => 'A'],
+        ]);
+        $preset = InventoryArticleFilterPreset::query()->create([
+            'user_id' => auth()->id(),
+            'name' => 'Klassen',
+            'filters' => [
+                ['property_id' => $grade->id, 'operator' => 'like', 'value' => 'A'],
+                ['property_id' => $grade->id, 'operator' => 'like', 'value' => 'B'],
+            ],
+        ]);
+
+        $this->patch($this->updateRoute($grade), $this->payload([
+            'id' => $grade->id,
+            'name' => 'Klasse',
+            'type' => 'selection',
+            'select_values' => ['B', 'A'],
+            'select_value_renames' => [['from' => 'A', 'to' => 'B'], ['from' => 'B', 'to' => 'A']],
+        ]))->assertOk();
+
+        $this->assertEquals([$grade->id => 'B'], $first->fresh()->property_filters);
+        $this->assertSame(['B', 'A'], array_column($preset->fresh()->filters, 'value'));
     }
 
     /**

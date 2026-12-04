@@ -10488,5 +10488,6 @@
     "They stay on the articles but cannot be selected. Click a value to add it to the list.": "They stay on the articles but cannot be selected. Click a value to add it to the list.",
     "Add to the list": "Add to the list",
     "Do you really want to delete the property “{name}”?": "Do you really want to delete the property “{name}”?",
-    "No properties yet.": "No properties yet."
+    "No properties yet.": "No properties yet.",
+    "The required field “:name” is missing.": "The required field “:name” is missing."
 }

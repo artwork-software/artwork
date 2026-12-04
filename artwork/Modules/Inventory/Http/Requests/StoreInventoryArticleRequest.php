@@ -10,6 +10,8 @@ use Illuminate\Foundation\Http\FormRequest;
 
 class StoreInventoryArticleRequest extends FormRequest
 {
+    use ValidatesRequiredInventoryProperties;
+
     /**
      * Determine if the user is authorized to make this request.
      */

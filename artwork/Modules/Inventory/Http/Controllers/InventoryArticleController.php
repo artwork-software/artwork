@@ -9,10 +9,12 @@ use Artwork\Modules\InternalIssue\Models\InternalIssue;
 use Artwork\Modules\Inventory\Http\Requests\StoreInventoryArticleRequest;
 use Artwork\Modules\Inventory\Http\Requests\UpdateInventoryArticleRequest;
 use Artwork\Modules\Inventory\Models\InventoryArticle;
+use Artwork\Modules\Inventory\Models\InventoryArticleProperties;
 use Artwork\Modules\Inventory\Models\InventoryArticleStatus;
 use Artwork\Modules\Inventory\Models\InventoryDetailedQuantityArticle;
 use Artwork\Modules\Inventory\Models\InventoryPropertyValue;
 use Artwork\Modules\Inventory\Services\InventoryArticleService;
+use Artwork\Modules\Inventory\Services\InventoryCategorySchemaService;
 use Artwork\Modules\Inventory\Services\InventoryPlanningService;
 use Artwork\Modules\Inventory\Services\InventoryUserFilterService;
 use Artwork\Modules\Inventory\Services\InventoryUserFilterShareService;
@@ -25,6 +27,7 @@ use Illuminate\Auth\AuthManager;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -648,6 +651,24 @@ class InventoryArticleController extends Controller
 
         $propertyId = $validated['property_id'];
         $value = $validated['value'] ?? null;
+
+        // Ein Pflichtfeld lässt sich nicht leeren: dieselbe Regel wie beim Speichern des Formulars
+        if (trim((string) $value) === '') {
+            $article = InventoryArticle::withTrashed()->find($inventoryDetailedQuantityArticle->inventory_article_id);
+            $required = app(InventoryCategorySchemaService::class)->requiredPropertyIds(
+                $article?->inventory_category_id,
+                $article?->inventory_sub_category_id,
+                [$propertyId]
+            );
+
+            if ($required !== []) {
+                throw ValidationException::withMessages([
+                    'value' => [__('The required field “:name” is missing.', [
+                        'name' => InventoryArticleProperties::query()->whereKey($propertyId)->value('name'),
+                    ])],
+                ]);
+            }
+        }
 
         InventoryPropertyValue::updateOrCreate(
             [

@@ -5,11 +5,15 @@ namespace Artwork\Modules\Inventory\Services;
 use App\Rules\InventoryPropertyFileValue;
 use Artwork\Modules\Inventory\Enums\InventoryPropertyTypeEnum;
 use Artwork\Modules\Inventory\Models\InventoryArticle;
+use Artwork\Modules\Inventory\Models\InventoryArticleFilterPreset;
+use Artwork\Modules\Inventory\Models\InventoryArticleFilterState;
 use Artwork\Modules\Inventory\Models\InventoryArticleProperties;
 use Artwork\Modules\Inventory\Models\InventoryCategory;
 use Artwork\Modules\Inventory\Models\InventoryDetailedQuantityArticle;
 use Artwork\Modules\Inventory\Models\InventoryPropertyValue;
 use Artwork\Modules\Inventory\Models\InventorySubCategory;
+use Artwork\Modules\Inventory\Models\InventoryUserFilter;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -241,12 +245,73 @@ class InventoryArticlePropertyService
         }
 
         $this->touchCategories($touchedAssignments);
+        $this->renameInSavedFilters($property, $renames->pluck('to', 'from')->all());
 
         // Die Werte stehen im Suchindex der Artikel: ohne neuen Eintrag fände die Suche weiter den alten Namen
         if ($articleIds !== []) {
             DB::afterCommit(static function () use ($articleIds): void {
                 InventoryArticle::query()->whereIn('id', $articleIds)->searchable();
             });
+        }
+    }
+
+    /**
+     * Gespeicherte Filter der Inventarübersicht merken sich den Wert als Text. Ohne diesen Schritt suchte
+     * ein Filter nach dem alten Namen und fände nichts mehr.
+     *
+     * @param array<string, string> $renames alter Wert → neuer Wert
+     */
+    private function renameInSavedFilters(InventoryArticleProperties $property, array $renames): void
+    {
+        $renamed = static fn (mixed $value): mixed => is_string($value) && array_key_exists($value, $renames)
+            ? $renames[$value]
+            : $value;
+
+        // Filter je Person: Eigenschafts-ID → Wert (ältere Einträge als ['value' => Wert])
+        InventoryUserFilter::query()->whereNotNull('property_filters')->lazyById()
+            ->each(static function (InventoryUserFilter $filter) use ($property, $renamed): void {
+                $filters = $filter->property_filters;
+                $key = (string) $property->id;
+
+                if (!is_array($filters) || !array_key_exists($key, $filters)) {
+                    return;
+                }
+
+                $before = $filters[$key];
+                $filters[$key] = is_array($before) && array_key_exists('value', $before)
+                    ? [...$before, 'value' => $renamed($before['value'])]
+                    : $renamed($before);
+
+                if ($filters[$key] !== $before) {
+                    $filter->property_filters = $filters;
+                    $filter->saveQuietly();
+                }
+            });
+
+        // Filtervorlagen und der zuletzt gesetzte Filter: Liste aus [property_id, operator, value]
+        foreach ([InventoryArticleFilterPreset::class, InventoryArticleFilterState::class] as $model) {
+            $model::query()->whereNotNull('filters')->lazyById()
+                ->each(static function (Model $saved) use ($property, $renamed): void {
+                    $filters = $saved->filters;
+
+                    if (!is_array($filters)) {
+                        return;
+                    }
+
+                    $after = array_map(
+                        static fn (mixed $filter): mixed => is_array($filter)
+                            && (int) ($filter['property_id'] ?? 0) === (int) $property->id
+                            && array_key_exists('value', $filter)
+                                ? [...$filter, 'value' => $renamed($filter['value'])]
+                                : $filter,
+                        $filters
+                    );
+
+                    if ($after !== $filters) {
+                        $saved->filters = $after;
+                        $saved->saveQuietly();
+                    }
+                });
         }
     }
 

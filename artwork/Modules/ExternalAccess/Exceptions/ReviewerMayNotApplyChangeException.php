@@ -14,7 +14,7 @@ class ReviewerMayNotApplyChangeException extends DomainException
     {
         return new self(
             'You are not allowed to change these contact details yourself. '
-            . 'Please ask a person with edit rights or an administrator to approve.'
+            . 'Please ask an administrator to approve the changes.'
         );
     }
 }

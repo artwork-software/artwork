@@ -376,6 +376,9 @@ class SeriesEventsService
         // Ob die Person den Termin selbst bearbeiten darf: Serienänderungen lassen fremde Termine unverändert
         // (propagateToSiblings), der Dialog kündigt das vor dem Speichern an.
         $actingUser = Auth::user();
+        if ($actingUser instanceof User) {
+            $this->preloadPolicyRelations($siblings);
+        }
         $mayEdit = static fn (Event $sibling): bool => !$actingUser instanceof User
             || $sibling->trashed()
             || $actingUser->can('update', $sibling);
@@ -413,6 +416,28 @@ class SeriesEventsService
                 'last' => $active->last() ? Carbon::parse($active->last()->start_time)->toDateString() : null,
             ],
         ];
+    }
+
+    /**
+     * Lädt einmal für alle Termine, was EventPolicy::update/delete je Termin liest (Projekt-Schreibrecht,
+     * Raum-Admins, Ersteller:in). Ohne Vorladen kostet die Prüfung je Serientermin mehrere Abfragen,
+     * bei einer täglichen Jahresserie also Tausende.
+     *
+     * @param Collection<int, Event> $events
+     */
+    private function preloadPolicyRelations(Collection $events): void
+    {
+        if ($events->isEmpty()) {
+            return;
+        }
+
+        $events->loadMissing([
+            'project.writeUsers',
+            'project.managerUsers',
+            'project.departments.users',
+            'room.adminDepartments.users',
+            'creator',
+        ]);
     }
 
     // ---------------------------------------------------------------------
@@ -483,6 +508,9 @@ class SeriesEventsService
         $updated = 0;
 
         $actingUser = Auth::user();
+        if ($actingUser instanceof User) {
+            $this->preloadPolicyRelations($siblings);
+        }
         /** @var Event $sibling */
         foreach ($siblings as $sibling) {
             // Je Geschwister die eigenen Rechte (wie updateSeriesEvents): fremde Termine bleiben unverändert
@@ -787,6 +815,9 @@ class SeriesEventsService
         // Je Termin die eigenen Rechte (wie destroySeriesEvents): fremde Termine bleiben stehen, und an ihrem
         // Datum wird beim Neu-Ausrollen kein zweiter Termin angelegt
         $actingUser = Auth::user();
+        if ($actingUser instanceof User) {
+            $this->preloadPolicyRelations($plan['toTrash']);
+        }
         [$trashable, $notTrashable] = $plan['toTrash']->partition(
             static fn (Event $sibling): bool => !$actingUser instanceof User || $actingUser->can('delete', $sibling)
         );

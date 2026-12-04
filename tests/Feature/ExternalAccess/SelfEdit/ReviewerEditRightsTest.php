@@ -146,6 +146,13 @@ final class ReviewerEditRightsTest extends TestCase
             ->assertRedirect(route('crm.contacts.external-submissions.show', [$external->crm_contact_id, $submission->id]))
             ->assertSessionHas('error');
 
+        // Freigeben können außer der einladenden Person nur Admins, also verweist der Hinweis auf sie
+        $this->assertSame(
+            __('You are not allowed to change these contact details yourself. '
+                . 'Please ask an administrator to approve the changes.'),
+            session('error')
+        );
+
         $this->assertNull($freelancer->fresh()->zip_code);
         $this->assertSame(ExternalSubmissionStatus::PENDING, $submission->fresh()->status);
     }

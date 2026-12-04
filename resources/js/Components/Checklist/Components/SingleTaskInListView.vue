@@ -1,8 +1,9 @@
 <template>
     <article
         :id="String(task.id)"
-        class="group my-3 cursor-grab rounded-xl border border-border-subtle bg-white p-3 transition hover:shadow-xs focus-within:ring-2 focus-within:ring-accent-600 print:border print:shadow-none"
-        draggable="true"
+        class="group my-3 rounded-xl border border-border-subtle bg-white p-3 transition hover:shadow-xs focus-within:ring-2 focus-within:ring-accent-600 print:border print:shadow-none"
+        :class="canManage ? 'cursor-grab' : ''"
+        :draggable="canManage"
         @dragstart="onDragStart"
         @dragend="onDragEnd"
     >

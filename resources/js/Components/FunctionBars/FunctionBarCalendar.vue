@@ -117,7 +117,8 @@
                 <div class="flex items-center">
                     <div class="flex items-center gap-x-2">
                         <slot name="buttonsRight"></slot>
-                        <MultiEditSwitch :multi-edit="multiEdit"
+                        <MultiEditSwitch v-if="canUseMultiEdit"
+                                         :multi-edit="multiEdit"
                                          :room-mode="roomMode"
                                          @update:multi-edit="UpdateMultiEditEmits"/>
                         <SwitchIconTooltip
@@ -229,6 +230,7 @@
                     </div>
 
                     <ToolTipComponent
+                        v-if="canCreateEvents"
                         direction="bottom"
                         :tooltip-text="$t('Add Event')"
                         :icon="IconCirclePlus"
@@ -251,6 +253,7 @@
                     <FunctionBarSetting :is-planning="isPlanning" :is-daily-view="dailyView" />
 
                     <ToolTipComponent
+                        v-if="canCreateEvents"
                         direction="bottom"
                         :tooltip-text="$t('Add Event')"
                         :icon="IconCirclePlus"
@@ -331,7 +334,7 @@ import {createLatestSearch} from "@/Composeables/latestSearch.js";
 import {useResultListKeys} from "@/Composeables/useResultListKeys.js";
 import DateRangeControl from "@/Artwork/DateRange/DateRangeControl.vue";
 import { toYmd } from "@/Helper/IsoWeek.js";
-import {computed, inject, nextTick, ref, unref, watch} from "vue";
+import {computed, inject, nextTick, ref, toRef, unref, watch} from "vue";
 import {
     IconChevronLeft,
     IconChevronRight,
@@ -352,6 +355,7 @@ import {useCalendarZoom} from "@/Composeables/useCalendarZoom.js";
 import MultiEditSwitch from "@/Components/Calendar/Elements/MultiEditSwitch.vue";
 import {Link, router, useForm, usePage} from "@inertiajs/vue3";
 import {usePermission} from "@/Composeables/Permission.js";
+import {useEventCreationRights} from "@/Composeables/useEventCreationRights.js";
 import CalendarAboInfoModal from "@/Pages/Shifts/Components/CalendarAboInfoModal.vue";
 import ToolTipComponent from "@/Components/ToolTips/ToolTipComponent.vue";
 import ToolTipWithTextComponent from "@/Components/ToolTips/ToolTipWithTextComponent.vue";
@@ -509,6 +513,9 @@ const props = defineProps({
         default: false
     }
 })
+
+// Ohne Recht zum Anfragen oder Buchen weder "Termin hinzufügen" noch Multi-Edit
+const {canCreateEvents, canUseMultiEdit} = useEventCreationRights(toRef(props, 'rooms'));
 
 const dailyViewMode = ref(usePage().props.auth.user.calendar_daily_view ?? false);
 const enableVerification = ref(false);

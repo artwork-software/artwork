@@ -1,6 +1,11 @@
 {
     "Staff": "Personal",
-    "Everyone sees the staff list and edits their own profile. These permissions concern other people's data, invitations, external workers and teams.": "Alle sehen die Personenliste und bearbeiten das eigene Profil. Diese Rechte betreffen die Daten anderer Personen, Einladungen, Externe und Teams.",
+    "Everyone edits their own profile. These permissions concern the staff list, other people's data, invitations, external workers and teams.": "Alle bearbeiten das eigene Profil. Diese Rechte betreffen die Personenliste, die Daten anderer Personen, Einladungen, Externe und Teams.",
+    "View staff list": "Nutzer*innen-Übersicht sehen",
+    "Can see the staff list and the profiles of other people": "Kann die Nutzer*innen-Übersicht und die Profile anderer Personen sehen",
+    "Menu \"Users\"": "Menü „Nutzer*innen“",
+    "Profile pages of other people": "Profilseiten anderer Personen",
+    "Without this permission, people only open their own profile, e.g. for a shared screen login.": "Ohne dieses Recht öffnet man nur das eigene Profil, z. B. für einen gemeinsamen Bildschirm-Zugang.",
     "HR administration": "Personalverwaltung",
     "Button \"Invite new users\"": "Button „Lade neue Nutzer*innen ein“",
     "Photo, basic data and team assignment in other people's profiles": "Foto, Stammdaten und Team-Zuordnung in fremden Profilen",

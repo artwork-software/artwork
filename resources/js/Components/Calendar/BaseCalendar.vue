@@ -81,6 +81,7 @@
                                 :calendar-rooms="newCalendarData"
                                 :rooms="rooms"
                                 :multi-edit="multiEdit"
+                                :can-create-event-in-room="canCreateEventInRoom"
                                 :is-fullscreen="isFullscreen"
                                 :day-sticky-top="dayStickyTop"
                                 :day-remarks-column-visible="dayRemarksColumnVisible"
@@ -422,7 +423,7 @@
 </template>
 
 <script setup lang="ts">
-import {computed, defineAsyncComponent, inject, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, shallowRef, triggerRef, unref, watch} from "vue";
+import {computed, defineAsyncComponent, inject, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, shallowRef, toRef, triggerRef, unref, watch} from "vue";
 import { toYmd } from "@/Helper/IsoWeek.js";
 import {router, usePage} from "@inertiajs/vue3";
 import axios from "axios";
@@ -430,6 +431,7 @@ import {ticketingActive} from "@/Composeables/useTicketingMove.js";
 import {IconAlertTriangle} from "@tabler/icons-vue";
 
 import {usePermission} from "@/Composeables/Permission.js";
+import {useEventCreationRights} from "@/Composeables/useEventCreationRights.js";
 import {useTranslation} from "@/Composeables/Translation.js";
 import {useShiftCalendarListener} from "@/Composeables/Listener/useShiftCalendarListener.js";
 import {monthKeyInRange, useOccupancyUpdates} from "@/Composeables/Listener/useOccupancyUpdates.js";
@@ -521,6 +523,8 @@ onBeforeUnmount(() => stopDayRemarkListener());
 
 // User & Settings
 const user = computed(() => page.props.auth.user);
+// Plus-Knopf je Zelle nur in Räumen, in denen die Person anfragen oder buchen darf
+const { canCreateEventInRoom } = useEventCreationRights(toRef(props, 'rooms'));
 const settings = computed(() => user.value.calendar_settings);
 const {
     zoomFactor: zoom_factor,

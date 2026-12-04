@@ -137,7 +137,7 @@
                                  Im Multi-Edit ausgeblendet — dort wählt der Zellen-Klick die Zelle aus.
                                  Nur in Zeilen im Renderfenster (sonst ~7.000 versteckte Buttons im DOM). -->
                             <button
-                                v-if="!multiEdit && visible"
+                                v-if="!multiEdit && visible && mayCreateEventIn(room.roomId ?? room.id)"
                                 type="button"
                                 class="pointer-events-auto group-hover/container:inline-flex hidden absolute bottom-1 right-3 z-20
                                  items-center justify-center cursor-pointer gap-1 rounded-md text-sm font-medium
@@ -200,6 +200,8 @@ const props = defineProps({
     verifierForEventTypIds: { type: Array, default: () => [] },
     firstProjectTabId: { type: [String, Number], default: null },
     firstProjectShiftTabId: { type: [String, Number], default: null },
+    // Darf in diesem Raum ein Termin angelegt werden (useEventCreationRights)? null = überall
+    canCreateEventInRoom: { type: Function, default: null },
     // Stabile Callbacks aus BaseCalendar für die Observer-Registrierung
     registerRowEl: { type: Function, default: null },
     unregisterRowEl: { type: Function, default: null },
@@ -219,6 +221,9 @@ const emit = defineEmits([
 
 const $t = useTranslation();
 const page = usePage();
+
+// Plus-Knopf in der Zelle nur, wo die Person anfragen oder buchen darf
+const mayCreateEventIn = (roomId) => !props.canCreateEventInRoom || props.canCreateEventInRoom(roomId);
 const settings = computed(() => page.props.auth.user.calendar_settings);
 
 const {

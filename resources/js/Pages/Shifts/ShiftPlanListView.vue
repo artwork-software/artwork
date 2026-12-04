@@ -569,6 +569,7 @@ import {useI18n} from 'vue-i18n';
 import {usePermission} from '@/Composeables/Permission.js';
 import axios from 'axios';
 import {createdShiftDays} from '@/Helper/shiftPlanReloads.js';
+import {mergeShiftUpdate} from '@/Helper/listViewShiftUpdate.js';
 import {chunkRanges, chunksOwningDays, chunksToLoadNow, mergeDayChunk, ownedRange, prioritizeChunks, rangesNearVisibleDays} from '@/Helper/listViewChunks.js';
 import ShiftHeader from '@/Pages/Shifts/ShiftHeader.vue';
 import ShiftPlanListViewFunctionBar from '@/Layouts/Components/ShiftPlanComponents/ShiftPlanListViewFunctionBar.vue';
@@ -930,41 +931,9 @@ function updateShiftLocally(data) {
                     return;
                 }
 
-                existing.workers = shiftData.workers ?? existing.workers;
-                existing.shifts_qualifications = shiftData.shifts_qualifications ?? existing.shifts_qualifications;
-                existing.globalQualifications = shiftData.globalQualifications ?? existing.globalQualifications;
-                // 'in' statt ??: eine geleerte Beschreibung (null) muss ankommen
-                existing.description = 'description' in shiftData ? shiftData.description : existing.description;
-                existing.start = shiftData.start ?? existing.start;
-                existing.end = shiftData.end ?? existing.end;
-                existing.end_date = shiftData.endDate ?? existing.end_date;
-                existing.is_committed = shiftData.isCommitted ?? shiftData.is_committed ?? existing.is_committed;
-                existing.break_minutes = shiftData.break_minutes ?? existing.break_minutes;
-
-                // Update craft data so craft changes are reflected in real-time
-                if (shiftData.craftId != null) {
-                    existing.craft_id = shiftData.craftId;
-                    existing.craftId = shiftData.craftId;
-                }
-                if (shiftData.craft) {
-                    existing.craft = shiftData.craft;
-                } else if (shiftData.craftId != null && shiftData.craftId !== (existing.craft?.id ?? existing.craft_id)) {
-                    // Craft changed but no craft object in broadcast — look up from props
-                    const craftFromProps = props.crafts?.find(c => c.id === shiftData.craftId);
-                    if (craftFromProps) {
-                        existing.craft = {
-                            id: craftFromProps.id,
-                            name: craftFromProps.name,
-                            abbreviation: craftFromProps.abbreviation,
-                            color: craftFromProps.color,
-                        };
-                    }
-                }
-
-                if (shiftData.shiftGroupId !== undefined) {
-                    existing.shift_group_id = shiftData.shiftGroupId;
-                    existing.shiftGroupId = shiftData.shiftGroupId;
-                }
+                // Neues Objekt statt Ändern in place: Schichten aus nachgeladenen Blöcken sind nicht reaktiv,
+                // die Schicht-Komponente sähe die neue Person sonst nicht (gleiche Prop-Referenz)
+                roomData.shifts.splice(idx, 1, mergeShiftUpdate(existing, shiftData, props.crafts));
 
                 localGroupedShifts.value = [...localGroupedShifts.value];
                 shiftsVersion.value++;

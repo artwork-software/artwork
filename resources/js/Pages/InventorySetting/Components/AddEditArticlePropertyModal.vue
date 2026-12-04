@@ -151,9 +151,14 @@ const props = defineProps({
         required: false,
         default: null,
     },
+    /** Vorbelegter Name beim Anlegen, z. B. aus der Suche im Kategorien-Editor */
+    initialName: {
+        type: String,
+        default: '',
+    },
 })
 
-const emit = defineEmits(['close'])
+const emit = defineEmits(['close', 'saved'])
 
 const types = [
     {name: 'Text', type: 'text'},
@@ -194,7 +199,7 @@ const selectedType = ref(props.property
 
 const propertyForm = useForm({
     id: props.property?.id ?? null,
-    name: props.property?.name ?? '',
+    name: props.property?.name ?? props.initialName ?? '',
     tooltip_text: props.property?.tooltip_text ?? '',
     type: props.property?.type ?? types[0].type,
     is_filterable: Boolean(props.property?.is_filterable),
@@ -257,7 +262,10 @@ function addEditProperty() {
 
     const options = {
         preserveScroll: true,
-        onSuccess: () => emit('close'),
+        onSuccess: () => {
+            emit('saved', propertyForm.name)
+            emit('close')
+        },
     }
 
     if (props.property) {

@@ -6,6 +6,11 @@ use App\Http\Controllers\Controller;
 use Artwork\Modules\Inventory\Http\Requests\StoreInventoryArticlePropertiesRequest;
 use Artwork\Modules\Inventory\Http\Requests\UpdateInventoryArticlePropertiesRequest;
 use Artwork\Modules\Inventory\Models\InventoryArticleProperties;
+use Artwork\Modules\Inventory\Models\InventoryCategory;
+use Artwork\Modules\Inventory\Models\InventorySubCategory;
+use Artwork\Modules\Inventory\Services\InventoryCategorySchemaService;
+use Artwork\Modules\Inventory\Services\InventoryCategoryService;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 
@@ -14,10 +19,39 @@ class InventoryArticlePropertiesController extends Controller
     /**
      * Display a listing of the resource.
      */
-    public function index()
+    public function index(InventoryCategorySchemaService $schemaService)
     {
+        $categories = InventoryCategory::query()
+            ->with([
+                'subcategories' => fn ($query) => $query
+                    ->select('id', 'inventory_category_id', 'name')
+                    ->orderBy('name'),
+                'subcategories.properties:id',
+                'properties:id',
+            ])
+            ->select('id', 'name')
+            ->orderBy('name')
+            ->get();
+
         return Inertia::render('InventorySetting/Properties', [
             'properties' => InventoryArticleProperties::ordered()->paginate(50),
+            // Baum mit den zugeordneten Eigenschafts-IDs: Spalte „Verwendet in“ und Zuordnungs-Modal
+            'categoryTree' => $categories->map(static fn (InventoryCategory $category): array => [
+                'id' => $category->id,
+                'name' => $category->name,
+                'property_ids' => $category->properties->modelKeys(),
+                'subcategories' => $category->subcategories
+                    ->map(static fn (InventorySubCategory $subCategory): array => [
+                        'id' => $subCategory->id,
+                        'name' => $subCategory->name,
+                        'property_ids' => $subCategory->properties->modelKeys(),
+                    ])
+                    ->values(),
+            ]),
+            // Artikel mit gefülltem Wert je Eigenschaft: zeigt vor dem Löschen, was verloren geht
+            'valueUsage' => $schemaService->valueCounts()
+                ->groupBy('property_id')
+                ->map(static fn ($rows): int => (int) $rows->sum('articles')),
         ]);
     }
 
@@ -73,6 +107,30 @@ class InventoryArticlePropertiesController extends Controller
         abort_unless($inventoryArticleProperty->is_deletable, 403);
 
         $inventoryArticleProperty->delete();
+    }
+
+    /**
+     * Legt fest, in welchen Kategorien und Unterkategorien die Eigenschaft geführt wird.
+     */
+    public function updateAssignments(
+        Request $request,
+        InventoryArticleProperties $inventoryArticleProperty,
+        InventoryCategoryService $categoryService
+    ): RedirectResponse {
+        $validated = $request->validate([
+            'category_ids' => ['present', 'array'],
+            'category_ids.*' => ['integer', 'exists:inventory_categories,id'],
+            'sub_category_ids' => ['present', 'array'],
+            'sub_category_ids.*' => ['integer', 'exists:inventory_sub_categories,id'],
+        ]);
+
+        $categoryService->assignProperty(
+            $inventoryArticleProperty,
+            $validated['category_ids'],
+            $validated['sub_category_ids']
+        );
+
+        return redirect()->back()->with('success', __('Assignment saved.'));
     }
 
     /**

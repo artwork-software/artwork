@@ -73,6 +73,7 @@ class UpdateArtwork extends Command
         $this->backfillShiftPlanRequestShifts();
         $this->backfillShiftWorkerAssignedBy();
         $this->generateInventoryArticleThumbnails();
+        $this->syncInventoryCategoryProperties();
         $this->movePublicFilesToPrivateDisk();
         $this->warnAboutSynchronousQueue();
 
@@ -111,6 +112,21 @@ class UpdateArtwork extends Command
         } catch (\Throwable $exception) {
             $this->warn(
                 'Moving public files failed and will be retried on the next update: ' . $exception->getMessage()
+            );
+        }
+    }
+
+    private function syncInventoryCategoryProperties(): void
+    {
+        $this->section('Inventory Category Properties');
+        // Idempotent: trägt Artikeln nur die Felder nach, die ihnen laut Kategorie-Schema fehlen.
+        // Ein unerwarteter Fehler darf das Update nicht abbrechen; der nächste Lauf holt den Abgleich nach.
+        try {
+            $this->call('artwork:inventory:sync-category-properties');
+        } catch (\Throwable $exception) {
+            $this->warn(
+                'Syncing inventory category properties failed and will be retried on the next update: '
+                . $exception->getMessage()
             );
         }
     }

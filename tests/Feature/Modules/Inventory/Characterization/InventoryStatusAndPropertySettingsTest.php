@@ -94,15 +94,17 @@ final class InventoryStatusAndPropertySettingsTest extends FeatureTestCase
     }
 
     #[Test]
-    public function the_property_settings_page_lists_properties_paginated(): void
+    public function the_property_settings_page_lists_all_properties(): void
     {
         $this->actingAsSettingsUser();
+        InventoryArticleProperties::factory()->count(2)->create();
 
         $this->get(route('inventory-management.settings.properties'))
             ->assertOk()
             ->assertInertia(fn ($page) => $page
                 ->component('InventorySetting/Properties')
-                ->has('properties.data'));
+                ->has('properties.0.id')
+                ->missing('properties.data'));
     }
 
     #[Test]

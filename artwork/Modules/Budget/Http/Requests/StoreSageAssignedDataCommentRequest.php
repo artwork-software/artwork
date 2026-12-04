@@ -14,9 +14,8 @@ class StoreSageAssignedDataCommentRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'userId' => 'int|exists:users,id',
-            'sageAssignedDataId' => 'int|exists:sage_assigned_data,id',
-            'comment' => 'string'
+            'sageAssignedDataId' => 'required|int|exists:sage_assigned_data,id',
+            'comment' => 'required|string'
         ];
     }
 }

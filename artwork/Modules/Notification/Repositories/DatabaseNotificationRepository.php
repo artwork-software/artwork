@@ -3,11 +3,11 @@
 namespace Artwork\Modules\Notification\Repositories;
 
 use Artwork\Core\Database\Repository\BaseRepository;
+use Artwork\Modules\User\Models\User;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Builder as BaseBuilder;
 use Illuminate\Notifications\DatabaseNotification;
-use Throwable;
 
 class DatabaseNotificationRepository extends BaseRepository
 {
@@ -25,20 +25,15 @@ class DatabaseNotificationRepository extends BaseRepository
         return $this->databaseNotification->newModelQuery();
     }
 
-    /**
-     * @throws Throwable
-     */
-    public function deleteByKey(string $notificationKey): bool
+    public function deleteByKeyForNotifiable(string $notificationKey, User $notifiable): bool
     {
-        /**
-         * @var DatabaseNotification $databaseNotification
-         */
-        $databaseNotification = $this->getNewModelQuery()->whereJsonContains(
-            'data->notificationKey',
-            $notificationKey
-        )->first();
+        $databaseNotification = $this->getNewModelQuery()
+            ->where('notifiable_type', $notifiable->getMorphClass())
+            ->where('notifiable_id', $notifiable->getKey())
+            ->whereJsonContains('data->notificationKey', $notificationKey)
+            ->first();
 
-        return $this->deleteOrFail($databaseNotification);
+        return $databaseNotification !== null && (bool) $databaseNotification->delete();
     }
 
     /**

@@ -6,7 +6,12 @@ use Artwork\Modules\Budget\Http\Middleware\EnsureUserCanAccessProjectBudget;
 use Artwork\Modules\Budget\Models\ColumnCell;
 use Artwork\Modules\Budget\Models\SageNotAssignedData;
 use Artwork\Modules\Budget\Services\SageNotAssignedDataService;
+use Artwork\Modules\Permission\Enums\PermissionEnum;
+use Artwork\Modules\Project\Models\Project;
+use Artwork\Modules\Role\Enums\RoleEnum;
+use Artwork\Modules\User\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Redirect;
@@ -38,6 +43,7 @@ class SageNotAssignedDataController extends Controller
         $perPage = (int) $request->input('entitiesPerPage', 25);
 
         $sageNotAssignedDataTrashed = SageNotAssignedData::onlyTrashed()
+            ->where(fn (Builder $query) => $this->restrictToVisibleTrashedRows($query, $request->user()))
             ->when($search !== '', function ($query) use ($search): void {
                 $query->where(function ($subQuery) use ($search): void {
                     $subQuery->where('buchungstext', 'like', '%' . $search . '%')
@@ -57,6 +63,45 @@ class SageNotAssignedDataController extends Controller
                 'sageNotAssignedDataTrashed' => $sageNotAssignedDataTrashed
             ]
         );
+    }
+
+    /**
+     * Wie im Budget-Tab (BudgetService::resolveSageNotAssigned): globale Datensätze nur mit globalem
+     * Sage-Recht, projektbezogene nur mit Projekt-Sage-Recht und Budgetzugriff auf genau dieses Projekt.
+     *
+     * @param Builder<SageNotAssignedData> $query
+     */
+    private function restrictToVisibleTrashedRows(Builder $query, User $user): void
+    {
+        $canViewGlobal = $user->can(PermissionEnum::VIEW_GLOBAL_SAGE_DATA->value);
+        $canViewProject = $user->can(PermissionEnum::VIEW_PROJECT_SAGE_DATA->value);
+
+        if (!$canViewGlobal && !$canViewProject) {
+            $query->whereRaw('1 = 0');
+
+            return;
+        }
+
+        if ($canViewGlobal) {
+            $query->orWhereNull('project_id');
+        }
+
+        if ($canViewProject) {
+            $hasBudgetAccessEverywhere = $user->hasRole(RoleEnum::ARTWORK_ADMIN->value)
+                || $user->can(PermissionEnum::GLOBAL_PROJECT_BUDGET_ADMIN->value);
+
+            $query->orWhere(function (Builder $projectQuery) use ($user, $hasBudgetAccessEverywhere): void {
+                $projectQuery->whereNotNull('project_id');
+                if (!$hasBudgetAccessEverywhere) {
+                    $projectQuery->whereIn(
+                        'project_id',
+                        Project::query()
+                            ->select('id')
+                            ->whereHas('access_budget', fn ($budgetQuery) => $budgetQuery->where('users.id', $user->id))
+                    );
+                }
+            });
+        }
     }
 
     /**

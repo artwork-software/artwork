@@ -8,7 +8,8 @@
             :class="highlightIssueId === issue.id ? 'border-accent-600 ring-2 ring-accent-200' : 'border-border'"
         >
             <div>
-                <div class="font-medium text-text">{{ issue.name }}</div>
+                <div v-if="issue.restricted" class="font-medium text-text-subtle italic">{{ $t('Further booking (no access to details)') }}</div>
+                <div v-else class="font-medium text-text">{{ issue.name }}</div>
                 <div class="text-xs text-text-subtle">
                     <span>{{ splitDateTime(issue.start_date_time).date }}</span><span
                         v-if="splitDateTime(issue.start_date_time).time"
@@ -42,7 +43,7 @@
                     </li>
                 </ul>
             </div>
-            <div>
+            <div v-if="!issue.restricted">
                 <BaseUIButton size="sm" hide-icon @click="openMaterialIssueModal(issue.id)" type="button" :disabled="loadingIssueId === issue.id">
                     <IconLoader2 v-if="loadingIssueId === issue.id" class="size-4 animate-spin" />
                     <IconEdit v-else class="size-4" />

@@ -6,10 +6,16 @@ use Artwork\Modules\ExternalIssue\Models\ExternalIssue;
 use Artwork\Modules\InternalIssue\Models\InternalIssue;
 use Artwork\Modules\MaterialSet\Models\MaterialSet;
 use Artwork\Modules\Project\Models\Project;
+use Artwork\Modules\User\Models\User;
 
 class ProjectTabMaterialIssueService
 {
-    public function buildMaterialIssuePayload(Project $project): array
+    /**
+     * Mit $viewer nur die Planungstermine, die diese Person sehen darf (Event::scopeVisiblePlanningFor).
+     *
+     * @return array<string, mixed>
+     */
+    public function buildMaterialIssuePayload(Project $project, ?User $viewer = null): array
     {
         // Zeitfenster über alle Ausgaben dieses Projekts: Historie außerhalb davon kann
         // period_usage nie beeinflussen — ohne Begrenzung würde pro Artikelzeile die
@@ -117,8 +123,8 @@ class ProjectTabMaterialIssueService
         return [
             'materials' => $materials,
             'externalMaterials' => $externalMaterials,
-            'first_event' => $project->events()->orderBy('start_time', 'ASC')->first(),
-            'last_event' => $project->events()->orderBy('end_time', 'DESC')->first(),
+            'first_event' => $project->events()->visiblePlanningFor($viewer)->orderBy('start_time', 'ASC')->first(),
+            'last_event' => $project->events()->visiblePlanningFor($viewer)->orderBy('end_time', 'DESC')->first(),
             'materialSets' => MaterialSet::with(
                 'items.article',
                 'items.article.category',

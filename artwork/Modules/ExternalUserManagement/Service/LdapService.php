@@ -39,6 +39,27 @@ class LdapService
         return $this->ldapApi->fetchUserGroups($source, $userIdentifier, $includeNested);
     }
 
+    /**
+     * Wie viele Verzeichniseinträge (höchstens $limit) das konfigurierte Identifier-Attribut mit diesem
+     * Wert tragen.
+     */
+    public function countEntriesWithIdentifier(
+        ExternalUserSource $source,
+        string $identifier,
+        bool $withinUserFilter = true,
+        int $limit = 2
+    ): int {
+        return $this->ldapApi->countEntriesWithIdentifier($source, $identifier, $withinUserFilter, $limit);
+    }
+
+    /**
+     * Wie viele Verzeichniseinträge unter dem user_filter (höchstens $limit) diese Adresse tragen.
+     */
+    public function countEntriesWithEmail(ExternalUserSource $source, string $email, int $limit = 2): int
+    {
+        return $this->ldapApi->countEntriesWithEmail($source, $email, $limit);
+    }
+
     public function authenticate(ExternalUserSource $source, string $username, string $password): bool
     {
         return $this->ldapApi->authenticate($source, $username, $password);

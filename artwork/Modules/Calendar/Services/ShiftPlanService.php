@@ -2,6 +2,7 @@
 
 namespace Artwork\Modules\Calendar\Services;
 
+use Artwork\Modules\Calendar\Support\CalendarPeriodLimit;
 use Artwork\Modules\Project\Services\ProjectService;
 use Artwork\Modules\Shift\Models\ShiftRuleViolation;
 use Artwork\Modules\Shift\Models\SingleShiftPreset;
@@ -233,6 +234,8 @@ class ShiftPlanService
         $requestEndDate = $request->query('end_date');
 
         if (!empty($requestStartDate) && !empty($requestEndDate)) {
+            // Ungültige Datums-Strings: 422 statt 500
+            $request->validate(['start_date' => ['date'], 'end_date' => ['date']]);
             $calendarStartDate = Carbon::parse($requestStartDate)->startOfDay();
             $calendarEndDate = Carbon::parse($requestEndDate)->endOfDay();
         } else {
@@ -242,6 +245,11 @@ class ShiftPlanService
                 $currentProject
             );
         }
+
+        // Gemeinsame Obergrenze vor allem, was je Tag arbeitet (Perioden, Raum-Inhalte, Verstöße):
+        // kappen statt 422, weil der Projekt-Schichten-Tab den ganzen Projektzeitraum schickt und
+        // auch gespeicherte Filter hier ankommen. Tage und Raum-Inhalte bleiben so deckungsgleich.
+        [$calendarStartDate, $calendarEndDate] = CalendarPeriodLimit::clamp($calendarStartDate, $calendarEndDate);
 
         $filteredRooms = $this->calendarDataService->getFilteredRooms(
             $userCalendarFilter,

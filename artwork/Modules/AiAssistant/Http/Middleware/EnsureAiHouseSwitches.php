@@ -74,7 +74,7 @@ class EnsureAiHouseSwitches
 
     public function handle(Request $request, Closure $next): Response
     {
-        $path = rtrim($request->getPathInfo(), '/');
+        $path = self::matchablePath($request);
         $user = $request->user();
 
         $this->assertAssistantSwitches($request, $path);
@@ -136,6 +136,15 @@ class EnsureAiHouseSwitches
         }
 
         return in_array(EnsureAiWriteScope::class, $request->route()?->gatherMiddleware() ?? [], true);
+    }
+
+    /**
+     * Pfad so, wie der Router ihn vergleicht: prozent-dekodiert. Sonst träfe `/api/v1/ai/%73hifts` die
+     * Schicht-Route, aber keinen Modul-Präfix.
+     */
+    public static function matchablePath(Request $request): string
+    {
+        return rtrim(rawurldecode($request->getPathInfo()), '/');
     }
 
     public static function moduleFor(string $path, string $method = 'GET'): ?string

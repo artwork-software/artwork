@@ -2,6 +2,7 @@
 
 namespace Artwork\Modules\Webhook\Jobs;
 
+use Artwork\Core\Validation\Rules\PublicUrlRule;
 use Artwork\Modules\Webhook\Enums\WebhookDeliveryStatus;
 use Artwork\Modules\Webhook\Models\WebhookDelivery;
 use Artwork\Modules\Webhook\Services\WebhookSignature;
@@ -68,8 +69,14 @@ class SendWebhookJob implements ShouldQueue
 
         $timestamp = now()->getTimestamp();
         $attempt = $this->attempts();
+        $targetUrl = (string) $endpoint->url;
 
         try {
+            // Prüfung zur Sendezeit: die URL wurde beim Speichern gegen private Netze geprüft, der DNS-Eintrag
+            // kann seither aber auf ein internes Ziel zeigen. Die Verbindung geht nur an die eben geprüften
+            // Adressen, Weiterleitungen bleiben aus.
+            $requestOptions = PublicUrlRule::pinnedRequestOptions($targetUrl, ['https']);
+
             $response = Http::withHeaders([
                 WebhookSignature::HEADER_SIGNATURE => $signature->sign($body, $endpoint->secret, $timestamp),
                 WebhookSignature::HEADER_TIMESTAMP => (string) $timestamp,
@@ -78,10 +85,10 @@ class SendWebhookJob implements ShouldQueue
                 'Content-Type' => 'application/json',
             ])
                 ->timeout(10)
-                // Keine Redirects: die Ziel-URL ist gegen private Netze geprüft, ein 302 dorthin nicht.
+                ->withOptions($requestOptions)
                 ->withoutRedirecting()
                 ->withBody($body, 'application/json')
-                ->post($endpoint->url);
+                ->post($targetUrl);
         } catch (Throwable $throwable) {
             $this->recordFailure($delivery, $attempt, null, $throwable->getMessage());
 

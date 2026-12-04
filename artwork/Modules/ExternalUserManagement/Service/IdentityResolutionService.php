@@ -2,6 +2,8 @@
 
 namespace Artwork\Modules\ExternalUserManagement\Service;
 
+use Artwork\Core\Validation\Rules\NotReservedUserEmail;
+use Artwork\Modules\ExternalUserManagement\Exceptions\AmbiguousDirectoryIdentityException;
 use Artwork\Modules\ExternalUserManagement\Exceptions\ExternalIdentityDeletedException;
 use Artwork\Modules\ExternalUserManagement\Exceptions\IdentityLinkConflictException;
 use Artwork\Modules\ExternalUserManagement\Exceptions\UnverifiedExternalEmailException;
@@ -20,7 +22,8 @@ use Spatie\Permission\Models\Role;
  * artwork-User auf und legt bei Bedarf einen an – gemäß Spezifikation §3/§4:
  *
  *  1. Primär über auth_provider_id + Issuer.
- *  2. Erstverknüpfung über die E-Mail (bei OIDC nur mit verifiziertem Claim).
+ *  2. Erstverknüpfung über die E-Mail (bei OIDC nur mit verifiziertem Claim, bei LDAP nur, wenn das
+ *     Verzeichnis die Adresse eindeutig einem Eintrag zuordnet; Admin-Konten nie).
  *  3. Sonst Provisionierung eines IdP-gebundenen Accounts mit Default-Rolle – bei OIDC nur mit
  *     verifizierter E-Mail oder wenn die Quelle den Adressen vertraut, und nie für Identitäten,
  *     deren artwork-Konto gelöscht wurde.
@@ -36,6 +39,7 @@ class IdentityResolutionService
         private readonly UserService $userService,
         private readonly ExternalUserRepository $externalUserRepository,
         private readonly UserCredentialRevocationService $credentialRevocationService,
+        private readonly LdapService $ldapService,
     ) {
     }
 
@@ -55,8 +59,10 @@ class IdentityResolutionService
         // 1. Primärauflösung über den stabilen Subject-Identifier + Issuer.
         $user = $this->findByProviderIdentity($provider, $subjectId, $issuer);
 
+        $mayAdoptEmail = $this->mayAdoptEmail($source, $provider, $emailVerified);
+
         if ($user !== null) {
-            return $this->refreshProfile($user, $email, $profile);
+            return $this->refreshProfile($user, $email, $profile, $mayAdoptEmail);
         }
 
         // 2. Erstverknüpfung über die E-Mail – bei OIDC nur mit verifiziertem Claim.
@@ -66,7 +72,16 @@ class IdentityResolutionService
                 ->first();
 
             if ($existing !== null) {
-                return $this->linkExistingUser($existing, $provider, $subjectId, $issuer, $email, $profile);
+                return $this->linkExistingUser(
+                    $source,
+                    $existing,
+                    $provider,
+                    $subjectId,
+                    $issuer,
+                    $email,
+                    $profile,
+                    $mayAdoptEmail
+                );
             }
         }
 
@@ -96,6 +111,17 @@ class IdentityResolutionService
         }
     }
 
+    /**
+     * Ob eine geänderte Adresse aus dem IdP in users.email übernommen werden darf. Ein unverifizierter
+     * OIDC-Claim lässt sich am IdP oft selbst setzen; ohne diese Prüfung könnte sich ein Konto die Adresse
+     * einer Kollegin aneignen. Wie bei der Provisionierung gilt er nur, wenn die Quelle den Adressen des
+     * IdP ausdrücklich vertraut.
+     */
+    private function mayAdoptEmail(ExternalUserSource $source, string $provider, bool $emailVerified): bool
+    {
+        return $provider === 'ldap' || $emailVerified || $source->trustsIdpEmail();
+    }
+
     private function findByProviderIdentity(string $provider, string $subjectId, ?string $issuer): ?User
     {
         return $this->userRepository->getNewModelQuery()
@@ -119,12 +145,14 @@ class IdentityResolutionService
      * @param array{first_name?: string, last_name?: string} $profile
      */
     private function linkExistingUser(
+        ExternalUserSource $source,
         User $existing,
         string $provider,
         string $subjectId,
         ?string $issuer,
         ?string $email,
-        array $profile
+        array $profile,
+        bool $mayAdoptEmail
     ): User {
         // Bereits an dieselbe Verbindung gebunden, nur mit neuem Subject → re-key.
         $sameConnection = $existing->isProvider($provider) && $existing->auth_provider_issuer === $issuer;
@@ -137,6 +165,10 @@ class IdentityResolutionService
 
         // Gilt auch für den Re-Key auf ein neues Subject derselben Verbindung.
         $this->adminLockoutGuard->assertMayLinkByEmail($existing, $provider);
+
+        if ($provider === 'ldap') {
+            $this->assertDirectoryBacksEmailLink($source, $existing, (string) $email, $sameConnection);
+        }
 
         if (!$existing->isIdpBound()) {
             // Lokaler Account wird IdP-gebunden – Admin-Lockout verhindern.
@@ -156,7 +188,40 @@ class IdentityResolutionService
         $existing->ad_managed = true;
         $existing->ad_identifier = $subjectId;
 
-        return $this->refreshProfile($existing, $email, $profile);
+        return $this->refreshProfile($existing, $email, $profile, $mayAdoptEmail);
+    }
+
+    /**
+     * Zusätzliche Bedingung für jede Verknüpfung über das LDAP-Attribut mail: Das Verzeichnis muss die
+     * Zuordnung eindeutig belegen. Wer die eigene Adresse auf die einer Kollegin ändert, erzeugt einen
+     * zweiten Eintrag mit derselben Adresse; ein Re-Key setzt voraus, dass die bisher verknüpfte
+     * Identität im Verzeichnis nicht mehr existiert (neu angelegter Eintrag, geänderter Identifier).
+     *
+     * @throws AmbiguousDirectoryIdentityException
+     */
+    private function assertDirectoryBacksEmailLink(
+        ExternalUserSource $source,
+        User $existing,
+        string $email,
+        bool $isRekey
+    ): void {
+        if ($this->ldapService->countEntriesWithEmail($source, $email) > 1) {
+            throw new AmbiguousDirectoryIdentityException(
+                'Several directory entries carry this email address; refusing to link an existing account.'
+            );
+        }
+
+        $previousSubject = (string) $existing->auth_provider_id;
+
+        if (
+            $isRekey
+            && $previousSubject !== ''
+            && $this->ldapService->countEntriesWithIdentifier($source, $previousSubject, false, 1) > 0
+        ) {
+            throw new AmbiguousDirectoryIdentityException(
+                'The directory identity this account is linked to still exists; refusing to re-key it by email.'
+            );
+        }
     }
 
     /**
@@ -232,7 +297,7 @@ class IdentityResolutionService
     /**
      * @param array{first_name?: string, last_name?: string} $profile
      */
-    private function refreshProfile(User $user, ?string $email, array $profile): User
+    private function refreshProfile(User $user, ?string $email, array $profile, bool $mayAdoptEmail): User
     {
         $firstName = $profile['first_name'] ?? '';
         $lastName = $profile['last_name'] ?? '';
@@ -245,11 +310,13 @@ class IdentityResolutionService
             $user->last_name = $lastName;
         }
 
-        // E-Mail nur übernehmen, wenn kein anderes Konto sie bereits nutzt —
-        // sonst stirbt der Save an users_email_unique und der Login mit 500.
+        // E-Mail nur übernehmen, wenn der Claim vertrauenswürdig ist, die Adresse nicht reserviert ist und
+        // kein anderes Konto sie bereits nutzt (sonst stirbt der Save an users_email_unique mit 500).
         if (
-            $email !== null
+            $mayAdoptEmail
+            && $email !== null
             && $email !== ''
+            && !NotReservedUserEmail::isReserved($email)
             && !$this->userRepository->getNewModelQuery()
                 ->where('email', $email)
                 ->whereKeyNot($user->getKey())

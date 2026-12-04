@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Http\Middleware\UpdateUserStatus;
+use App\Listeners\RememberTrustedLoginSource;
 use App\Listeners\SkipNotificationsForDeactivatedUsers;
 use App\Listeners\UpdateUserOnLogout;
 use Artwork\Modules\Budget\Events\BudgetUpdated;
@@ -24,6 +25,7 @@ use Artwork\Modules\Currency\Models\Currency;
 use Artwork\Modules\MoneySource\Models\MoneySource;
 use Artwork\Modules\Workflow\Events\WorkflowTriggered;
 use Artwork\Modules\Workflow\Listeners\AutoStartWorkflowListener;
+use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Auth\Listeners\SendEmailVerificationNotification;
@@ -35,6 +37,9 @@ class EventServiceProvider extends ServiceProvider
     protected $listen = [
         Registered::class => [
             SendEmailVerificationNotification::class,
+        ],
+        Login::class => [
+            RememberTrustedLoginSource::class,
         ],
         Logout::class => [
             UpdateUserOnLogout::class,

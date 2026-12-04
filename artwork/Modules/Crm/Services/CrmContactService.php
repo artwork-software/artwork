@@ -44,9 +44,16 @@ readonly class CrmContactService
         );
     }
 
-    public function searchForLinking(?string $search = null, ?int $typeId = null, int $limit = 20): Collection
-    {
-        return $this->contactRepository->searchForLinking($search, $typeId, $limit);
+    /**
+     * @param array<int, int>|null $allowedPropertyIds null = keine Einschränkung
+     */
+    public function searchForLinking(
+        ?string $search = null,
+        ?int $typeId = null,
+        int $limit = 20,
+        ?array $allowedPropertyIds = null
+    ): Collection {
+        return $this->contactRepository->searchForLinking($search, $typeId, $limit, $allowedPropertyIds);
     }
 
     public function findById(int $id): ?CrmContact

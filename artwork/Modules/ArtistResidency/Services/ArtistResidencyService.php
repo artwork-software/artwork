@@ -212,28 +212,7 @@ readonly class ArtistResidencyService
             return;
         }
 
-        $user = $this->authManager->user();
-        if ($user === null) {
-            return;
-        }
-
-        $editableIds = array_map('intval', $this->crmPropertyGroupService->getEditablePropertyIds(
-            $user->id,
-            $user->departments?->pluck('id')->toArray() ?? [],
-            $user->can(PermissionEnum::CRM_MANAGER->value)
-        ));
-        $uploadIds = CrmProperty::query()
-            ->whereKey(array_keys($propertyValues))
-            ->where('type', CrmPropertyTypeEnum::UPLOAD)
-            ->pluck('id')
-            ->all();
-
-        $propertyValues = array_filter(
-            $propertyValues,
-            static fn (int|string $propertyId): bool => in_array((int) $propertyId, $editableIds, true)
-                && !in_array((int) $propertyId, $uploadIds, true),
-            ARRAY_FILTER_USE_KEY
-        );
+        $propertyValues = $this->onlyEditableCrmPropertyValues($propertyValues);
 
         // Das Fenster schickt alle Werte des Kontakts mit. Geprüft und gespeichert wird nur, was sich
         // geändert hat: ein unberührter Altwert (leeres Pflichtfeld, entfernte Auswahloption) darf das
@@ -266,7 +245,46 @@ readonly class ArtistResidencyService
         }
     }
 
-    /** Erstellt einen CRM-Kontakt + Artist-Model fuer einen neuen Kuenstler */
+    /**
+     * Nur Eigenschaften, die die angemeldete Person im CRM bearbeiten darf, und keine
+     * Datei-Eigenschaften (die laufen über den Upload-Endpunkt). Ohne Person: nichts.
+     *
+     * @param array<int|string, mixed> $propertyValues
+     * @return array<int|string, mixed>
+     */
+    private function onlyEditableCrmPropertyValues(array $propertyValues): array
+    {
+        $user = $this->authManager->user();
+        if ($user === null || $propertyValues === []) {
+            return [];
+        }
+
+        $editableIds = array_map('intval', $this->crmPropertyGroupService->getEditablePropertyIds(
+            $user->id,
+            $user->departments?->pluck('id')->toArray() ?? [],
+            $user->can(PermissionEnum::CRM_MANAGER->value)
+        ));
+        $uploadIds = CrmProperty::query()
+            ->whereKey(array_keys($propertyValues))
+            ->where('type', CrmPropertyTypeEnum::UPLOAD)
+            ->pluck('id')
+            ->all();
+
+        return array_filter(
+            $propertyValues,
+            static fn (int|string $propertyId): bool => in_array((int) $propertyId, $editableIds, true)
+                && !in_array((int) $propertyId, $uploadIds, true),
+            ARRAY_FILTER_USE_KEY
+        );
+    }
+
+    /**
+     * Erstellt einen CRM-Kontakt + Artist-Model fuer einen neuen Kuenstler.
+     *
+     * Für die Werte gelten dieselben Regeln wie beim Anlegen im CRM und beim Zurückschreiben in
+     * bestehende Kontakte: nur bearbeitbare Eigenschaften, Werte passend zum Typ der Eigenschaft.
+     * Leere Werte werden beim neuen Kontakt gar nicht erst gespeichert.
+     */
     private function createCrmContactForArtist(array $artistInput): ?\Artwork\Modules\Crm\Models\CrmContact
     {
         $artistType = CrmContactType::where('slug', CrmSystemContactTypeEnum::ARTIST->value)->first();
@@ -288,12 +306,18 @@ readonly class ArtistResidencyService
             return null;
         }
 
+        $propertyValues = array_filter(
+            $this->onlyEditableCrmPropertyValues($artistInput['crm_property_values'] ?? []),
+            static fn (mixed $value): bool => $value !== null && $value !== ''
+        );
+        $this->crmPropertyValueValidator->validate($artistType, $propertyValues);
+
         // CRM-Contact ueber Service erstellen
         $contact = $this->crmContactService->store([
             'crm_contact_type_id' => $artistType->id,
             'display_name' => $displayName,
             'is_active' => true,
-        ], $artistInput['crm_property_values'] ?? []);
+        ], $propertyValues);
 
         // Polymorphe Rueckbeziehung setzen
         $contact->update([

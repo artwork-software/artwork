@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\RoomController;
 use Artwork\Core\Api\Middleware\RejectTransientTokens;
+use Artwork\Modules\AppApi\Http\Middleware\EnsureAppModuleEnabled;
 use Artwork\Modules\Chat\Http\Controllers\ChatController;
 use Artwork\Modules\Inventory\Http\Controllers\Api\InventoryArticleApiController;
 use Artwork\Modules\User\Services\UserStatusService;
@@ -63,7 +64,8 @@ Route::get('/inventory/categories', [
     \Artwork\Modules\Inventory\Http\Controllers\InventoryCategoryController::class,
     'getAllCategories',
 ])
-    ->middleware('auth:sanctum')
+    // Die /api-Routen laufen nicht durch ModuleSettingsMiddleware: Modul-Schalter hier ausdrücklich.
+    ->middleware(['auth:sanctum', EnsureAppModuleEnabled::class . ':inventory'])
     ->name('inventory.categories.get-all');
 
 Route::post('/room/search', [RoomController::class, 'search'])
@@ -75,7 +77,7 @@ Route::post('/inventory/article/search', [
     \Artwork\Modules\Inventory\Http\Controllers\InventoryArticleController::class,
     'search',
 ])
-    ->middleware('auth:sanctum')
+    ->middleware(['auth:sanctum', EnsureAppModuleEnabled::class . ':inventory'])
     ->name('inventory.articles.search');
 
 

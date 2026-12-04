@@ -249,7 +249,10 @@ class ProjectPrintLayoutController extends Controller
                             'subEvents',
                             'creator',
                             'status'
-                        ])->get()->map(
+                        ])
+                            // Planungstermine nur mit Planungskalender-Recht (wie die Terminliste im Tab)
+                            ->visiblePlanningFor($this->userService->getAuthUser())
+                            ->get()->map(
                         /** @return array<string, mixed> */
                             function (Event $event): array {
                                 return array_merge(

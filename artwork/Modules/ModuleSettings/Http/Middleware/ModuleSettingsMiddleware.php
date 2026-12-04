@@ -80,7 +80,8 @@ class ModuleSettingsMiddleware
         }
 
         // getPathInfo() statt getRequestUri(): ohne Query-String, sonst umgeht "?x=1" die Prüfung.
-        $setting = self::resolveSetting($request->getPathInfo());
+        // Dekodiert wie im Router, sonst trifft "/%69nventory" die Route, aber keinen Präfix.
+        $setting = self::resolveSetting(rawurldecode($request->getPathInfo()));
 
         if ($setting === null) {
             return $next($request);

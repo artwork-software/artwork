@@ -172,17 +172,36 @@ final class SecurityAuditBroadcastRegressionTest extends TestCase
     {
         $room = Room::factory()->create();
 
-        foreach (['private-bulk.events', 'private-users.status', "private-event.room.{$room->id}"] as $channel) {
+        foreach (['private-bulk.events', "private-event.room.{$room->id}"] as $channel) {
             $this->authorizeChannel($channel)->assertForbidden();
         }
 
         $this->actingAsUserWith([]);
 
-        foreach (['private-bulk.events', 'private-users.status', "private-event.room.{$room->id}"] as $channel) {
+        foreach (['private-bulk.events', "private-event.room.{$room->id}"] as $channel) {
             $this->authorizeChannel($channel)->assertOk();
         }
 
         $this->authorizeChannel('private-event.room.999999999')->assertForbidden();
+    }
+
+    // ---------------------------------------------------------------- Online-Status (Sicherheits-Scan 02.12.2026, F72)
+
+    #[Test]
+    public function the_status_of_all_users_is_only_open_to_shift_plan_viewers_like_the_rest_endpoint(): void
+    {
+        $this->authorizeChannel('private-users.status')->assertForbidden();
+
+        $this->actingAsUserWith([]);
+        $this->authorizeChannel('private-users.status')->assertForbidden();
+        $this->authorizeChannel('private-user-status')->assertForbidden();
+
+        $this->actingAsUserWith(PermissionEnum::VIEW_SHIFT_PLAN->value);
+        $this->authorizeChannel('private-users.status')->assertOk();
+        $this->authorizeChannel('private-user-status')->assertOk();
+
+        $this->actingAsAdmin();
+        $this->authorizeChannel('private-users.status')->assertOk();
     }
 
     // ---------------------------------------------------------------- Planungstermine (14.10.2026)
@@ -300,7 +319,7 @@ final class SecurityAuditBroadcastRegressionTest extends TestCase
         $channels = [
             ...(new MultiShiftCreateInShiftPlan(collect()))->broadcastOn(),
             (new BulkEventChanged($event, 'updated'))->broadcastOn(),
-            (new UserStatusUpdated(1, 'online'))->broadcastOn(),
+            (new UserStatusUpdated(1, 'online'))->broadcastOn()[0],
             (new UserWentOffline(1))->broadcastOn(),
             ...(new IndividualTimeChanged(1, 0))->broadcastOn(),
             ...(new WorkerAvailabilityChanged(1, 0))->broadcastOn(),

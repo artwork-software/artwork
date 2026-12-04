@@ -50,6 +50,11 @@ const props = defineProps({
         type: Boolean,
         default: false,
     },
+    // Artikel, der gerade bearbeitet wird: der Server löscht nur Dateien dieses Artikels
+    articleId: {
+        type: Number,
+        default: null,
+    },
 })
 
 const emit = defineEmits(['update:modelValue'])
@@ -107,7 +112,7 @@ const remove = async () => {
     try {
         if (typeof path === 'string' && path.length > 0) {
             await axios.delete(route('inventory-management.articles.property-file.delete'), {
-                data: { path },
+                data: { path, article_id: props.articleId },
             })
         }
     } catch (e) {

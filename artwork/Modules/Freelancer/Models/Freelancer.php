@@ -188,6 +188,17 @@ class Freelancer extends Model implements Vacationer, Available, DayServiceable,
         );
     }
 
+    /**
+     * Die interne Notiz sehen auf dem Profil nur Personal-/Externenverwaltung; im CRM daher nur in einer
+     * vertraulichen Gruppe.
+     *
+     * @return array<int, string>
+     */
+    protected function confidentialCrmFields(): array
+    {
+        return ['Notiz'];
+    }
+
     public function getCrmDisplayName(): string
     {
         return trim($this->first_name . ' ' . $this->last_name);

@@ -73,7 +73,7 @@ final class SelfEditFileUploadTest extends TestCase
 
         return ExternalAccess::factory()->active()->create([
             'crm_contact_id' => $contact->id,
-            'invited_by_user_id' => ($inviter ?? User::factory()->create())->id,
+            'invited_by_user_id' => ($inviter ?? $this->inviterWithEditRights())->id,
         ]);
     }
 
@@ -215,7 +215,7 @@ final class SelfEditFileUploadTest extends TestCase
     #[Test]
     public function approving_takes_over_the_file_and_deletes_the_old_one(): void
     {
-        $inviter = User::factory()->create();
+        $inviter = $this->inviterWithEditRights();
         $external = $this->external($inviter);
         $this->storeCurrentFile($external);
         $this->submitAs($external, UploadedFile::fake()->create('rider.pdf', 10, 'application/pdf'));
@@ -266,7 +266,7 @@ final class SelfEditFileUploadTest extends TestCase
     #[Test]
     public function rejecting_deletes_the_provisional_file(): void
     {
-        $inviter = User::factory()->create();
+        $inviter = $this->inviterWithEditRights();
         $external = $this->external($inviter);
         $service = app(ExternalSubmissionApprovalService::class);
 
@@ -304,7 +304,7 @@ final class SelfEditFileUploadTest extends TestCase
     #[Test]
     public function legacy_text_path_does_not_block_approve_all(): void
     {
-        $inviter = User::factory()->create();
+        $inviter = $this->inviterWithEditRights();
         $external = $this->external($inviter);
         $textProperty = CrmProperty::query()->create([
             'crm_property_group_id' => $this->group->id,
@@ -400,7 +400,7 @@ final class SelfEditFileUploadTest extends TestCase
     #[Test]
     public function reviewers_can_fetch_the_proposed_file_and_others_cannot(): void
     {
-        $inviter = User::factory()->create();
+        $inviter = $this->inviterWithEditRights();
         $external = $this->external($inviter);
         $this->submitAs($external, UploadedFile::fake()->create('rider.pdf', 10, 'application/pdf'));
         $change = $this->latestChange($external);

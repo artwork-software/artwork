@@ -50,7 +50,7 @@
                         <td class="py-2.5">
                             <label :for="person.status === null ? `tickets-team-${person.id}` : undefined" class="block" :class="person.status === null ? 'cursor-pointer' : ''">
                                 <span class="block font-medium text-text">{{ person.name }}</span>
-                                <span class="block text-xs text-text-subtle">{{ person.email }}</span>
+                                <span v-if="person.email" class="block text-xs text-text-subtle">{{ person.email }}</span>
                             </label>
                         </td>
                         <td class="py-2.5">
@@ -116,7 +116,7 @@ const picked = ref(new Set())
 
 const shown = computed(() => {
     const term = search.value.trim().toLowerCase()
-    return term === '' ? props.people : props.people.filter((p) => `${p.name} ${p.email}`.toLowerCase().includes(term))
+    return term === '' ? props.people : props.people.filter((p) => `${p.name} ${p.email ?? ''}`.toLowerCase().includes(term))
 })
 const shownPickable = computed(() => shown.value.filter((p) => p.status === null))
 /** The header box: checked, indeterminate or empty for the rows on screen. */

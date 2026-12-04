@@ -32,6 +32,15 @@ class Invitation extends Model
         'expires_at',
     ];
 
+    /**
+     * Der Token-Hash gehört nie in eine Antwort an den Browser.
+     *
+     * @var array<int, string>
+     */
+    protected $hidden = [
+        'token',
+    ];
+
     protected $casts = [
         'permissions' => 'array',
         'roles' => 'array',

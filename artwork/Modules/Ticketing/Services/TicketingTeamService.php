@@ -21,25 +21,28 @@ class TicketingTeamService
     /**
      * Die Personen dieses artworks mit ihrem Stand drüben: Mitglied, eingeladen, oder nichts davon.
      *
-     * @return Collection<int, array{id: int, name: string, email: string, status: string|null, preset: string|null}>
+     * Privat markierte E-Mail-Adressen gehen nur an Personen mit Einsicht in private Kontaktdaten
+     * (User::visibleEmailFor); der Abgleich mit dem Ticket-Team läuft serverseitig über die echte Adresse.
+     *
+     * @return Collection<int, array{id: int, name: string, email: string|null, status: string|null, preset: string|null}>
      */
-    public function people(TicketingConnection $connection): Collection
+    public function people(TicketingConnection $connection, ?User $viewer = null): Collection
     {
         $team = collect($this->tickets->get($connection, '/team')['team'] ?? [])
             ->keyBy(static fn (array $entry): string => strtolower((string) $entry['email']));
 
         return User::query()
-            ->select(['id', 'first_name', 'last_name', 'email'])
+            ->select(['id', 'first_name', 'last_name', 'email', 'email_private'])
             ->orderBy('last_name')
             ->orderBy('first_name')
             ->get()
-            ->map(static function (User $user) use ($team): array {
+            ->map(static function (User $user) use ($team, $viewer): array {
                 $entry = $team->get(strtolower((string) $user->email));
 
                 return [
                     'id' => $user->id,
                     'name' => $user->full_name,
-                    'email' => $user->email,
+                    'email' => $user->visibleEmailFor($viewer),
                     'status' => $entry['status'] ?? null,
                     'preset' => $entry['preset'] ?? ($entry === null ? null : 'custom'),
                 ];

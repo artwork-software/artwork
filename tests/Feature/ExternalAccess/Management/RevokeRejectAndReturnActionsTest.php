@@ -127,7 +127,7 @@ final class RevokeRejectAndReturnActionsTest extends TestCase
     #[Test]
     public function rejecting_a_submission_keeps_the_data_and_stores_the_reason(): void
     {
-        $inviter = User::factory()->create();
+        $inviter = $this->inviterWithEditRights();
         [$submission, $freelancer, $access, $change] = $this->pendingSubmission($inviter);
         $this->actingAs($inviter);
 
@@ -148,7 +148,7 @@ final class RevokeRejectAndReturnActionsTest extends TestCase
     #[Test]
     public function a_decided_submission_cannot_be_rejected_again(): void
     {
-        $inviter = User::factory()->create();
+        $inviter = $this->inviterWithEditRights();
         [$submission, $freelancer, $access] = $this->pendingSubmission($inviter);
         $this->actingAs($inviter);
         $this->post(route('crm.contacts.external-submissions.approve-all', [$access->crm_contact_id, $submission->id]))
@@ -165,7 +165,7 @@ final class RevokeRejectAndReturnActionsTest extends TestCase
     #[Test]
     public function rejecting_validates_the_reason_and_the_contact(): void
     {
-        $inviter = User::factory()->create();
+        $inviter = $this->inviterWithEditRights();
         [$submission, , $access] = $this->pendingSubmission($inviter);
         [, , $otherAccess] = $this->pendingSubmission($inviter);
         $this->actingAs($inviter);

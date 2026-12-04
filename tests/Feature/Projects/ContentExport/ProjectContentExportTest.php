@@ -392,9 +392,10 @@ final class ProjectContentExportTest extends FeatureTestCase
         $token = $this->postJson(route('projects.content-export.cache'), $this->payload())->assertOk()->getContent();
 
         $this->actingAsUserWith(self::EXPORT);
-        $this->get(route('projects.content-export.download', $token))->assertForbidden();
+        $this->get(route('projects.content-export.download', $token))->assertStatus(410);
 
         $this->actingAs($this->member);
+        $this->get(route('projects.content-export.download', $token))->assertOk();
         $this->get(route('projects.content-export.download', $token))->assertStatus(410);
     }
 

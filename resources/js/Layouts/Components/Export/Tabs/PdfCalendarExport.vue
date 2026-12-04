@@ -442,6 +442,7 @@
 </template>
 
 <script setup lang="ts">
+import { toastValidationErrors } from '@/Helper/appToast'
 import {computed, onMounted, ref, watch} from 'vue'
 import {useForm, usePage} from '@inertiajs/vue3'
 import { Listbox, ListboxButton, ListboxLabel, ListboxOption, ListboxOptions } from '@headlessui/vue'
@@ -656,7 +657,11 @@ const createPdf = () => {
     pdf.filter = data;
     pdf.displaySettings = displaySettings.value;
 
-    pdf.post(route('calendar.export.pdf'), { preserveScroll: true })
+    // Das Modal schließt sofort; eine abgelehnte Eingabe (z. B. Zeitraum über fünf Jahre) meldet ein Toast
+    pdf.post(route('calendar.export.pdf'), {
+        preserveScroll: true,
+        onError: (errors) => toastValidationErrors(errors, 'Export failed. Please try again.'),
+    })
     closeModal(true)
 }
 

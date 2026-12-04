@@ -121,6 +121,77 @@ final class SecurityAuditIdpProvisioningRegressionTest extends FeatureTestCase
         $this->assertDatabaseHas('users', ['email' => 'new.person@example.com']);
     }
 
+    // ---------- Sicherheits-Scan 02.12.2026, F27: geänderte IdP-Adresse nur verifiziert übernehmen ----------
+
+    /**
+     * Erst-Login mit verifizierter Adresse legt ein an die Quelle gebundenes Konto an; der zweite Login
+     * derselben Identität liefert die geänderten Claims. Ein einziger Mock für beide Aufrufe, weil die
+     * Route ihre Controller-Instanz (und damit den OidcService) zwischen Requests behält.
+     *
+     * @param array<string, mixed> $secondLoginClaims
+     */
+    private function loginTwiceWithChangedClaims(ExternalUserSource $source, array $secondLoginClaims): User
+    {
+        $base = [
+            'identifier' => 'subject-123',
+            'email' => 'new.person@example.com',
+            'first_name' => 'Neu',
+            'last_name' => 'Person',
+            'groups' => [],
+            'email_verified' => true,
+            'meta_data' => ['sub' => 'subject-123'],
+        ];
+
+        $this->mock(OidcService::class, function ($mock) use ($base, $secondLoginClaims): void {
+            $mock->shouldReceive('userFromCallback')
+                ->andReturn($base, array_merge($base, $secondLoginClaims));
+        });
+
+        $this->get(route('auth.oidc.callback', ['externalUserSource' => $source->id]));
+        $user = User::query()->where('email', 'new.person@example.com')->firstOrFail();
+        $this->assertSame($user->id, Auth::id());
+        Auth::logout();
+        $this->flushSession();
+
+        $this->get(route('auth.oidc.callback', ['externalUserSource' => $source->id]));
+        $this->assertSame($user->id, Auth::id());
+
+        return $user;
+    }
+
+    #[Test]
+    public function an_unverified_email_change_from_the_idp_is_not_adopted(): void
+    {
+        $user = $this->loginTwiceWithChangedClaims(
+            $this->oidcSource(),
+            ['email' => 'kollegin@example.com', 'email_verified' => false]
+        );
+
+        $this->assertSame('new.person@example.com', $user->fresh()->email);
+    }
+
+    #[Test]
+    public function a_verified_email_change_from_the_idp_is_still_adopted(): void
+    {
+        $user = $this->loginTwiceWithChangedClaims(
+            $this->oidcSource(),
+            ['email' => 'neue.adresse@example.com', 'email_verified' => true]
+        );
+
+        $this->assertSame('neue.adresse@example.com', $user->fresh()->email);
+    }
+
+    #[Test]
+    public function a_trusted_source_still_adopts_email_changes_without_email_verified(): void
+    {
+        $user = $this->loginTwiceWithChangedClaims(
+            $this->oidcSource(['trust_idp_email' => true]),
+            ['email' => 'neue.adresse@example.com', 'email_verified' => false]
+        );
+
+        $this->assertSame('neue.adresse@example.com', $user->fresh()->email);
+    }
+
     #[Test]
     public function multi_tenant_sources_are_rejected_at_redirect_and_callback(): void
     {
@@ -258,6 +329,9 @@ final class SecurityAuditIdpProvisioningRegressionTest extends FeatureTestCase
         });
         $this->mock(LdapService::class, function ($mock) use ($entries): void {
             $mock->shouldReceive('fetchUsers')->andReturn(collect($entries));
+            // Verzeichnis belegt jede Adresse eindeutig, frühere Identitäten existieren nicht mehr.
+            $mock->shouldReceive('countEntriesWithEmail')->andReturn(1);
+            $mock->shouldReceive('countEntriesWithIdentifier')->andReturn(0);
         });
 
         return app(ExternalUserSyncService::class)->syncSource($source);

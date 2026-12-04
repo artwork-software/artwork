@@ -55,7 +55,7 @@ final class ReviewControllerTest extends TestCase
     #[Test]
     public function inviter_can_view_submission(): void
     {
-        $inviter = User::factory()->create();
+        $inviter = $this->inviterWithEditRights();
         [$submission, , $external] = $this->pending($inviter);
         $this->actingAs($inviter);
 
@@ -66,7 +66,7 @@ final class ReviewControllerTest extends TestCase
     #[Test]
     public function review_page_carries_property_type_and_readable_labels(): void
     {
-        $inviter = User::factory()->create();
+        $inviter = $this->inviterWithEditRights();
         [$submission, $freelancer, $external] = $this->pending($inviter);
         $group = CrmPropertyGroup::query()->create(['name' => 'Allgemein', 'is_confidential' => false]);
         $checkbox = CrmProperty::query()->create([
@@ -97,7 +97,7 @@ final class ReviewControllerTest extends TestCase
     #[Test]
     public function inviter_can_approve_all(): void
     {
-        $inviter = User::factory()->create();
+        $inviter = $this->inviterWithEditRights();
         [$submission, $fl, $external] = $this->pending($inviter);
         $this->actingAs($inviter);
 
@@ -111,7 +111,7 @@ final class ReviewControllerTest extends TestCase
     #[Test]
     public function stranger_cannot_approve(): void
     {
-        $inviter = User::factory()->create();
+        $inviter = $this->inviterWithEditRights();
         [$submission, , $external] = $this->pending($inviter);
         $this->actingAs(User::factory()->create());
 
@@ -122,7 +122,7 @@ final class ReviewControllerTest extends TestCase
     #[Test]
     public function partial_decisions_via_http(): void
     {
-        $inviter = User::factory()->create();
+        $inviter = $this->inviterWithEditRights();
         [$submission, $fl, $external] = $this->pending($inviter);
         $change = $submission->fieldChanges()->first();
         $this->actingAs($inviter);
@@ -139,7 +139,7 @@ final class ReviewControllerTest extends TestCase
     #[Test]
     public function submission_not_belonging_to_contact_returns_404(): void
     {
-        $inviter = User::factory()->create();
+        $inviter = $this->inviterWithEditRights();
         [$submission] = $this->pending($inviter);
         $otherContactId = $this->pending($inviter)[2]->crm_contact_id;
         $this->actingAs($inviter);
@@ -151,7 +151,7 @@ final class ReviewControllerTest extends TestCase
     #[Test]
     public function external_submit_creates_pending_and_redirects(): void
     {
-        $inviter = User::factory()->create();
+        $inviter = $this->inviterWithEditRights();
         [, $fl, $external] = $this->pending($inviter);
 
         $this->app['auth']->guard('external')->login($external);

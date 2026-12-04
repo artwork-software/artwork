@@ -7,6 +7,7 @@ use Artwork\Modules\Accommodation\Models\AccommodationRoomType;
 use Artwork\Modules\ArtistResidency\Models\ArtistResidency;
 use Artwork\Modules\Contacts\Models\Traits\HasContacts;
 use Artwork\Modules\Crm\Contracts\CrmEntity;
+use Artwork\Modules\Crm\Enums\CrmSystemContactTypeEnum;
 use Artwork\Modules\Crm\Services\CrmPropertyFileService;
 use Artwork\Modules\Project\Services\ProjectArtistService;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -18,6 +19,8 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\Exists;
 
 class CrmContact extends Model
 {
@@ -38,6 +41,21 @@ class CrmContact extends Model
     protected $casts = [
         'is_active' => 'boolean',
     ];
+
+    /**
+     * Validierungsregel für Kontakt-IDs aus einem Request, die nur auf Kontakte eines bestimmten
+     * Systemtyps zeigen dürfen (z. B. Künstler*in am Aufenthalt). Sonst ließe sich jeder Kontakt
+     * verknüpfen, auch gespiegelte Nutzer*innen- oder Freelancer-Kontakte.
+     */
+    public static function existsOfTypeRule(CrmSystemContactTypeEnum $type): Exists
+    {
+        return Rule::exists('crm_contacts', 'id')->where(
+            static fn ($query) => $query->whereIn(
+                'crm_contact_type_id',
+                CrmContactType::query()->select('id')->where('slug', $type->value)
+            )
+        );
+    }
 
     protected $appends = [
         'profile_photo_url',

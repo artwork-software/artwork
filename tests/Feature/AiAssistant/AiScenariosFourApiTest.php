@@ -401,7 +401,7 @@ final class AiScenariosFourApiTest extends TestCase
         $args = [
             'person' => ['type' => 'user', 'id' => $user->id],
             'days' => ['from_day' => self::DAY, 'to_day' => '2026-11-04'],
-            'type' => 'vacation',
+            'type' => 'not_available',
             'full_day' => true,
             'comment' => 'KI',
         ];
@@ -418,13 +418,41 @@ final class AiScenariosFourApiTest extends TestCase
         $result = $this->execute($user, 'POST', '/api/v1/ai/absences', 'create_absence', $args)->assertOk()->json();
         $vacations = Vacation::query()->where('vacationer_type', User::class)->where('vacationer_id', $user->id)->get();
         $this->assertCount(2, $vacations);
-        $this->assertSame(['OFF_WORK'], $vacations->map(fn (Vacation $v): string => $this->vacationType($v))->unique()->values()->all());
+        $this->assertSame(['NOT_AVAILABLE'], $vacations->map(fn (Vacation $v): string => $this->vacationType($v))->unique()->values()->all());
         $this->assertTrue((bool) $vacations->first()->full_day);
         // Die Schicht bleibt bestehen (Hinweis auf S9 im Prompt).
         $this->assertSame([$user->id], $this->workerIds($shift));
 
         $this->revert($user, $result['batch_id']);
         $this->assertSame(0, Vacation::query()->where('vacationer_type', User::class)->where('vacationer_id', $user->id)->count());
+    }
+
+    #[Test]
+    public function an_own_off_work_entry_needs_the_planning_rights_of_the_interface(): void
+    {
+        $user = $this->worker('Selbst');
+        $args = [
+            'person' => ['type' => 'user', 'id' => $user->id],
+            'days' => [self::DAY],
+            'type' => 'vacation',
+            'full_day' => true,
+        ];
+
+        $this->actingAsToken($user);
+        $this->postJson('/api/v1/ai/absences', $args)
+            ->assertForbidden()
+            ->assertExactJson(['error' => 'no_availability_access']);
+        $this->execute($user, 'POST', '/api/v1/ai/absences', 'create_absence', $args)->assertForbidden();
+        $this->assertSame(0, Vacation::query()->where('vacationer_id', $user->id)->count());
+
+        $planner = $this->grant($this->worker('Planung'), PermissionEnum::AVAILABILITY_MANAGEMENT->value);
+        $plannerArgs = array_merge($args, ['person' => ['type' => 'user', 'id' => $planner->id]]);
+        $this->execute($planner, 'POST', '/api/v1/ai/absences', 'create_absence', $plannerArgs)->assertOk();
+        $this->assertSame(
+            ['OFF_WORK'],
+            Vacation::query()->where('vacationer_type', User::class)->where('vacationer_id', $planner->id)->get()
+                ->map(fn (Vacation $v): string => $this->vacationType($v))->unique()->values()->all()
+        );
     }
 
     #[Test]

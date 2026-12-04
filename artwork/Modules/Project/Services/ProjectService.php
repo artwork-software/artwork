@@ -739,25 +739,25 @@ class ProjectService
     /**
      * @throws ModelNotFoundException
      */
-    public function getFirstEventInProject(int|Project $project): Event|null
+    public function getFirstEventInProject(int|Project $project, ?User $viewer = null): Event|null
     {
-        return $this->projectRepository->getFirstEvent($project);
+        return $this->projectRepository->getFirstEvent($project, $viewer);
     }
 
     /**
      * @throws ModelNotFoundException
      */
-    public function getLastEventInProject(int|Project $project): Event|null
+    public function getLastEventInProject(int|Project $project, ?User $viewer = null): Event|null
     {
-        return $this->projectRepository->getLastEvent($project);
+        return $this->projectRepository->getLastEvent($project, $viewer);
     }
 
     /**
      * @throws ModelNotFoundException
      */
-    public function getLatestEndingEventInProject(int|Project $project): Event|null
+    public function getLatestEndingEventInProject(int|Project $project, ?User $viewer = null): Event|null
     {
-        return $this->projectRepository->getLatestEndingEvent($project);
+        return $this->projectRepository->getLatestEndingEvent($project, $viewer);
     }
 
     public function associateProjectWithGroup(Project $project, Project $projectGroup): void

@@ -17,13 +17,19 @@ readonly class SageAssignedDataCommentService
         return $this->sageAssignedDataCommentRepository->getById($id);
     }
 
+    /**
+     * Autor ist immer die angemeldete Person. Die Buchung kommt aus den validierten Daten, also aus
+     * derselben Quelle (Body vor Query), die auch die Budget-Middleware prüft.
+     */
     public function createFromRequest(StoreSageAssignedDataCommentRequest $request): SageAssignedDataComment
     {
+        $validated = $request->validated();
+
         $sageAssignedDataComment = new SageAssignedDataComment(
             [
-                'user_id' => $request->get('userId'),
-                'sage_assigned_data_id' => $request->get('sageAssignedDataId'),
-                'comment' => $request->get('comment')
+                'user_id' => $request->user()->id,
+                'sage_assigned_data_id' => $validated['sageAssignedDataId'],
+                'comment' => $validated['comment']
             ]
         );
 

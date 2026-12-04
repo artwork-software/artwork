@@ -98,6 +98,7 @@ Route::middleware(['auth:api', EnsureAiAccessPermission::class, EnsureAiHouseSwi
         // Tabelle als PDF (core-ai-event-stats-exports). Liest keine Daten selbst — die Zeilen hat
         // artwork-ai schon ueber die Lese-Endpunkte bekommen —, deshalb genuegt ai:read.
         Route::post('/ai/exports', [AiExportApiController::class, 'store'])
+            ->middleware('throttle:ai-export')
             ->name('api.v1.ai.exports.store');
 
         // Belegung und freie Slots rechnen bewusst mit *allen* Terminen der Raeume: ein belegter

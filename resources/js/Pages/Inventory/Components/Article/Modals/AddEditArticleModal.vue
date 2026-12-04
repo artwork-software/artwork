@@ -512,6 +512,7 @@
 
                                         <div v-if="property.type === 'file'" class="px-3 py-1.5">
                                             <PropertyFileCell
+                                                :article-id="$props.article?.id ?? null"
                                                 v-model="property.value"
                                                 :required="property.is_required"
                                             />
@@ -634,6 +635,7 @@
                                 <!-- file -->
                                 <div v-else-if="prop.type === 'file'">
                                     <PropertyFileCell
+                                        :article-id="$props.article?.id ?? null"
                                         :model-value="acrossValues[prop.id]"
                                         :required="prop.is_required"
                                         @update:model-value="val => setAcrossValue(prop.id, val)"
@@ -1213,6 +1215,7 @@
 
                                     <div v-else-if="property.type === 'file'">
                                         <PropertyFileCell
+                                            :article-id="$props.article?.id ?? null"
                                             v-model="property.value"
                                             :required="property.is_required"
                                             @update:model-value="val => onDetailedPropertySave(activeDetailedArticleForEditing, property.id, val)"

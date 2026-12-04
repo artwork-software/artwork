@@ -2,7 +2,9 @@
 
 namespace Artwork\Modules\Availability\Https\Requests;
 
+use Artwork\Modules\Vacation\Rules\MaxSeriesLength;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 /**
  * @property mixed $id
@@ -28,14 +30,26 @@ class UpdateAvailabilityRequest extends FormRequest
     {
         return [
             'id' => 'required|integer|exists:availabilities,id',
-            'start_time' => 'nullable',
-            'end_time' => 'nullable',
-            'date' => 'required',
+            'start_time' => 'nullable|date_format:H:i,H:i:s',
+            'end_time' => 'nullable|date_format:H:i,H:i:s',
+            'date' => 'required|date',
             'full_day' => 'nullable|boolean',
             'comment' => 'nullable|string|max:100',
             'is_series' => 'nullable|boolean',
-            'series_repeat' => 'nullable|string',
-            'series_repeat_until' => 'nullable|date',
+            // Wechsel zur Abwesenheit legt eine Serie an: gleiche Grenzen wie CreateVacationRequest
+            'series_repeat' => [
+                Rule::requiredIf(fn (): bool => $this->boolean('is_series')),
+                'nullable',
+                'string',
+                'in:daily,weekly',
+            ],
+            'series_repeat_until' => [
+                Rule::requiredIf(fn (): bool => $this->boolean('is_series')),
+                'nullable',
+                'date',
+                'after_or_equal:date',
+                new MaxSeriesLength(),
+            ],
             'type' => 'required|string',
             'type_before_update' => 'required|string',
         ];

@@ -11,6 +11,7 @@ use Artwork\Modules\AiAssistant\Support\AiExportCell;
 use Artwork\Modules\User\Models\User;
 use Barryvdh\Snappy\PdfWrapper;
 use Illuminate\Filesystem\FilesystemManager;
+use Illuminate\Validation\ValidationException;
 use Maatwebsite\Excel\Excel;
 
 /**
@@ -23,6 +24,9 @@ use Maatwebsite\Excel\Excel;
  *
  * Anders als dort wird die Datei nach dem Download nicht geloescht: der Link steht in der Historie
  * der Bar und soll bis zum Ablauf funktionieren. Aufraeumen macht ai:purge-exports.
+ *
+ * Kontingente (config ai.export_max_*): je Person faellt ueber der Grenze der aelteste Export weg;
+ * ist der Gesamtbestand voll, wird kein neuer Export mehr geschrieben.
  */
 class AiExportService
 {
@@ -54,6 +58,8 @@ class AiExportService
         array $rows,
         string $format = 'pdf'
     ): AiExportData {
+        $this->ensureTotalQuotaLeft();
+
         $file = StoredFileName::forGenerated($format);
         $path = AiExport::DIRECTORY . '/' . $file;
 
@@ -84,8 +90,11 @@ class AiExportService
             'file' => $file,
             'title' => $title,
             'row_count' => count($rows),
+            'size_bytes' => $this->files->exists($path) ? (int) $this->files->size($path) : 0,
             'expires_at' => now()->addDays((int) config('ai.export_retention_days')),
         ]);
+
+        $this->pruneOverUserQuota($user, $export);
 
         return new AiExportData(
             id: $export->id,
@@ -96,6 +105,53 @@ class AiExportService
             format: $format,
             mime_type: self::MIME_TYPES[$format] ?? self::MIME_TYPES['pdf'],
         );
+    }
+
+    /**
+     * Lehnt einen neuen Export ab, wenn alle gespeicherten Exporte zusammen die Gesamtgrenze erreicht haben.
+     *
+     * @throws ValidationException
+     */
+    private function ensureTotalQuotaLeft(): void
+    {
+        $maxBytes = (int) config('ai.export_max_bytes_total');
+
+        if ($maxBytes > 0 && (int) AiExport::query()->sum('size_bytes') >= $maxBytes) {
+            throw ValidationException::withMessages([
+                'rows' => 'Der Speicher fuer Exporte ist voll. Bitte spaeter erneut versuchen.',
+            ]);
+        }
+    }
+
+    /**
+     * Haelt Anzahl und Groesse der Exporte einer Person unter der Grenze: der neue Export bleibt,
+     * die aeltesten fallen samt Datei weg.
+     */
+    private function pruneOverUserQuota(User $user, AiExport $keep): void
+    {
+        $maxCount = max(1, (int) config('ai.export_max_per_user'));
+        $maxBytes = (int) config('ai.export_max_bytes_per_user');
+
+        $count = 1;
+        $bytes = $keep->size_bytes;
+
+        $olderExports = AiExport::query()
+            ->where('user_id', $user->id)
+            ->whereKeyNot($keep->id)
+            ->orderByDesc('created_at')
+            ->get(['id', 'file', 'size_bytes', 'created_at']);
+
+        foreach ($olderExports as $export) {
+            if ($count < $maxCount && ($maxBytes <= 0 || $bytes + $export->size_bytes <= $maxBytes)) {
+                $count++;
+                $bytes += $export->size_bytes;
+
+                continue;
+            }
+
+            $this->files->delete($export->storagePath());
+            $export->delete();
+        }
     }
 
     public static function filename(string $title, string $format = 'pdf'): string

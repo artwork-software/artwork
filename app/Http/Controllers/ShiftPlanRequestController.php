@@ -408,8 +408,7 @@ class ShiftPlanRequestController extends Controller
         // Gleiche Zuständigkeitsregel wie requests().
         /** @var User $user */
         $user = $this->auth->user();
-        $craftAccessible = $craft->assignable_by_all
-            || $craft->craftShiftPlaner()->where('user_id', $user->id)->exists();
+        $craftAccessible = $this->accessibleCraftsQuery($user)->whereKey($craft->id)->exists();
 
         $requests = ShiftPlanRequest::where('craft_id', $craft->id)
             ->when(
@@ -1661,10 +1660,7 @@ class ShiftPlanRequestController extends Controller
         $isAdmin = $user->hasRole(RoleEnum::ARTWORK_ADMIN->value);
         $isShiftPlanner = $user->can('can plan shifts');
 
-        $accessibleCraftIds = Craft::query()
-            ->where('assignable_by_all', true)
-            ->orWhereHas('craftShiftPlaner', fn ($q) => $q->where('user_id', $user->id))
-            ->pluck('id');
+        $accessibleCraftIds = $this->accessibleCraftsQuery($user)->pluck('id');
 
         $validated = $request->validate([
             'status' => [
@@ -1760,6 +1756,29 @@ class ShiftPlanRequestController extends Controller
     }
 
     /**
+     * Gewerke, deren Anfragen die Person über die Gewerkszuständigkeit sieht: als Planer:in
+     * eingetragene Gewerke immer, „für alle planbar“ (assignable_by_all) nur mit einem Dienstplan-
+     * Recht. Sonst erreichte jede angemeldete Person Dienstplan, individuelle Zeiten und
+     * Regelverstöße offener Gewerke.
+     *
+     * @return \Illuminate\Database\Eloquent\Builder<Craft>
+     */
+    private function accessibleCraftsQuery(User $user): \Illuminate\Database\Eloquent\Builder
+    {
+        $mayUseOpenCrafts = $user->can('approve-shift-plan-requests')
+            || $user->can(PermissionEnum::VIEW_SHIFT_PLAN->value)
+            || $user->can(PermissionEnum::SHIFT_PLANNER->value)
+            || $user->can(PermissionEnum::CAN_COMMIT_SHIFTS->value);
+
+        return Craft::query()->where(function ($query) use ($user, $mayUseOpenCrafts): void {
+            $query->whereHas('craftShiftPlaner', fn ($planers) => $planers->where('user_id', $user->id));
+            if ($mayUseOpenCrafts) {
+                $query->orWhere('assignable_by_all', true);
+            }
+        });
+    }
+
+    /**
      * Read-only show for "my" view.
      */
     public function myShow(ShiftPlanRequest $shiftPlanRequest): \Inertia\Response
@@ -1767,12 +1786,8 @@ class ShiftPlanRequestController extends Controller
         // Zugriff analog zur Filterlogik von requests(): eigener Antrag, zuständiges
         // Gewerk (assignable_by_all oder craftShiftPlaner) oder Genehmiger/Admin.
         $user = User::find($this->auth->id());
-        $craftIsAccessible = Craft::query()
+        $craftIsAccessible = $this->accessibleCraftsQuery($user)
             ->where('id', $shiftPlanRequest->craft_id)
-            ->where(function ($q) use ($user): void {
-                $q->where('assignable_by_all', true)
-                    ->orWhereHas('craftShiftPlaner', fn ($sq) => $sq->where('user_id', $user->id));
-            })
             ->exists();
 
         abort_unless(

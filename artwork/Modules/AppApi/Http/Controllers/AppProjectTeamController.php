@@ -107,9 +107,16 @@ class AppProjectTeamController extends Controller
         return response()->json(['team' => $this->projectService->serializeTeam($project)]);
     }
 
-    public function destroy(Project $project, User $user): JsonResponse
+    public function destroy(Request $request, Project $project, User $user): JsonResponse
     {
         $this->authorizeTeamEditing($project);
+        // Eine Projektleitung entfernt nur, wer die Leitung ändern darf (wie im Web-Team-Editor).
+        abort_if(
+            $project->managerUsers()->whereKey($user->id)->exists()
+                && !$this->projectTeamService->mayChangeManagers($project, $request->user()),
+            403,
+            'Only project managers or users with project management rights may remove a project manager.',
+        );
 
         $this->projectTeamService->applyRosterChange(
             $project,

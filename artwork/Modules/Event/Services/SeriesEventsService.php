@@ -368,12 +368,22 @@ class SeriesEventsService
         $now = Carbon::now();
         $siblings = Event::withTrashed()
             ->where('series_id', $series->id)
-            ->with('room:id,name')
+            ->with(['room', 'creator:id', 'project'])
             ->withCount('shifts')
             ->orderBy('start_time')
             ->get();
 
-        $occurrences = $siblings->map(static function (Event $sibling) use ($event, $now): array {
+        // Ob die Person den Termin selbst bearbeiten darf: Serienänderungen lassen fremde Termine unverändert
+        // (propagateToSiblings), der Dialog kündigt das vor dem Speichern an.
+        $actingUser = Auth::user();
+        if ($actingUser instanceof User) {
+            $this->preloadPolicyRelations($siblings);
+        }
+        $mayEdit = static fn (Event $sibling): bool => !$actingUser instanceof User
+            || $sibling->trashed()
+            || $actingUser->can('update', $sibling);
+
+        $occurrences = $siblings->map(static function (Event $sibling) use ($event, $now, $mayEdit): array {
             return [
                 'id' => $sibling->id,
                 'start' => Carbon::parse($sibling->start_time)->format('Y-m-d H:i'),
@@ -387,6 +397,7 @@ class SeriesEventsService
                 'isPast' => Carbon::parse($sibling->end_time)->lt($now),
                 'isCurrent' => $sibling->id === $event->id,
                 'shiftsCount' => (int) $sibling->shifts_count,
+                'canEdit' => $mayEdit($sibling),
             ];
         })->values()->all();
 
@@ -405,6 +416,28 @@ class SeriesEventsService
                 'last' => $active->last() ? Carbon::parse($active->last()->start_time)->toDateString() : null,
             ],
         ];
+    }
+
+    /**
+     * Lädt einmal für alle Termine, was EventPolicy::update/delete je Termin liest (Projekt-Schreibrecht,
+     * Raum-Admins, Ersteller:in). Ohne Vorladen kostet die Prüfung je Serientermin mehrere Abfragen,
+     * bei einer täglichen Jahresserie also Tausende.
+     *
+     * @param Collection<int, Event> $events
+     */
+    private function preloadPolicyRelations(Collection $events): void
+    {
+        if ($events->isEmpty()) {
+            return;
+        }
+
+        $events->loadMissing([
+            'project.writeUsers',
+            'project.managerUsers',
+            'project.departments.users',
+            'room.adminDepartments.users',
+            'creator',
+        ]);
     }
 
     // ---------------------------------------------------------------------
@@ -445,6 +478,9 @@ class SeriesEventsService
      *                                         nicht sofort senden, sondern die Termin-IDs hier sammeln – der Aufrufer
      *                                         benachrichtigt erst nach einer evtl. folgenden Definitionsänderung,
      *                                         die Geschwister in den Papierkorb legen kann (sonst doppelte Meldungen)
+     * @param array<int, int>|null $skippedEventIds  Übergeben (Array): IDs der Geschwister, die die handelnde
+     *                                         Person nicht bearbeiten darf (EventPolicy::update). Sie bleiben
+     *                                         unverändert, die übrigen werden trotzdem angepasst.
      * @return int Anzahl aktualisierter Termine
      */
     public function propagateToSiblings(
@@ -455,7 +491,8 @@ class SeriesEventsService
         int $deltaStartMinutes,
         int $deltaEndMinutes,
         ?array $propertyIds,
-        ?array &$deferredRoomRequestEventIds = null
+        ?array &$deferredRoomRequestEventIds = null,
+        ?array &$skippedEventIds = null
     ): int {
         if ($scope === self::SCOPE_SINGLE || !$event->series_id) {
             return 0;
@@ -471,8 +508,19 @@ class SeriesEventsService
         $updated = 0;
 
         $actingUser = Auth::user();
+        if ($actingUser instanceof User) {
+            $this->preloadPolicyRelations($siblings);
+        }
         /** @var Event $sibling */
         foreach ($siblings as $sibling) {
+            // Je Geschwister die eigenen Rechte (wie updateSeriesEvents): fremde Termine bleiben unverändert
+            if ($actingUser instanceof User && $actingUser->cannot('update', $sibling)) {
+                if ($skippedEventIds !== null) {
+                    $skippedEventIds[] = (int) $sibling->id;
+                }
+                continue;
+            }
+
             $siblingBefore = $this->changeApprovalService->snapshot($sibling);
             $sibling->fill($fields);
 
@@ -747,7 +795,9 @@ class SeriesEventsService
      * @param array<int> $propertyIds
      * @param bool $asRoomRequest neu angehängte Termine als Raumanfrage anlegen (siehe createSeriesForEvent)
      * @param int|null $templateEventId Vorlage für angehängte Termine (aus der Raumrechte-Prüfung des Aufrufers)
-     * @return array{trashed:int, created:int, rebuild:bool}
+     * @return array{trashed:int, created:int, rebuild:bool, skipped:int}
+     *         skipped = Termine, die laut Plan in den Papierkorb sollten, die die handelnde Person aber nicht
+     *         löschen darf (EventPolicy::delete); sie bleiben stehen
      */
     public function applyDefinitionChange(
         Event $event,
@@ -759,8 +809,29 @@ class SeriesEventsService
     ): array {
         $plan = $this->planDefinitionChange($event, $series, $definitionInput);
         if (!$plan['changed']) {
-            return ['trashed' => 0, 'created' => 0, 'rebuild' => false];
+            return ['trashed' => 0, 'created' => 0, 'rebuild' => false, 'skipped' => 0];
         }
+
+        // Je Termin die eigenen Rechte (wie destroySeriesEvents): fremde Termine bleiben stehen, und an ihrem
+        // Datum wird beim Neu-Ausrollen kein zweiter Termin angelegt
+        $actingUser = Auth::user();
+        if ($actingUser instanceof User) {
+            $this->preloadPolicyRelations($plan['toTrash']);
+        }
+        [$trashable, $notTrashable] = $plan['toTrash']->partition(
+            static fn (Event $sibling): bool => !$actingUser instanceof User || $actingUser->can('delete', $sibling)
+        );
+        if ($notTrashable->isNotEmpty()) {
+            $keptDates = $notTrashable
+                ->map(static fn (Event $sibling): string => Carbon::parse($sibling->start_time)->toDateString())
+                ->flip();
+            $plan['toTrash'] = $trashable->values();
+            $plan['toCreate'] = array_values(array_filter(
+                $plan['toCreate'],
+                static fn (array $occurrence): bool => !$keptDates->has($occurrence['start']->toDateString())
+            ));
+        }
+        $skipped = $notTrashable->count();
 
         return DB::transaction(function () use (
             $event,
@@ -768,7 +839,8 @@ class SeriesEventsService
             $plan,
             $propertyIds,
             $asRoomRequest,
-            $templateEventId
+            $templateEventId,
+            $skipped
         ): array {
             $series->fill($plan['definition']);
             $series->save();
@@ -791,6 +863,7 @@ class SeriesEventsService
                 'trashed' => $plan['toTrash']->count(),
                 'created' => count($plan['toCreate']),
                 'rebuild' => $plan['rebuild'],
+                'skipped' => $skipped,
             ];
         });
     }

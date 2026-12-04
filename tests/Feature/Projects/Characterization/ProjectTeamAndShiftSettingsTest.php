@@ -36,7 +36,11 @@ final class ProjectTeamAndShiftSettingsTest extends FeatureTestCase
     #[Test]
     public function write_team_member_can_update_team_and_manager_gets_write_flag(): void
     {
+        // Die Projektleitung ändert nur, wer mayChangeManagers erfüllt (Sicherheits-Scan 12/2026, F82): hier per
+        // „Projekte verwalten“. Ein reines Schreibrecht behält die gespeicherte Leitung
+        // (SecurityScanProjectEventRegressionTest).
         $user = User::factory()->create();
+        $user->givePermissionTo(PermissionEnum::PROJECT_MANAGEMENT->value);
         $this->actingAs($user);
         $project = Project::factory()->create();
         $project->users()->attach($user->id, ['can_write' => true]);

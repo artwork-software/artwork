@@ -3,6 +3,8 @@
 namespace Artwork\Modules\Event\Http\Requests;
 
 use App\Settings\GeneralCalendarSettings;
+use Artwork\Modules\Event\Models\Event;
+use Artwork\Modules\Event\Rules\MaxEventDuration;
 use Illuminate\Foundation\Http\FormRequest;
 
 class EventStoreOrUpdateRequest extends FormRequest
@@ -15,7 +17,7 @@ class EventStoreOrUpdateRequest extends FormRequest
     /**
      * Get the validation rules that apply to the request.
      *
-     * @return array<string, array<int, string>>
+     * @return array<string, array<int, mixed>|string>
      */
     public function rules(): array
     {
@@ -23,7 +25,7 @@ class EventStoreOrUpdateRequest extends FormRequest
             'title' => ['sometimes','nullable', 'string'],
             'eventName' => ['required_if:eventNameMandatory,true','nullable','string', 'max:255'],
             'start' => ['required', 'date'],
-            'end' => ['required', 'date', 'after:start'],
+            'end' => ['required', 'date', 'after:start', $this->maxEventDurationRule()],
             // Einlass: bewusst ohne Abgleich mit start (Einlass am Vortag möglich)
             'admissionTime' => ['sometimes', 'nullable', 'date_format:H:i'],
             'roomId' => ['sometimes', 'nullable', 'exists:rooms,id'],
@@ -55,6 +57,16 @@ class EventStoreOrUpdateRequest extends FormRequest
         ];
     }
 
+    /**
+     * Höchstdauer eines Termins; beim Ändern bleibt ein bestehender längerer Termin mit unverändertem
+     * Zeitraum speicherbar.
+     */
+    protected function maxEventDurationRule(): MaxEventDuration
+    {
+        $routeEvent = $this->route('event');
+
+        return new MaxEventDuration('start', $routeEvent instanceof Event ? $routeEvent : null);
+    }
 
     /**
      * @return array<string, string>

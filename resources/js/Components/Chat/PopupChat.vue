@@ -620,31 +620,37 @@ let userChannel = null;
 
 onMounted(() => {
     userChannel = `user.${usePage().props.auth.user.id}`
-    window.Echo.private(userChannel).listen('.chat.created', onChatCreated)
-    // Only set up user status listener on mount
-    // Chat loading and chat-related Echo listeners will be set up when chat is opened
-    window.Echo.private('users.status')
-        .listen('UserStatusUpdated', (data) => {
-            const userId = data?.userId;
-            const newStatus = data?.status;
-
-            if (userId === userIdForStatus.value) {
-                // Wenn der Status des Chat-Partners aktualisiert wird
-                status.value = newStatus;
-            }
-        })
+    // Neue Chats, Nachrichten, Lesebestätigungen, Austritte und der Online-Status der Chat-Partner:innen
+    // kommen alle über den persönlichen Kanal
+    window.Echo.private(userChannel)
+        .listen('.chat.created', onChatCreated)
+        .listen('.new.message', onNewMessage)
+        .listen('.member.left', onMemberLeft)
+        .listen('.message.read', onMessageRead)
+        .listen('UserStatusUpdated', onUserStatusUpdated)
 });
+
+const onUserStatusUpdated = (data) => {
+    const userId = data?.userId;
+    const newStatus = data?.status;
+
+    if (userId === userIdForStatus.value) {
+        // Wenn der Status des Chat-Partners aktualisiert wird
+        status.value = newStatus;
+    }
+};
 
 
 onBeforeUnmount(() => {
-    registeredChatIds.forEach(chatId => window.Echo.leave(`chat.${chatId}`));
     registeredChatIds.clear();
     if (userChannel) {
-        window.Echo.private(userChannel).stopListening('.chat.created', onChatCreated);
+        window.Echo.private(userChannel)
+            .stopListening('.chat.created', onChatCreated)
+            .stopListening('.new.message', onNewMessage)
+            .stopListening('.member.left', onMemberLeft)
+            .stopListening('.message.read', onMessageRead)
+            .stopListening('UserStatusUpdated', onUserStatusUpdated);
     }
-
-    // Always clean up user status listener
-    window.Echo.leave('users.status');
 });
 
 const handleScroll = async () => {
@@ -881,106 +887,108 @@ const setChatPosition = async (pos) => {
     }
 };
 
-// NEU: Listener-Registrierung für einen Chat
+// Chat-Ereignisse kommen über den persönlichen Kanal user.{id}: der Server schickt sie nur an aktuelle
+// Mitglieder (Chat::memberChannels). Hier wird nur vermerkt, für welche Chats die Liste reagieren soll.
 const registerChatListeners = (chat) => {
-    if (registeredChatIds.has(chat.id)) {
+    registeredChatIds.add(chat.id);
+};
+
+const onNewMessage = async (e) => {
+    const chat = { id: Number(e?.message?.chat_id) };
+    if (!registeredChatIds.has(chat.id)) return;
+    const target = chats.value.find(c => c.id === chat.id);
+    if (target) {
+        target.unread_count = (target.unread_count || 0) + 1;
+        target.last_message = e.message;
+        moveChatToTop(chat.id);
+    }
+
+    if (e.message.sender_id === usePage().props.auth.user.id) return;
+
+    if (isChatOpen.value && checkIfChatIsSelected.value && chatPartner.value.id === chat.id) {
+        const alreadyExists = chatPartner.value.messages.some(m => m.id === e.message.id);
+        if (!alreadyExists) {
+            // Prüfe Position VOR dem Hinzufügen
+            const container = scrollContainer.value;
+            const wasNearBottom = container &&
+                (container.scrollHeight - container.scrollTop - container.clientHeight) < 100;
+
+            chatPartner.value.messages.push(e.message);
+            chatPartner.value.messages.sort((a, b) => {
+                const da = new Date(a.created_at_iso || a.created_at);
+                const db = new Date(b.created_at_iso || b.created_at);
+                return da.getTime() - db.getTime();
+            });
+
+            // Nur scrollen wenn wir vorher schon unten waren
+            if (wasNearBottom) {
+                await nextTick();
+                await scrollToBottom();
+            }
+
+            await markMessagesAsRead([e.message]);
+        }
+    }
+
+    if (e.message.sender_id !== usePage().props.auth.user.id) {
+        const targetChat = chats.value.find(c => c.id === chat.id);
+        showToast(e.message, targetChat);
+    }
+};
+
+// Mitglied hat den Gruppenchat verlassen: Teilnehmerliste in Übersicht und offenem Chat nachziehen
+const onMemberLeft = (e) => {
+    const chat = { id: Number(e?.chat_id) };
+    if (!registeredChatIds.has(chat.id)) return;
+    // selbst in einem anderen Tab oder auf einem anderen Gerät ausgetreten: Chat auch hier schließen
+    if (e.user_id === currentUserId) {
+        handleChatLeft(chat.id);
         return;
     }
-    registeredChatIds.add(chat.id);
-    window.Echo.private(`chat.${chat.id}`)
-        .listen('.new.message', async (e) => {
-            const target = chats.value.find(c => c.id === chat.id);
-            if (target) {
-                target.unread_count = (target.unread_count || 0) + 1;
-                target.last_message = e.message;
-                moveChatToTop(chat.id);
+    const target = chats.value.find(c => c.id === chat.id);
+    if (target?.users) {
+        target.users = target.users.filter(user => user.id !== e.user_id);
+    }
+    if (chatPartner.value?.id === chat.id && chatPartner.value.users) {
+        chatPartner.value.users = chatPartner.value.users.filter(user => user.id !== e.user_id);
+    }
+};
+
+const onMessageRead = (e) => {
+    const chat = { id: Number(e?.chat_id) };
+    if (!registeredChatIds.has(chat.id)) return;
+    const isCurrentOpen = isChatOpen.value &&
+        checkIfChatIsSelected.value &&
+        chatPartner.value?.id === chat.id;
+
+    const msg = isCurrentOpen
+        ? chatPartner.value.messages.find(m => m.id === e.message_id)
+        : null;
+
+    if (msg) {
+        if (!msg.reads) msg.reads = [];
+        const alreadyExists = msg.reads.some(r => r.user_id === e.reader_id);
+        if (!alreadyExists) {
+            msg.reads = [...msg.reads, {
+                user_id: e.reader_id,
+                read_at: e.read_at,
+                user: chatPartner.value.users?.find(u => u.id === e.reader_id),
+            }];
+        }
+    } else {
+        const chatItem = chats.value.find(c => c.id === chat.id);
+        if (chatItem?.last_message?.id === e.message_id) {
+            if (!chatItem.last_message.reads) chatItem.last_message.reads = [];
+            const exists = chatItem.last_message.reads.some(r => r.user_id === e.reader_id);
+            if (!exists) {
+                chatItem.last_message.reads = [...chatItem.last_message.reads, {
+                    user_id: e.reader_id,
+                    read_at: e.read_at,
+                    user: chatItem.users?.find(u => u.id === e.reader_id),
+                }];
             }
-
-            if (e.message.sender_id === usePage().props.auth.user.id) return;
-
-            if (isChatOpen.value && checkIfChatIsSelected.value && chatPartner.value.id === chat.id) {
-                const alreadyExists = chatPartner.value.messages.some(m => m.id === e.message.id);
-                if (!alreadyExists) {
-                    // Prüfe Position VOR dem Hinzufügen
-                    const container = scrollContainer.value;
-                    const wasNearBottom = container &&
-                        (container.scrollHeight - container.scrollTop - container.clientHeight) < 100;
-
-                    chatPartner.value.messages.push(e.message);
-                    chatPartner.value.messages.sort((a, b) => {
-                        const da = new Date(a.created_at_iso || a.created_at);
-                        const db = new Date(b.created_at_iso || b.created_at);
-                        return da.getTime() - db.getTime();
-                    });
-
-                    // Nur scrollen wenn wir vorher schon unten waren
-                    if (wasNearBottom) {
-                        await nextTick();
-                        await scrollToBottom();
-                    }
-
-                    await markMessagesAsRead([e.message]);
-                }
-            }
-
-            if (e.message.sender_id !== usePage().props.auth.user.id) {
-                const targetChat = chats.value.find(c => c.id === chat.id);
-                showToast(e.message, targetChat);
-            }
-        });
-
-    // Mitglied hat den Gruppenchat verlassen: Teilnehmerliste in Übersicht und offenem Chat nachziehen
-    window.Echo.private(`chat.${chat.id}`)
-        .listen('.member.left', (e) => {
-            // selbst in einem anderen Tab oder auf einem anderen Gerät ausgetreten: Chat auch hier schließen
-            if (e.user_id === currentUserId) {
-                handleChatLeft(chat.id);
-                return;
-            }
-            const target = chats.value.find(c => c.id === chat.id);
-            if (target?.users) {
-                target.users = target.users.filter(user => user.id !== e.user_id);
-            }
-            if (chatPartner.value?.id === chat.id && chatPartner.value.users) {
-                chatPartner.value.users = chatPartner.value.users.filter(user => user.id !== e.user_id);
-            }
-        });
-
-    window.Echo.private(`chat.${chat.id}`)
-        .listen('.message.read', (e) => {
-            const isCurrentOpen = isChatOpen.value &&
-                checkIfChatIsSelected.value &&
-                chatPartner.value?.id === chat.id;
-
-            const msg = isCurrentOpen
-                ? chatPartner.value.messages.find(m => m.id === e.message_id)
-                : null;
-
-            if (msg) {
-                if (!msg.reads) msg.reads = [];
-                const alreadyExists = msg.reads.some(r => r.user_id === e.reader_id);
-                if (!alreadyExists) {
-                    msg.reads = [...msg.reads, {
-                        user_id: e.reader_id,
-                        read_at: e.read_at,
-                        user: chatPartner.value.users?.find(u => u.id === e.reader_id),
-                    }];
-                }
-            } else {
-                const chatItem = chats.value.find(c => c.id === chat.id);
-                if (chatItem?.last_message?.id === e.message_id) {
-                    if (!chatItem.last_message.reads) chatItem.last_message.reads = [];
-                    const exists = chatItem.last_message.reads.some(r => r.user_id === e.reader_id);
-                    if (!exists) {
-                        chatItem.last_message.reads = [...chatItem.last_message.reads, {
-                            user_id: e.reader_id,
-                            read_at: e.read_at,
-                            user: chatItem.users?.find(u => u.id === e.reader_id),
-                        }];
-                    }
-                }
-            }
-        });
+        }
+    }
 };
 
 // Hilfsfunktionen für Datumstrenner
@@ -1077,9 +1085,8 @@ const handleChatDeleted = (chatId) => {
     chatPartner.value = null;
 };
 
-// Verlassen: Chat aus der eigenen Liste nehmen und den Kanal abmelden (für die anderen bleibt er bestehen)
+// Verlassen: Chat aus der eigenen Liste nehmen; Ereignisse dieses Chats ignoriert die Liste ab jetzt
 const handleChatLeft = (chatId) => {
-    window.Echo.leave(`chat.${chatId}`);
     registeredChatIds.delete(chatId);
     handleChatDeleted(chatId);
 };

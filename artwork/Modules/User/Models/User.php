@@ -1381,6 +1381,26 @@ class User extends Model implements
         );
     }
 
+    /**
+     * Privat markierte E-Mail/Telefonnummer wird nicht in den (nicht vertraulichen) CRM-Kontakt kopiert.
+     *
+     * @return array<int, string>
+     */
+    protected function privateCrmFields(): array
+    {
+        $privateFields = [];
+
+        if ($this->getAttribute('email_private')) {
+            $privateFields[] = 'Email';
+        }
+
+        if ($this->getAttribute('phone_private')) {
+            $privateFields[] = 'Telefon';
+        }
+
+        return $privateFields;
+    }
+
     public function getCrmDisplayName(): string
     {
         return trim($this->first_name . ' ' . $this->last_name);

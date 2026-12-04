@@ -3,6 +3,7 @@
 namespace Artwork\Modules\Calendar\Services;
 
 use Carbon\Carbon;
+use Carbon\CarbonInterface;
 use Carbon\CarbonPeriod;
 
 /**
@@ -33,5 +34,59 @@ final class EventCalendarDays
         }
 
         return CarbonPeriod::create($firstDay, $lastDay);
+    }
+
+    /**
+     * Wie between(), aber nur die Tage innerhalb des angefragten Zeitraums. Ein Termin über Jahrtausende
+     * wird so nicht Tag für Tag durchlaufen, sondern nur über die Schnittmenge mit dem Zeitraum.
+     *
+     * @return list<Carbon>
+     */
+    public static function betweenWithin(
+        string $start,
+        string $end,
+        CarbonInterface $windowStart,
+        CarbonInterface $windowEnd
+    ): array {
+        $eventDays = self::between($start, $end);
+
+        return self::clip(
+            Carbon::instance($eventDays->getStartDate()),
+            Carbon::instance($eventDays->getEndDate() ?? $eventDays->getStartDate()),
+            $windowStart,
+            $windowEnd
+        );
+    }
+
+    /**
+     * Tage von $firstDay bis $lastDay, beschnitten auf $windowStart bis $windowEnd (jeweils tagesgenau).
+     * Ohne Überschneidung eine leere Liste.
+     *
+     * @return list<Carbon>
+     */
+    public static function clip(
+        CarbonInterface $firstDay,
+        CarbonInterface $lastDay,
+        CarbonInterface $windowStart,
+        CarbonInterface $windowEnd
+    ): array {
+        $from = Carbon::instance($firstDay)->startOfDay();
+        $windowFrom = Carbon::instance($windowStart)->startOfDay();
+        if ($from->lt($windowFrom)) {
+            $from = $windowFrom;
+        }
+
+        $until = Carbon::instance($lastDay)->startOfDay();
+        $windowUntil = Carbon::instance($windowEnd)->startOfDay();
+        if ($until->gt($windowUntil)) {
+            $until = $windowUntil;
+        }
+
+        $days = [];
+        for ($day = $from; $day->lte($until); $day = $day->copy()->addDay()) {
+            $days[] = $day;
+        }
+
+        return $days;
     }
 }

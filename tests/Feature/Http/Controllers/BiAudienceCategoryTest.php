@@ -5,13 +5,40 @@ namespace Tests\Feature\Http\Controllers;
 use Artwork\Modules\BusinessIntelligence\Models\BiAudienceCategory;
 use Artwork\Modules\BusinessIntelligence\Models\BiAudienceCategoryValue;
 use Artwork\Modules\Permission\Enums\PermissionEnum;
+use Artwork\Modules\Project\Enum\ProjectTabComponentEnum;
+use Artwork\Modules\Project\Models\Component;
+use Artwork\Modules\Project\Models\ComponentInTab;
 use Artwork\Modules\Project\Models\Project;
+use Artwork\Modules\Project\Models\ProjectTab;
 use Artwork\Modules\User\Models\User;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Feature\FeatureTestCase;
 
 final class BiAudienceCategoryTest extends FeatureTestCase
 {
+    /**
+     * BI-Lesen braucht eine sichtbare BI-Komponente in einem sichtbaren Tab (wie die übrigen Tab-Daten).
+     */
+    private function placeBiComponentInVisibleTab(): void
+    {
+        $component = Component::query()
+            ->where('type', ProjectTabComponentEnum::BUSINESS_INTELLIGENCE->value)
+            ->orderBy('id')
+            ->first()
+            ?? Component::create([
+                'name' => 'Business Intelligence',
+                'type' => ProjectTabComponentEnum::BUSINESS_INTELLIGENCE->value,
+                'data' => [],
+                'special' => true,
+            ]);
+        $component->update(['permission_type' => null]);
+        ComponentInTab::create([
+            'project_tab_id' => ProjectTab::factory()->create(['visible_for_all' => true])->id,
+            'component_id' => $component->id,
+            'order' => 1,
+        ]);
+    }
+
     private function makeCategory(array $attributes = []): BiAudienceCategory
     {
         return BiAudienceCategory::create(array_merge([
@@ -153,6 +180,7 @@ final class BiAudienceCategoryTest extends FeatureTestCase
             'scope' => 'actual',
             'quantity' => 55,
         ]);
+        $this->placeBiComponentInVisibleTab();
         $this->actingAsUserWith(PermissionEnum::PROJECT_VIEW->value);
 
         $response = $this->getJson(route('projects.bi.show', $project))->assertOk();

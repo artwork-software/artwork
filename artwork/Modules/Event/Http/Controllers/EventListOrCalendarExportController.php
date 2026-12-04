@@ -8,6 +8,7 @@ use Artwork\Modules\Event\Http\Requests\EventListOrCalendarExportFilterCacheRequ
 use Artwork\Modules\Event\Services\EventCalendarExportService;
 use Artwork\Modules\Event\Services\EventListExportService;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Routing\Redirector;
 use Psr\Log\LoggerInterface;
@@ -30,7 +31,10 @@ class EventListOrCalendarExportController extends Controller
     public function cacheExportConfiguration(EventListOrCalendarExportFilterCacheRequest $request): string
     {
         try {
-            return $this->eventListXlsxExportService->cacheExportConfiguration($request->collect());
+            return $this->eventListXlsxExportService->cacheExportConfiguration(
+                $request->collect(),
+                $request->user()?->id
+            );
         } catch (Throwable $t) {
             $this->logger->error(sprintf('Could not cache filters for reason "%s"', $t->getMessage()));
 
@@ -42,10 +46,10 @@ class EventListOrCalendarExportController extends Controller
     /**
      * @throws Throwable
      */
-    public function downloadEventListXlsx(string $cacheToken): RedirectResponse|BinaryFileResponse|Response
+    public function downloadEventListXlsx(Request $request, string $cacheToken): RedirectResponse|BinaryFileResponse|Response
     {
         try {
-            return $this->eventListXlsxExportService->downloadBy($cacheToken);
+            return $this->eventListXlsxExportService->downloadBy($cacheToken, $request->user()?->id);
         } catch (ExportLinkExpiredException) {
             return $this->expiredExportLinkResponse();
         } catch (Throwable $t) {
@@ -59,10 +63,10 @@ class EventListOrCalendarExportController extends Controller
     /**
      * @throws Throwable
      */
-    public function downloadCalendarXlsx(string $cacheToken): RedirectResponse|BinaryFileResponse|Response
+    public function downloadCalendarXlsx(Request $request, string $cacheToken): RedirectResponse|BinaryFileResponse|Response
     {
         try {
-            return $this->calendarExportService->downloadBy($cacheToken);
+            return $this->calendarExportService->downloadBy($cacheToken, $request->user()?->id);
         } catch (ExportLinkExpiredException) {
             return $this->expiredExportLinkResponse();
         } catch (Throwable $t) {

@@ -433,7 +433,9 @@ final class ShiftPlanRequestControllerTest extends FeatureTestCase
         $foreign = $this->foreignShift(Craft::factory()->create(), '2026-07-08');
         $this->assign($foreign, 'users', $worker->id);
 
-        $this->actingAsUserWith([]);
+        // Über „für alle planbar“ kommt nur, wer ein Dienstplan-Recht hat (Festschreiben genügt);
+        // Abwesenheiten und fremde Gewerke bleiben trotzdem dem Dienstplan-Recht vorbehalten.
+        $this->actingAsUserWith(['can commit shifts']);
         $this->get(route('shift-plan-requests.my.show', $request))
             ->assertOk()
             ->assertInertia(fn (AssertableInertia $page) => $page

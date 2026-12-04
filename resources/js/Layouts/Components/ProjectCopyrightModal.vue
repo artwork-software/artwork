@@ -6,6 +6,7 @@
                     :label="$t('Name of the cost unit')"
                     id="title"
                     v-model="projectRightForm.cost_center_name"
+                    :error="projectRightForm.errors.cost_center_name"
                 />
                 <div class="flex items-center mb-3 mt-4">
                     <input type="checkbox" v-model="projectRightForm.gema"

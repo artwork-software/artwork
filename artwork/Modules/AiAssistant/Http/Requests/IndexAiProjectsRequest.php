@@ -44,16 +44,26 @@ class IndexAiProjectsRequest extends FormRequest
     public function withValidator(Validator $validator): void
     {
         $validator->after(function (Validator $validator): void {
-            $from = $this->query('from');
-            $to = $this->query('to');
+            if ($validator->errors()->hasAny(['from', 'to'])) {
+                return;
+            }
 
-            if (!is_string($from) || !is_string($to)) {
+            $from = $this->input('from');
+            $to = $this->input('to');
+
+            if ($from === null && $to === null) {
+                return;
+            }
+
+            if (!is_scalar($from) || !is_scalar($to)) {
+                $validator->errors()->add('to', 'Der Zeitraum ist ungueltig.');
+
                 return;
             }
 
             $maxDays = (int) config('ai.max_range_days');
 
-            if (CarbonImmutable::parse($from)->diffInDays(CarbonImmutable::parse($to)) > $maxDays) {
+            if (CarbonImmutable::parse((string) $from)->diffInDays(CarbonImmutable::parse((string) $to)) > $maxDays) {
                 $validator->errors()->add('to', "Der Zeitraum darf hoechstens {$maxDays} Tage umfassen.");
             }
         });

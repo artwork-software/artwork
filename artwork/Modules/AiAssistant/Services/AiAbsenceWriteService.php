@@ -49,7 +49,10 @@ use Illuminate\Support\Facades\DB;
  *
  * Rechte wie `VacationController::store()`: fuer sich selbst immer, fuer andere „Verfuegbarkeiten
  * verwalten" oder „Schichten planen" (bei Freelancern/Dienstleistern auch die Worker-Manager-Rechte)
- * oder Admin — sonst 403 `no_availability_access`. Undo loescht die angelegten Eintraege.
+ * oder Admin — sonst 403 `no_availability_access`. `vacation` (Planungsstatus `OFF_WORK`) setzt wie
+ * in der Oberflaeche (`VacationController::checkVacation()`) nur, wer „Schichten planen" oder
+ * „Verfuegbarkeiten verwalten" hat oder Admin ist, auch fuer sich selbst. Undo loescht die angelegten
+ * Eintraege.
  */
 class AiAbsenceWriteService
 {
@@ -81,7 +84,7 @@ class AiAbsenceWriteService
         ?string $comment,
         AiWriteIntent $intent
     ): AiWritePreviewData|AiWriteResultData {
-        if (!self::mayManage($actor, $person)) {
+        if (!self::mayManage($actor, $person) || !self::maySetType($actor, $type)) {
             AiErrors::abort(AiErrors::NO_AVAILABILITY_ACCESS);
         }
 
@@ -145,6 +148,21 @@ class AiAbsenceWriteService
         }
 
         return false;
+    }
+
+    /**
+     * `vacation` ist der Planungsstatus „Arbeitsfrei" (OFF_WORK): wie `authorizeAvailabilityStatusChange()`
+     * in der Oberflaeche nur mit „Schichten planen", „Verfuegbarkeiten verwalten" oder als Admin.
+     * „Nicht verfuegbar" darf jede Person, die die Abwesenheit ueberhaupt anlegen darf.
+     */
+    public static function maySetType(User $actor, string $type): bool
+    {
+        if ($type !== self::TYPE_VACATION || $actor->hasRole(RoleEnum::ARTWORK_ADMIN->value)) {
+            return true;
+        }
+
+        return $actor->checkPermissionTo(PermissionEnum::SHIFT_PLANNER->value, 'web')
+            || $actor->checkPermissionTo(PermissionEnum::AVAILABILITY_MANAGEMENT->value, 'web');
     }
 
     /**

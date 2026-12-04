@@ -3,6 +3,8 @@
 namespace Artwork\Modules\ArtistResidency\Http\Requests;
 
 use Artwork\Modules\Project\Models\Project;
+use Artwork\Modules\Crm\Enums\CrmSystemContactTypeEnum;
+use Artwork\Modules\Crm\Models\CrmContact;
 use Artwork\Modules\Crm\Rules\SafeCrmLinkValue;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -41,11 +43,19 @@ class ArtistResidencyCreateRequest extends FormRequest
             'phone_number' => 'nullable|string|max:50',
             'position' => 'nullable|string|max:255',
             'artist_id' => 'nullable|integer|exists:artists,id',
-            'artist_crm_contact_id' => 'nullable|integer|exists:crm_contacts,id',
+            'artist_crm_contact_id' => [
+                'nullable',
+                'integer',
+                CrmContact::existsOfTypeRule(CrmSystemContactTypeEnum::ARTIST),
+            ],
             'crm_property_values' => 'nullable|array',
             'crm_property_values.*' => ['nullable', 'string', new SafeCrmLinkValue()],
             'accommodation_id' => 'nullable|integer|exists:accommodations,id',
-            'accommodation_crm_contact_id' => 'nullable|integer|exists:crm_contacts,id',
+            'accommodation_crm_contact_id' => [
+                'nullable',
+                'integer',
+                CrmContact::existsOfTypeRule(CrmSystemContactTypeEnum::ACCOMMODATION),
+            ],
             'project_id' => 'required|integer|exists:projects,id',
             'arrival_date' => 'nullable|date',
             'arrival_time' => 'nullable|date_format:H:i',

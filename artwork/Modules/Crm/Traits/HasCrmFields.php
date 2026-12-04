@@ -57,14 +57,18 @@ trait HasCrmFields
         $fields = $this->getCrmFields();
 
         foreach ($fields as $propertyName => $mapping) {
-            $value = $this->resolveCrmFieldValue($propertyName);
-
             // Bei gleichnamigen Eigenschaften (Altbestand) gewinnt die Systemeigenschaft
-            $property = CrmProperty::where('name', $propertyName)->orderByDesc('is_system')->orderBy('id')->first();
+            $property = CrmProperty::with('group')
+                ->where('name', $propertyName)
+                ->orderByDesc('is_system')
+                ->orderBy('id')
+                ->first();
 
             if (!$property) {
                 continue;
             }
+
+            $value = $this->mirroredCrmFieldValue($propertyName, $property);
 
             CrmPropertyValue::updateOrCreate(
                 [
@@ -103,6 +107,47 @@ trait HasCrmFields
         }
 
         return $value !== null ? (string) $value : null;
+    }
+
+    /**
+     * Wert, der für eine Eigenschaft in den CRM-Kontakt gespiegelt werden darf. Privat markierte Felder
+     * (privateCrmFields) werden nie kopiert, interne Felder (confidentialCrmFields) nur in eine vertrauliche
+     * Eigenschaftsgruppe. Sonst landeten sie bei allen, die den CRM-Kontakt sehen.
+     */
+    public function mirroredCrmFieldValue(string $propertyName, CrmProperty $property): ?string
+    {
+        if (in_array($propertyName, $this->privateCrmFields(), true)) {
+            return null;
+        }
+
+        if (
+            in_array($propertyName, $this->confidentialCrmFields(), true)
+            && !$property->group?->is_confidential
+        ) {
+            return null;
+        }
+
+        return $this->resolveCrmFieldValue($propertyName);
+    }
+
+    /**
+     * CRM-Feldnamen, deren Wert nur in eine vertrauliche Gruppe gespiegelt werden darf.
+     *
+     * @return array<int, string>
+     */
+    protected function confidentialCrmFields(): array
+    {
+        return [];
+    }
+
+    /**
+     * CRM-Feldnamen, deren Wert die Person als privat markiert hat und die deshalb nicht gespiegelt werden.
+     *
+     * @return array<int, string>
+     */
+    protected function privateCrmFields(): array
+    {
+        return [];
     }
 
     protected function getSharedCrmFields(): array

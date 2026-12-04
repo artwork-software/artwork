@@ -7,14 +7,30 @@ use Artwork\Modules\ArtistResidency\Models\Artist;
 use Artwork\Modules\Crm\Enums\CrmSystemContactTypeEnum;
 use Artwork\Modules\Crm\Models\CrmContact;
 use Artwork\Modules\Crm\Models\CrmContactType;
+use Artwork\Modules\Crm\Services\CrmPropertyGroupService;
 use Artwork\Modules\GeneralSettings\Models\GeneralSettings;
+use Artwork\Modules\Permission\Enums\PermissionEnum;
 use Artwork\Modules\Project\Models\Project;
+use Artwork\Modules\User\Models\User;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
 
+/**
+ * CRM-Eigenschaften der Künstler*innen (Auswahlliste, verknüpfte Kontakte, Felder im Dialog) liefert
+ * die Tab-Payload nur aus Gruppen, die die Person sehen darf: dieselbe Regel wie im CRM, vertrauliche
+ * Gruppen also nur für CRM-Verwaltung und Freigegebene.
+ */
 class ProjectTabArtistResidenciesService
 {
+    public function __construct(
+        private readonly CrmPropertyGroupService $crmPropertyGroupService,
+    ) {
+    }
+
     public function buildArtistResidenciesPayload(Project $project): array
     {
+        $visiblePropertyIds = $this->visiblePropertyIdsFor(Auth::user());
+        $onlyVisibleValues = static fn ($query) => $query->whereIn('crm_property_id', $visiblePropertyIds);
         $artistType = CrmContactType::where('slug', CrmSystemContactTypeEnum::ARTIST->value)->first();
         $accommodationType = CrmContactType::where('slug', CrmSystemContactTypeEnum::ACCOMMODATION->value)->first();
         $generalSettings = app(GeneralSettings::class);
@@ -26,11 +42,12 @@ class ProjectTabArtistResidenciesService
             'can_view_accommodations' => Gate::allows('viewAny', Accommodation::class),
             'crm_artists' => $artistType
                 ? CrmContact::where('crm_contact_type_id', $artistType->id)
-                    ->with('propertyValues')
+                    ->with(['propertyValues' => $onlyVisibleValues])
                     ->get()
                 : collect(),
             'artist_contact_type_properties' => $artistType
                 ? $artistType->properties()
+                    ->whereIn('crm_properties.id', $visiblePropertyIds)
                     ->with('group')
                     ->orderByPivot('sort_order')
                     ->get()
@@ -56,7 +73,7 @@ class ProjectTabArtistResidenciesService
                     'accommodation.roomTypes',
                     'artist',
                     'artistContact',
-                    'artistContact.propertyValues',
+                    'artistContact.propertyValues' => $onlyVisibleValues,
                     'accommodationContact',
                     'accommodationContact.roomTypes',
                     'roomType',
@@ -67,5 +84,21 @@ class ProjectTabArtistResidenciesService
             'default_daily_allowance' => $generalSettings->artist_residency_daily_allowance_default,
             'name_columns' => $generalSettings->artist_residency_name_columns,
         ];
+    }
+
+    /**
+     * @return array<int, int>
+     */
+    private function visiblePropertyIdsFor(?User $user): array
+    {
+        if ($user === null) {
+            return array_map('intval', $this->crmPropertyGroupService->getVisiblePropertyIds(0, [], false));
+        }
+
+        return array_map('intval', $this->crmPropertyGroupService->getVisiblePropertyIds(
+            $user->id,
+            $user->departments?->pluck('id')->map(fn ($id) => (int) $id)->all() ?? [],
+            $user->can(PermissionEnum::CRM_MANAGER->value)
+        ));
     }
 }

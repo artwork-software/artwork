@@ -17,7 +17,11 @@ use Artwork\Modules\Inventory\Models\InventoryArticle;
 use Artwork\Modules\Inventory\Models\InventoryDetailedQuantityArticle;
 use Artwork\Modules\Inventory\Models\InventoryTag;
 use Artwork\Modules\Permission\Enums\PermissionEnum;
+use Artwork\Modules\Project\Enum\ProjectTabComponentEnum;
+use Artwork\Modules\Project\Models\Component;
+use Artwork\Modules\Project\Models\ComponentInTab;
 use Artwork\Modules\Project\Models\Project;
+use Artwork\Modules\Project\Models\ProjectTab;
 use Artwork\Modules\SageApiSettings\Models\SageApiSettings;
 use Artwork\Modules\ServiceProvider\Models\ServiceProvider;
 use Artwork\Modules\User\Models\User;
@@ -212,6 +216,19 @@ final class SecurityAuditCrmResidencyRegressionTest extends FeatureTestCase
         $this->getJson(route('artist-residencies.export-excel', [$project, 'de']))->assertForbidden();
         $this->postJson(route('artist-residencies.export-pdf', [$project, 'de']))->assertForbidden();
         $this->postJson(route('artist-residencies.export-per-diem-pdf', [$project, 'de']))->assertForbidden();
+
+        // Exporte verlangen zusätzlich Sicht auf die Aufenthalts-Komponente (Sicherheits-Scan F40).
+        $component = Component::create([
+            'name' => 'Aufenthalte ' . uniqid(),
+            'type' => ProjectTabComponentEnum::ARTIST_RESIDENCIES->value,
+            'data' => [],
+            'special' => true,
+        ]);
+        ComponentInTab::create([
+            'project_tab_id' => ProjectTab::factory()->create(['visible_for_all' => true])->id,
+            'component_id' => $component->id,
+            'order' => 1,
+        ]);
 
         $this->projectReader($project);
         $this->get(route('artist-residencies.export-excel', [$project, 'de']))->assertOk();

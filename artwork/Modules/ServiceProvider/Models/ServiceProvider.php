@@ -151,6 +151,17 @@ class ServiceProvider extends Model implements Vacationer, DayServiceable, Emplo
         );
     }
 
+    /**
+     * Die interne Notiz sehen auf dem Profil nur Personal-/Externenverwaltung; im CRM daher nur in einer
+     * vertraulichen Gruppe.
+     *
+     * @return array<int, string>
+     */
+    protected function confidentialCrmFields(): array
+    {
+        return ['Notiz'];
+    }
+
     public function getCrmDisplayName(): string
     {
         return $this->provider_name;

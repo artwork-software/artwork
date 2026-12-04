@@ -1,7 +1,7 @@
 <template>
     <article
         class="group my-3 rounded-xl border border-border-subtle bg-white p-3 transition hover:shadow-xs focus-within:ring-2 focus-within:ring-accent-600 print:border print:shadow-none"
-        draggable="true"
+        :draggable="canManage"
         @dragstart="onDragStart"
         @dragend="onDragEnd"
     >

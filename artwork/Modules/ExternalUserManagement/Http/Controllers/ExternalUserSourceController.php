@@ -4,6 +4,7 @@ namespace Artwork\Modules\ExternalUserManagement\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Jobs\SyncExternalUserSource;
+use Artwork\Core\Validation\Rules\PublicUrlRule;
 use Artwork\Modules\ExternalUserManagement\Http\Requests\StoreExternalUserSourceRequest;
 use Artwork\Modules\ExternalUserManagement\Http\Requests\UpdateExternalUserSourceRequest;
 use Artwork\Modules\ExternalUserManagement\Models\ExternalUserSource;
@@ -95,6 +96,9 @@ class ExternalUserSourceController extends Controller
         $request->validate([
             'type' => ['sometimes', 'string', 'in:ldap,identity_provider'],
             'config' => ['required', 'array'],
+            // Wie beim Speichern: der Server ruft diese Adressen selbst auf, interne Netze sind tabu.
+            'config.discovery_url' => $this->publicIdpUrlRules($request),
+            'config.issuer' => $this->publicIdpUrlRules($request),
         ]);
 
         // Create a temporary ExternalUserSource instance for testing
@@ -159,6 +163,18 @@ class ExternalUserSourceController extends Controller
                 'error' => null,
             ]
         ));
+    }
+
+    /**
+     * @return array<int, mixed>
+     */
+    private function publicIdpUrlRules(Request $request): array
+    {
+        if ($request->input('type', 'ldap') !== 'identity_provider') {
+            return [];
+        }
+
+        return ['nullable', 'string', 'max:500', new PublicUrlRule(['https'])];
     }
 
     private function runConnectionTest(ExternalUserSource $source): JsonResponse

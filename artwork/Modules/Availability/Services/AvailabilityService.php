@@ -10,6 +10,7 @@ use Artwork\Modules\Freelancer\Models\Freelancer;
 use Artwork\Modules\Notification\Services\NotificationService;
 use Artwork\Modules\Scheduling\Services\SchedulingService;
 use Artwork\Modules\User\Models\User;
+use Artwork\Modules\Vacation\Rules\MaxSeriesLength;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -60,7 +61,11 @@ class AvailabilityService
                 'series_id' => $availableSeries->id
             ]);
 
-            $series_until = Carbon::parse($data->series_repeat_until);
+            // Zweite Sicherung neben der Validierung (MaxSeriesLength): nie mehr als fünf Jahre anlegen
+            $series_until = MaxSeriesLength::capSeriesEnd(
+                Carbon::parse((string) $data->date),
+                Carbon::parse((string) $data->series_repeat_until)
+            );
             $series_until->addDay();
             $whileEndDate = Carbon::parse($data->date)->setTimezone(config('app.timezone'));
             if ($data->series_repeat === 'daily') {

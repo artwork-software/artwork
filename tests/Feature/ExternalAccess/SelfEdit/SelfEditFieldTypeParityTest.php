@@ -18,7 +18,6 @@ use Artwork\Modules\ExternalAccess\Models\ExternalPendingSubmission;
 use Artwork\Modules\ExternalAccess\Services\ExternalSelfEditFieldResolver;
 use Artwork\Modules\ExternalAccess\Services\ExternalSelfEditSubmissionService;
 use Artwork\Modules\ExternalAccess\Services\ExternalSubmissionApprovalService;
-use Artwork\Modules\User\Models\User;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\ValidationException;
 use PHPUnit\Framework\Attributes\Test;
@@ -69,7 +68,7 @@ final class SelfEditFieldTypeParityTest extends TestCase
 
         return ExternalAccess::factory()->active()->create([
             'crm_contact_id' => $contact->id,
-            'invited_by_user_id' => User::factory()->create()->id,
+            'invited_by_user_id' => $this->inviterWithEditRights()->id,
         ]);
     }
 

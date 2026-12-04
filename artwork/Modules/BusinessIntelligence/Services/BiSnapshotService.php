@@ -51,7 +51,7 @@ class BiSnapshotService
             'scope' => $scope,
             'name' => $name,
             'snapshot_date' => $snapshotDate,
-            'data' => $snapshotData,
+            'data' => BiSnapshot::withoutPrivateUserData($snapshotData),
             'created_by' => $userId,
         ]);
         $this->biSnapshotRepository->save($snapshot);

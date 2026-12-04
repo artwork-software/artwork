@@ -8,6 +8,7 @@ use Artwork\Modules\AppApi\Services\AppSystemComponentService;
 use Artwork\Modules\Event\Models\Event;
 use Artwork\Modules\Event\Models\EventStatus;
 use Artwork\Modules\Event\Services\EventChangeApprovalService;
+use Artwork\Modules\Event\Services\EventRoomBookingService;
 use Artwork\Modules\Project\Models\Project;
 use Artwork\Modules\Room\Models\Room;
 use Artwork\Modules\Room\Services\RoomRequestNotificationService;
@@ -23,6 +24,7 @@ class AppProjectEventController extends Controller
         private readonly RoomRequestNotificationService $roomRequestNotificationService,
         private readonly TicketingLock $ticketingLock,
         private readonly EventChangeApprovalService $changeApprovalService,
+        private readonly EventRoomBookingService $eventRoomBookingService,
     ) {
     }
 
@@ -94,6 +96,20 @@ class AppProjectEventController extends Controller
         $this->authorize('view', $project);
         $this->authorize('view', $event);
         $this->authorize('update', $event);
+
+        // Raumwechsel: im Zielraum dieselben Rechte wie beim Anlegen dort (wie im Web-Termin-Dialog)
+        $targetRoomId = $request->validated('room_id');
+        if ($targetRoomId !== null && (int) $targetRoomId !== (int) $event->room_id) {
+            $targetRoom = Room::query()->find($targetRoomId);
+            abort_if(
+                $targetRoom !== null && !$this->eventRoomBookingService->mayMoveInto(
+                    $request->user(),
+                    (bool) $event->is_planning,
+                    $targetRoom
+                ),
+                403
+            );
+        }
 
         $approvalBefore = $this->changeApprovalService->snapshot($event);
         $event->fill($this->eventAttributes($request));

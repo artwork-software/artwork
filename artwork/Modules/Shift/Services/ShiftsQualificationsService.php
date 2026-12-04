@@ -13,16 +13,24 @@ readonly class ShiftsQualificationsService
     {
     }
 
+    /**
+     * Legt einen Schichtplatz an. Die Attribute werden hier zusammengesetzt: ein mitgeschicktes
+     * shift_id (oder andere Felder) aus dem Request überschreibt nie die geprüfte Schicht.
+     *
+     * @param array{shift_qualification_id: int|string, value?: int|string|null, overbooked_value?: int|null} $shiftsQualification
+     */
     public function createShiftsQualificationForShift(int $shiftId, array $shiftsQualification): void
     {
-        $this->shiftsQualificationsRepository->save(
-            new ShiftsQualifications(
-                array_merge(
-                    ['shift_id' => $shiftId],
-                    $shiftsQualification
-                )
-            )
-        );
+        $attributes = [
+            'shift_qualification_id' => (int) $shiftsQualification['shift_qualification_id'],
+            'value' => max(0, (int) ($shiftsQualification['value'] ?? 0)),
+        ];
+        if (isset($shiftsQualification['overbooked_value'])) {
+            $attributes['overbooked_value'] = max(0, (int) $shiftsQualification['overbooked_value']);
+        }
+        $attributes['shift_id'] = $shiftId;
+
+        $this->shiftsQualificationsRepository->save(new ShiftsQualifications($attributes));
     }
 
     public function updateShiftsQualificationForShift(int $shiftId, array $shiftsQualification): void

@@ -21,6 +21,7 @@ use Artwork\Modules\ExternalAccess\Models\ExternalLoginToken;
 use Artwork\Modules\ExternalAccess\Notifications\ExternalInvitationNotification;
 use Artwork\Modules\ExternalAccess\Services\ExternalAccessService;
 use Artwork\Modules\Freelancer\Models\Freelancer;
+use Artwork\Modules\Permission\Enums\PermissionEnum;
 use Artwork\Modules\Project\Models\Project;
 use Artwork\Modules\Project\Models\ProjectTab;
 use Artwork\Modules\User\Models\User;
@@ -321,9 +322,13 @@ final class ExternalAccessServiceInviteTest extends TestCase
         $freelancer->createCrmContact();
         $existingContactId = $freelancer->crmContact()->first()->id;
 
+        // Bindung über den E-Mail-Abgleich an einen bestehenden Kontakt setzt CRM-Einsicht voraus
+        $inviter = $this->actingAsUserWith([PermissionEnum::CRM_VIEW->value]);
+
         $external = $this->service()->invite($this->command([
             'email' => 'known@example.test',
             'crmContactTypeId' => $type->id,
+            'invitedBy' => $inviter,
         ]));
 
         $this->assertSame($existingContactId, $external->crm_contact_id);

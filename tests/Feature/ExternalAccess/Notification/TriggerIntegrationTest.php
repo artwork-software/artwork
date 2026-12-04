@@ -31,7 +31,7 @@ final class TriggerIntegrationTest extends TestCase
     private function freelancerExternal(): array
     {
         CrmContactType::query()->firstOrCreate(['slug' => 'freelancer'], ['name' => 'Freelancer']);
-        $inviter = User::factory()->create();
+        $inviter = $this->inviterWithEditRights();
         $fl = Freelancer::factory()->create(['first_name' => 'Ada', 'last_name' => 'Lovelace', 'zip_code' => '10115']);
         $fl->createCrmContact();
         $external = ExternalAccess::factory()->create([

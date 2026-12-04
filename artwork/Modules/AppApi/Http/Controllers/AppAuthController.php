@@ -10,6 +10,7 @@ use Artwork\Modules\AppApi\Services\AppShiftPlanService;
 use Artwork\Modules\AppApi\Services\AppTokenService;
 use Artwork\Modules\AppApi\Services\AppTwoFactorAuthenticationService;
 use Artwork\Modules\ExternalUserManagement\Service\CredentialLoginService;
+use Artwork\Modules\ExternalUserManagement\Service\TrustedLoginSources;
 use Artwork\Modules\GeneralSettings\Models\GeneralSettings;
 use Artwork\Modules\Ticketing\Services\TicketingDoorService;
 use Artwork\Modules\User\Models\User;
@@ -30,6 +31,7 @@ class AppAuthController extends Controller
         private readonly AppTokenService $appTokenService,
         private readonly TicketingDoorService $door,
         private readonly AppInventoryService $inventory,
+        private readonly TrustedLoginSources $trustedLoginSources,
     ) {
     }
 
@@ -54,8 +56,8 @@ class AppAuthController extends Controller
         try {
             $user = $this->credentialLoginService->attempt($validated['email'], $validated['password']);
         } catch (ValidationException) {
-            // OIDC accounts sign in via SSO only (the app has no SSO flow yet). Same answer as any
-            // other failed attempt — a distinct message would reveal that the account exists.
+            // Deactivated accounts (reported only after a valid password). Same answer as any other
+            // failed attempt, the app has no separate message for it.
             $user = null;
         }
 
@@ -81,6 +83,7 @@ class AppAuthController extends Controller
         }
 
         $token = $this->appTokenService->issue($user, $validated['device_name']);
+        $this->trustedLoginSources->rememberIp($user, $request->ip());
 
         return response()->json([
             'token' => $token,

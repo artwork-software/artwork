@@ -5,6 +5,8 @@ namespace Tests\Feature\Modules\Event;
 use Artwork\Modules\Event\Models\Event;
 use Artwork\Modules\Project\Models\Project;
 use Artwork\Modules\User\Models\User;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Feature\FeatureTestCase;
@@ -79,6 +81,48 @@ final class EventExportDownloadTest extends FeatureTestCase
             ->get(route($downloadRoute, ['cacheToken' => 'abgelaufen-' . uniqid()]))
             ->assertStatus(410)
             ->assertSee('The export link has expired. Please start the export again.');
+    }
+
+    /**
+     * Das Token aus der URL darf kein roher Cache-Schlüssel sein: sonst könnte jede angemeldete Person
+     * beliebige Einträge (z. B. Login-Zähler des Rate-Limiters) lesen und löschen.
+     */
+    #[Test]
+    #[DataProvider('downloadRoutes')]
+    public function download_token_cannot_read_or_delete_foreign_cache_entries(string $downloadRoute): void
+    {
+        $limiterKey = md5('login' . 'admin@example.com|127.0.0.1');
+        $tokenShapedKey = Str::random(128);
+        Cache::put($limiterKey, 4, 600);
+        Cache::put($tokenShapedKey, collect(['conditional' => []]), 600);
+
+        $this->actingAs(User::factory()->create());
+
+        $this->get(route($downloadRoute, ['cacheToken' => $limiterKey]))->assertStatus(410);
+        $this->get(route($downloadRoute, ['cacheToken' => $tokenShapedKey]))->assertStatus(410);
+
+        $this->assertSame(4, Cache::get($limiterKey));
+        $this->assertTrue(Cache::has($tokenShapedKey));
+    }
+
+    #[Test]
+    #[DataProvider('exportRoutes')]
+    public function download_token_of_another_user_is_rejected_and_not_consumed(
+        string $downloadRoute,
+        string $type
+    ): void {
+        $owner = User::factory()->create();
+        $project = Project::factory()->create(['name' => 'Fremder Export']);
+        $cacheToken = $this->cacheExportConfiguration($owner, $project, $type);
+
+        $this->actingAs(User::factory()->create())
+            ->get(route($downloadRoute, ['cacheToken' => $cacheToken]))
+            ->assertStatus(410);
+
+        $this->actingAs($owner)
+            ->get(route($downloadRoute, ['cacheToken' => $cacheToken]))
+            ->assertOk()
+            ->assertDownload();
     }
 
     private function cacheExportConfiguration(User $user, Project $project, string $type): string

@@ -311,7 +311,12 @@ class ShiftCalendarService
             ->mapWithKeys(fn ($date) => [$date->format('d.m.Y') => ['eventIds' => [], 'shiftIds' => []]])
             ->toArray();
 
-        $roomsData = $rooms->map(function (Room $room) use ($period) {
+        // Termine und Schichten nur über die Schnittmenge mit dem angefragten Zeitraum aufspannen:
+        // ein Termin über Jahrtausende darf nicht Tag für Tag materialisiert werden
+        $windowStart = \Carbon\Carbon::parse($startDate)->startOfDay();
+        $windowEnd = \Carbon\Carbon::parse($endDate)->startOfDay();
+
+        $roomsData = $rooms->map(function (Room $room) use ($period, $windowStart, $windowEnd) {
             $content = $period;
 
             $eventsById = [];
@@ -325,14 +330,14 @@ class ShiftCalendarService
             }
 
             // Compute days from start/end date ranges for events
-            $groupedEventIds = $room->events->flatMap(function ($eventDTO) {
-                $days = self::getDaysInRange($eventDTO->start, $eventDTO->end);
+            $groupedEventIds = $room->events->flatMap(function ($eventDTO) use ($windowStart, $windowEnd) {
+                $days = self::getDaysInRange($eventDTO->start, $eventDTO->end, $windowStart, $windowEnd);
                 return collect($days)->map(fn ($date) => ['date' => $date, 'id' => $eventDTO->id]);
             })->groupBy('date');
 
             // Compute days from start/end date ranges for shifts
-            $groupedShiftIds = $room->shifts->flatMap(function ($shiftDTO) {
-                $days = self::getDaysInRange($shiftDTO->startDate, $shiftDTO->endDate);
+            $groupedShiftIds = $room->shifts->flatMap(function ($shiftDTO) use ($windowStart, $windowEnd) {
+                $days = self::getDaysInRange($shiftDTO->startDate, $shiftDTO->endDate, $windowStart, $windowEnd);
                 return collect($days)->map(fn ($date) => ['date' => $date, 'id' => $shiftDTO->id]);
             })->groupBy('date');
 
@@ -436,19 +441,25 @@ class ShiftCalendarService
     }
 
     /**
-     * Compute an array of day strings (dd.mm.YYYY) from a start/end datetime string.
+     * Compute an array of day strings (dd.mm.YYYY) from a start/end datetime string, limited to the
+     * requested window (sonst liefe ein Termin über Jahrtausende Tag für Tag durch).
      *
      * @return string[]
      */
-    private static function getDaysInRange(string $start, string $end): array
-    {
-        $startDate = \Carbon\Carbon::parse($start)->startOfDay();
-        $endDate = \Carbon\Carbon::parse($end)->startOfDay();
-        $days = [];
-        while ($startDate->lte($endDate)) {
-            $days[] = $startDate->format('d.m.Y');
-            $startDate->addDay();
-        }
-        return $days;
+    private static function getDaysInRange(
+        string $start,
+        string $end,
+        \Carbon\Carbon $windowStart,
+        \Carbon\Carbon $windowEnd
+    ): array {
+        return array_map(
+            static fn (\Carbon\Carbon $day): string => $day->format('d.m.Y'),
+            EventCalendarDays::clip(
+                \Carbon\Carbon::parse($start),
+                \Carbon\Carbon::parse($end),
+                $windowStart,
+                $windowEnd
+            )
+        );
     }
 }

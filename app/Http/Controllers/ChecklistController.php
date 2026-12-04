@@ -54,27 +54,27 @@ class ChecklistController extends Controller
         $this->ensureTabIsVisible($request);
 
         //Check whether checklist should be created on basis of a template
-        if ($request->integer('template_id')) {
-            $this->createFromTemplate($request);
-        } else {
-            $this->createWithoutTemplate($request);
-        }
+        $checklist = $request->integer('template_id')
+            ? $this->createFromTemplate($request)
+            : $this->createWithoutTemplate($request);
 
-        if ($request->integer('project_id')) {
+        if ($checklist->belongsInProjectHistory()) {
             $this->changeService->saveFromBuilder(
                 $this->changeService
                     ->createBuilder()
                     ->setModelClass(Project::class)
                     ->setModelId($request->project_id)
                     ->setTranslationKey('Checklist added')
-                    ->setTranslationKeyPlaceholderValues([$request->name])
+                    ->setTranslationKeyPlaceholderValues([$checklist->name])
             );
+        }
+        if ($request->integer('project_id')) {
             SafeBroadcast::send(new ChecklistUpdated($request->integer('project_id')), true);
         }
         return Redirect::back();
     }
 
-    protected function createFromTemplate(Request $request): void
+    protected function createFromTemplate(Request $request): Checklist
     {
         $template = ChecklistTemplate::where('id', $request->template_id)->first();
 
@@ -108,9 +108,11 @@ class ChecklistController extends Controller
 
         // Zuweisen samt Aufnahme ins Projektteam und Benachrichtigung, wie beim späteren Zuweisen
         $this->checklistService->assignUsersById($checklist, $template->users->pluck('id')->all());
+
+        return $checklist;
     }
 
-    protected function createWithoutTemplate(Request $request): void
+    protected function createWithoutTemplate(Request $request): Checklist
     {
         $checklist = Checklist::create([
             'name' => $request->name,
@@ -134,6 +136,8 @@ class ChecklistController extends Controller
         }
 
         $checklist->users()->attach($this->authManager->id());
+
+        return $checklist;
     }
 
     public function update(
@@ -141,6 +145,8 @@ class ChecklistController extends Controller
         Checklist $checklist,
         TaskService $taskService
     ): RedirectResponse|JsonResponse {
+        // authorizeResource prüft nur update (mitarbeiten); Umbauen der Liste verlangt manage.
+        $this->authorize('manage', $checklist);
 
         // null = Projekt/Tab unverändert (das Edit-Modal sendet ohne Projektauswahl null).
         $targetProjectId = $request->filled('project_id') ? $request->integer('project_id') : null;
@@ -160,7 +166,7 @@ class ChecklistController extends Controller
 
         $this->checklistService->assignUsersById($checklist, $request->assigned_user_ids ?? []);
 
-        if ($checklist->hasProject()) {
+        if ($checklist->belongsInProjectHistory()) {
             $this->changeService->saveFromBuilder(
                 $this->changeService
                     ->createBuilder()
@@ -169,6 +175,8 @@ class ChecklistController extends Controller
                     ->setTranslationKey('Checklist modified')
                     ->setTranslationKeyPlaceholderValues([$checklist->name])
             );
+        }
+        if ($checklist->hasProject()) {
             SafeBroadcast::send(new ChecklistUpdated($checklist->project_id), true);
         }
         return $this->checklistUpdateResponse($request, $checklist);
@@ -217,7 +225,7 @@ class ChecklistController extends Controller
         $checklist->users()->detach();
         $checklist->forceDelete();
 
-        if ($checklist->hasProject()) {
+        if ($checklist->belongsInProjectHistory()) {
             $this->changeService->saveFromBuilder(
                 $this->changeService
                     ->createBuilder()
@@ -226,6 +234,8 @@ class ChecklistController extends Controller
                     ->setTranslationKey('Checklist removed')
                     ->setTranslationKeyPlaceholderValues([$checklist->name])
             );
+        }
+        if ($checklist->hasProject()) {
             SafeBroadcast::send(new ChecklistUpdated($checklist->project_id), true);
         }
 
@@ -234,7 +244,7 @@ class ChecklistController extends Controller
 
     public function duplicate(Checklist $checklist): RedirectResponse
     {
-        $this->authorize('update', $checklist);
+        $this->authorize('manage', $checklist);
 
         $newChecklist = $this->checklistService->duplicate(
             $checklist
@@ -250,7 +260,7 @@ class ChecklistController extends Controller
 
         //$newChecklist->users()->sync($checklist->users->pluck('id'));
 
-        if ($newChecklist->hasProject()) {
+        if ($newChecklist->belongsInProjectHistory()) {
             $this->changeService->saveFromBuilder(
                 $this->changeService
                     ->createBuilder()
@@ -259,6 +269,8 @@ class ChecklistController extends Controller
                     ->setTranslationKey('Checklist duplicated')
                     ->setTranslationKeyPlaceholderValues([$newChecklist->name])
             );
+        }
+        if ($newChecklist->hasProject()) {
             SafeBroadcast::send(new ChecklistUpdated($newChecklist->project_id), true);
         }
 

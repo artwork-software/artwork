@@ -3,6 +3,7 @@
 namespace Artwork\Modules\User\Http\Resources;
 
 use Artwork\Modules\Permission\Enums\PermissionEnum;
+use Artwork\Modules\Role\Enums\RoleEnum;
 use Artwork\Modules\User\Models\User;
 use Artwork\Modules\WorkTime\Services\WorkTimeCalculationService;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -22,6 +23,10 @@ class UserShowResource extends JsonResource
         $isSelf = $viewer?->is($this->resource) ?? false;
         $canViewPrivate = $isSelf || ($viewer?->can(PermissionEnum::CAN_VIEW_PRIVATE_USER_INFO->value) ?? false);
         $canViewTerms = $viewer?->can(PermissionEnum::MA_MANAGER->value) ?? false;
+        // Rollen und Rechte anderer Accounts sehen nur Admins (Rechteseite); alle anderen erfahren nur, ob
+        // das Profil einem Admin gehört, weil die Bearbeiten-Schalter davon abhängen.
+        $canViewRolesAndPermissions = $isSelf || ($viewer?->hasRole(RoleEnum::ARTWORK_ADMIN->value) ?? false);
+        $roleNames = $this->getRoleNames();
 
         return [
             'resource' => class_basename($this),
@@ -39,8 +44,10 @@ class UserShowResource extends JsonResource
             'business' => $this->business,
             'pronouns' => $this->pronouns,
             'phone_number' => !$this->phone_private || $canViewPrivate ? $this->phone_number : null,
-            'roles' => $this->getRoleNames(),
-            'permissions' => $this->getAllPermissions()->pluck('name'),
+            'roles' => $canViewRolesAndPermissions
+                ? $roleNames
+                : $roleNames->intersect([RoleEnum::ARTWORK_ADMIN->value])->values(),
+            'permissions' => $canViewRolesAndPermissions ? $this->getAllPermissions()->pluck('name') : [],
             'temporary' => $canViewTerms ? $this->temporary : null,
             'employStart' => $canViewTerms ? $this->employStart : null,
             'employEnd' => $canViewTerms ? $this->employEnd : null,

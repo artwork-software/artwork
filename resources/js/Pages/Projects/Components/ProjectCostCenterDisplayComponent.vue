@@ -16,6 +16,7 @@
                 :placeholder="$t('Name of the cost unit')"
                 without-translation
                 is-small
+                :error="costCenterError"
                 @focusout="saveCostCenter"
                 @keydown.enter="blurInput"
             />
@@ -56,6 +57,7 @@ export default defineComponent({
     data() {
         return {
             costCenterName: this.project?.cost_center?.name || '',
+            costCenterError: '',
         };
     },
     computed: {
@@ -93,7 +95,13 @@ export default defineComponent({
                     cost_center_name: this.costCenterName.trim()
                 },
                 {
-                    preserveScroll: true
+                    preserveScroll: true,
+                    onSuccess: () => {
+                        this.costCenterError = '';
+                    },
+                    onError: (errors) => {
+                        this.costCenterError = errors?.cost_center_name ?? '';
+                    },
                 }
             );
         }

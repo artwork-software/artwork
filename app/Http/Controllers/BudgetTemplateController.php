@@ -55,12 +55,28 @@ class BudgetTemplateController extends Controller
      */
     public function index(): Response
     {
+        // Ausgewählte Zellen/Zeilen nur aus Vorlagen: das Vorlagen-Leserecht gibt keinen Zugriff auf
+        // Projektbudgets, sonst ließen sich über die Query-Parameter fremde Budgets lesen.
+        $templateTableIds = Table::query()->select('id')->where('is_template', true);
+
         $selectedCell = request('selectedCell')
-            ? ColumnCell::find(request('selectedCell'))
+            ? ColumnCell::query()
+                ->whereKey(request('selectedCell'))
+                ->whereIn('column_id', Column::query()->select('id')->whereIn('table_id', $templateTableIds))
+                ->first()
             : null;
 
         $selectedRow = request('selectedRow')
-            ? SubPositionRow::find(request('selectedRow'))
+            ? SubPositionRow::query()
+                ->whereKey(request('selectedRow'))
+                ->whereIn(
+                    'sub_position_id',
+                    SubPosition::query()->select('id')->whereIn(
+                        'main_position_id',
+                        MainPosition::query()->select('id')->whereIn('table_id', $templateTableIds)
+                    )
+                )
+                ->first()
             : null;
 
         $templates = null;

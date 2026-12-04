@@ -66,16 +66,22 @@ final class DatabaseNotificationServiceTest extends TestCase
     }
 
     #[Test]
-    public function delete_by_key_deletes_matching_notification(): void
+    public function delete_by_key_for_notifiable_deletes_only_the_recipients_notification(): void
     {
         $notification = $this->createNotification([
             'data' => ['notificationKey' => 'unique-key-abc'],
         ]);
+        $foreignNotification = $this->createNotification([
+            'data' => ['notificationKey' => 'unique-key-abc'],
+        ]);
+        $recipient = User::query()->findOrFail($notification->notifiable_id);
 
-        $result = $this->service->deleteByKey('unique-key-abc');
+        $result = $this->service->deleteByKeyForNotifiable('unique-key-abc', $recipient);
 
         $this->assertTrue($result);
         $this->assertDatabaseMissing('notifications', ['id' => $notification->id]);
+        $this->assertDatabaseHas('notifications', ['id' => $foreignNotification->id]);
+        $this->assertFalse($this->service->deleteByKeyForNotifiable('unique-key-abc', $recipient));
     }
 
     #[Test]

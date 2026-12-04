@@ -39,7 +39,7 @@ class IndexAiAvailableRoomsRequest extends FormRequest
     public function withValidator(Validator $validator): void
     {
         $validator->after(function (Validator $validator): void {
-            if ($validator->errors()->isNotEmpty() || $this->query('from') === null) {
+            if ($validator->errors()->isNotEmpty() || $this->input('from') === null) {
                 return;
             }
 

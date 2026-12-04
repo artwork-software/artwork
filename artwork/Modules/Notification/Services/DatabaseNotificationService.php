@@ -146,9 +146,13 @@ class DatabaseNotificationService
     /**
      * @throws Throwable
      */
-    public function deleteByKey(string $notificationKey): bool
+    /**
+     * Löscht nur eine Benachrichtigung dieses Empfängers; fremde Benachrichtigungen mit gleichem Schlüssel
+     * bleiben unberührt.
+     */
+    public function deleteByKeyForNotifiable(string $notificationKey, User $notifiable): bool
     {
-        return $this->databaseNotificationRepository->deleteByKey($notificationKey);
+        return $this->databaseNotificationRepository->deleteByKeyForNotifiable($notificationKey, $notifiable);
     }
 
     public function removeArchivedNotificationsOlderThanThirtyDays(): void

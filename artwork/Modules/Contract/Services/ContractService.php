@@ -246,8 +246,13 @@ class ContractService
                     ]);
 
                     $this->assignUsersToTask($task, $taskObj->assigned_users ?? []);
-                } else {
-                    Task::where('id', $taskObj->id)->update(['done' => $taskObj->done]);
+                } elseif (isset($taskObj->id) && property_exists($taskObj, 'done')) {
+                    // Nur Aufgaben dieses Vertrags: die ID kommt aus dem Request und träfe sonst jede Aufgabe,
+                    // auch in fremden oder privaten Checklisten.
+                    Task::query()
+                        ->whereKey($taskObj->id)
+                        ->where('contract_id', $contract->id)
+                        ->update(['done' => $taskObj->done]);
                 }
             }
         }

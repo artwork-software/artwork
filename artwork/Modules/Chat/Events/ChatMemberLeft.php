@@ -2,12 +2,14 @@
 
 namespace Artwork\Modules\Chat\Events;
 
+use Artwork\Modules\Chat\Models\Chat;
 use Illuminate\Broadcasting\PrivateChannel;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 
 /**
- * Ein Mitglied hat einen Gruppenchat verlassen. Geht an den Chat-Kanal, damit die übrigen Mitglieder
- * die Teilnehmerliste ohne Neuladen aktualisieren.
+ * Ein Mitglied hat einen Gruppenchat verlassen. Geht an die persönlichen Kanäle der übrigen Mitglieder,
+ * damit sie die Teilnehmerliste ohne Neuladen aktualisieren, und an die austretende Person selbst
+ * (andere Tabs schließen den Chat).
  */
 class ChatMemberLeft implements ShouldBroadcastNow
 {
@@ -17,9 +19,12 @@ class ChatMemberLeft implements ShouldBroadcastNow
     ) {
     }
 
-    public function broadcastOn(): PrivateChannel
+    /**
+     * @return list<PrivateChannel>
+     */
+    public function broadcastOn(): array
     {
-        return new PrivateChannel('chat.' . $this->chatId);
+        return Chat::memberChannels($this->chatId, [$this->userId]);
     }
 
     public function broadcastAs(): string

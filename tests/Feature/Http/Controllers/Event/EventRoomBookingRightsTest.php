@@ -313,10 +313,11 @@ final class EventRoomBookingRightsTest extends FeatureTestCase
     // ------------------------------------------------------------------ Raumwechsel Einzeltermin
 
     #[Test]
-    public function room_change_without_any_room_right_still_becomes_a_room_request_instead_of_forbidden(): void
+    public function room_change_with_request_right_but_without_booking_right_becomes_a_room_request(): void
     {
-        $creator = User::factory()->create();
-        $this->actingAs($creator);
+        // Sicherheits-Scan 12/2026 (F88): im Zielraum gelten die Rechte wie beim Anlegen dort. Wer dort nicht
+        // einmal anfragen darf, bekommt 403 (SecurityScanProjectEventRegressionTest), mit Anfragerecht eine Anfrage.
+        $creator = $this->actingAsUserWith([PermissionEnum::EVENT_REQUEST]);
         $event = $this->bookedEvent($creator, Room::factory()->create(['everyone_can_book' => false]));
         [$targetRoom] = $this->roomWithAdmin();
 
@@ -331,9 +332,13 @@ final class EventRoomBookingRightsTest extends FeatureTestCase
     #[Test]
     public function moving_a_planning_event_keeps_it_firmly_planned_without_a_room_request(): void
     {
-        // 13.10.2026: Geplante Termine kennen keine Raumanfrage – der Raumwechsel ist mit dem
-        // Bearbeitungsrecht abgedeckt (vorher wurde der Termin ohne „Im Planungskalender fest planen“ zur Anfrage)
-        $planner = $this->actingAsUserWith([PermissionEnum::CREATE_EVENTS_WITHOUT_REQUEST]);
+        // 13.10.2026: Geplante Termine kennen keine Raumanfrage (vorher wurde der Termin ohne „Im Planungskalender
+        // fest planen“ zur Anfrage). Seit dem Sicherheits-Scan 12/2026 (F24) braucht der Raumwechsel im Zielraum
+        // dasselbe Recht wie das Anlegen eines geplanten Termins dort, sonst 403.
+        $planner = $this->actingAsUserWith([
+            PermissionEnum::CREATE_EVENTS_WITHOUT_REQUEST,
+            PermissionEnum::CAN_PLAN_FIXED_IN_PLANNING_CALENDAR,
+        ]);
         $event = $this->bookedEvent($planner, Room::factory()->create(['everyone_can_book' => false]));
         $event->update(['is_planning' => true]);
         $targetRoom = Room::factory()->create(['everyone_can_book' => false]);

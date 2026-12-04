@@ -208,7 +208,6 @@ export default defineComponent({
 
         return {
             bookingDataCommentForm: useForm({
-                userId: this.$page.props.auth.user.id,
                 sageAssignedDataId: null,
                 comment: null
             }),

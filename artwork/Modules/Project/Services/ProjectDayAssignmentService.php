@@ -1258,7 +1258,10 @@ class ProjectDayAssignmentService
             return;
         }
 
-        if (!$project->users()->where('users.id', $employableId)->exists()) {
+        if (
+            !$project->users()->where('users.id', $employableId)->exists()
+            && ProjectTeamService::actorMayAddImplicitMember($project, $employableId)
+        ) {
             $project->users()->attach($employableId, ProjectTeamService::IMPLICIT_MEMBER_PIVOT);
         }
     }

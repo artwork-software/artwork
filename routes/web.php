@@ -198,6 +198,7 @@ use Artwork\Modules\Budget\Http\Middleware\EnsureUserCanAccessProjectBudget;
 use Artwork\Modules\Project\Enum\ProjectTabComponentEnum;
 use Artwork\Modules\Project\Http\Middleware\CanViewProject;
 use Artwork\Modules\Project\Http\Middleware\EnsureUserCanSeeProjectComponent;
+use Artwork\Modules\Project\Http\Middleware\EnsureUserCanWriteProjectComponent;
 use Artwork\Modules\Room\Http\Middleware\CanViewRoom;
 use Artwork\Modules\Shift\Http\Controllers\ProjectShiftPersonalPlanExportController;
 use Artwork\Modules\Shift\Http\Controllers\ShiftCommitWorkflowUserController;
@@ -2033,11 +2034,17 @@ Route::group(['middleware' => ['auth']], function (): void {
 
             //artist-residencies.export-pdf
             Route::post('/{project}/{language}/export-pdf', [ArtistResidencyController::class, 'exportPdf'])
-                ->middleware(CanViewProject::class)
+                ->middleware([
+                    CanViewProject::class,
+                    EnsureUserCanSeeProjectComponent::for(ProjectTabComponentEnum::ARTIST_RESIDENCIES),
+                ])
                 ->name('artist-residencies.export-pdf');
             //artist-residencies.export-excel
             Route::get('/{project}/{language}/export-excel', [ArtistResidencyController::class, 'exportExcel'])
-                ->middleware(CanViewProject::class)
+                ->middleware([
+                    CanViewProject::class,
+                    EnsureUserCanSeeProjectComponent::for(ProjectTabComponentEnum::ARTIST_RESIDENCIES),
+                ])
                 ->name('artist-residencies.export-excel');
 
             //artist-residencies.export-per-diem-pdf
@@ -2045,7 +2052,10 @@ Route::group(['middleware' => ['auth']], function (): void {
                 ArtistResidencyController::class,
                 'exportPerDiemPdf',
             ])
-                ->middleware(CanViewProject::class)
+                ->middleware([
+                    CanViewProject::class,
+                    EnsureUserCanSeeProjectComponent::for(ProjectTabComponentEnum::ARTIST_RESIDENCIES),
+                ])
                 ->name('artist-residencies.export-per-diem-pdf');
 
             //artist-residency.export.pdf.download
@@ -3490,7 +3500,9 @@ Route::group(['middleware' => ['auth']], function (): void {
             ->name('inventory.articles.usage');
 
         // Side-panel cell-detail JSON endpoint (B8: replaces Inertia partial reload)
+        // Nur für die Inventarplanung (gleiches Recht wie die Planungsseite), liefert volle Ausgabedaten
         Route::get('/articles/planning-cell', [InventoryArticleController::class, 'planningCellDetails'])
+            ->middleware('can:' . PermissionEnum::INVENTORY_DISPOSITION->value)
             ->name('inventory.articles.planning-cell');
 
         // Update user's inventory grid layout preference
@@ -3546,9 +3558,9 @@ Route::group(['middleware' => ['auth']], function (): void {
 
 
 
-    Route::resource('manufacturers', ManufacturerController::class)->only(['index']);
+    // Herstellerliste mit Kontaktdaten: gleiches Recht wie Pflege und Menü
     Route::resource('manufacturers', ManufacturerController::class)
-        ->only(['store', 'update', 'destroy'])
+        ->only(['index', 'store', 'update', 'destroy'])
         ->middleware('can:inventory.settings');
     // Hinweis: Manufacturer-Menü ist im Frontend mit 'inventory.settings' gegated -> deckungsgleich.
 
@@ -3857,6 +3869,13 @@ Route::group(['middleware' => ['auth']], function (): void {
                 Route::post('/properties/reorder', [InventoryArticlePropertiesController::class, 'reorder'])
                 ->name('inventory-management.settings.properties.reorder');
 
+            // in welchen (Unter-)Kategorien eine Eigenschaft geführt wird
+                Route::patch('/properties/{inventoryArticleProperty}/assignments', [
+                    InventoryArticlePropertiesController::class,
+                    'updateAssignments',
+                ])
+                ->name('inventory-management.settings.properties.assignments');
+
             // inventory-management.settings.categories.create
                 Route::post('/categories/create', [InventoryCategoryController::class, 'store'])
                 ->name('inventory-management.settings.categories.create');
@@ -3864,6 +3883,12 @@ Route::group(['middleware' => ['auth']], function (): void {
             // update inventory-management.settings.categories.update
                 Route::patch('/categories/{inventoryCategory}/update', [InventoryCategoryController::class, 'update'])
                 ->name('inventory-management.settings.categories.update');
+
+                Route::post('/categories/{inventoryCategory}/duplicate', [
+                    InventoryCategoryController::class,
+                    'duplicate',
+                ])
+                ->name('inventory-management.settings.categories.duplicate');
 
             // delete inventory-management.settings.categories.subcategories.delete
                 Route::delete('/sub-categories/{inventorySubCategory}/destroy', [
@@ -3905,7 +3930,9 @@ Route::group(['middleware' => ['auth']], function (): void {
             ->name('chat-system.get-chat-messages');
 
         // post chat-system.send-message
-        Route::post('/send-message/{chat}', [ChatController::class, 'sendMessage'])->name('chat-system.send-message');
+        Route::post('/send-message/{chat}', [ChatController::class, 'sendMessage'])
+            ->middleware('throttle:60,1')
+            ->name('chat-system.send-message');
 
         // patch chat-system.update-chat (rename group chat)
         Route::patch('/update-chat/{chat}', [ChatController::class, 'update'])->name('chat-system.update-chat');
@@ -4503,6 +4530,12 @@ Route::group(['middleware' => ['auth']], function (): void {
     Route::put('/individual-time-series/{series:uuid}', [IndividualTimeSeriesController::class, 'update'])
         ->name('individual-time-series.update');
 
+    // Serie nur für eine Person löschen (optional ab einem Tag); vor der allgemeinen Löschroute
+    Route::delete(
+        '/individual-time-series/{series:uuid}/subject',
+        [IndividualTimeSeriesController::class, 'destroyForSubject']
+    )->name('individual-time-series.destroy-for-subject');
+
     // individual-time-series.destroy
     Route::delete('/individual-time-series/{series:uuid}', [IndividualTimeSeriesController::class, 'destroy'])
         ->name('individual-time-series.destroy');
@@ -4611,11 +4644,17 @@ Route::middleware(['auth', 'can:change event settings'])->prefix('bi/tags')->gro
 });
 
 // BI Project Data
-// Lesen erfordert Projekt-Sichtrecht, Schreiben das Projekt-Schreibrecht (ProjectPolicy::update ist
-// deckungsgleich zum Frontend-"canEditComponent"-Kreis). Schreib-Routen bewusst NICHT zusätzlich mit
-// view gestackt: 'write projects'-Inhaber ohne Projektmitgliedschaft haben nicht zwingend view.
+// Lesen erfordert Projekt-Sichtrecht und Sicht auf die BI-Komponente (Komponenten-Einstellung und Tab-
+// Sichtbarkeit wie bei den übrigen Tab-Daten-Endpunkten); wer BI bearbeiten darf, liest auch ohne Tab
+// (Schnellerfassung im BI-Dashboard). Schreiben folgt ProjectPolicy::writeComponentType, deckungsgleich
+// zum Frontend-"canEditComponent": Projekt-Schreibrecht plus Bearbeiten-Einstellung der BI-Komponente.
+// Schreib-Routen bewusst NICHT zusätzlich mit view gestackt: 'write projects'-Inhaber ohne
+// Projektmitgliedschaft haben nicht zwingend view.
 Route::middleware(['auth'])->prefix('projects/{project}/bi')->group(function (): void {
-    Route::middleware(['can:view,project'])->group(function (): void {
+    Route::middleware([
+        'can:view,project',
+        EnsureUserCanSeeProjectComponent::forOrComponentWriters(ProjectTabComponentEnum::BUSINESS_INTELLIGENCE),
+    ])->group(function (): void {
         Route::get('/', [BiProjectDataController::class, 'show'])->name('projects.bi.show');
         Route::get('/room-capacities', [BiProjectDataController::class, 'roomCapacities'])
             ->name('projects.bi.room-capacities');
@@ -4627,7 +4666,9 @@ Route::middleware(['auth'])->prefix('projects/{project}/bi')->group(function ():
             ->name('projects.bi.metrics-summary');
     });
 
-    Route::middleware(['can:update,project'])->group(function (): void {
+    Route::middleware([
+        EnsureUserCanWriteProjectComponent::for(ProjectTabComponentEnum::BUSINESS_INTELLIGENCE),
+    ])->group(function (): void {
         Route::put('/data', [BiProjectDataController::class, 'updateData'])->name('projects.bi.update-data');
         Route::put('/visitor-mode', [BiProjectDataController::class, 'switchVisitorMode'])
             ->name('projects.bi.switch-visitor-mode');

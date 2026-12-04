@@ -29,7 +29,7 @@ class TicketingTeamController extends Controller
 
         if ($connection) {
             try {
-                $people = $this->team->people($connection);
+                $people = $this->team->people($connection, auth()->user());
             } catch (TicketingConnectionException $exception) {
                 $ticketsError = $exception->getMessage();
             }

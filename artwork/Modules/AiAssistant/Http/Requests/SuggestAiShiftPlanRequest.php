@@ -65,7 +65,8 @@ class SuggestAiShiftPlanRequest extends FormRequest
     {
         return [
             'new_shifts' => ['nullable', 'array', 'max:' . self::MAX_NEW_SHIFTS],
-            'new_shifts.*.event_id' => ['required', 'integer', 'exists:events,id'],
+            'new_shifts.*.room_id' => ['required', 'integer', 'exists:rooms,id'],
+            'new_shifts.*.project_id' => ['nullable', 'integer', 'exists:projects,id'],
             'new_shifts.*.craft_id' => ['required', 'integer', 'exists:crafts,id'],
             'new_shifts.*.shift_qualification_id' => ['required', 'integer', 'exists:shift_qualifications,id'],
             'new_shifts.*.start' => ['required', 'date_format:Y-m-d\TH:i'],
@@ -102,7 +103,8 @@ class SuggestAiShiftPlanRequest extends FormRequest
 
     /**
      * @return list<array{
-     *     event_id: int, craft_id: int, shift_qualification_id: int, start: string, end: string,
+     *     room_id: int, project_id: int|null, craft_id: int, shift_qualification_id: int,
+     *     start: string, end: string,
      *     break_minutes: int|null
      * }>
      */
@@ -114,14 +116,16 @@ class SuggestAiShiftPlanRequest extends FormRequest
     /**
      * @param array<int, mixed> $rows
      * @return list<array{
-     *     event_id: int, craft_id: int, shift_qualification_id: int, start: string, end: string,
+     *     room_id: int, project_id: int|null, craft_id: int, shift_qualification_id: int,
+     *     start: string, end: string,
      *     break_minutes: int|null
      * }>
      */
     public static function normalizeNewShifts(array $rows): array
     {
         return array_values(array_map(static fn (array $row): array => [
-            'event_id' => (int) $row['event_id'],
+            'room_id' => (int) $row['room_id'],
+            'project_id' => isset($row['project_id']) ? (int) $row['project_id'] : null,
             'craft_id' => (int) $row['craft_id'],
             'shift_qualification_id' => (int) $row['shift_qualification_id'],
             'start' => (string) $row['start'],

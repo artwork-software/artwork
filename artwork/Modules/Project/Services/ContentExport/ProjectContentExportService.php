@@ -43,7 +43,7 @@ class ProjectContentExportService
         return (string) $this->cacheService->setValueAndGetCacheTokenValidForTenSeconds([
             'user_id' => $user->id,
             'configuration' => $validated,
-        ]);
+        ], $user->id);
     }
 
     /**
@@ -51,7 +51,7 @@ class ProjectContentExportService
      */
     public function downloadBy(User $user, string $token): BinaryFileResponse
     {
-        $cached = $this->cacheService->getValueByToken($token);
+        $cached = $this->cacheService->getValueByToken($token, $user->id);
         if (!is_array($cached) || !isset($cached['configuration'])) {
             throw new ExportLinkExpiredException();
         }

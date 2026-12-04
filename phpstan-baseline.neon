@@ -13,12 +13,6 @@ parameters:
 			path: app/Http/Controllers/BiProjectDataController.php
 
 		-
-			message: '#^Access to an undefined property Artwork\\Modules\\Budget\\Models\\CellComment\:\:\$cell\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Http/Controllers/CellCommentsController.php
-
-		-
 			message: '#^Call to an undefined method Artwork\\Modules\\DayService\\Models\\DayServiceable\:\:getAttribute\(\)\.$#'
 			identifier: method.notFound
 			count: 4
@@ -967,30 +961,6 @@ parameters:
 			path: artwork/Modules/Calendar/DTO/ShiftDTO.php
 
 		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$end_time\.$#'
-			identifier: property.notFound
-			count: 2
-			path: artwork/Modules/Calendar/Services/CalendarService.php
-
-		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$room\.$#'
-			identifier: property.notFound
-			count: 1
-			path: artwork/Modules/Calendar/Services/CalendarService.php
-
-		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$room_id\.$#'
-			identifier: property.notFound
-			count: 1
-			path: artwork/Modules/Calendar/Services/CalendarService.php
-
-		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$start_time\.$#'
-			identifier: property.notFound
-			count: 2
-			path: artwork/Modules/Calendar/Services/CalendarService.php
-
-		-
 			message: '#^Call to an undefined method Artwork\\Modules\\Availability\\Models\\Available\:\:vacations\(\)\.$#'
 			identifier: method.notFound
 			count: 1
@@ -998,6 +968,12 @@ parameters:
 
 		-
 			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\:\:startAndEndTimeOverlap\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: artwork/Modules/Calendar/Services/CalendarService.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\|Illuminate\\Database\\Eloquent\\Relations\\HasMany\:\:visiblePlanningFor\(\)\.$#'
 			identifier: method.notFound
 			count: 1
 			path: artwork/Modules/Calendar/Services/CalendarService.php
@@ -1191,7 +1167,7 @@ parameters:
 		-
 			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$id\.$#'
 			identifier: property.notFound
-			count: 2
+			count: 3
 			path: artwork/Modules/Contract/Services/ContractService.php
 
 		-

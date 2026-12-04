@@ -2,6 +2,9 @@
 
 namespace Artwork\Modules\ExternalUserManagement\Socialite;
 
+use Artwork\Modules\ExternalUserManagement\Support\OidcEndpointGuard;
+use GuzzleHttp\Client;
+use GuzzleHttp\HandlerStack;
 use GuzzleHttp\RequestOptions;
 use Laravel\Socialite\Two\AbstractProvider;
 use Laravel\Socialite\Two\User;
@@ -26,6 +29,8 @@ class GenericOidcProvider extends AbstractProvider
      */
     protected array $openidConfig = [];
 
+    protected string $discoveryUrl = '';
+
     /**
      * Setzt die aus dem Discovery-Dokument aufgelösten Endpoints.
      *
@@ -36,6 +41,37 @@ class GenericOidcProvider extends AbstractProvider
         $this->openidConfig = $config;
 
         return $this;
+    }
+
+    /**
+     * URL des Discovery-Dokuments, an der {@see OidcEndpointGuard} die Ausnahme für den gespeicherten
+     * IdP-Host festmacht.
+     */
+    public function setDiscoveryUrl(string $discoveryUrl): static
+    {
+        $this->discoveryUrl = $discoveryUrl;
+        $this->httpClient = null;
+
+        return $this;
+    }
+
+    /**
+     * Token- und Userinfo-Aufruf laufen über einen Client, der keinen Weiterleitungen folgt und jedes Ziel
+     * zur Sendezeit gegen private Netze prüft (die Endpunkte kommen aus dem Discovery-Dokument).
+     */
+    protected function getHttpClient(): Client
+    {
+        if ($this->httpClient === null) {
+            $handler = HandlerStack::create();
+            $handler->push(OidcEndpointGuard::middleware($this->discoveryUrl), 'oidc_endpoint_guard');
+
+            $this->httpClient = new Client(array_merge($this->guzzle, [
+                'handler' => $handler,
+                RequestOptions::ALLOW_REDIRECTS => false,
+            ]));
+        }
+
+        return $this->httpClient;
     }
 
     protected function getAuthUrl($state): string

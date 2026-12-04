@@ -937,6 +937,7 @@ class User extends Model implements
         foreach ($userIds as $userId) {
             \Illuminate\Support\Facades\Cache::forget("user:{$userId}:roles_permissions");
             \Illuminate\Support\Facades\Cache::forget("user:{$userId}:can_see_incoming_requests");
+            \Illuminate\Support\Facades\Cache::forget("user:{$userId}:can_request_events");
             \Illuminate\Support\Facades\Cache::forget("user:{$userId}:shift_workflow_flags");
         }
     }
@@ -1379,6 +1380,26 @@ class User extends Model implements
             ],
             $this->getWorkProfileCrmFields(),
         );
+    }
+
+    /**
+     * Privat markierte E-Mail/Telefonnummer wird nicht in den (nicht vertraulichen) CRM-Kontakt kopiert.
+     *
+     * @return array<int, string>
+     */
+    protected function privateCrmFields(): array
+    {
+        $privateFields = [];
+
+        if ($this->getAttribute('email_private')) {
+            $privateFields[] = 'Email';
+        }
+
+        if ($this->getAttribute('phone_private')) {
+            $privateFields[] = 'Telefon';
+        }
+
+        return $privateFields;
     }
 
     public function getCrmDisplayName(): string

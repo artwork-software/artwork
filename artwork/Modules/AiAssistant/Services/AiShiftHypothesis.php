@@ -54,10 +54,9 @@ class AiShiftHypothesis
     }
 
     /**
-     * Hypothetische Schicht an einem Termin, mit einem Platz in der Funktion.
+     * Hypothetische eigenstaendige Schicht (Raum, optional Projekt) mit einem Platz in der Funktion.
      */
     public function insertShift(
-        int $eventId,
         int $craftId,
         int $qualificationId,
         Carbon $start,
@@ -68,7 +67,6 @@ class AiShiftHypothesis
     ): Shift {
         $now = now();
         $shiftId = (int) DB::table('shifts')->insertGetId([
-            'event_id' => $eventId,
             'craft_id' => $craftId,
             'start_date' => $start->toDateString(),
             'end_date' => $end->toDateString(),
@@ -94,7 +92,7 @@ class AiShiftHypothesis
             'updated_at' => $now,
         ]);
 
-        return Shift::query()->with(['craft', 'event', 'room'])->findOrFail($shiftId);
+        return Shift::query()->with(['craft', 'room'])->findOrFail($shiftId);
     }
 
     /**

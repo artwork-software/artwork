@@ -3,17 +3,17 @@
 namespace Artwork\Modules\AiAssistant\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use Artwork\Modules\AiAssistant\DTOs\AiEventShiftsData;
 use Artwork\Modules\AiAssistant\DTOs\AiScheduleData;
+use Artwork\Modules\AiAssistant\DTOs\AiShiftOverviewData;
 use Artwork\Modules\AiAssistant\DTOs\AiShiftPlanData;
 use Artwork\Modules\AiAssistant\Http\Requests\IndexAiShiftPlanRequest;
+use Artwork\Modules\AiAssistant\Http\Requests\IndexAiShiftsRequest;
 use Artwork\Modules\AiAssistant\Http\Requests\ShowAiScheduleRequest;
 use Artwork\Modules\AiAssistant\Services\AiShiftReadService;
-use Artwork\Modules\Event\Models\Event;
+use Artwork\Modules\AiAssistant\Support\AiShiftScope;
 use Artwork\Modules\Permission\Enums\PermissionEnum;
 use Artwork\Modules\Role\Enums\RoleEnum;
 use Artwork\Modules\User\Models\User;
-use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -59,20 +59,30 @@ class AiShiftApiController extends Controller
     }
 
     /**
-     * Schichten eines Termins mit Besetzung (ai-shift-planning, Erweiterung 2). Rechte wie beim
-     * Dienstplan-Ausschnitt; unbekannter Termin → 404.
+     * Eigenstaendige Schichten eines Zeitraums mit Besetzung, optional eingegrenzt auf Raum,
+     * Projekt und Gewerk (ai-shift-planning, Erweiterung 2). Schichten haengen nicht an Terminen:
+     * fuer „die Schichten einer Vorstellung" Raum und Tag des Termins (oder das Projekt) angeben.
+     * Rechte wie beim Dienstplan-Ausschnitt; unbekannter Raum oder unbekanntes Projekt → 404.
      */
-    public function eventShifts(Request $request, int $event): AiEventShiftsData
+    public function shifts(IndexAiShiftsRequest $request): AiShiftOverviewData
     {
         /** @var User $user */
         $user = $request->user();
 
         abort_unless($this->mayViewShiftPlan($user), Response::HTTP_FORBIDDEN);
 
-        $model = Event::query()->visibleFor($user)->with(['room', 'project'])->find($event);
-        abort_if($model === null, Response::HTTP_NOT_FOUND);
-
-        return $this->service->eventShifts($user, $model);
+        return $this->service->shiftOverview(
+            $user,
+            AiShiftScope::resolve(
+                $user,
+                $request->from(),
+                $request->to(),
+                $request->intOrNull('room_id'),
+                $request->intOrNull('project_id'),
+            ),
+            $request->intOrNull('craft_id'),
+            $request->intOrNull('limit'),
+        );
     }
 
     /**

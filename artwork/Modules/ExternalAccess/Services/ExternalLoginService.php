@@ -15,12 +15,19 @@ use Artwork\Modules\User\Models\User;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Session;
 use RuntimeException;
+use Throwable;
 
 class ExternalLoginService
 {
     public const SESSION_LOGIN_AT_KEY = 'external_login_at';
+
+    /**
+     * Stille Obergrenze je Adresse über alle Herkünfte: Vielfaches der Einstellung „pro E-Mail und IP“.
+     */
+    private const LOGIN_FORM_MAIL_BUDGET_FACTOR = 4;
 
     public function __construct(
         private readonly ExternalAccessRepository $externalAccessRepository,
@@ -28,6 +35,53 @@ class ExternalLoginService
         private readonly StrService $strService,
         private readonly ExternalAccessSettingsResolver $settingsResolver,
     ) {
+    }
+
+    /**
+     * Link-Anfrage über das öffentliche Login-Formular.
+     *
+     * Die eigentliche Arbeit (Nachschlagen, Token, Mail) läuft erst nach dem Absenden der Antwort: so
+     * verrät die Antwortzeit nicht, ob zu der Adresse ein aktiver Zugang gehört. Je Adresse gilt über alle
+     * Herkünfte eine stille Obergrenze, die nur den Versand unterdrückt (Schutz vor Mailflut). Die
+     * Drossel am Formular selbst zählt je Adresse und IP, damit Fremde niemanden aussperren können.
+     */
+    public function requestLoginLinkFromLoginForm(string $email, ?string $ip, ?string $userAgent): void
+    {
+        $handled = false;
+
+        // Die Liste der Terminating-Callbacks wird nicht geleert (mehrere Requests in einem Testlauf,
+        // langlebige Worker): darum nur einmal ausführen.
+        app()->terminating(function () use (&$handled, $email, $ip, $userAgent): void {
+            if ($handled) {
+                return;
+            }
+            $handled = true;
+
+            try {
+                if (!$this->consumeLoginFormMailBudget($email)) {
+                    return;
+                }
+
+                $this->requestLoginLink($email, $ip, $userAgent);
+            } catch (Throwable $throwable) {
+                report($throwable);
+            }
+        });
+    }
+
+    private function consumeLoginFormMailBudget(string $email): bool
+    {
+        $key = 'external-link:mail-budget:' . hash('sha256', $email);
+        $perEmailAndIp = $this->settingsResolver->rateLimits()['request_link_per_email_per_hour'];
+        $maxAttempts = max(1, $perEmailAndIp) * self::LOGIN_FORM_MAIL_BUDGET_FACTOR;
+
+        if (RateLimiter::tooManyAttempts($key, $maxAttempts)) {
+            return false;
+        }
+
+        RateLimiter::hit($key, 3600);
+
+        return true;
     }
 
     public function requestLoginLink(

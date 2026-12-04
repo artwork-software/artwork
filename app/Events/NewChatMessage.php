@@ -2,6 +2,7 @@
 
 namespace App\Events;
 
+use Artwork\Modules\Chat\Models\Chat;
 use Artwork\Modules\Chat\Models\ChatMessage;
 use Illuminate\Broadcasting\Channel;
 use Illuminate\Broadcasting\InteractsWithSockets;
@@ -26,9 +27,14 @@ class NewChatMessage implements ShouldBroadcastNow
         $this->chatId = $message->chat_id;
     }
 
-    public function broadcastOn()
+    /**
+     * An die persönlichen Kanäle der aktuellen Mitglieder (Chat::memberChannels).
+     *
+     * @return list<PrivateChannel>
+     */
+    public function broadcastOn(): array
     {
-        return new PrivateChannel('chat.' . $this->chatId);
+        return Chat::memberChannels((int) $this->chatId);
     }
 
     /**

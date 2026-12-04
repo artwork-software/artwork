@@ -33,10 +33,12 @@ final class InventoryCategorySettingsTest extends FeatureTestCase
             ->assertOk()
             ->assertInertia(fn ($page) => $page
                 ->component('InventorySetting/Categories')
-                ->has('categories.data')
+                ->has('categories', 1)
                 ->has('properties')
+                ->has('valueCounts')
                 ->has('rooms')
-                ->has('manufacturers'));
+                ->has('manufacturers')
+                ->where('selectedCategoryId', null));
     }
 
     #[Test]
@@ -46,15 +48,19 @@ final class InventoryCategorySettingsTest extends FeatureTestCase
         $categoryProperty = InventoryArticleProperties::factory()->create();
         $subProperty = InventoryArticleProperties::factory()->create();
 
-        $this->post(route('inventory-management.settings.categories.create'), [
+        $response = $this->post(route('inventory-management.settings.categories.create'), [
             'name' => 'Tontechnik',
             'properties' => [['id' => $categoryProperty->id, 'defaultValue' => true]],
             'subcategories' => [
                 ['name' => 'Mikrofone', 'properties' => [['id' => $subProperty->id, 'defaultValue' => 'SM58']]],
             ],
-        ])->assertOk();
+        ]);
 
         $category = InventoryCategory::query()->where('name', 'Tontechnik')->sole();
+        // Nach dem Anlegen öffnet die Seite die neue Kategorie im Editor
+        $response
+            ->assertRedirect(route('inventory-management.settings.category', ['category' => $category->id]))
+            ->assertSessionHas('success');
         $this->assertSame([$categoryProperty->id], $category->properties->pluck('id')->all());
         $this->assertSame('true', $category->properties->first()->pivot->value);
 
@@ -91,7 +97,7 @@ final class InventoryCategorySettingsTest extends FeatureTestCase
                 ['id' => $kept->id, 'name' => 'Umbenannt'],
                 ['name' => 'Ganz neu'],
             ],
-        ])->assertOk();
+        ])->assertRedirect()->assertSessionHas('success');
 
         $category->refresh();
         $this->assertSame('Neu', $category->name);
@@ -118,7 +124,9 @@ final class InventoryCategorySettingsTest extends FeatureTestCase
         $this->patch(route('inventory-management.settings.categories.update', $category), [
             'id' => $category->id,
             'name' => $category->name,
-        ])->assertOk();
+            'properties' => [],
+            'subcategories' => [],
+        ])->assertRedirect()->assertSessionHas('success');
 
         $this->assertModelMissing($subCategory);
         // Artikel bleiben erhalten, die Unterkategorie wird per FK auf null gesetzt

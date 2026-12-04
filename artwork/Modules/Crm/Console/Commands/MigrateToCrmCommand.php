@@ -331,8 +331,15 @@ class MigrateToCrmCommand extends Command
         }
 
         // Property-Werte aus getCrmFields() schreiben
+        // mirroredCrmFieldValue lässt private (User) und interne Felder (Notiz) außen vor
         foreach ($entity->getCrmFields() as $propertyName => $mapping) {
-            $value = $entity->resolveCrmFieldValue($propertyName);
+            $property = $this->properties[$propertyName] ?? null;
+
+            if (!$property) {
+                continue;
+            }
+
+            $value = $entity->mirroredCrmFieldValue($propertyName, $property);
             $this->setPropertyValue($contact, $propertyName, $value);
         }
 

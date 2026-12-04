@@ -7,10 +7,18 @@ use Artwork\Modules\Crm\Models\CrmContact;
 use Artwork\Modules\Crm\Models\CrmProperty;
 use Artwork\Modules\Crm\Models\CrmPropertyValue;
 use Artwork\Modules\Crm\Services\CrmPropertyFileService;
+use Artwork\Modules\Crm\Services\CrmPropertyGroupService;
+use Artwork\Modules\Accommodation\Models\Accommodation;
+use Artwork\Modules\ArtistResidency\Models\Artist;
+use Artwork\Modules\Freelancer\Models\Freelancer;
+use Artwork\Modules\Manufacturer\Models\Manufacturer;
+use Artwork\Modules\Permission\Enums\PermissionEnum;
+use Artwork\Modules\ServiceProvider\Models\ServiceProvider;
 use Artwork\Modules\ExternalAccess\Enums\ExternalSubmissionStatus;
 use Artwork\Modules\ExternalAccess\Enums\FieldApprovalStatus;
 use Artwork\Modules\ExternalAccess\Exceptions\EmailAlreadyInUseException;
 use Artwork\Modules\ExternalAccess\Exceptions\NotAuthorizedToReviewException;
+use Artwork\Modules\ExternalAccess\Exceptions\ReviewerMayNotApplyChangeException;
 use Artwork\Modules\ExternalAccess\Exceptions\SubmissionAlreadyDecidedException;
 use Artwork\Modules\ExternalAccess\Models\ExternalAccess;
 use Artwork\Modules\ExternalAccess\Models\ExternalPendingFieldChange;
@@ -33,8 +41,12 @@ class ExternalSubmissionApprovalService
         private readonly ExternalNotificationSender $notificationSender,
         private readonly ExternalSelfEditFileService $fileService,
         private readonly CrmPropertyFileService $propertyFileService,
+        private readonly CrmPropertyGroupService $propertyGroupService,
     ) {
     }
+
+    /** @var array<int, array<int, true>> reviewer id => editierbare CRM-Eigenschaften */
+    private array $editablePropertyIdsByReviewer = [];
 
     /**
      * Übernimmt alle offenen Änderungen. Nicht übernehmbare Zeilen (Altbestand: Text-Pfad für ein
@@ -61,7 +73,7 @@ class ExternalSubmissionApprovalService
                 ->where('approval_status', FieldApprovalStatus::PENDING)
                 ->get();
             foreach ($pendingChanges as $change) {
-                $wasApplied = $this->applyFieldChange($change, $external, $fileOperations);
+                $wasApplied = $this->applyFieldChange($change, $external, $fileOperations, $reviewer);
                 if ($wasApplied) {
                     $applied++;
                 } else {
@@ -167,7 +179,7 @@ class ExternalSubmissionApprovalService
                 }
 
                 if ($decision === FieldApprovalStatus::APPROVED) {
-                    if ($this->applyFieldChange($change, $external, $fileOperations)) {
+                    if ($this->applyFieldChange($change, $external, $fileOperations, $reviewer)) {
                         $hasApproved = true;
                     } else {
                         $decision = FieldApprovalStatus::REJECTED;
@@ -279,10 +291,13 @@ class ExternalSubmissionApprovalService
         ExternalPendingFieldChange $change,
         ExternalAccess $external,
         array &$fileOps,
+        User $reviewer,
     ): bool {
         $targetClass = $change->target_type;
         /** @var Model $target */
         $target = $targetClass::findOrFail($change->target_id);
+
+        $this->ensureReviewerMayApply($change, $target, $reviewer);
 
         if (str_starts_with($change->field_key, 'crm_property:')) {
             $propertyId = (int) substr($change->field_key, strlen('crm_property:'));
@@ -388,6 +403,64 @@ class ExternalSubmissionApprovalService
                 $target->syncToCrm();
             }
         }
+    }
+
+    /**
+     * Die einladende Person darf nur übernehmen, was sie intern selbst ändern dürfte. Sonst ließen sich
+     * über eine eingeladene Adresse, die sie selbst kontrolliert, Stammdaten fremder Kontakte umschreiben.
+     * Admins dürfen alles.
+     *
+     * @throws ReviewerMayNotApplyChangeException
+     */
+    private function ensureReviewerMayApply(ExternalPendingFieldChange $change, Model $target, User $reviewer): void
+    {
+        if ($reviewer->hasRole(RoleEnum::ARTWORK_ADMIN->value)) {
+            return;
+        }
+
+        if (!$this->reviewerMayApply($change, $target, $reviewer)) {
+            throw ReviewerMayNotApplyChangeException::make();
+        }
+    }
+
+    private function reviewerMayApply(ExternalPendingFieldChange $change, Model $target, User $reviewer): bool
+    {
+        if (str_starts_with($change->field_key, 'crm_property:')) {
+            $propertyId = (int) substr($change->field_key, strlen('crm_property:'));
+
+            return $reviewer->can(PermissionEnum::CRM_VIEW->value)
+                && isset($this->editablePropertyIdsFor($reviewer)[$propertyId]);
+        }
+
+        return match (true) {
+            $target instanceof Freelancer, $target instanceof ServiceProvider
+                => $reviewer->can('updateWorkProfile', $target::class),
+            $target instanceof Artist, $target instanceof Accommodation => $reviewer->can('update', $target),
+            $target instanceof Manufacturer => $reviewer->can(PermissionEnum::INVENTORY_SETTINGS->value),
+            $target instanceof CrmContact => $reviewer->can(PermissionEnum::CRM_VIEW->value),
+            default => false,
+        };
+    }
+
+    /**
+     * @return array<int, true>
+     */
+    private function editablePropertyIdsFor(User $reviewer): array
+    {
+        if (!isset($this->editablePropertyIdsByReviewer[$reviewer->id])) {
+            $departmentIds = $reviewer->departments?->pluck('id')->toArray() ?? [];
+            $editableIds = $this->propertyGroupService->getEditablePropertyIds(
+                $reviewer->id,
+                $departmentIds,
+                $reviewer->can(PermissionEnum::CRM_MANAGER->value)
+            );
+            $this->editablePropertyIdsByReviewer[$reviewer->id] = array_fill_keys(
+                array_map('intval', $editableIds),
+                true
+            );
+        }
+
+        return $this->editablePropertyIdsByReviewer[$reviewer->id];
     }
 
     private function lockAndEnsureReviewable(

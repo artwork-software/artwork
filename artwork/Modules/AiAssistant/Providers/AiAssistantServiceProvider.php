@@ -116,6 +116,10 @@ class AiAssistantServiceProvider extends ServiceProvider
     {
         RateLimiter::for('ai-session', static fn (Request $request): Limit => Limit::perMinute(10)
             ->by((string) ($request->user()?->id ?? $request->ip())));
+
+        /** Exporte schreiben Dateien: je Person, nicht je Token, damit neue Tokens das Limit nicht vervielfachen. */
+        RateLimiter::for('ai-export', static fn (Request $request): Limit => Limit::perMinute(20)
+            ->by('ai-export:' . ($request->user()?->id ?? $request->ip())));
     }
 
     private function registerListeners(): void

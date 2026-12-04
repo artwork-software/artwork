@@ -8,6 +8,7 @@ use Artwork\Core\Database\Models\Pivot;
 use Artwork\Core\Database\Repository\BaseRepository;
 use Artwork\Modules\Event\Models\Event;
 use Artwork\Modules\Project\Models\Project;
+use Artwork\Modules\User\Models\User;
 use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -60,9 +61,11 @@ class ProjectRepository extends BaseRepository
     }
 
     /**
+     * Mit $viewer nur die Planungstermine, die diese Person sehen darf (Event::scopeVisiblePlanningFor).
+     *
      * @throws ModelNotFoundException
      */
-    public function getFirstEvent(int|Project $project): Event|null
+    public function getFirstEvent(int|Project $project, ?User $viewer = null): Event|null
     {
         if (!$project instanceof Project) {
             $project = $this->findOrFail($project);
@@ -72,9 +75,11 @@ class ProjectRepository extends BaseRepository
                 ->select('events.*')
                 ->join('event_types', 'events.event_type_id', '=', 'event_types.id')
                 ->where('event_types.relevant_for_project_period', true)
+                ->visiblePlanningFor($viewer)
                 ->orderBy('start_time', 'asc')
                 ->first()
             ?? $project->events()
+                ->visiblePlanningFor($viewer)
                 ->orderBy('start_time', 'asc')
                 ->first();
     }
@@ -82,7 +87,7 @@ class ProjectRepository extends BaseRepository
     /**
      * @throws ModelNotFoundException
      */
-    public function getLastEvent(int|Project $project): Event|null
+    public function getLastEvent(int|Project $project, ?User $viewer = null): Event|null
     {
         if (!$project instanceof Project) {
             $project = $this->findOrFail($project);
@@ -92,14 +97,16 @@ class ProjectRepository extends BaseRepository
                 ->select('events.*')
                 ->join('event_types', 'events.event_type_id', '=', 'event_types.id')
                 ->where('event_types.relevant_for_project_period', true)
+                ->visiblePlanningFor($viewer)
                 ->orderBy('start_time', 'DESC')
                 ->first()
             ?? $project->events()
+                ->visiblePlanningFor($viewer)
                 ->orderBy('start_time', 'DESC')
                 ->first();
     }
 
-    public function getLatestEndingEvent(int|Project $project): Event|null
+    public function getLatestEndingEvent(int|Project $project, ?User $viewer = null): Event|null
     {
         if (!$project instanceof Project) {
             $project = $this->findOrFail($project);
@@ -109,9 +116,11 @@ class ProjectRepository extends BaseRepository
                 ->select('events.*')
                 ->join('event_types', 'events.event_type_id', '=', 'event_types.id')
                 ->where('event_types.relevant_for_project_period', true)
+                ->visiblePlanningFor($viewer)
                 ->orderBy('end_time', 'DESC')
                 ->first()
             ?? $project->events()
+                ->visiblePlanningFor($viewer)
                 ->orderBy('end_time', 'DESC')
                 ->first();
     }

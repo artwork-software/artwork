@@ -83,8 +83,7 @@ class TaskController extends Controller
             $request->collect('users')->toArray(),
         );
 
-        if ($checklist->hasProject()) {
-            // add users to project if they are not already there
+        if ($checklist->belongsInProjectHistory()) {
             $this->changeService->saveFromBuilder(
                 $this->changeService
                     ->createBuilder()
@@ -96,6 +95,8 @@ class TaskController extends Controller
                         $checklist->name
                     ])
             );
+        }
+        if ($checklist->hasProject()) {
             SafeBroadcast::send(new ChecklistUpdated($checklist->project_id), true);
         }
 
@@ -132,7 +133,7 @@ class TaskController extends Controller
 
     public function update(UpdateTaskRequest $request, Task $task): RedirectResponse
     {
-        $this->authorize('update', $task->checklist);
+        $this->authorize('manage', $task->checklist);
 
         $this->taskService->updateByRequest(
             $task,
@@ -140,7 +141,7 @@ class TaskController extends Controller
         );
 
         if ($checklist = $task->checklist()->first()) {
-            if ($checklist->hasProject()) {
+            if ($checklist->belongsInProjectHistory()) {
                 $this->changeService->saveFromBuilder(
                     $this->changeService
                         ->createBuilder()
@@ -152,6 +153,8 @@ class TaskController extends Controller
                             $checklist->name
                         ])
                 );
+            }
+            if ($checklist->hasProject()) {
                 SafeBroadcast::send(new ChecklistUpdated($checklist->project_id), true);
             }
 
@@ -182,7 +185,7 @@ class TaskController extends Controller
     {
         $tasks = Task::with('checklist')->whereIn('id', $request->collect('checklistTasks')->pluck('id'))->get();
         foreach ($tasks as $task) {
-            $this->authorize('update', $task->checklist);
+            $this->authorize('manage', $task->checklist);
         }
 
         $this->taskService->reorderTasks(
@@ -194,12 +197,12 @@ class TaskController extends Controller
 
     public function destroy(Task $task): RedirectResponse
     {
-        $this->authorize('update', $task->checklist);
+        $this->authorize('manage', $task->checklist);
 
         /** @var Checklist $checklist */
         $checklist = $task->checklist()->first();
 
-        if ($checklist && $checklist->hasProject()) {
+        if ($checklist && $checklist->belongsInProjectHistory()) {
             $this->changeService->saveFromBuilder(
                 $this->changeService
                     ->createBuilder()
@@ -211,6 +214,8 @@ class TaskController extends Controller
                         $checklist->name
                     ])
             );
+        }
+        if ($checklist && $checklist->hasProject()) {
             SafeBroadcast::send(new ChecklistUpdated($checklist->project_id), true);
         }
 
@@ -238,8 +243,8 @@ class TaskController extends Controller
 
     public function changeTaskChecklist(Checklist $checklist, Task $task): void
     {
-        $this->authorize('update', $task->checklist);
-        $this->authorize('update', $checklist);
+        $this->authorize('manage', $task->checklist);
+        $this->authorize('manage', $checklist);
 
         $oldChecklist = $task->checklist()->first();
         $task->update([

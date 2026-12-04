@@ -69,17 +69,14 @@ final class SecurityAuditPatternRegressionTest extends FeatureTestCase
     public function users_page_does_not_expose_freelancer_salary(): void
     {
         Freelancer::factory()->create(['salary_per_hour' => 55, 'salary_description' => 'Tagessatz']);
-        $this->actingAsUserWith([]);
+        $this->actingAsUserWith([PermissionEnum::USERS_VIEW->value]);
 
         $this->get(route('users'))
             ->assertOk()
             ->assertInertia(function (AssertableInertia $page): void {
-                $page->has('freelancers.0', function (AssertableInertia $freelancer): void {
-                    $freelancer->missing('salary_per_hour')
-                        ->missing('salary_description')
-                        ->missing('note')
-                        ->etc();
-                });
+                // Seit Sicherheits-Scan 12/2026 (F1) gehen gar keine Freelancer-Daten mehr an die Seite
+                $page->missing('freelancers')
+                    ->missing('serviceProviders');
             });
     }
 

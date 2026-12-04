@@ -144,8 +144,18 @@ class CrmContactRepository
         $query->orderBy('display_name', $direction);
     }
 
-    public function searchForLinking(?string $search = null, ?int $typeId = null, int $limit = 20): Collection
-    {
+    /**
+     * Sucht im Anzeigenamen und in Text-Eigenschaften. $allowedPropertyIds begrenzt die Eigenschaftssuche
+     * auf die für die Person sichtbaren Eigenschaften (vertrauliche Gruppen); null = keine Einschränkung.
+     *
+     * @param array<int, int>|null $allowedPropertyIds
+     */
+    public function searchForLinking(
+        ?string $search = null,
+        ?int $typeId = null,
+        int $limit = 20,
+        ?array $allowedPropertyIds = null
+    ): Collection {
         $query = CrmContact::with(['contactType'])->where('is_active', true);
 
         if ($typeId) {
@@ -155,20 +165,27 @@ class CrmContactRepository
         if ($search) {
             $terms = array_filter(explode(' ', trim($search)));
 
-            $query->where(function ($q) use ($search, $terms): void {
+            $restrictToAllowed = fn ($pv) => $pv->when(
+                $allowedPropertyIds !== null,
+                fn ($sub) => $sub->whereIn('crm_property_id', $allowedPropertyIds)
+            );
+
+            $query->where(function ($q) use ($search, $terms, $restrictToAllowed): void {
                 $q->where('display_name', 'like', "%{$search}%");
 
                 $q->orWhereHas('propertyValues', fn ($pv) =>
-                    $pv->where('value', 'like', "%{$search}%")
+                    $restrictToAllowed($pv)
+                       ->where('value', 'like', "%{$search}%")
                        ->whereHas('property', fn ($p) => $p->where('type', 'text')));
 
                 if (count($terms) > 1) {
-                    $q->orWhere(function ($multi) use ($terms): void {
+                    $q->orWhere(function ($multi) use ($terms, $restrictToAllowed): void {
                         foreach ($terms as $term) {
                             $multi->where(fn ($inner) =>
                                 $inner->where('display_name', 'like', "%{$term}%")
                                     ->orWhereHas('propertyValues', fn ($pv) =>
-                                        $pv->where('value', 'like', "%{$term}%")
+                                        $restrictToAllowed($pv)
+                                           ->where('value', 'like', "%{$term}%")
                                            ->whereHas('property', fn ($p) => $p->where('type', 'text'))));
                         }
                     });

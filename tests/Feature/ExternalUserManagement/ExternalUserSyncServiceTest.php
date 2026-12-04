@@ -61,6 +61,9 @@ final class ExternalUserSyncServiceTest extends FeatureTestCase
     {
         $this->mock(LdapService::class, function ($mock) use ($entries): void {
             $mock->shouldReceive('fetchUsers')->andReturn(collect($entries));
+            // Verzeichnis belegt jede Adresse eindeutig, frühere Identitäten existieren nicht mehr.
+            $mock->shouldReceive('countEntriesWithEmail')->andReturn(1);
+            $mock->shouldReceive('countEntriesWithIdentifier')->andReturn(0);
         });
 
         return app(ExternalUserSyncService::class)->syncSource($this->source);

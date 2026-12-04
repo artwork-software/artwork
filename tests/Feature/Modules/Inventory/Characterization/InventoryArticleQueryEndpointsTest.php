@@ -122,7 +122,8 @@ final class InventoryArticleQueryEndpointsTest extends FeatureTestCase
     #[Test]
     public function usage_data_counts_external_issues_in_the_range(): void
     {
-        $this->actingAs(User::factory()->create());
+        // Zellen-Details gehören zur Disposition (gleiches Recht wie die Planungsseite)
+        $this->actingAsUserWith([PermissionEnum::INVENTORY_DISPOSITION->value]);
         $article = InventoryArticle::factory()->create(['quantity' => 5, 'is_detailed_quantity' => false]);
         $externalIssue = ExternalIssue::factory()->create([
             'issue_date' => '2026-11-09',
@@ -166,7 +167,7 @@ final class InventoryArticleQueryEndpointsTest extends FeatureTestCase
     #[Test]
     public function planning_cell_details_list_the_issues_of_the_day(): void
     {
-        $this->actingAs(User::factory()->create());
+        $this->actingAsUserWith([PermissionEnum::INVENTORY_DISPOSITION->value]);
         $article = $this->articleWithReservation(5, 3);
 
         $this->getJson(route('inventory.articles.planning-cell', [
@@ -183,7 +184,7 @@ final class InventoryArticleQueryEndpointsTest extends FeatureTestCase
     #[Test]
     public function planning_cell_details_need_an_existing_article(): void
     {
-        $this->actingAs(User::factory()->create());
+        $this->actingAsUserWith([PermissionEnum::INVENTORY_DISPOSITION->value]);
 
         $this->getJson(route('inventory.articles.planning-cell', ['article_id' => 0, 'date' => '2026-11-10']))
             ->assertUnprocessable()

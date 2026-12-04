@@ -5,6 +5,7 @@ namespace Artwork\Modules\Checklist\Models;
 use Artwork\Core\Database\Models\Model;
 use Artwork\Modules\Department\Models\Department;
 use Artwork\Modules\Project\Models\Project;
+use Artwork\Modules\Project\Models\ProjectTab;
 use Artwork\Modules\Project\Models\Traits\BelongsToProject;
 use Artwork\Modules\Task\Models\Task;
 use Artwork\Modules\User\Models\Traits\BelongsToUser;
@@ -93,5 +94,23 @@ class Checklist extends Model
         // project_id kann gesetzt sein, während das Projekt bereits soft-deleted ist
         // (Relation dann null) – beide Bedingungen prüfen, sonst Null-Deref auf $this->project.
         return $this->project_id !== null && $this->project !== null;
+    }
+
+    /**
+     * Den Projektverlauf liest jede Person mit Projekt-Sichtrecht. Private Listen und Listen aus Tabs,
+     * die nicht für alle sichtbar sind (oder deren Tab es nicht mehr gibt), schreiben deshalb keine
+     * Einträge hinein: Namen von Liste und Aufgaben blieben dort sonst für alle lesbar.
+     */
+    public function belongsInProjectHistory(): bool
+    {
+        if (!$this->hasProject() || $this->private) {
+            return false;
+        }
+
+        return $this->tab_id === null || ProjectTab::query()
+            ->without(['components', 'sidebarTabs'])
+            ->whereKey($this->tab_id)
+            ->where('visible_for_all', true)
+            ->exists();
     }
 }

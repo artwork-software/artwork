@@ -116,13 +116,15 @@ Broadcast::channel('bulk.events.planning', function ($user) use ($canViewPlannin
     return $canViewPlanning($user);
 });
 
-// Online-Status (UserStatusUpdated: userId + status; UserWentOffline: user_id)
-Broadcast::channel('users.status', function () {
-    return Auth::check();
+// Online-Status aller Personen (UserStatusUpdated: userId + status; UserWentOffline: user_id). Gleiche Regel
+// wie GET /api/user-status/{id}: alle Personen nur mit Dienstplan-Sichtrecht; Chat-Partner:innen bekommen
+// den Status über ihren persönlichen Kanal user.{id}.
+Broadcast::channel('users.status', function ($user) use ($canViewShiftPlan) {
+    return $canViewShiftPlan($user);
 });
 
-Broadcast::channel('user-status', function () {
-    return Auth::check();
+Broadcast::channel('user-status', function ($user) use ($canViewShiftPlan) {
+    return $canViewShiftPlan($user);
 });
 
 // Hinweis ohne Inhalt für die Seite "Eingehende Anfragen"; welche Anfragen jemand sieht, entscheidet die Seite
@@ -155,6 +157,7 @@ Broadcast::channel('project.{projectId}', function ($user, $projectId) {
     return $project !== null && $user->can('view', $project);
 });
 
+// Altkanal: Chat-Ereignisse gehen an user.{id} der aktuellen Mitglieder (Chat::memberChannels).
 Broadcast::channel('chat.{chatId}', function ($user, $chatId) {
     return Chat::where('id', $chatId)
         ->whereHas('users', fn($q) => $q->where('users.id', $user->id))

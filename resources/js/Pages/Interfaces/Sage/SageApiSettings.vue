@@ -41,6 +41,9 @@
             <div class="text-danger text-xs mt-1" v-if="showEndpointErrorText">
                 {{ $t('The end point must be specified.') }}
             </div>
+            <div class="text-danger text-xs mt-1" v-else-if="$page.props.errors?.endpoint">
+                {{ $page.props.errors.endpoint }}
+            </div>
             <BaseInput v-model="sageForm.user" id="user" :label="$t('User')"/>
             <div class="text-danger text-xs mt-1" v-if="showUserErrorText">
                 {{ $t('The user must be specified.') }}

@@ -164,7 +164,6 @@ class AiEventWriteService
         $asRoomRequest = $this->roomChangeMode($user, $event, $changes['room_id'] ?? null, $conflicts);
         $this->assertEndDayNotBeforeStart($event, $changes);
         $this->assertExecutable($user, $intent, self::TOOL_UPDATE, $conflicts);
-        $originalEndDay = CarbonImmutable::parse($event->end_time)->toDateString();
 
         // getRawOriginal(), nicht getOriginal(): letzteres wendet die Casts an und liefert Carbon-
         // Objekte, die als JSON zu ISO-Strings werden — MySQL nimmt die beim Zurueckschreiben
@@ -197,11 +196,7 @@ class AiEventWriteService
                 fn (Event $updated): AiWriteItemData => $this->itemFor(
                     $updated,
                     'update',
-                    array_merge(
-                        $conflicts,
-                        $this->collisionConflicts($updated, $user),
-                        $this->shiftHints($updated, $originalEndDay)
-                    )
+                    array_merge($conflicts, $this->collisionConflicts($updated, $user))
                 ),
                 $events
             ),
@@ -225,10 +220,10 @@ class AiEventWriteService
      * Weg und dieselben Rechte wie `update()` (`updateBulkEvent()` der Oberflaeche, Kollisionen im
      * Zielraum), alles in **einer** Transaktion und einem Batch.
      *
-     * Der Bulk-Service der Oberflaeche setzt beim Verschieben das **Datum** der Schichten am Termin
-     * auf den neuen Starttag (Uhrzeiten bleiben). Die Vorschau sagt das (`shifts_moved`) bzw. weist
-     * darauf hin, dass Schichten bei reiner Zeitverschiebung nicht mitgehen (`shifts_not_moved`).
-     * Undo setzt Termine **und** mitverschobene Schichten zurueck.
+     * Schichten sind eigenstaendig und haengen nicht an Terminen: sie bleiben beim Verschieben eines
+     * Termins stehen, und das ist gewollt (kein Hinweis). Einzige Ausnahme ist Altbestand mit
+     * `shifts.event_id`: dessen **Datum** zieht der Bulk-Service der Oberflaeche noch mit. Nur dann
+     * meldet die Vorschau `shifts_moved`, und Undo setzt auch diese Schichten zurueck.
      *
      * @param list<int> $eventIds
      */
@@ -388,7 +383,8 @@ class AiEventWriteService
     }
 
     /**
-     * Schichten der Termine mit ihrem Rohzustand vorher (fuer Undo und Hinweise).
+     * Altbestand: noch an die Termine gebundene Schichten (`shifts.event_id`) mit ihrem Rohzustand
+     * vorher (fuer Undo und den Hinweis `shifts_moved`). Eigenstaendige Schichten sind nie betroffen.
      *
      * @param list<Event> $events
      * @return array<int, array{event_id: int, state: array<string, mixed>}>
@@ -460,29 +456,18 @@ class AiEventWriteService
      */
     private function shiftMoveHints(Event $event, array $shiftStates): array
     {
-        $count = count(array_filter(
-            $shiftStates,
-            static fn (array $state): bool => $state['event_id'] === (int) $event->id
-        ));
+        $moved = count($this->movedShiftIds($shiftStates, (int) $event->id));
 
-        if ($count === 0) {
+        if ($moved === 0) {
             return [];
         }
 
-        $moved = count($this->movedShiftIds($shiftStates, (int) $event->id));
-        $ref = AiRefData::make($event->id, AiText::truncate($event->eventName ?: $event->name));
-
-        return [$moved > 0
-            ? new AiWriteConflictData(
-                AiWriteConflictData::SHIFTS_MOVED,
-                "{$moved} Schicht(en) wandern auf den neuen Tag mit (nur das Datum, die Uhrzeiten bleiben).",
-                $ref
-            )
-            : new AiWriteConflictData(
-                AiWriteConflictData::SHIFTS_NOT_MOVED,
-                "{$count} Schicht(en) am Termin werden nicht mitverschoben.",
-                $ref
-            )];
+        return [new AiWriteConflictData(
+            AiWriteConflictData::SHIFTS_MOVED,
+            "Altbestand: {$moved} noch an diesen Termin gebundene Schicht(en) wandern auf den neuen Tag mit "
+                . '(nur das Datum, die Uhrzeiten bleiben). Eigenstaendige Schichten bleiben unveraendert.',
+            AiRefData::make($event->id, AiText::truncate($event->eventName ?: $event->name))
+        )];
     }
 
     private function whenLabel(Event $event): string
@@ -805,27 +790,6 @@ class AiEventWriteService
             Response::HTTP_UNPROCESSABLE_ENTITY,
             'end_day darf nicht vor dem Starttag liegen.'
         );
-    }
-
-    /**
-     * Hinweis, wenn sich das Enddatum eines Termins mit Schichten aendert: die Schichten werden nicht
-     * automatisch verlaengert (ai-shift-planning, Erweiterung 3).
-     *
-     * @return list<AiWriteConflictData>
-     */
-    private function shiftHints(Event $event, string $originalEndDay): array
-    {
-        $newEndDay = CarbonImmutable::parse($event->end_time)->toDateString();
-
-        if ($newEndDay === $originalEndDay || !$event->shifts()->exists()) {
-            return [];
-        }
-
-        return [new AiWriteConflictData(
-            AiWriteConflictData::SHIFTS_NOT_EXTENDED,
-            'Der Termin endet jetzt an einem anderen Tag; seine Schichten werden nicht automatisch angepasst.',
-            AiRefData::make($event->id, AiText::truncate($event->eventName ?: $event->name))
-        )];
     }
 
     /**

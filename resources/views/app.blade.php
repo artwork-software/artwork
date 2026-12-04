@@ -27,7 +27,7 @@
         <script type="text/javascript" nonce="{{ Vite::cspNonce() }}">
             window.Laravel = {
                 csrfToken: "{{ csrf_token() }}",
-                jsPermissions: @json(auth()->check() ? auth()->user()->objPermissions() : 0)
+                jsPermissions: @json(auth()->user() instanceof \Artwork\Modules\User\Models\User ? auth()->user()->objPermissions() : 0)
             }
         </script>
 

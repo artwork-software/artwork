@@ -156,11 +156,27 @@
                 </DisclosurePanel>
             </Disclosure>
 
-            <dl v-if="mergedProperties.length > 0" class="divide-y divide-border-subtle">
+            <!-- Je Herkunft ein Rahmen: Kategorie, Unterkategorie, Altfelder -->
+            <div v-if="mergedProperties.length > 0" class="space-y-4">
+            <fieldset
+                v-for="group in propertyGroups"
+                :key="group.key"
+                class="min-w-0"
+                :class="{
+                    'rounded-lg border px-3': group.key !== 'plain',
+                    'border-dashed border-border': group.key === 'legacy',
+                    'border-border-subtle': group.key === 'category' || group.key === 'sub',
+                }"
+            >
+            <legend v-if="group.key !== 'plain'" class="flex items-center gap-1.5 px-2 text-xs font-medium text-text-subtle">
+                <PropertyIcon :name="originIcon(group.key)" class="size-3.5" aria-hidden="true" />
+                {{ originLabel(group) }}
+            </legend>
+            <dl class="divide-y divide-border-subtle">
                 <div
-                    v-for="property in mergedProperties"
+                    v-for="property in group.items"
                     :key="property.id"
-                    class="flex items-center justify-between py-4 pr-2"
+                    class="flex items-center justify-between gap-4 py-3.5 pr-2"
                 >
                     <dt class="text-sm font-bold text-text font-lexend">
                         {{ property.name }}
@@ -185,6 +201,8 @@
                     </dd>
                 </div>
             </dl>
+            </fieldset>
+            </div>
             <BaseAlertComponent
                 v-else
                 class="mt-4"
@@ -222,8 +240,7 @@
                     :key="detailedArticle.id"
                     v-slot="{ open }"
                     as="div"
-                    class="mb-2"
-                    :class="open ? 'rounded-lg shadow-sm' : 'rounded-xl shadow-lg'"
+                    class="mb-2 rounded-xl shadow-lg"
                     :style="{ backgroundColor: (detailedArticle.status?.color || '#6b7280') + '15' }"
                 >
                     <h3>
@@ -285,14 +302,21 @@
                                 </dd>
                             </div>
                         </dl>
-                        <dl
-                            v-if="getMergedDetailedProperties(detailedArticle).length > 0"
-                            class="divide-y divide-border-subtle"
+                        <template v-if="getMergedDetailedProperties(detailedArticle).length > 0">
+                        <template v-for="group in getDetailedPropertyGroups(detailedArticle)" :key="group.key">
+                        <!-- Einzelstücke: dezente Herkunftszeile statt weiterer Rahmen, nur bei mehr als einer Herkunft -->
+                        <p
+                            v-if="getDetailedPropertyGroups(detailedArticle).length > 1"
+                            class="flex items-center gap-1.5 border-t border-border-subtle pt-3 text-xs font-medium text-text-subtle"
                         >
+                            <PropertyIcon :name="originIcon(group.key)" class="size-3.5" aria-hidden="true" />
+                            {{ originLabel(group) }}
+                        </p>
+                        <dl class="divide-y divide-border-subtle">
                             <div
-                                v-for="property in getMergedDetailedProperties(detailedArticle)"
+                                v-for="property in group.items"
                                 :key="property.id"
-                                class="flex items-center justify-between py-4"
+                                class="flex items-center justify-between gap-4 py-4"
                             >
                                 <dt class="text-sm font-bold text-text font-lexend">
                                     {{ property.name }}
@@ -317,6 +341,8 @@
                                 </dd>
                             </div>
                         </dl>
+                        </template>
+                        </template>
                         <BaseAlertComponent
                             v-else
                             class="mt-4"
@@ -353,6 +379,8 @@ import ConfirmDeleteModal from '@/Layouts/Components/ConfirmDeleteModal.vue'
 import { can, is } from 'laravel-permission-to-vuejs'
 import { usePermission } from '@/Composeables/Permission.js'
 import { isCheckboxChecked } from '@/Helper/CheckboxValue.js'
+import PropertyIcon from '@/Artwork/Icon/PropertyIcon.vue'
+import { groupPropertiesByOrigin, uniqueById } from '@/Pages/Inventory/Components/Article/propertyOrigin.js'
 import Galleria from 'primevue/galleria'
 import {
     IconChevronDown,
@@ -405,7 +433,7 @@ const mergedProperties = computed(() => {
     const categoryProps = props.article.category?.properties || []
     const subCategoryProps = props.article.sub_category?.properties || []
 
-    const allCatProps = [...categoryProps, ...subCategoryProps]
+    const allCatProps = uniqueById([...categoryProps, ...subCategoryProps])
     const articlePropIds = new Set(articleProps.map(p => p.id))
 
     // Add new category properties (with empty value)
@@ -421,13 +449,42 @@ const getMergedDetailedProperties = (detailedArticle) => {
     const categoryProps = props.article.category?.properties || []
     const subCategoryProps = props.article.sub_category?.properties || []
 
-    const allCatProps = [...categoryProps, ...subCategoryProps]
+    const allCatProps = uniqueById([...categoryProps, ...subCategoryProps])
     const daPropIds = new Set(daProps.map(p => p.id))
 
     const newProps = allCatProps.filter(cp => !daPropIds.has(cp.id))
         .map(p => ({ ...p, pivot: { value: '' } }))
 
     return [...daProps, ...newProps].sort(byGlobalOrder)
+}
+
+// Herkunft der Felder: innerhalb der Gruppe gilt die Reihenfolge der Kategorie-Zuordnung,
+// Altfelder (nicht mehr in der Kategorie) folgen in der globalen Reihenfolge.
+// Manche Aufrufer (z. B. Materialausgabe) laden die Kategorie ohne ihre Eigenschaften: dann ist die
+// Herkunft unbekannt und die Felder erscheinen wie bisher ungruppiert.
+const schemaLoaded = computed(() => Array.isArray(props.article.category?.properties))
+
+const groupByOrigin = (list) => {
+    if (!schemaLoaded.value) {
+        return list.length > 0 ? [{key: 'plain', name: '', items: list}] : []
+    }
+    return groupPropertiesByOrigin(list, props.article.category, props.article.sub_category, byGlobalOrder)
+}
+
+const propertyGroups = computed(() => groupByOrigin(mergedProperties.value))
+
+const getDetailedPropertyGroups = (detailedArticle) => groupByOrigin(getMergedDetailedProperties(detailedArticle))
+
+const originIcon = (key) => ({category: 'IconCategory', sub: 'IconCategory2', legacy: 'IconHistory'})[key] ?? 'IconTag'
+
+const originLabel = (group) => {
+    if (group.key === 'category') {
+        return $t('From category “{name}”', {name: group.name})
+    }
+    if (group.key === 'sub') {
+        return $t('From sub-category “{name}”', {name: group.name})
+    }
+    return $t('No longer part of the category')
 }
 
 const showConfirmDelete = ref(false)

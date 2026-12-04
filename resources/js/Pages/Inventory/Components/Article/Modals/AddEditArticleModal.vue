@@ -336,40 +336,66 @@
 
 
 
-            <!-- category properties -->
+            <!-- category properties: je Herkunft ein Rahmen (Kategorie, Unterkategorie, Altfelder) -->
             <div class="px-6"
                  v-if="articleForm.properties.length > 0 && selectedCategory && !articleForm.is_detailed_quantity">
-                <div>
+                <div class="flex flex-wrap items-start justify-between gap-3">
                     <BasePageTitle
                         :title="$t('Category & subcategory based properties')"
-                        :description="$t('These properties are based on the selected category and subcategory, here you can delete unwanted properties for this article and set the values for the others')"
+                        :description="$t('The fields of this article come from its category and sub-category. The frames show where each field comes from.')"
                     />
+                    <a
+                        v-if="canEditCategorySchema"
+                        :href="categorySettingsUrl"
+                        target="_blank"
+                        rel="noopener"
+                        class="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-accent-600 hover:text-accent-700"
+                    >
+                        <PropertyIcon name="IconAdjustments" class="size-3.5" aria-hidden="true" />
+                        {{ $t('Adjust the fields of the category') }}
+                        <PropertyIcon name="IconExternalLink" class="size-3" aria-hidden="true" />
+                    </a>
                 </div>
-                <div class="my-8 flow-root pb-4" v-if="articleForm.properties.length > 0">
-                    <div class="-my-2">
-                        <div class="inline-block min-w-full py-2 align-middle">
+                <div class="mt-6 mb-8 space-y-5 pb-4">
+                    <fieldset
+                        v-for="(group, groupIndex) in propertyGroups"
+                        :key="group.key"
+                        class="min-w-0 rounded-lg border px-4 pb-1"
+                        :class="group.key === 'legacy' ? 'border-dashed border-border' : 'border-border-subtle'"
+                    >
+                        <legend class="flex items-center gap-1.5 px-2 text-xs font-medium text-text-subtle">
+                            <PropertyIcon :name="originIcon(group.key)" class="size-3.5" aria-hidden="true" />
+                            {{ originLabel(group) }}
+                        </legend>
+                        <p v-if="group.key === 'legacy'" class="px-2 pt-1 text-xs text-text-subtle">
+                            {{ $t('These fields come from an earlier category or assignment. They are kept until you remove them here.') }}
+                        </p>
+                        <div class="inline-block min-w-full align-middle">
                             <table class="min-w-full divide-y divide-border">
-                                <thead>
+                                <thead :class="groupIndex > 0 ? 'sr-only' : ''">
                                 <tr class="divide-x divide-border-subtle">
                                     <th scope="col"
-                                        class="py-3.5 pr-4 pl-4 text-left text-sm font-semibold text-text sm:pl-0">
-                                        Name
+                                        class="w-2/5 py-3 pr-4 pl-4 text-left text-sm font-semibold text-text sm:pl-0">
+                                        {{ $t('Name') }}
                                     </th>
-                                    <th scope="col" class="px-4 py-3.5 text-left text-sm font-semibold text-text">
+                                    <th scope="col" class="w-1/5 px-4 py-3 text-left text-sm font-semibold text-text">
                                         {{ $t('Type') }}
                                     </th>
                                     <th scope="col"
-                                        class="py-3.5 pr-4 pl-4 text-left text-sm font-semibold text-text sm:pr-0">
+                                        class="py-3 pr-4 pl-4 text-left text-sm font-semibold text-text sm:pr-0">
                                         {{ $t('Value') }}
                                     </th>
                                 </tr>
                                 </thead>
                                 <tbody class="divide-y divide-border-subtle bg-white">
-                                <tr v-for="property in articleForm.properties" :key="property?.id"
+                                <tr v-for="property in group.items" :key="property?.id"
                                     class="divide-x divide-border-subtle">
-                                    <td class="py-4 pr-4 pl-4 text-sm font-medium whitespace-nowrap text-text sm:pl-0 first-letter:capitalize">
-                                        <div class="flex items-center justify-between">
-                                            {{ property?.name }}
+                                    <td class="w-2/5 py-4 pr-4 pl-4 text-sm font-medium text-text sm:pl-0">
+                                        <div class="flex items-center justify-between gap-2">
+                                            <span class="first-letter:capitalize">
+                                                {{ property?.name }}
+                                                <span v-if="property.is_required" class="text-danger" :title="$t('Required field')">*</span>
+                                            </span>
                                             <div class="flex items-center gap-x-2">
                                                 <ToolTipComponent
                                                     v-if="property?.tooltip_text"
@@ -379,13 +405,20 @@
                                                     direction="top"
                                                     tooltipCssClass="break-all !text-xs"
                                                 />
-                                                <!--<component is="IconTrash" class="h-5 w-5 text-danger cursor-pointer"
-                                                           v-if="property.categoryProperty"
-                                                           @click="articleForm.properties = articleForm.properties.filter(prop => prop.id !== property.id)"/>-->
+                                                <button
+                                                    v-if="group.key === 'legacy' && canRemoveLegacyProperty(property)"
+                                                    type="button"
+                                                    class="rounded p-0.5 text-text-subtle hover:bg-danger-surface hover:text-danger"
+                                                    :aria-label="$t('Remove field “{name}”', {name: property.name})"
+                                                    :title="$t('Remove field')"
+                                                    @click="removeLegacyProperty(property)"
+                                                >
+                                                    <IconTrash class="size-4" aria-hidden="true" />
+                                                </button>
                                             </div>
                                         </div>
                                     </td>
-                                    <td class="p-4 text-sm whitespace-nowrap text-text-subtle capitalize text-sm/5 font-bold text-text-subtle cursor-default">
+                                    <td class="w-1/5 p-4 text-sm whitespace-nowrap text-text-subtle capitalize text-sm/5 font-bold text-text-subtle cursor-default">
                                         {{ $t(capitalizeFirstLetter(property?.type)) }}
                                     </td>
 
@@ -466,7 +499,7 @@
                                 </tbody>
                             </table>
                         </div>
-                    </div>
+                    </fieldset>
                 </div>
             </div>
 
@@ -507,6 +540,7 @@
                                 <div class="flex items-center justify-between">
                                     <div class="block text-xs font-medium text-text-muted py-1.5">
                                         {{ prop.name }} <span v-if="prop.is_required">*</span>
+                                        <span v-if="detailedOriginHints[prop.id]" class="ml-1 font-normal text-text-subtle">· {{ detailedOriginHints[prop.id] }}</span>
                                     </div>
                                     <div>
                                         <ToolTipComponent
@@ -1069,14 +1103,25 @@
                                     <div class="flex items-center justify-between">
                                         <div class="block text-xs font-medium text-text-muted py-1.5">
                                             {{ property.name }} <span v-if="property.is_required">*</span>
+                                            <span v-if="detailedOriginHints[property.id]" class="ml-1 font-normal text-text-subtle">· {{ detailedOriginHints[property.id] }}</span>
                                         </div>
-                                        <div>
+                                        <div class="flex items-center gap-1">
                                             <ToolTipComponent
                                                 v-if="property.tooltip_text"
                                                 :tooltip-text="property.tooltip_text"
                                                 :icon="IconInfoCircle" icon-size="size-4"
                                                 direction="left"
                                             />
+                                            <button
+                                                v-if="isLegacyPieceProperty(property) && canRemoveLegacyProperty(property)"
+                                                type="button"
+                                                class="rounded p-0.5 text-text-subtle hover:bg-danger-surface hover:text-danger"
+                                                :aria-label="$t('Remove field “{name}”', {name: property.name})"
+                                                :title="$t('Remove field')"
+                                                @click="removeLegacyPropertyFromPiece(activeDetailedArticleForEditing, property)"
+                                            >
+                                                <IconTrash class="size-4" aria-hidden="true" />
+                                            </button>
                                         </div>
                                     </div>
 
@@ -1169,7 +1214,7 @@
                     />
                     <div v-if="isButtonDisabled" class="absolute inset-0 cursor-pointer" />
                 </div>
-                <div v-if="showValidationHints && isButtonDisabled && articleForm.is_detailed_quantity && validationErrors.length" class="flex flex-col items-center gap-y-1">
+                <div v-if="showValidationHints && isButtonDisabled && validationErrors.length" class="flex flex-col items-center gap-y-1">
                     <p v-for="(error, idx) in validationErrors" :key="idx" class="text-danger font-lexend text-sm text-center">
                         {{ error }}
                     </p>
@@ -1235,6 +1280,8 @@ import BaseAlertComponent from "@/Components/Alerts/BaseAlertComponent.vue";
 import BaseUIButton from "@/Artwork/Buttons/BaseUIButton.vue";
 import {useTranslation} from "@/Composeables/Translation.js";
 import {getDroppedArticleImageFiles, validateArticleImageFiles} from "./articleImageFiles.js";
+import PropertyIcon from "@/Artwork/Icon/PropertyIcon.vue";
+import {groupPropertiesByOrigin, isRequiredField, legacyFieldCheck, originOf, schemaOf, uniqueById, withOwnLegacyFields} from "@/Pages/Inventory/Components/Article/propertyOrigin.js";
 
 
 const $t = useTranslation()
@@ -1282,8 +1329,9 @@ const isDraggingImages = ref(false)
 const articleToDelete = ref(null)
 const confirmMultiEditDeleteModalOpen = ref(false)
 const confirmSingleDeleteModalOpen = ref(false)
-const selectedCategory = ref(props.article ? categories.find(c => c.id === props.article.inventory_category_id) : null)
-const selectedSubCategory = ref(props.article ? categories.find(c => c.id === props.article.inventory_category_id)?.subcategories.find(s => s.id === props.article.inventory_sub_category_id) : null)
+// Immer null statt undefined: sonst gilt das Setzen in onMounted als Wechsel und die Watcher bauen die Felder um
+const selectedCategory = ref((props.article ? categories.find(c => c.id === props.article.inventory_category_id) : null) ?? null)
+const selectedSubCategory = ref((props.article ? categories.find(c => c.id === props.article.inventory_category_id)?.subcategories.find(s => s.id === props.article.inventory_sub_category_id) : null) ?? null)
 const currentMainImage = ref(0)
 const queryManufacturer = ref('')
 const query = ref('')
@@ -1436,15 +1484,22 @@ const mergePropsById = (currentProps = [], incoming = []) => {
     return incoming.map(np => buildProp(np, currentMap.get(np.id)))
 }
 
-const applyPropsToForm = (newProps) => {
+/**
+ * Setzt die Felder des Artikels bzw. jedes Einzelstücks auf newProps. Mit isLegacy bleiben die eigenen
+ * Altfelder stehen (Felder, die schon vor dem Wechsel zu keiner Kategorie oder Unterkategorie gehörten):
+ * sie verschwinden nur über „Entfernen“, nicht nebenbei beim Wechsel der Unterkategorie.
+ */
+const applyPropsToForm = (newProps, isLegacy = null) => {
+    const rebuild = (current) => withOwnLegacyFields(mergePropsById(current, newProps), current, isLegacy)
     if (articleForm.is_detailed_quantity && articleForm.detailed_article_quantities.length) {
         for (const da of articleForm.detailed_article_quantities) {
-            da.properties = mergePropsById(Array.isArray(da.properties) ? da.properties : [], newProps)
+            da.properties = rebuild(Array.isArray(da.properties) ? da.properties : [])
         }
     } else {
-        articleForm.properties = mergePropsById(articleForm.properties || [], newProps)
+        articleForm.properties = rebuild(articleForm.properties || [])
     }
 }
+
 
 const getCurrentProps = () => (articleForm.is_detailed_quantity && articleForm.detailed_article_quantities.length)
     ? (articleForm.detailed_article_quantities[0].properties || [])
@@ -1630,8 +1685,14 @@ const submit = () => {
     }
 }
 
+/** Felder für ein neues Einzelstück: wie beim ersten, aber ohne dessen Altfelder */
+const templatePropsForNewPiece = () => {
+    const isLegacy = legacyFieldCheck(selectedCategory.value, selectedSubCategory.value)
+    return (articleForm.detailed_article_quantities?.[0]?.properties ?? []).filter(p => !isLegacy(p))
+}
+
 const addNewDetailedArticle = () => {
-    const baseProps = articleForm.detailed_article_quantities?.[0]?.properties?.map(p => ({
+    const baseProps = templatePropsForNewPiece().map(p => ({
         id: p.id, name: p.name, tooltip_text: p.tooltip_text, type: p.type, value: '', is_required: p.is_required,
         categoryProperty: getIsDeletable(p.id), select_values: p.select_values,
         across_articles: p.across_articles ?? false, individual_value: p.individual_value ?? false,
@@ -1756,6 +1817,7 @@ const updateSelectedSubCategory = (sc) => {
 
 watch(selectedCategory, (val, oldVal) => {
     let propsArr = getCurrentProps()
+    const isLegacy = legacyFieldCheck(oldVal, selectedSubCategory.value)
 
     // Alte Kategorie-Properties explizit entfernen (basierend auf alter Kategorie)
     if (oldVal && Array.isArray(oldVal.properties)) {
@@ -1768,7 +1830,7 @@ watch(selectedCategory, (val, oldVal) => {
 
     if (!val || !Array.isArray(val.properties)) {
         articleForm.inventory_category_id = null;
-        applyPropsToForm(propsArr);
+        applyPropsToForm(propsArr, isLegacy);
         return
     }
 
@@ -1783,18 +1845,21 @@ watch(selectedCategory, (val, oldVal) => {
     })
     const ids = new Set(incoming.map(p => p.id))
     propsArr = [...propsArr.filter(p => !ids.has(p.id)), ...incoming]
-    applyPropsToForm(propsArr)
+    applyPropsToForm(propsArr, isLegacy)
     // Neu: nach Übernahme der Kategorie-Properties synchronisieren
     syncAcrossValuesToDetailedArticles()
 })
 
 watch(selectedSubCategory, (val, oldVal) => {
     let propsArr = getCurrentProps()
+    const isLegacy = legacyFieldCheck(selectedCategory.value, oldVal)
 
-    // Alte Subkategorie-Properties explizit entfernen (basierend auf alter Subkategorie)
+    // Alte Subkategorie-Properties explizit entfernen (basierend auf alter Subkategorie). Was auch die
+    // Kategorie führt (Altbestand mit doppelter Zuordnung), bleibt.
     if (oldVal && Array.isArray(oldVal.properties)) {
+        const keptByCategory = new Set((selectedCategory.value?.properties ?? []).map(p => p.id))
         const oldSubCatPropIds = new Set(oldVal.properties.map(p => p.id))
-        propsArr = propsArr.filter(p => !oldSubCatPropIds.has(p.id))
+        propsArr = propsArr.filter(p => !oldSubCatPropIds.has(p.id) || keptByCategory.has(p.id))
     }
 
     // Wenn keine Subkategorie mehr: NUR Kategorie-Properties behalten
@@ -1807,7 +1872,7 @@ watch(selectedSubCategory, (val, oldVal) => {
         } else {
             propsArr = propsArr.filter(p => !p.categoryProperty)
         }
-        applyPropsToForm(propsArr);
+        applyPropsToForm(propsArr, isLegacy);
         return
     }
 
@@ -1829,7 +1894,7 @@ watch(selectedSubCategory, (val, oldVal) => {
     })
     const ids = new Set(incoming.map(p => p.id))
     propsArr = [...propsArr.filter(p => !ids.has(p.id)), ...incoming]
-    applyPropsToForm(propsArr)
+    applyPropsToForm(propsArr, isLegacy)
     // Neu: nach Übernahme der Subkategorie-Properties synchronisieren
     syncAcrossValuesToDetailedArticles()
 })
@@ -1901,7 +1966,7 @@ onMounted(() => {
         selectedCategory.value = categories?.find(c => c.id === props.article.inventory_category_id) ?? null
         selectedSubCategory.value = categories.find(c => c.id === props.article.inventory_category_id)?.subcategories.find(sc => sc.id === props.article.inventory_sub_category_id) ?? null
 
-        const categoryProps = [...(selectedCategory.value?.properties ?? []), ...(selectedSubCategory.value?.properties ?? [])]
+        const categoryProps = uniqueById([...(selectedCategory.value?.properties ?? []), ...(selectedSubCategory.value?.properties ?? [])])
             .map(p => ({
                 id: p.id,
                 name: p.name,
@@ -1952,7 +2017,7 @@ onMounted(() => {
                         description: da.description,
                         quantity: da.quantity,
                         inventory_number: da.inventory_number ?? null,
-                        properties: [...existingDaProps, ...newCatProps],
+                        properties: uniqueById([...existingDaProps, ...newCatProps]),
                         status: da.status ? (statusList.find(s => s.id === da.status.id) ?? da.status) : defaultStatus(),
                     }
                 })
@@ -1980,7 +2045,7 @@ onMounted(() => {
             // Add new category properties that are not yet in the article
             const newCategoryProps = categoryProps.filter(cp => !articlePropIds.has(cp.id))
 
-            articleForm.properties = [...existingProps, ...newCategoryProps]
+            articleForm.properties = uniqueById([...existingProps, ...newCategoryProps])
             articleForm.detailed_article_quantities = []
         }
 
@@ -2186,7 +2251,112 @@ const bulkDeleteSelected = () => {
 
 
 const page = usePage()
-const { hasAdminRole } = usePermission(page.props)
+const { can, hasAdminRole } = usePermission(page.props)
+
+/* ---------- Herkunft der Felder: Kategorie, Unterkategorie, Altfelder ---------- */
+
+const byGlobalPropertyOrder = (a, b) => {
+    const order = (property) => properties?.findIndex?.((entry) => entry.id === property.id) ?? -1
+    return order(a) - order(b)
+}
+
+/** Felder des einfachen Artikels je Herkunft, in der Reihenfolge der Zuordnung */
+const propertyGroups = computed(() => groupPropertiesByOrigin(
+    articleForm.properties,
+    selectedCategory.value,
+    selectedSubCategory.value,
+    byGlobalPropertyOrder
+))
+
+const originIcon = (key) => ({category: 'IconCategory', sub: 'IconCategory2', legacy: 'IconHistory'})[key] ?? 'IconTag'
+
+const originLabel = (group) => {
+    if (group.key === 'category') {
+        return $t('From category “{name}”', {name: group.name})
+    }
+    if (group.key === 'sub') {
+        return $t('From sub-category “{name}”', {name: group.name})
+    }
+    return $t('No longer part of the category')
+}
+
+/** Herkunft je Eigenschaft für die Einzelstück-Ansicht; nur nötig, wenn es mehr als eine Herkunft gibt */
+const detailedOriginHints = computed(() => {
+    if (!articleForm.is_detailed_quantity) {
+        return {}
+    }
+    // Alle Einzelstücke: ein Altfeld kann auch nur an einem späteren Stück hängen
+    const groups = groupPropertiesByOrigin(
+        (articleForm.detailed_article_quantities ?? []).flatMap((piece) => piece.properties ?? []),
+        selectedCategory.value,
+        selectedSubCategory.value
+    )
+    if (groups.length < 2) {
+        return {}
+    }
+    const hints = {}
+    for (const group of groups) {
+        for (const property of group.items) {
+            hints[property.id] = group.key === 'legacy' ? $t('No longer part of the category') : group.name
+        }
+    }
+    return hints
+})
+
+const canEditCategorySchema = computed(() => hasAdminRole() || can('inventory.settings'))
+const categorySettingsUrl = computed(() => selectedCategory.value ? route('inventory-management.settings.category', {
+    category: selectedCategory.value.id,
+    ...(selectedSubCategory.value?.id ? {sub: selectedSubCategory.value.id} : {}),
+}) : '#')
+
+// Altfelder mit hochgeladener Datei bleiben: sonst läge die Datei ohne Bezug im Speicher
+const canRemoveLegacyProperty = (property) => !(property.type === 'file' && property.value)
+
+const removeLegacyProperty = (property) => {
+    articleForm.properties = articleForm.properties.filter((entry) => entry.id !== property.id)
+}
+
+/** Altfeld an einem Einzelstück? (weder Kategorie noch Unterkategorie führen es) */
+const isLegacyPieceProperty = (property) => originOf(property.id, selectedCategory.value, selectedSubCategory.value) === 'legacy'
+    && getIsDeletable(property.id)
+
+const removeLegacyPropertyFromPiece = (piece, property) => {
+    if (piece) {
+        piece.properties = piece.properties.filter((entry) => entry.id !== property.id)
+    }
+}
+
+/**
+ * Pflichtfelder: überall Pflicht (Eigenschaft) oder nur in dieser Kategorie/Unterkategorie (Zuordnung).
+ * Läuft nach den Watchern, die die Felder beim Wechsel der Kategorie neu aufbauen.
+ */
+const applySchemaRequirements = () => {
+    const schema = schemaOf(selectedCategory.value, selectedSubCategory.value)
+    const apply = (list) => {
+        for (const property of list ?? []) {
+            const catalogEntry = properties?.find?.((entry) => entry.id === property.id)
+            const everywhere = catalogEntry ? catalogEntry.is_required : property.is_required
+            property.is_required = isRequiredField(property.id, everywhere, schema)
+        }
+    }
+    apply(articleForm.properties)
+    for (const detailedArticle of articleForm.detailed_article_quantities ?? []) {
+        apply(detailedArticle.properties)
+    }
+}
+
+watch(
+    [
+        selectedCategory,
+        selectedSubCategory,
+        () => articleForm.is_detailed_quantity,
+        () => articleForm.properties.length,
+        () => articleForm.detailed_article_quantities.length,
+    ],
+    applySchemaRequirements,
+    {flush: 'post'}
+)
+onMounted(() => nextTick(applySchemaRequirements))
 const currentUser = computed(() => page.props.auth?.user || null)
 const currentUserDepartmentIds = computed(() =>
     (page.props.auth?.user?.department_ids || [])
@@ -2285,9 +2455,8 @@ const isButtonDisabled = computed(() => {
 })
 
 const validationErrors = computed(() => {
-    if (!articleForm.is_detailed_quantity) return []
     const errors = []
-    if (calculateTotalQuantity.value !== articleForm.quantity) {
+    if (articleForm.is_detailed_quantity && calculateTotalQuantity.value !== articleForm.quantity) {
         errors.push($t('The specified total quantity does not match the specified individual quantities'))
     }
     if (!checkIfEveryPropertyWhereAreRequiredIsFilled.value) {
@@ -2449,9 +2618,7 @@ const bulkCreateData = ref({
 
 // Properties die im Bulk-Create-Panel bearbeitet werden können (nicht across_articles)
 const bulkCreateProperties = computed(() => {
-    const first = articleForm.detailed_article_quantities?.[0]
-    if (!first?.properties?.length) return []
-    return first.properties.filter(p => !p.across_articles)
+    return templatePropsForNewPiece().filter(p => !p.across_articles)
 })
 
 const initBulkCreate = () => {
@@ -2473,7 +2640,7 @@ const initBulkCreate = () => {
 
 const executeBulkCreate = () => {
     const count = Math.min(Math.max(parseInt(bulkCreateData.value.count, 10) || 1, 1), 100)
-    const baseProps = articleForm.detailed_article_quantities?.[0]?.properties?.map(p => ({
+    const baseProps = templatePropsForNewPiece().map(p => ({
         id: p.id, name: p.name, tooltip_text: p.tooltip_text, type: p.type, value: '', is_required: p.is_required,
         categoryProperty: getIsDeletable(p.id), select_values: p.select_values,
         across_articles: p.across_articles ?? false, individual_value: p.individual_value ?? false,

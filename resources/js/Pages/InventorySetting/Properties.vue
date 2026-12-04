@@ -16,6 +16,7 @@
             title="How does this area work?"
             :paragraphs="[
                 'Properties define which fields your articles can have. They take effect once they are assigned to a category or sub-category.',
+                'The column “Used in” shows where a property applies. Click it to assign the property to categories and sub-categories right here.',
                 'Dragging a row changes the global order of the properties.',
             ]"
         />
@@ -44,6 +45,7 @@
                         <th scope="col" class="px-4 py-3.5 text-left text-sm font-semibold text-text">{{ $t('Filterable') }}</th>
                         <th scope="col" class="px-4 py-3.5 text-left text-sm font-semibold text-text">{{ $t('In article overview') }}</th>
                         <th scope="col" class="px-4 py-3.5 text-left text-sm font-semibold text-text">{{ $t('Required field') }}</th>
+                        <th scope="col" class="px-4 py-3.5 text-left text-sm font-semibold text-text">{{ $t('Used in') }}</th>
                         <th scope="col" class="py-3.5 pr-4 pl-4 text-left text-sm font-semibold text-text sm:pr-0 sticky right-0 bg-surface">{{ $t('Actions') }}</th>
                     </tr>
                     </thead>
@@ -61,7 +63,11 @@
                                 <td class="py-4 pl-4 sm:pl-0 text-text-subtle align-middle">
                                     <component :is="IconGripVertical" class="size-4 cursor-grab drag-handle" />
                                 </td>
-                                <SinglePropertyInSettings :property="property" />
+                                <SinglePropertyInSettings
+                                    :property="property"
+                                    :category-tree="categoryTree"
+                                    :value-count="Number(valueUsage?.[property.id] ?? 0)"
+                                />
                             </tr>
                         </template>
                     </draggable>
@@ -99,6 +105,16 @@ const props = defineProps({
     properties: {
         type: Object,
         required: true
+    },
+    /** Kategorien und Unterkategorien mit den IDs ihrer Eigenschaften */
+    categoryTree: {
+        type: Array,
+        default: () => []
+    },
+    /** Eigenschafts-ID → Anzahl der Artikel mit Wert */
+    valueUsage: {
+        type: [Object, Array],
+        default: () => ({})
     }
 })
 

@@ -19,6 +19,6 @@ trait HasCategoryProperties
             'inventory_category_property_values', // Eigene Pivot-Tabelle für Kategorien/Subkategorien
             'inventory_category_propertyable_id', // Das Fremdschlüsselfeld für die Kategorie oder SubKategorie
             'inventory_article_property_id' // Das Fremdschlüsselfeld für die Property
-        )->withPivot(['value', 'position'])->orderBy('inventory_category_property_values.position');
+        )->withPivot(['value', 'position', 'is_required'])->orderBy('inventory_category_property_values.position');
     }
 }

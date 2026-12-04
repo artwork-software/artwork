@@ -18,6 +18,7 @@ use Artwork\Modules\Inventory\Models\InventoryTagGroup;
 use Artwork\Modules\Inventory\Repositories\InventoryPropertyRepository;
 use Artwork\Modules\Inventory\Services\InventoryArticleFilterResolver;
 use Artwork\Modules\Inventory\Services\InventoryArticleService;
+use Artwork\Modules\Inventory\Services\InventoryCategorySchemaService;
 use Artwork\Modules\Inventory\Services\InventoryCategoryService;
 use Artwork\Modules\Inventory\Services\InventoryUserFilterService;
 use Artwork\Modules\Inventory\Services\ProductBasketService;
@@ -25,7 +26,10 @@ use Artwork\Modules\Crm\Enums\CrmSystemContactTypeEnum;
 use Artwork\Modules\Crm\Models\CrmContact;
 use Artwork\Modules\Room\Models\Room;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Redirect;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Illuminate\Http\RedirectResponse;
 use Inertia\Inertia;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -273,31 +277,66 @@ class InventoryCategoryController extends Controller
         ))->download('inventar-' . now()->format('Y-m-d') . '.xlsx');
     }
 
-    public function store(StoreInventoryCategoryRequest $request): void
+    public function store(StoreInventoryCategoryRequest $request): RedirectResponse
     {
-        $this->categoryService->createWithRelations(
-            $request->validated(),
+        $category = $this->categoryService->createWithRelations(
+            $request->safe()->only(['name']),
             $request->collect('properties'),
             $request->collect('subcategories')
         );
+
+        return Redirect::route('inventory-management.settings.category', ['category' => $category->id])
+            ->with('success', __('Category created.'));
     }
 
-    public function update(UpdateInventoryCategoryRequest $request, InventoryCategory $inventoryCategory): void
-    {
+    public function update(
+        UpdateInventoryCategoryRequest $request,
+        InventoryCategory $inventoryCategory
+    ): RedirectResponse {
+        // Der Editor speichert die Kategorie als Ganzes. Beruht der Entwurf auf einem älteren Stand (anderer
+        // Tab, Kollegin, Zuordnung von der Eigenschaften-Seite), würde er die Änderungen dort stillschweigend
+        // zurückdrehen. Die Antwort liefert den aktuellen Stand mit, der Editor zeigt die Folgen dagegen an.
+        $version = $request->input('version');
+        if ($version !== null && $version !== ($inventoryCategory->attributesToArray()['updated_at'] ?? null)) {
+            throw ValidationException::withMessages([
+                'version' => __('This category was changed elsewhere in the meantime. Nothing was saved.'),
+            ]);
+        }
+
         $this->categoryService->updateWithRelations(
             $inventoryCategory,
-            $request->validated(),
+            $request->safe()->only(['name']),
             $request->collect('properties'),
-            $request->collect('subcategories')
+            $request->collect('subcategories'),
+            [
+                'purge_removed' => $request->boolean('purge_removed_properties'),
+                'apply_defaults' => $request->boolean('apply_defaults_to_existing'),
+            ]
         );
+
+        return Redirect::back()->with('success', __('Category saved.'));
     }
 
-    public function settings(): \Inertia\Response
+    /**
+     * Kopiert die Kategorie mit Eigenschaften und Unterkategorien (ohne Artikel) und öffnet die Kopie.
+     */
+    public function duplicate(InventoryCategory $inventoryCategory): RedirectResponse
+    {
+        $copy = $this->categoryService->duplicate($inventoryCategory);
+
+        return Redirect::route('inventory-management.settings.category', ['category' => $copy->id])
+            ->with('success', __('Category duplicated. You are now editing the copy.'));
+    }
+
+    public function settings(InventoryCategorySchemaService $schemaService): \Inertia\Response
     {
         return Inertia::render('InventorySetting/Categories', [
-            'categories' => $this->categoryService->paginateWithRelations(),
+            'categories' => $this->categoryService->getAllForSettings(),
             'properties' => $this->propertyRepository->all(),
-            'rooms' => Room::all(),
+            // Artikel mit gefülltem Wert je Kategorie/Unterkategorie/Eigenschaft: Grundlage der Folgen-Anzeige
+            'valueCounts' => $schemaService->valueCounts(),
+            // Ohne die Standard-Relationen des Raums (Raum-Admins, Ersteller): gebraucht werden nur id und name
+            'rooms' => Room::without(['admins', 'creator'])->select('id', 'name')->orderBy('name')->get(),
             'manufacturers' => CrmContact::query()
                     ->whereHas(
                         'contactType',
@@ -306,6 +345,12 @@ class InventoryCategoryController extends Controller
                     ->select('id', 'display_name as name')
                     ->orderBy('display_name')
                     ->get(),
+            // Direkteinstieg, z. B. aus dem Artikelformular oder nach dem Anlegen/Duplizieren
+            'selectedCategoryId' => request()->integer('category') ?: null,
+            'selectedSubCategoryId' => request()->integer('sub') ?: null,
+            // Kennzeichen dieser Antwort: baut der Browser die Seite aus dem Verlauf erneut damit auf
+            // („Zurück“), lädt der Editor die Daten neu statt auf einem alten Stand zu speichern
+            'loadToken' => Str::random(16),
         ]);
     }
 
@@ -324,15 +369,18 @@ class InventoryCategoryController extends Controller
             );
         }
 
-        $inventoryCategory->properties()->detach();
-        $inventoryCategory->subcategories()->each(function (InventorySubCategory $subcategory): void {
-            $subcategory->properties()->detach();
-            $subcategory->delete();
+        // In einem Schritt: bricht das Löschen ab, bleibt keine Kategorie ohne Zuordnungen zurück
+        DB::transaction(function () use ($inventoryCategory): void {
+            $inventoryCategory->properties()->detach();
+            $inventoryCategory->subcategories()->each(function (InventorySubCategory $subcategory): void {
+                $subcategory->properties()->detach();
+                $subcategory->delete();
+            });
+
+            $inventoryCategory->delete();
         });
 
-        $inventoryCategory->delete();
-
-        return Redirect::back();
+        return Redirect::back()->with('success', __('Category deleted.'));
     }
 
     public function getAllCategories()

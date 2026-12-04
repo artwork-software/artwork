@@ -55,13 +55,39 @@ readonly class InventoryCategoryRepository
                         ->orderBy('name')
                         ->withCount(['articles' => $restrict]);
                 },
-                'subcategories.properties:id,name,type,select_values',
+                // Dieselben Spalten wie bei der Kategorie: ohne is_required & Co. galten Pflichtfeld,
+                // Tooltip und Einzelwert-Kennzeichen bei Eigenschaften aus Unterkategorien nicht
+                'subcategories.properties',
                 'properties' => function ($query): void {
                     $query
                         ->orderBy('name');
                 },
             ])
             ->withCount(['articles' => $restrict])
+            ->orderBy('name')
+            ->get();
+    }
+
+    /**
+     * Alle Kategorien mit ihrem Feldschema für den Editor in den Einstellungen. Eigenschaften kommen
+     * in der Reihenfolge der Zuordnung (Pivot `position`), dazu die Artikelzahl je (Unter-)Kategorie.
+     */
+    public function getAllForSettings(): Collection
+    {
+        return $this->getNewModelQuery()
+            ->with([
+                'subcategories' => function ($query): void {
+                    $query
+                        ->select('id', 'inventory_category_id', 'name')
+                        ->orderBy('name')
+                        ->withCount('articles');
+                },
+                'subcategories.properties:id,name,type,select_values,is_required',
+                'properties:id,name,type,select_values,is_required',
+            ])
+            // updated_at ist der Stand, gegen den der Editor speichert (siehe InventoryCategoryController::update)
+            ->select('id', 'name', 'updated_at')
+            ->withCount('articles')
             ->orderBy('name')
             ->get();
     }

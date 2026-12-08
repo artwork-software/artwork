@@ -100,6 +100,7 @@ use Artwork\Modules\Project\Models\ProjectCreateSettings;
 use Artwork\Modules\Project\Models\ProjectRole;
 use Artwork\Modules\Project\Models\ProjectComponentValue;
 use Artwork\Modules\Project\Models\ProjectState;
+use Artwork\Modules\Project\Services\ProjectComponentContentCopyService;
 use Artwork\Modules\Project\Services\ProjectComponentVisibilityService;
 use Artwork\Modules\Project\Services\CommentService;
 use Artwork\Modules\Project\Services\ProjectFileService;
@@ -4325,8 +4326,18 @@ class ProjectController extends Controller
             $project->departments->map(fn($department) => $this->authorize('update', $department));
         }
 
+        // Zwei Modi: nur Stammdaten (wie bisher) oder zusätzlich die Inhalte der Komponenten
+        $withComponentContents = $request->boolean('with_component_contents');
+
         // Alles oder nichts: ein Fehler beim Budget oder einem Sync ließ sonst eine halbe „(Kopie)“ ohne Team stehen
-        $newProject = DB::transaction(fn (): Project => $this->createProjectCopy($project));
+        $newProject = DB::transaction(function () use ($project, $withComponentContents): Project {
+            $newProject = $this->createProjectCopy($project);
+            if ($withComponentContents) {
+                app(ProjectComponentContentCopyService::class)->copy($project, $newProject, Auth::user());
+            }
+
+            return $newProject;
+        });
 
         if ($projectTab = $this->projectTabService->findFirstProjectTabWithShiftsComponent()) {
             return Redirect::route('projects.tab', [$newProject->id, $projectTab->id]);

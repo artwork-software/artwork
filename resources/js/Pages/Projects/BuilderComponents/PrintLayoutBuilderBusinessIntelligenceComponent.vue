@@ -1,32 +1,25 @@
 <template>
     <div>
-        <h3 class="text-[11px] font-semibold uppercase tracking-wide text-text-subtle mb-2">{{ $t('Business Intelligence') }}</h3>
+        <div class="pl-label">{{ $t('Business Intelligence') }}</div>
         <div v-if="biData">
-            <div class="mb-4">
-                <h4 class="text-[10px] font-semibold text-text-muted mb-1">{{ $t('Production data') }}</h4>
-                <div class="grid grid-cols-4 gap-2 text-xs">
-                    <div>{{ $t('New production') }}: {{ biData.is_new_production ? $t('Yes') : $t('No') }}</div>
-                    <div>{{ $t('Co-production') }}: {{ biData.is_co_production ? $t('Yes') : $t('No') }}</div>
-                    <div>{{ $t('Own production') }}: {{ biData.is_own_production ? $t('Yes') : $t('No') }}</div>
-                    <div>{{ $t('Germany premiere') }}: {{ biData.is_germany_premiere ? $t('Yes') : $t('No') }}</div>
-                </div>
-                <div v-if="biData.premiere_date" class="text-xs mt-1">
-                    {{ $t('Premiere date') }}: {{ formatDate(biData.premiere_date) }}
-                </div>
-            </div>
-
-            <div class="mb-4" v-if="biData.visitors_total || biData.sold_tickets_total || biData.revenue_total">
-                <h4 class="text-[10px] font-semibold text-text-muted mb-1">{{ $t('Key figures') }}</h4>
-                <div class="grid grid-cols-3 gap-2 text-xs">
-                    <div v-if="biData.visitors_total">{{ $t('Visitors') }}: {{ biData.visitors_total }}</div>
-                    <div v-if="biData.sold_tickets_total">{{ $t('Sold tickets') }}: {{ biData.sold_tickets_total }}</div>
-                    <div v-if="biData.revenue_total">{{ $t('Revenue') }}: {{ biData.revenue_total }}</div>
-                </div>
-            </div>
+            <div class="pl-subheading">{{ $t('Production data') }}</div>
+            <dl class="pl-kv">
+                <div><dt>{{ $t('New production') }}</dt><dd>{{ biData.is_new_production ? $t('Yes') : $t('No') }}</dd></div>
+                <div><dt>{{ $t('Co-production') }}</dt><dd>{{ biData.is_co_production ? $t('Yes') : $t('No') }}</dd></div>
+                <div><dt>{{ $t('Own production') }}</dt><dd>{{ biData.is_own_production ? $t('Yes') : $t('No') }}</dd></div>
+                <div><dt>{{ $t('Germany premiere') }}</dt><dd>{{ biData.is_germany_premiere ? $t('Yes') : $t('No') }}</dd></div>
+                <div v-if="biData.premiere_date"><dt>{{ $t('Premiere date') }}</dt><dd>{{ formatDate(biData.premiere_date) }}</dd></div>
+            </dl>
+            <template v-if="biData.visitors_total || biData.sold_tickets_total || biData.revenue_total">
+                <div class="pl-subheading">{{ $t('Key figures') }}</div>
+                <dl class="pl-kv">
+                    <div v-if="biData.visitors_total"><dt>{{ $t('Visitors') }}</dt><dd>{{ biData.visitors_total }}</dd></div>
+                    <div v-if="biData.sold_tickets_total"><dt>{{ $t('Sold tickets') }}</dt><dd>{{ biData.sold_tickets_total }}</dd></div>
+                    <div v-if="biData.revenue_total"><dt>{{ $t('Revenue') }}</dt><dd>{{ biData.revenue_total }}</dd></div>
+                </dl>
+            </template>
         </div>
-        <div v-else class="text-sm text-text-subtle">
-            {{ $t('No BI data available') }}
-        </div>
+        <div v-else class="pl-empty">{{ $t('No BI data available') }}</div>
     </div>
 </template>
 

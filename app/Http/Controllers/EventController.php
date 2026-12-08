@@ -113,6 +113,7 @@ use Carbon\CarbonPeriod;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthManager;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -5383,7 +5384,12 @@ class EventController extends Controller
     }
 
 
-    public function convertToPlanning(Event $event): RedirectResponse
+    /**
+     * „In geplanten Termin umwandeln“. Bei Serienterminen entscheidet die Reichweite (`scope`: single, following, all),
+     * ob nur dieser Termin, dieser und die folgenden oder die ganze Serie umgewandelt wird. Ohne Angabe nur dieser
+     * Termin; vorher hing das Ergebnis davon ab, aus welcher Ansicht umgewandelt wurde.
+     */
+    public function convertToPlanning(Event $event, Request $request): RedirectResponse
     {
         /** @var User $user */
         $user = $this->authManager->user();
@@ -5394,16 +5400,48 @@ class EventController extends Controller
             abort(403);
         }
 
+        $validated = $request->validate([
+            'scope' => ['nullable', 'string', Rule::in(SeriesEventsService::SCOPES)],
+        ]);
+        $scope = $event->is_series && $event->series_id
+            ? $this->seriesEventsService->normalizeScope($validated['scope'] ?? null)
+            : SeriesEventsService::SCOPE_SINGLE;
+
+        $events = new EloquentCollection([$event]);
+        if ($scope !== SeriesEventsService::SCOPE_SINGLE) {
+            // Bereits geplante Geschwister bleiben unverändert (kein doppelter Eintrag im Änderungsverlauf)
+            $events = $events->merge(
+                $this->seriesEventsService
+                    ->siblingsQuery($event, $scope, Carbon::parse($event->start_time))
+                    ->where('is_planning', false)
+                    ->get()
+            );
+        }
+
         // Änderungsverlauf, offene Raumanfrage zurücknehmen (geplante Termine kennen keine Raumanfrage) –
         // gemeinsam mit der Projekt-Umstellung
-        app(EventVerificationService::class)->convertToPlanning($event);
+        $verificationService = app(EventVerificationService::class);
+        DB::transaction(function () use ($events, $verificationService): void {
+            foreach ($events as $eventToConvert) {
+                $verificationService->convertToPlanning($eventToConvert);
+            }
+        });
 
-        // Broadcast the event update
-        $freshEvent = $event->fresh()->load(['event_type', 'project']);
-        SafeBroadcast::send(new EventUpdated(
-            $freshEvent,
-            $freshEvent->room_id
-        ));
+        $convertedEvents = Event::query()
+            ->whereIn('id', $events->modelKeys())
+            ->with(['event_type', 'project'])
+            ->get();
+        if ($convertedEvents->count() === 1) {
+            $freshEvent = $convertedEvents->first();
+            SafeBroadcast::send(new EventUpdated($freshEvent, $freshEvent->room_id));
+        } else {
+            // Ganze Serie: Live-Updates nach der Response (wie bei der Mehrfachauswahl)
+            dispatch(static function () use ($convertedEvents): void {
+                foreach ($convertedEvents as $convertedEvent) {
+                    SafeBroadcast::send(new EventUpdated($convertedEvent, $convertedEvent->room_id));
+                }
+            })->afterResponse();
+        }
 
         return Redirect::back();
     }

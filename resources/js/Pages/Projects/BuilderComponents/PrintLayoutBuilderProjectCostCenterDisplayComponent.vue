@@ -1,11 +1,7 @@
 <template>
-    <div class="space-y-2">
-        <div class="font-lexend font-black tracking-wide text-primaryText text-md">
-            {{ $t('cost unit') }}
-        </div>
-        <div class="text-sm text-primaryText">
-            {{ project.cost_center?.name || '-' }}
-        </div>
+    <div class="pl-field">
+        <div class="pl-label">{{ $t('cost unit') }}</div>
+        <div class="pl-value">{{ project.cost_center?.name || '–' }}</div>
     </div>
 </template>
 

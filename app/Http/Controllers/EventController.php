@@ -1222,6 +1222,8 @@ class EventController extends Controller
                 now()->addHours(12),
                 fn () => $this->singleShiftPresetService->getAllPresets()
             ),
+            // Vorlagengruppen für den Dialog „Schichtvorlagen anwenden“, gleicher Cache wie die Wochenansicht
+            'shiftGroupPresets' => fn () => $this->shiftPlanService->getCachedShiftGroupPresets(),
             'shiftGroups' => fn () => $this->shiftGroupService->getAllShiftGroups(),
             'globalQualifications' => fn () => $this->globalQualificationService->getAll(),
             'currentUserCrafts' => fn () => $this->craftService->getCraftsForShiftCreation($user),

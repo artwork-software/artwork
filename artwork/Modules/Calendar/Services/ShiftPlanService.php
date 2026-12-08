@@ -47,12 +47,20 @@ class ShiftPlanService
                 now()->addHours(12),
                 fn () => $this->singleShiftPresetService->getAllPresets()
             ),
-            'shiftGroupPresets' => Cache::remember(
-                ShiftPresetGroup::SHIFT_PLAN_CACHE_KEY,
-                now()->addHours(12),
-                fn () => $this->loadShiftGroupPresets()
-            ),
+            'shiftGroupPresets' => $this->getCachedShiftGroupPresets(),
         ];
+    }
+
+    /**
+     * Schichtvorlagen-Gruppen für den Dialog „Schichtvorlagen anwenden“ (Wochen- und Listenansicht).
+     */
+    public function getCachedShiftGroupPresets(): Collection
+    {
+        return Cache::remember(
+            ShiftPresetGroup::SHIFT_PLAN_CACHE_KEY,
+            now()->addHours(12),
+            fn () => $this->loadShiftGroupPresets()
+        );
     }
 
     public function getRoomContent(Request $request): ?array

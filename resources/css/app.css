@@ -700,6 +700,23 @@
 }
 
 
+/* === Kalender: Terminkonflikte ===
+   Gemeinsamer roter Rahmen um Termine eines Raums, die sich überschneiden
+   (Kalender-Einstellung „Terminkonflikte im Kalender highlighten“). */
+.event-conflict-group {
+    border: 2px solid var(--color-danger);
+    border-radius: 0.5rem;
+    padding: 0 2px;
+    margin: 2px 0;
+}
+/* Tagesansicht: Rahmen liegt über den Kacheln, ohne Klicks abzufangen */
+.event-conflict-frame {
+    border: 2px solid var(--color-danger);
+    border-radius: 0.5rem;
+    pointer-events: none;
+    box-sizing: border-box;
+}
+
 /* === PrimeVue Tooltip: global width/word-wrap + visuals (aw-tooltip) ===
    Ensures tooltips don't collapse to 1-char width after horizontal scroll.
    Applied to any tooltip created with directive option { class: 'aw-tooltip' }.

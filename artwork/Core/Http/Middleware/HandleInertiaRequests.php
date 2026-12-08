@@ -347,6 +347,10 @@ class HandleInertiaRequests extends Middleware
                 'project_creation_from_events_enabled' => (bool) (
                     $generalCalendarSettings->project_creation_from_events_enabled ?? true
                 ),
+                // true = sich überschneidende Termine eines Raums rahmt der Kalender als Gruppe rot ein
+                'highlight_event_conflicts' => (bool) (
+                    $generalCalendarSettings->highlight_event_conflicts ?? true
+                ),
                 'default_language' => config('app.fallback_locale'),
                 'selected_language' => app()->getLocale(),
                 'sageApiEnabled' => $sageApiEnabled,

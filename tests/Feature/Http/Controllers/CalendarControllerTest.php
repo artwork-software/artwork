@@ -113,4 +113,73 @@ final class CalendarControllerTest extends FeatureTestCase
 
         $this->assertTrue(app(GeneralCalendarSettings::class)->project_creation_from_events_enabled);
     }
+
+    #[Test]
+    public function event_conflicts_are_highlighted_by_default(): void
+    {
+        $this->actingAsAdmin();
+
+        $this->assertTrue(app(GeneralCalendarSettings::class)->highlight_event_conflicts);
+        $this->get(route('calendar.settings'))->assertInertia(fn (AssertableInertia $page) =>
+            $page->where('highlight_event_conflicts', true)
+                ->where('calendarSettings.highlight_event_conflicts', true)
+        );
+    }
+
+    #[Test]
+    public function admin_can_disable_event_conflict_highlighting(): void
+    {
+        $this->actingAsAdmin();
+
+        $this->post(route('calendar-settings.store'), [
+            'start' => '08:00',
+            'end' => '20:00',
+            'highlight_event_conflicts' => false,
+        ])->assertRedirect();
+
+        $this->assertFalse(app(GeneralCalendarSettings::class)->highlight_event_conflicts);
+        $this->get(route('calendar.settings'))->assertInertia(fn (AssertableInertia $page) =>
+            $page->where('highlight_event_conflicts', false)
+                ->where('calendarSettings.highlight_event_conflicts', false)
+        );
+    }
+
+    #[Test]
+    public function event_conflict_highlighting_stays_enabled_when_the_field_is_not_sent(): void
+    {
+        $this->actingAsAdmin();
+
+        $this->post(route('calendar-settings.store'), [
+            'start' => '08:00',
+            'end' => '20:00',
+        ])->assertRedirect();
+
+        $this->assertTrue(app(GeneralCalendarSettings::class)->highlight_event_conflicts);
+    }
+
+    #[Test]
+    public function event_conflict_highlighting_must_be_a_boolean(): void
+    {
+        $this->actingAsAdmin();
+
+        $this->post(route('calendar-settings.store'), [
+            'start' => '08:00',
+            'end' => '20:00',
+            'highlight_event_conflicts' => 'sometimes',
+        ])->assertSessionHasErrors('highlight_event_conflicts');
+    }
+
+    #[Test]
+    public function regular_user_cannot_change_event_conflict_highlighting(): void
+    {
+        $this->actingAs(User::factory()->create());
+
+        $this->post(route('calendar-settings.store'), [
+            'start' => '08:00',
+            'end' => '20:00',
+            'highlight_event_conflicts' => false,
+        ])->assertForbidden();
+
+        $this->assertTrue(app(GeneralCalendarSettings::class)->highlight_event_conflicts);
+    }
 }

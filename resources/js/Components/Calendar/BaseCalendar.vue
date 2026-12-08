@@ -144,7 +144,14 @@
                 <div class="flex gap-0.5">
                     <div v-for="room in newCalendarData" :key="room.roomId ?? room.id" class="flex flex-col" :style="{ minWidth: columnWidth + 'px', maxWidth: columnWidth + 'px', width: columnWidth + 'px' }">
                         <template v-for="day in days" :key="day.fullDay">
-                            <div v-for="item in itemsInCell(day, room)" :key="`${item.type}-${item.data.id}`" class="mb-0.5" :id="'scroll_container-' + day.withoutFormat">
+                            <!-- Konfliktgruppe: sich überschneidende Termine mit gemeinsamem roten Rahmen -->
+                            <div
+                                v-for="segment in groupCellItemsByConflicts(itemsInCell(day, room), highlightEventConflicts)"
+                                :key="segment.key"
+                                :class="segment.conflict ? 'event-conflict-group mb-0.5' : 'contents'"
+                                :title="segment.conflict ? $t('Event conflict: {0} events overlap in this room', [segment.items.length]) : undefined"
+                            >
+                            <div v-for="item in segment.items" :key="`${item.type}-${item.data.id}`" class="mb-0.5" :id="'scroll_container-' + day.withoutFormat">
                                 <div v-if="item.type === 'shift'" class="py-0.5">
                                     <ShiftInCalendarCell
                                         :shift="item.data"
@@ -175,6 +182,7 @@
                                         :cell-day="day.withoutFormat"
                                     />
                                 </div>
+                            </div>
                             </div>
                         </template>
                     </div>
@@ -458,6 +466,8 @@ import ToolTipWithTextComponent from "@/Components/ToolTips/ToolTipWithTextCompo
 // stehen, sonst springt die Scroll-Höhe beim Nachladen der Zeilen-Chunks.
 import CalendarDayRow from "@/Components/Calendar/Elements/CalendarDayRow.vue";
 import {cellKey, dayKey, deKeyToIso, itemsInCell} from "@/Components/Calendar/calendarCellItems.js";
+import { groupCellItemsByConflicts } from "@/Components/Calendar/calendarConflicts.js";
+import { useEventConflictHighlighting } from "@/Composeables/useEventConflictHighlighting.js";
 import CalendarEmptyState from "@/Components/Calendar/Elements/CalendarEmptyState.vue";
 import {hasActiveCalendarFilters} from "@/Components/Calendar/calendarEmptyState.js";
 
@@ -587,6 +597,8 @@ const declineEvent = ref(null);
 const eventToDelete = ref(null);
 const wantedRoom = ref(null);
 const roomCollisions = ref([]);
+// Kalender-Einstellung „Terminkonflikte im Kalender highlighten“ (Übersicht-Ansicht)
+const highlightEventConflicts = useEventConflictHighlighting();
 const showMultiDuplicateModal = ref(false);
 const newCalendarData = ref(props.calendarData);
 const wantedDate = ref(null);

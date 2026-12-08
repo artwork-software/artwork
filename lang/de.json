@@ -10489,5 +10489,10 @@
     "Add to the list": "In die Liste aufnehmen",
     "Do you really want to delete the property “{name}”?": "Möchtest du die Eigenschaft „{name}“ wirklich löschen?",
     "No properties yet.": "Noch keine Eigenschaften.",
-    "The required field “:name” is missing.": "Das Pflichtfeld „:name“ ist nicht ausgefüllt."
+    "The required field “:name” is missing.": "Das Pflichtfeld „:name“ ist nicht ausgefüllt.",
+    "Controls whether overlapping events in the same room are marked in the calendar.": "Legt fest, ob sich überschneidende Termine im selben Raum im Kalender markiert werden.",
+    "Highlight event conflicts in the calendar": "Terminkonflikte im Kalender highlighten",
+    "If activated, events in the same room that overlap by at least one minute get a shared red frame in the calendar. Events that directly follow each other are not a conflict.": "Wenn aktiv, erhalten Termine im selben Raum, die sich mindestens eine Minute überschneiden, im Kalender einen gemeinsamen roten Rahmen. Termine, die direkt aufeinander folgen, sind kein Konflikt.",
+    "If event conflicts are highlighted, the calendar frames events in the same room that overlap by at least one minute in red, so double bookings stand out.": "Wenn Terminkonflikte gehighlightet werden, rahmt der Kalender Termine im selben Raum, die sich mindestens eine Minute überschneiden, rot ein. So fallen Doppelbelegungen sofort auf.",
+    "Event conflict: {0} events overlap in this room": "Terminkonflikt: {0} Termine überschneiden sich in diesem Raum"
 }

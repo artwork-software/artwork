@@ -79,7 +79,15 @@
                                 <!-- Inhalte nur, wenn die Zeile im Renderfenster liegt (visible-Prop
                                      aus BaseCalendar, mit Hysterese gegen Remount-Flackern) -->
                                 <template v-if="visible">
-                                    <template v-for="(item, idx) in cellItems[roomIdx]" :key="`${item.type}-${item.data.id}`">
+                                    <!-- Abschnitt = ein Eintrag oder eine Konfliktgruppe (sich überschneidende
+                                         Termine mit gemeinsamem roten Rahmen); ohne Konflikt layoutneutral -->
+                                    <div
+                                        v-for="segment in cellSegments[roomIdx]"
+                                        :key="segment.key"
+                                        :class="segment.conflict ? conflictGroupClasses(segment) : 'contents'"
+                                        :title="segment.conflict ? $t('Event conflict: {0} events overlap in this room', [segment.items.length]) : undefined"
+                                    >
+                                    <template v-for="(item, idx) in segment.items" :key="`${item.type}-${item.data.id}`">
                                         <div
                                             v-if="item.type === 'shift'"
                                             class="py-0.5"
@@ -126,6 +134,7 @@
                                             />
                                         </div>
                                     </template>
+                                    </div>
                                     <!-- Platzhalter: weicher Abschluss, wenn wenig Inhalt. Nicht im
                                          Kompaktmodus: dort würde er die Einzeiler-Kachel über die
                                          flache Zeilenhöhe drücken und unnötige Scrollbalken erzeugen. -->
@@ -167,6 +176,8 @@ import { useCalendarZoom } from "@/Composeables/useCalendarZoom.js";
 import { useTranslation } from "@/Composeables/Translation.js";
 import { formatMonthLabel } from "@/Composeables/calendarDateUtils.js";
 import { cellKey, dayKey, itemsInCell } from "@/Components/Calendar/calendarCellItems.js";
+import { groupCellItemsByConflicts } from "@/Components/Calendar/calendarConflicts.js";
+import { useEventConflictHighlighting } from "@/Composeables/useEventConflictHighlighting.js";
 import CalendarPlaceholder from "@/Components/Calendar/Elements/CalendarPlaceholder.vue";
 
 // Async-Wrapper auf Modul-Ebene: eine Definition für alle 365 Zeilen-Instanzen,
@@ -312,6 +323,19 @@ const cellItems = computed(() => {
     }
     return props.calendarRooms.map((room) => itemsInCell(props.day, room));
 });
+
+// Kalender-Einstellung „Terminkonflikte im Kalender highlighten“: sich überschneidende
+// Termine einer Zelle werden zu einem Abschnitt mit gemeinsamem roten Rahmen
+const highlightEventConflicts = useEventConflictHighlighting();
+const cellSegments = computed(() =>
+    cellItems.value.map((items) => groupCellItemsByConflicts(items, highlightEventConflicts.value))
+);
+// Ganztägige Termine strecken sich mit „Tage ausdehnen“ über die Zelle; liegt einer in
+// der Gruppe, streckt sich der Rahmen mit
+const conflictGroupClasses = (segment) => [
+    'event-conflict-group flex flex-col',
+    (settings.value.expand_days && segment.items.some((item) => !!item.data.allDay)) ? 'flex-1 min-h-0' : '',
+];
 
 const isCellSelected = (room) => !!props.selectedCells?.has(cellKey(props.day, room));
 

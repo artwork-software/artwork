@@ -8,6 +8,7 @@
                 '“Hidden from” and “Hidden until” define a range of hours that the day view of the calendar and the shift plan hides, as long as nothing is scheduled in it on that day. The range may span midnight: to keep 08:00 to 23:00 visible, enter 23:00 under “Hidden from” and 08:00 under “Hidden until”.',
                 'Day remarks add one shared remark per day as a separate column in the calendar, the planning calendar and the shift plan.',
                 'If project creation from events is deactivated, events can only be linked to existing projects.',
+                'If event conflicts are highlighted, the calendar frames events in the same room that overlap by at least one minute in red, so double bookings stand out.',
             ]"
         />
         <div class="rounded-lg bg-surface border border-border-subtle w-full shadow-raised p-5">
@@ -133,6 +134,38 @@
                 />
             </SwitchGroup>
         </div>
+        <div class="rounded-lg bg-surface border border-border-subtle w-full shadow-raised p-5 mt-5">
+            <BasePageTitle
+                :title="$t('Event conflicts')"
+                :description="$t('Controls whether overlapping events in the same room are marked in the calendar.')" />
+
+            <SwitchGroup as="div" class="flex flex-row items-center gap-x-2 cursor-pointer mt-4">
+                <Switch v-model="tinyTimePeriod.highlight_event_conflicts"
+                        @update:model-value="postCalendarSettings"
+                        :class="[
+                            tinyTimePeriod.highlight_event_conflicts ?
+                                'bg-accent-600' :
+                                'bg-border-subtle',
+                            'relative inline-flex h-3 w-6 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-accent-600 focus:ring-offset-2'
+                        ]">
+                    <span aria-hidden="true" :class="[tinyTimePeriod.highlight_event_conflicts ? 'translate-x-3' : 'translate-x-0', 'pointer-events-none inline-block h-2 w-2 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out']" />
+                </Switch>
+                <SwitchLabel as="span" class="text-sm">
+                    <span :class="[tinyTimePeriod.highlight_event_conflicts ? 'font-bold' : 'font-medium', 'text-text']">
+                        {{ $t('Highlight event conflicts in the calendar') }}
+                    </span>
+                </SwitchLabel>
+                <ToolTipComponent
+                    icon="IconInfoCircle"
+                    icon-size="h-4 w-4"
+                    :tooltip-text="$t('If activated, events in the same room that overlap by at least one minute get a shared red frame in the calendar. Events that directly follow each other are not a conflict.')"
+                    direction="top"
+                    gray-icon
+                    classes-button=""
+                    tooltip-css-class="aw-tooltip-wide"
+                />
+            </SwitchGroup>
+        </div>
     </CalendarSettingsHeader>
 </template>
 
@@ -164,6 +197,7 @@ const tinyTimePeriod = useForm({
     day_remarks_enabled: props.calendarSettings?.day_remarks_enabled ?? false,
     day_remarks_mandatory: props.calendarSettings?.day_remarks_mandatory ?? false,
     project_creation_from_events_enabled: props.calendarSettings?.project_creation_from_events_enabled ?? true,
+    highlight_event_conflicts: props.calendarSettings?.highlight_event_conflicts ?? true,
 })
 
 const showVisualFeedback = ref(false)

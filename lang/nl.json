@@ -10241,5 +10241,8 @@
     "Print layout": "Printlay-out",
     "Tidy": "Helder",
     "Stage direction": "Regie",
-    "Own colour": "Eigen kleur"
+    "Own colour": "Eigen kleur",
+    "This function does not belong to the chosen craft.": "Deze functie hoort niet bij het gekozen vakgebied.",
+    "The requested range must not exceed :days days.": "De periode mag niet langer zijn dan :days dagen.",
+    "The total quantity has to match the sum of the quantities per status.": "De totale hoeveelheid moet gelijk zijn aan de som van de hoeveelheden per status."
 }

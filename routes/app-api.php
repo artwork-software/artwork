@@ -2,14 +2,20 @@
 
 use Artwork\Modules\AppApi\Http\Controllers\AppAuthController;
 use Artwork\Modules\AppApi\Http\Controllers\AppCalendarController;
+use Artwork\Modules\AppApi\Http\Controllers\AppChecklistController;
+use Artwork\Modules\AppApi\Http\Controllers\AppCrmController;
+use Artwork\Modules\AppApi\Http\Controllers\AppCrmFileController;
 use Artwork\Modules\AppApi\Http\Controllers\AppDashboardController;
 use Artwork\Modules\AppApi\Http\Controllers\AppInventoryController;
+use Artwork\Modules\AppApi\Http\Controllers\AppInventoryFilterController;
 use Artwork\Modules\AppApi\Http\Controllers\AppNotificationController;
 use Artwork\Modules\AppApi\Http\Controllers\AppProjectCommentController;
 use Artwork\Modules\AppApi\Http\Controllers\AppProjectComponentValueController;
 use Artwork\Modules\AppApi\Http\Controllers\AppProjectController;
+use Artwork\Modules\AppApi\Http\Controllers\AppProjectDocumentController;
 use Artwork\Modules\AppApi\Http\Controllers\AppProjectEventController;
 use Artwork\Modules\AppApi\Http\Controllers\AppProjectFileController;
+use Artwork\Modules\AppApi\Http\Controllers\AppProjectMaterialIssueController;
 use Artwork\Modules\AppApi\Http\Controllers\AppProjectShiftController;
 use Artwork\Modules\AppApi\Http\Controllers\AppProjectShiftWorkerController;
 use Artwork\Modules\AppApi\Http\Controllers\AppProjectTaskController;
@@ -18,6 +24,7 @@ use Artwork\Modules\AppApi\Http\Controllers\AppShiftListController;
 use Artwork\Modules\AppApi\Http\Controllers\AppShiftPlanController;
 use Artwork\Modules\AppApi\Http\Controllers\AppTicketingController;
 use Artwork\Modules\AppApi\Http\Middleware\EnsureAppModuleEnabled;
+use Artwork\Modules\Permission\Enums\PermissionEnum;
 use Illuminate\Support\Facades\Route;
 use Laravel\Passport\Http\Middleware\CheckToken;
 
@@ -50,7 +57,16 @@ Route::middleware(['auth:api', 'throttle:api-token', CheckToken::using('app')])-
     Route::get('notifications', [AppNotificationController::class, 'index'])->name('notifications');
     Route::post('notifications/{notification}/archive', [AppNotificationController::class, 'archive'])
         ->name('notifications.archive');
+    // The to-do page is the web's /tasks/own behind the tasks module; ticking (also on the dashboard)
+    // and new lists (also in a project tab) stay open like the web's
+    Route::middleware(EnsureAppModuleEnabled::class . ':tasks')->group(function (): void {
+        Route::get('tasks', [AppProjectTaskController::class, 'index'])->name('tasks');
+        Route::get('checklists', [AppChecklistController::class, 'index'])->name('checklists');
+        Route::post('checklists/{checklist}/tasks', [AppProjectTaskController::class, 'storeOwn'])
+            ->name('checklists.tasks.store');
+    });
     Route::patch('tasks/{task}/done', [AppProjectTaskController::class, 'toggleOwnDone'])->name('tasks.toggle-done');
+    Route::post('checklists', [AppChecklistController::class, 'store'])->name('checklists.store');
     // Modul-Schalter wie im Web (ModuleSettingsMiddleware): abgeschaltete Module antworten 403
     Route::middleware(EnsureAppModuleEnabled::class . ':shift_plan')->group(function (): void {
         Route::get('shift-plan', [AppShiftPlanController::class, 'show'])->name('shift-plan');
@@ -77,21 +93,66 @@ Route::middleware(['auth:api', 'throttle:api-token', CheckToken::using('app')])-
             ->name('pass-admissions');
     });
 
-    // Inventar zum Nachschlagen vor Ort; Ansehen wie im Web mit "Inventar sehen", solange das Modul an ist.
+    // Inventar vor Ort; Ansehen wie im Web mit "Inventar sehen", solange das Modul an ist. Bearbeiten
+    // prüft der Controller wie das Web (Recht "Inventar anlegen/bearbeiten" und Tag-Freigaben).
     Route::prefix('inventory')
         ->middleware([EnsureAppModuleEnabled::class . ':inventory', 'can:view-inventory'])
         ->name('inventory.')
         ->group(function (): void {
             Route::get('categories', [AppInventoryController::class, 'categories'])->name('categories');
             Route::get('articles', [AppInventoryController::class, 'index'])->name('articles');
+            Route::get('filter-options', [AppInventoryFilterController::class, 'options'])->name('filter-options');
+            Route::get('filter-presets', [AppInventoryFilterController::class, 'presets'])->name('filter-presets');
+            Route::post('filter-presets', [AppInventoryFilterController::class, 'storePreset'])
+                ->name('filter-presets.store');
+            Route::patch('filter-presets/{preset}', [AppInventoryFilterController::class, 'updatePreset'])
+                ->name('filter-presets.update');
+            Route::delete('filter-presets/{preset}', [AppInventoryFilterController::class, 'destroyPreset'])
+                ->name('filter-presets.destroy');
             Route::get('articles/{article}', [AppInventoryController::class, 'show'])->name('articles.show');
+            Route::patch('articles/{article}', [AppInventoryController::class, 'update'])->name('articles.update');
+            Route::get('articles/{article}/edit', [AppInventoryController::class, 'edit'])->name('articles.edit');
             Route::get('articles/{article}/availability', [AppInventoryController::class, 'availability'])
                 ->name('articles.availability');
+            Route::post('articles/{article}/images', [AppInventoryController::class, 'storeImage'])
+                ->name('articles.images.store');
+            Route::delete('articles/{article}/images/{image}', [AppInventoryController::class, 'destroyImage'])
+                ->scopeBindings()
+                ->name('articles.images.destroy');
         });
+
+    // Das CRM wie im Web: Recht "CRM sehen", Löschen nur die CRM-Verwaltung; Einstellungen bleiben im Web.
+    Route::prefix('crm')
+        ->middleware([EnsureAppModuleEnabled::class . ':crm', 'can:' . PermissionEnum::CRM_VIEW->value])
+        ->name('crm.')
+        ->controller(AppCrmController::class)
+        ->group(function (): void {
+            Route::get('types', 'types')->name('types');
+            Route::get('contacts', 'index')->name('contacts');
+            Route::post('contacts', 'store')->name('contacts.store');
+            Route::get('contacts/{crmContact}', 'show')->name('contacts.show');
+            Route::patch('contacts/{crmContact}', 'update')->name('contacts.update');
+            Route::post('contacts/{crmContact}/profile-image', 'storeProfileImage')
+                ->name('contacts.profile-image.store');
+            Route::post('contacts/{crmContact}/files', 'storePropertyFile')->name('contacts.files.store');
+            Route::delete('contacts/{crmContact}/files', 'destroyPropertyFile')->name('contacts.files.destroy');
+            Route::delete('contacts/{crmContact}', 'destroy')
+                ->middleware('can:' . PermissionEnum::CRM_MANAGER->value)
+                ->name('contacts.destroy');
+        });
+
+    // Options for a new date from the calendar; creating it runs through projects/{project}/events
+    Route::get('events/editor-options', [AppCalendarController::class, 'eventEditorOptions'])
+        ->middleware(EnsureAppModuleEnabled::class . ':projects')
+        ->name('events.editor-options');
 
     Route::get('projects', [AppProjectController::class, 'index'])
         ->middleware(EnsureAppModuleEnabled::class . ':projects')
         ->name('projects');
+    // Before the projects/{project} group, which would read "picker" as a project id
+    Route::get('projects/picker', [AppProjectController::class, 'picker'])
+        ->middleware(EnsureAppModuleEnabled::class . ':projects')
+        ->name('projects.picker');
 
     Route::prefix('projects/{project}')
         ->middleware(EnsureAppModuleEnabled::class . ':projects')
@@ -104,6 +165,7 @@ Route::middleware(['auth:api', 'throttle:api-token', CheckToken::using('app')])-
                 [AppProjectComponentValueController::class, 'update'],
             )->name('component.update');
             Route::post('comments', [AppProjectCommentController::class, 'store'])->name('comments.store');
+            Route::post('files', [AppProjectDocumentController::class, 'store'])->name('files.store');
             Route::patch('tasks/{task}/done', [AppProjectTaskController::class, 'toggleDone'])
                 ->name('tasks.toggle-done');
             Route::get('team/candidates', [AppProjectTeamController::class, 'candidates'])->name('team.candidates');
@@ -130,6 +192,28 @@ Route::middleware(['auth:api', 'throttle:api-token', CheckToken::using('app')])-
                 Route::post('checklists/{checklist}/tasks', [AppProjectTaskController::class, 'store'])
                     ->name('tasks.store');
 
+                // Like the web's /issue-of-material routes, behind the inventory module
+                Route::prefix('material-issues')
+                    ->middleware(EnsureAppModuleEnabled::class . ':inventory')
+                    ->name('material-issues.')
+                    ->controller(AppProjectMaterialIssueController::class)
+                    ->group(function (): void {
+                        Route::get('people', 'people')->name('people');
+                        Route::post('internal', 'storeInternal')->name('internal.store');
+                        Route::patch('internal/{internalIssue}', 'updateInternal')->name('internal.update');
+                        Route::delete('internal/{internalIssue}', 'destroyInternal')->name('internal.destroy');
+                        Route::post('internal/{internalIssue}/special-items-done', 'closeInternalSpecialItems')
+                            ->name('internal.special-items-done');
+                        Route::post('external', 'storeExternal')->name('external.store');
+                        Route::patch('external/{externalIssue}', 'updateExternal')->name('external.update');
+                        Route::delete('external/{externalIssue}', 'destroyExternal')->name('external.destroy');
+                        Route::post('external/{externalIssue}/special-items-done', 'closeExternalSpecialItems')
+                            ->name('external.special-items-done');
+                        Route::post('external/{externalIssue}/return', 'confirmReturn')->name('external.return');
+                        Route::post('external/{externalIssue}/return-decline', 'declineReturn')
+                            ->name('external.return-decline');
+                    });
+
                 Route::patch('team/{user}', [AppProjectTeamController::class, 'update'])->name('team.update');
                 Route::delete('team/{user}', [AppProjectTeamController::class, 'destroy'])->name('team.destroy');
             });
@@ -141,3 +225,6 @@ Route::middleware(['auth:api', 'throttle:api-token', CheckToken::using('app')])-
 Route::get('files/{projectFile}', AppProjectFileController::class)
     ->middleware('signed')
     ->name('files.download');
+Route::get('crm-files/{crmContact}/{crmProperty}', AppCrmFileController::class)
+    ->middleware('signed')
+    ->name('crm-files.download');

@@ -2,15 +2,19 @@
 
 namespace Artwork\Modules\AppApi\Http\Requests;
 
+use Artwork\Modules\AppApi\Support\InventoryPropertyFilters;
 use Artwork\Modules\Inventory\Models\InventoryCategory;
 use Artwork\Modules\Inventory\Models\InventorySubCategory;
 use Illuminate\Foundation\Http\FormRequest;
 
-/** The article list: a search term, a category or subcategory, a room, only ready stock, and the page. */
+/**
+ * The article list: a search term, a category or subcategory, a room, a status, property filters, tags,
+ * and the page.
+ */
 class AppInventoryArticlesRequest extends FormRequest
 {
     /**
-     * @return array<string, array<int, string>>
+     * @return array<string, list<mixed>>
      */
     public function rules(): array
     {
@@ -19,7 +23,8 @@ class AppInventoryArticlesRequest extends FormRequest
             'category_id' => ['nullable', 'integer', 'exists:inventory_categories,id'],
             'subcategory_id' => ['nullable', 'integer', 'exists:inventory_sub_categories,id'],
             'room_id' => ['nullable', 'integer', 'exists:rooms,id'],
-            'available' => ['nullable', 'boolean'],
+            'status_id' => ['nullable', 'integer', 'exists:inventory_article_statuses,id'],
+            ...InventoryPropertyFilters::rules(),
             'page' => ['nullable', 'integer', 'min:1'],
         ];
     }
@@ -46,9 +51,25 @@ class AppInventoryArticlesRequest extends FormRequest
         return $this->filled('room_id') ? $this->integer('room_id') : null;
     }
 
-    /** Only articles with stock in the ready status. */
-    public function onlyAvailable(): bool
+    /** Only articles with stock in this status. */
+    public function statusId(): ?int
     {
-        return $this->boolean('available');
+        return $this->filled('status_id') ? $this->integer('status_id') : null;
+    }
+
+    /**
+     * @return list<array{property_id: int, operator: string, value: string|null}>
+     */
+    public function propertyFilters(): array
+    {
+        return InventoryPropertyFilters::normalize($this->array('filters'));
+    }
+
+    /**
+     * @return list<int>
+     */
+    public function tagIds(): array
+    {
+        return InventoryPropertyFilters::tagIds($this->array('tag_ids'));
     }
 }

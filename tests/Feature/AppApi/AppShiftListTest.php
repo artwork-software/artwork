@@ -145,4 +145,36 @@ final class AppShiftListTest extends TestCase
             ->assertJsonPath('shift.project.id', $project->id)
             ->assertJsonPath('can_edit', true);
     }
+
+    #[Test]
+    public function listRowsCarryContactsBehindPrivacyAndWhetherTheEditorTakesThem(): void
+    {
+        $planner = $this->actingAsApiUserWith([
+            PermissionEnum::VIEW_SHIFT_PLAN->value,
+            PermissionEnum::SHIFT_PLANNER->value,
+        ]);
+        $project = Project::factory()->create();
+        $project->users()->attach($planner->id);
+        $date = now()->startOfWeek()->addDay();
+        $room = Room::factory()->create();
+        $open = User::factory()->create(['phone_number' => '0151 123456']);
+        $private = User::factory()->create(['email_private' => true, 'phone_private' => true]);
+        $editable = $this->createShiftForUser($open, $date, ['room_id' => $room->id, 'project_id' => $project->id]);
+        $foreign = $this->createShiftForUser($private, $date, [
+            'room_id' => $room->id,
+            'project_id' => Project::factory()->create()->id,
+        ]);
+
+        $shifts = collect($this->getJson(route('app.v1.shift-list'))->assertOk()->json('days'))
+            ->flatMap(static fn (array $day): array => $day['rooms'][0]['shifts'])
+            ->keyBy('id');
+
+        $this->assertSame($project->id, $shifts[$editable->id]['project']['id']);
+        $this->assertTrue($shifts[$editable->id]['can_edit']);
+        $this->assertSame($open->email, $shifts[$editable->id]['workers'][0]['email']);
+        $this->assertSame('0151 123456', $shifts[$editable->id]['workers'][0]['phone']);
+        $this->assertFalse($shifts[$foreign->id]['can_edit']);
+        $this->assertNull($shifts[$foreign->id]['workers'][0]['email']);
+        $this->assertNull($shifts[$foreign->id]['workers'][0]['phone']);
+    }
 }

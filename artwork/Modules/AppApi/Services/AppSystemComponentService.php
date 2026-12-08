@@ -2,13 +2,20 @@
 
 namespace Artwork\Modules\AppApi\Services;
 
+use App\Settings\EventSettings;
 use App\Settings\ShiftSettings;
 use Artwork\Modules\AppApi\Enums\WorkerType;
+use Artwork\Modules\AppApi\Support\CraftPayload;
+use Artwork\Modules\AppApi\Support\WorkerContact;
 use Artwork\Modules\Checklist\Models\Checklist;
 use Artwork\Modules\Craft\Models\Craft;
+use Artwork\Modules\Craft\Services\CraftScopeService;
 use Artwork\Modules\Event\Models\Event;
+use Artwork\Modules\Event\Models\EventProperty;
+use Artwork\Modules\Event\Models\EventStatus;
 use Artwork\Modules\EventType\Models\EventType;
 use Artwork\Modules\Freelancer\Models\Freelancer;
+use Artwork\Modules\Project\Models\Component;
 use Artwork\Modules\Project\Enum\ProjectTabComponentEnum;
 use Artwork\Modules\Project\Models\Comment;
 use Artwork\Modules\Project\Models\Project;
@@ -37,14 +44,16 @@ class AppSystemComponentService
 {
     private const EVENT_RELATIONS = [
         'room:id,name',
+        'project:id,name',
         'event_type:id,name,abbreviation,hex_code',
-        'eventStatus:id,color',
+        'eventStatus:id,name,color',
         'creator:id',
     ];
 
     private const SHIFT_RELATIONS = [
         'craft',
         'room:id,name',
+        'project:id,name',
         'event:id,eventName',
         'users',
         'freelancer',
@@ -57,6 +66,9 @@ class AppSystemComponentService
         private readonly ProjectComponentVisibilityService $visibility,
         private readonly ProjectTabDocumentService $documents,
         private readonly ProjectDocumentPlacementService $placements,
+        private readonly CraftScopeService $craftScopeService,
+        private readonly EventSettings $eventSettings,
+        private readonly AppMaterialIssueService $materialIssues,
     ) {
     }
 
@@ -80,11 +92,11 @@ class AppSystemComponentService
                 ...$this->eventEditorOptions(),
             ],
             ProjectTabComponentEnum::SHIFT_TAB => [
-                'days' => $this->shiftDays($project),
+                'days' => $this->shiftDays($user, $project),
                 // Instance setting — when false the app must not offer the
                 // overbooking confirmation at all (parity with the web planner).
                 'overbooking_allowed' => $this->shiftSettings->allow_shift_overbooking,
-                ...$this->shiftEditorOptions(),
+                ...$this->shiftEditorOptions($user),
             ],
             ProjectTabComponentEnum::CHECKLIST => ['checklists' => $this->checklists($user, $project, $scope)],
             ProjectTabComponentEnum::CHECKLIST_ALL => ['checklists' => $this->checklists($user, $project, [])],
@@ -92,8 +104,12 @@ class AppSystemComponentService
             ProjectTabComponentEnum::COMMENT_ALL_TAB => ['comments' => $this->comments($user, $project)],
             ProjectTabComponentEnum::PROJECT_DOCUMENTS => [
                 'files' => $this->files($user, $project, $scope, $placementKey),
+                'placement_key' => $placementKey,
             ],
-            ProjectTabComponentEnum::PROJECT_ALL_DOCUMENTS => ['files' => $this->files($user, $project, [])],
+            ProjectTabComponentEnum::PROJECT_ALL_DOCUMENTS => [
+                'files' => $this->files($user, $project, []),
+                'placement_key' => null,
+            ],
             ProjectTabComponentEnum::PROJECT_ATTRIBUTES => [
                 'categories' => $project->categories->pluck('name')->all(),
                 'genres' => $project->genres->pluck('name')->all(),
@@ -120,6 +136,7 @@ class AppSystemComponentService
                 'description' => $project->cost_center_description ?: null,
                 'gema' => (bool) $project->gema,
             ],
+            ProjectTabComponentEnum::PROJECT_MATERIAL_ISSUE_COMPONENT => $this->materialIssues->value($user, $project),
             // Rendered client-side from the project header payload.
             default => null,
         };
@@ -128,17 +145,27 @@ class AppSystemComponentService
     /**
      * Whether the user may write through a system component: create events on
      * the schedule (per-event editability is flagged on each event), edit
-     * shifts, or add comments. Mirrors the web's guards (EventPolicy,
-     * ShiftController's shift-planner check, CommentPolicy::createInProject).
+     * shifts, add comments, upload documents or add material issues. Mirrors the web's guards (EventPolicy,
+     * ShiftController's shift-planner check, CommentPolicy::createInProject, ProjectFilePolicy::create,
+     * MaterialIssuePolicy::create).
      */
-    public function isWritable(User $user, Project $project, ProjectTabComponentEnum $type): bool
+    public function isWritable(User $user, Project $project, ProjectTabComponentEnum $type, Component $component): bool
     {
         return match ($type) {
+            // The upload endpoint's own rule, like the web's upload area (every project writer)
+            ProjectTabComponentEnum::PROJECT_DOCUMENTS,
+            ProjectTabComponentEnum::PROJECT_ALL_DOCUMENTS => $user->can('create', [ProjectFile::class, $project]),
             ProjectTabComponentEnum::CALENDAR,
             ProjectTabComponentEnum::BULK_EDIT => $user->can('create', Event::class),
             ProjectTabComponentEnum::SHIFT_TAB => $user->can('plan-shifts'),
             ProjectTabComponentEnum::COMMENT_TAB,
             ProjectTabComponentEnum::COMMENT_ALL_TAB => $user->can('createInProject', [Comment::class, $project]),
+            // New lists, where the web's checklist component offers them
+            ProjectTabComponentEnum::CHECKLIST,
+            ProjectTabComponentEnum::CHECKLIST_ALL => $user->can('writeComponent', [$project, $component]),
+            // New issues for this project; editing each issue is flagged on the issue
+            ProjectTabComponentEnum::PROJECT_MATERIAL_ISSUE_COMPONENT => $this->materialIssues
+                ->canCreate($user, $project),
             default => false,
         };
     }
@@ -160,9 +187,9 @@ class AppSystemComponentService
      *
      * @return array<string, mixed>
      */
-    public function shiftPayload(Shift $shift): array
+    public function shiftPayload(User $viewer, Shift $shift): array
     {
-        return $this->mapShift($shift->refresh()->load(self::SHIFT_RELATIONS));
+        return $this->mapShift($viewer, $shift->refresh()->load(self::SHIFT_RELATIONS));
     }
 
     /**
@@ -183,6 +210,9 @@ class AppSystemComponentService
                 'hex_code' => $event->event_type->hex_code,
             ],
             'room' => $event->room === null ? null : ['id' => $event->room->id, 'name' => $event->room->name],
+            'project' => $event->project === null
+                ? null
+                : ['id' => $event->project->id, 'name' => $event->project->name],
             'status_color' => $event->eventStatus?->color,
             'can_edit' => $user->can('update', $event),
         ];
@@ -191,7 +221,7 @@ class AppSystemComponentService
     /**
      * @return array<string, mixed>
      */
-    public function mapShift(Shift $shift): array
+    public function mapShift(User $viewer, Shift $shift): array
     {
         $workers = collect([...$shift->users, ...$shift->freelancer, ...$shift->serviceProvider])
             ->map(static fn (User|Freelancer|ServiceProvider $worker): array => [
@@ -200,6 +230,7 @@ class AppSystemComponentService
                 'name' => WorkerType::displayName($worker),
                 'qualification_id' => $worker->pivot->shift_qualification_id,
                 'is_overbooked' => (bool) $worker->pivot->is_overbooked,
+                ...WorkerContact::for($worker, $viewer),
             ])
             ->all();
 
@@ -215,13 +246,11 @@ class AppSystemComponentService
             'end' => $shift->end,
             'break_minutes' => (int) $shift->break_minutes,
             'description' => $shift->description ?: null,
-            'craft' => $shift->craft === null ? null : [
-                'id' => $shift->craft->id,
-                'name' => $shift->craft->name,
-                'abbreviation' => $shift->craft->abbreviation,
-                'color' => $shift->craft->color,
-            ],
+            'craft' => $shift->craft === null ? null : CraftPayload::of($shift->craft),
             'room' => $shift->room === null ? null : ['id' => $shift->room->id, 'name' => $shift->room->name],
+            'project' => $shift->project === null
+                ? null
+                : ['id' => $shift->project->id, 'name' => $shift->project->name],
             'event' => $shift->event?->eventName,
             'is_committed' => (bool) $shift->is_committed,
             'required_count' => (int) $shift->shiftsQualifications->sum('value'),
@@ -275,28 +304,38 @@ class AppSystemComponentService
     }
 
     /**
-     * Crafts, rooms and qualifications the shift editor offers as pickers.
+     * Crafts, rooms and qualifications the shift editor offers as pickers. Like
+     * the web shift dialog: only crafts the user may plan (CraftScopeService),
+     * each with the functions linked to it (craft_shift_qualification).
      *
      * @return array<string, array<int, array<string, mixed>>>
      */
-    public function shiftEditorOptions(): array
+    public function shiftEditorOptions(User $user): array
     {
+        $availableQualifications = ShiftQualification::query()
+            ->available()
+            ->orderBy('id')
+            ->get(['id', 'name']);
+
         return [
-            'crafts' => Craft::query()->orderBy('name')->get()
+            'crafts' => $this->craftScopeService
+                ->applyPlannableScope(Craft::query()->without('craftShiftPlaner'), $user)
+                ->with('qualifications')
+                ->orderBy('name')
+                ->get()
                 ->map(static fn (Craft $craft): array => [
-                    'id' => $craft->id,
-                    'name' => $craft->name,
-                    'abbreviation' => $craft->abbreviation,
-                    'color' => $craft->color,
+                    ...CraftPayload::of($craft),
+                    'qualification_ids' => $craft->qualifications
+                        ->pluck('id')
+                        ->intersect($availableQualifications->pluck('id'))
+                        ->values()
+                        ->all(),
                 ])
                 ->all(),
             'rooms' => Room::query()->orderBy('name')->get(['id', 'name'])
                 ->map(static fn (Room $room): array => ['id' => $room->id, 'name' => $room->name])
                 ->all(),
-            'shift_qualifications' => ShiftQualification::query()
-                ->available()
-                ->orderBy('id')
-                ->get(['id', 'name'])
+            'shift_qualifications' => $availableQualifications
                 ->map(static fn (ShiftQualification $qualification): array => [
                     'id' => $qualification->id,
                     'name' => $qualification->name,
@@ -306,9 +345,39 @@ class AppSystemComponentService
     }
 
     /**
-     * Rooms and event types the event editor offers as pickers.
+     * Whether the user can create a date through the app: the app books directly, never as a room request
+     * (AppProjectEventController::store), so this is EventPolicy::create plus a direct booking — without a
+     * room ("Termine fest planen") or in at least one room (EventPolicy::book). Someone who may only
+     * request rooms in the web gets false.
+     */
+    public function canCreateEvents(User $user): bool
+    {
+        $createsAnywhere = $user->can('create', Event::class);
+        if ($createsAnywhere && $user->can('bookWithoutRoom', [Event::class, false])) {
+            return true;
+        }
+
+        // The policies per room as one query: a room admin may both; otherwise creating needs a general right
+        // or the room's request right, and booking directly the instance setting or a room everyone may book.
+        $alwaysDirect = $this->eventSettings->always_direct_booking;
+        if ($createsAnywhere && $alwaysDirect) {
+            return Room::query()->exists();
+        }
+
+        return Room::query()
+            ->where(static fn (Builder $query) => $query
+                ->administeredBy($user->id)
+                ->orWhere(static fn (Builder $room) => $room
+                    ->when(!$createsAnywhere, static fn (Builder $q) => $q->requestableByUser($user->id))
+                    ->when(!$alwaysDirect, static fn (Builder $q) => $q->where('everyone_can_book', true))))
+            ->exists();
+    }
+
+    /**
+     * The pickers of the event editor and which of the instance's optional
+     * fields it shows, like the web dialog (EventSettings: status, admission).
      *
-     * @return array<string, array<int, array<string, mixed>>>
+     * @return array<string, mixed>
      */
     public function eventEditorOptions(): array
     {
@@ -322,6 +391,24 @@ class AppSystemComponentService
                     'name' => $type->name,
                     'abbreviation' => $type->abbreviation,
                     'hex_code' => $type->hex_code,
+                    'individual_name' => (bool) $type->individual_name,
+                ])
+                ->all(),
+            'status_enabled' => $this->eventSettings->enable_status,
+            'admission_enabled' => $this->eventSettings->enable_admission,
+            'event_statuses' => EventStatus::query()->orderBy('order')->get()
+                ->map(static fn (EventStatus $status): array => [
+                    'id' => $status->id,
+                    'name' => $status->name,
+                    'color' => $status->color,
+                    'is_default' => (bool) $status->default,
+                ])
+                ->all(),
+            'event_properties' => EventProperty::query()->orderBy('name')->get()
+                ->map(static fn (EventProperty $property): array => [
+                    'id' => $property->id,
+                    'name' => $property->name,
+                    'icon' => $property->icon,
                 ])
                 ->all(),
         ];
@@ -354,17 +441,25 @@ class AppSystemComponentService
             ->tap(fn ($q) => $this->documents->constrainToVisibleBudgetDocuments($q, $project, $user))
             ->orderByDesc('created_at')
             ->get()
-            ->map(static fn (ProjectFile $file): array => [
-                'id' => $file->id,
-                'name' => $file->name,
-                'created_at' => $file->created_at?->toIso8601String(),
-                'url' => URL::temporarySignedRoute(
-                    'app.v1.files.download',
-                    now()->addMinutes(30),
-                    ['projectFile' => $file->id, 'user' => $user->id],
-                ),
-            ])
+            ->map(fn (ProjectFile $file): array => $this->mapFile($user, $file))
             ->all();
+    }
+
+    /**
+     * @return array{id: int, name: string, created_at: string|null, url: string}
+     */
+    public function mapFile(User $user, ProjectFile $file): array
+    {
+        return [
+            'id' => $file->id,
+            'name' => $file->name,
+            'created_at' => $file->created_at?->toIso8601String(),
+            'url' => URL::temporarySignedRoute(
+                'app.v1.files.download',
+                now()->addMinutes(30),
+                ['projectFile' => $file->id, 'user' => $user->id],
+            ),
+        ];
     }
 
     /**
@@ -398,7 +493,7 @@ class AppSystemComponentService
      *
      * @return array<int, array<string, mixed>>
      */
-    private function shiftDays(Project $project): array
+    private function shiftDays(User $viewer, Project $project): array
     {
         return $project->shifts()
             ->with(self::SHIFT_RELATIONS)
@@ -409,7 +504,7 @@ class AppSystemComponentService
             ->map(fn ($shifts, string $date): array => [
                 'date' => $date,
                 'shifts' => $shifts
-                    ->map(fn (Shift $shift): array => $this->mapShift($shift))
+                    ->map(fn (Shift $shift): array => $this->mapShift($viewer, $shift))
                     ->values()
                     ->all(),
             ])

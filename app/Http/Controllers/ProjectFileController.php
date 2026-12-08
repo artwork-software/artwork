@@ -17,6 +17,7 @@ use Artwork\Modules\Project\Models\Project;
 use Artwork\Modules\Project\Models\ProjectFile;
 use Artwork\Modules\Project\Enum\ProjectTabComponentEnum;
 use Artwork\Modules\Project\Services\ProjectDocumentPlacementService;
+use Artwork\Modules\Project\Services\ProjectFileUploadService;
 use Artwork\Modules\Project\Services\ProjectTabDocumentService;
 use Artwork\Modules\Project\Services\ProjectTabService;
 use Artwork\Modules\Shift\Support\SafeBroadcast;
@@ -28,7 +29,6 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Redirect;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
-use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ProjectFileController extends Controller
@@ -57,150 +57,30 @@ class ProjectFileController extends Controller
         protected readonly GeneralSettingsService $generalSettingsService,
         private readonly ProjectDocumentPlacementService $placementService,
         private readonly ProjectTabDocumentService $projectTabDocumentService,
+        private readonly ProjectFileUploadService $projectFileUploadService,
     ) {
     }
 
     /**
      * @throws AuthorizationException
      */
-    public function store(FileUpload $request, Project $project, ProjectController $projectController): void
+    public function store(FileUpload $request, Project $project): void
     {
         $tabId = $request->filled('tabId') ? $request->integer('tabId') : null;
-        $isBudgetDocument = $tabId === null && $request->boolean('budgetDocument');
-        $this->authorize('create', [ProjectFile::class, $project, $tabId, $isBudgetDocument]);
+        $this->authorize('create', [ProjectFile::class, $project, $tabId, $request->boolean('budgetDocument')]);
 
-        if (!Storage::exists("project_files")) {
-            Storage::makeDirectory("project_files");
-        }
-
-        $file = $request->file('file');
-        $this->handleFile(ArtworkFileTypes::PROJECT, $file);
-
-        // Upload über einen Bereich der Dateiupload-Komponente: dessen Grenzen und gewählte Sichtbarkeit
-        $placementKey = $this->resolveUploadPlacementKey($request, $tabId);
-        $visibleIn = null;
-        if ($placementKey !== null) {
-            $this->placementService->assertUploadAllowed($project, $placementKey, $file);
-            $visibleIn = $request->has('visibleIn')
-                ? $this->placementService->normalizeVisibleIn(
-                    (array) $request->input('visibleIn', []),
-                    $tabId,
-                    $this->projectTabDocumentService->selectablePlacementKeys($request->user()),
-                )
-                : null;
-        }
-
-        $original_name = $file->getClientOriginalName();
-        $basename = StoredFileName::forUpload($file);
-
-        Storage::putFileAs('project_files', $file, $basename);
-
-        $projectFile = $project->project_files()->create([
-            'tab_id' => $tabId,
-            'visible_in' => $visibleIn,
-            'uploaded_via' => $placementKey,
-            'name' => $original_name,
-            'basename' => $basename,
-            // Upload aus den Budget-Informationen (ProjectFileUploadModal): nur Freigabeliste und Admins
-            'is_budget_document' => $isBudgetDocument,
-        ]);
-
-        $projectFile->accessingUsers()->sync(collect($request->accessibleUsers));
-
-        if (is_array($request->accessibleUsers)) {
-            if (!in_array(Auth::id(), $request->accessibleUsers)) {
-                $projectFile->accessingUsers()->save(Auth::user());
-            }
-        } else {
-            $projectFile->accessingUsers()->save(Auth::user());
-        }
-
-        if ($request->comment) {
-            $comment = Comment::create([
-                'text' => $request->comment,
-                'user_id' => Auth::id(),
-                'project_file_id' => $projectFile->id
-            ]);
-            $projectFile->comments()->save($comment);
-        }
-
-        $this->changeService->saveFromBuilder(
-            $this->changeService
-                ->createBuilder()
-                ->setType('public_changes')
-                ->setModelClass(Project::class)
-                ->setModelId($project->id)
-                ->setTranslationKey('Added file')
-                ->setTranslationKeyPlaceholderValues([$original_name])
+        $placementKey = $request->input('placementKey');
+        $this->projectFileUploadService->store(
+            $request->user(),
+            $project,
+            $request->file('file'),
+            $tabId,
+            is_string($placementKey) ? $placementKey : null,
+            $request->has('visibleIn') ? (array) $request->input('visibleIn', []) : null,
+            is_array($request->accessibleUsers) ? $request->accessibleUsers : null,
+            $request->comment ? (string) $request->comment : null,
+            $request->boolean('budgetDocument'),
         );
-
-        $projectController->setPublicChangesNotification($project->id);
-
-        $projectFileUsers =  $projectFile->accessingUsers()->get();
-
-        $this->notificationService->setIcon('green');
-        $this->notificationService->setPriority(3);
-        $this->notificationService->setNotificationConstEnum(
-            NotificationEnum::NOTIFICATION_CONTRACTS_DOCUMENT_CHANGED
-        );
-
-        $this->notificationService->setProjectId($project->id);
-
-        foreach ($projectFileUsers as $projectFileUser) {
-            $notificationTitle = __('notification.project.file.permission_add', [], $projectFileUser->language);
-            $broadcastMessage = [
-                'id' => Str::uuid()->toString(),
-                'type' => 'success',
-                'message' => $notificationTitle
-            ];
-            $notificationDescription = [
-                1 => [
-                    'type' => 'string',
-                    'title' => $original_name,
-                    'href' => null
-                ],
-                2 => [
-                    'type' => 'link',
-                    'title' =>  $project->name,
-                    'href' => route(
-                        'projects.tab',
-                        [
-                            $project->id,
-                            $this->projectTabService->getFirstProjectTabWithTypeIdOrFirstProjectTabId(
-                                ProjectTabComponentEnum::BUDGET
-                            )
-                        ]
-                    ),
-                ]
-            ];
-
-            $this->notificationService->setTitle($notificationTitle);
-            $this->notificationService->setBroadcastMessage($broadcastMessage);
-            $this->notificationService->setDescription($notificationDescription);
-            $this->notificationService->setNotificationTo($projectFileUser);
-            $this->notificationService->createNotification();
-        }
-
-        //return Redirect::back();
-        SafeBroadcast::send(new UploadNewDocumentInProject($projectFile, $project->id));
-    }
-
-    /**
-     * Der Bereich muss existieren und im Upload-Tab liegen; sonst zählt der Upload wie bisher nur zum Tab.
-     */
-    private function resolveUploadPlacementKey(Request $request, ?int $tabId): ?string
-    {
-        $key = $request->input('placementKey');
-        if (!is_string($key) || $key === '' || $tabId === null) {
-            return null;
-        }
-
-        $placement = $this->placementService->find($key);
-        if ($placement === null || !in_array($tabId, $placement['tab_ids'], true)) {
-            throw ValidationException::withMessages(['placementKey' => __('validation.in', ['attribute' => 'placementKey'])]);
-        }
-
-        return $key;
     }
 
     /**

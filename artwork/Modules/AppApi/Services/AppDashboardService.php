@@ -47,9 +47,10 @@ class AppDashboardService
             // or merges/sorts the two lists itself.
             'next_shift' => $this->nextShift($todayBlock['shifts'], $today),
             'timeline' => $this->timeline($todayBlock['shifts'], $eventsToday),
-            'tasks' => $this->getOpenTasks($user),
-            // All unread ones, as the app's notification list shows them
+            'tasks' => $this->openTasks($user, 5),
+            // The drawer's counts: all unread notifications and all open tasks (GET tasks)
             'unread_notifications' => $user->notifications()->whereNull('read_at')->count(),
+            'open_tasks' => $this->openTasksQuery($user)->count(),
         ];
     }
 
@@ -178,6 +179,14 @@ class AppDashboardService
     }
 
     /**
+     * @return Builder<Task>
+     */
+    private function openTasksQuery(User $user): Builder
+    {
+        return $this->ownTasksQuery($user)->where('done', false);
+    }
+
+    /**
      * The user's tasks — own checklist or assigned (web dashboard `tasks`), any done state.
      *
      * @return Builder<Task>
@@ -195,17 +204,16 @@ class AppDashboardService
     }
 
     /**
-     * The user's five most urgent open tasks — same query as the web
-     * dashboard's `tasks`.
+     * The user's open tasks, most urgent first — the web dashboard's `tasks` query
+     * (EventController::showDashboardPage), which shows five; the app's to-do page shows all.
      *
      * @return array<int, array<string, mixed>>
      */
-    private function getOpenTasks(User $user): array
+    public function openTasks(User $user, ?int $limit = null): array
     {
-        return $this->ownTasksQuery($user)
-            ->where('done', false)
+        return $this->openTasksQuery($user)
             ->orderByRaw('CASE WHEN deadline IS NULL THEN 1 ELSE 0 END, deadline ASC')
-            ->limit(5)
+            ->when($limit !== null, static fn (Builder $query) => $query->limit($limit))
             ->with(['checklist.project'])
             ->get()
             ->map(static fn (Task $task): array => [

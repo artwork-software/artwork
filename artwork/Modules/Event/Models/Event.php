@@ -68,7 +68,7 @@ use Spatie\Activitylog\Traits\LogsActivity;
  * @property Project|null $project
  * @property Room|null $room
  * @property EventStatus $eventStatus
- * @property EventProperty $eventProperties
+ * @property \Illuminate\Database\Eloquent\Collection<int, EventProperty> $eventProperties
  * @property User $user
  * @property EventType $event_type
  * @property User $creator

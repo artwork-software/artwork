@@ -35,7 +35,8 @@ final class AppDashboardTest extends TestCase
             ->assertJsonPath('today.shifts', [])
             ->assertJsonPath('events_today', [])
             ->assertJsonPath('tasks', [])
-            ->assertJsonPath('unread_notifications', 0);
+            ->assertJsonPath('unread_notifications', 0)
+            ->assertJsonPath('open_tasks', 0);
     }
 
     #[Test]
@@ -96,6 +97,39 @@ final class AppDashboardTest extends TestCase
         // Someone else's personal checklist stays closed, like in the web
         $this->patchJson(route('app.v1.tasks.toggle-done', $foreign))->assertForbidden();
         $this->assertFalse($foreign->fresh()->done);
+    }
+
+    #[Test]
+    public function toDoPageListsAllOpenTasksAndTheDashboardCountsThem(): void
+    {
+        $user = $this->actingAsApiUserWith();
+        $own = Checklist::factory()->create(['user_id' => $user->id, 'project_id' => null]);
+        $tasks = Task::factory()->count(6)->create(['checklist_id' => $own->id, 'done' => false, 'deadline' => null]);
+        $urgent = Task::factory()->create(['checklist_id' => $own->id, 'done' => false, 'deadline' => now()->addDay()]);
+        Task::factory()->create(['checklist_id' => $own->id, 'done' => true]);
+        // Assigned on someone else's list counts too, like on the web dashboard
+        $assigned = Task::factory()->create([
+            'checklist_id' => Checklist::factory()->create(['user_id' => User::factory()->create()->id])->id,
+            'done' => false,
+            'deadline' => null,
+        ]);
+        $assigned->task_users()->attach($user->id);
+
+        $this->getJson(route('app.v1.dashboard'))
+            ->assertOk()
+            ->assertJsonCount(5, 'tasks')
+            ->assertJsonPath('open_tasks', 8);
+        $ids = array_column($this->getJson(route('app.v1.tasks'))->assertOk()->json('tasks'), 'id');
+        $this->assertCount(8, $ids);
+        $this->assertSame($urgent->id, $ids[0]);
+        $this->assertEqualsCanonicalizing([...$tasks->modelKeys(), $assigned->id], array_slice($ids, 1));
+
+        // Ticking and un-ticking from the page goes through the same toggle
+        $this->patchJson(route('app.v1.tasks.toggle-done', $urgent))->assertOk()->assertJsonPath('task.done', true);
+        $this->getJson(route('app.v1.tasks'))->assertJsonCount(7, 'tasks');
+        $this->patchJson(route('app.v1.tasks.toggle-done', $urgent))->assertOk()->assertJsonPath('task.done', false);
+        $this->assertNull($urgent->fresh()->user_id);
+        $this->getJson(route('app.v1.tasks'))->assertJsonCount(8, 'tasks');
     }
 
     #[Test]

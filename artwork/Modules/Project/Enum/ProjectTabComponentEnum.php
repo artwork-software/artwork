@@ -285,6 +285,7 @@ enum ProjectTabComponentEnum: string
         self::COMMENT_ALL_TAB,
         self::PROJECT_DOCUMENTS,
         self::PROJECT_ALL_DOCUMENTS,
+        self::PROJECT_MATERIAL_ISSUE_COMPONENT,
     ];
 
     /**
@@ -334,6 +335,7 @@ enum ProjectTabComponentEnum: string
         self::COMMENT_ALL_TAB->value => 'comments-all',
         self::PROJECT_DOCUMENTS->value => 'documents',
         self::PROJECT_ALL_DOCUMENTS->value => 'documents-all',
+        self::PROJECT_MATERIAL_ISSUE_COMPONENT->value => 'material-issues',
     ];
 
     public function appWireType(): string

@@ -10597,5 +10597,8 @@
     "Print layout": "Drucklayout",
     "Tidy": "Klar",
     "Stage direction": "Regie",
-    "Own colour": "Eigene Farbe"
+    "Own colour": "Eigene Farbe",
+    "This function does not belong to the chosen craft.": "Diese Funktion gehört nicht zum gewählten Gewerk.",
+    "The requested range must not exceed :days days.": "Der Zeitraum darf höchstens :days Tage umfassen.",
+    "The total quantity has to match the sum of the quantities per status.": "Die Gesamtmenge muss der Summe der Mengen je Status entsprechen."
 }

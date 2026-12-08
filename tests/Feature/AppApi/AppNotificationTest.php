@@ -2,6 +2,12 @@
 
 namespace Tests\Feature\AppApi;
 
+use Artwork\Modules\Checklist\Models\Checklist;
+use Artwork\Modules\Event\Models\Event as EventModel;
+use Artwork\Modules\Notification\Enums\NotificationEnum;
+use Artwork\Modules\Project\Models\Project;
+use Artwork\Modules\Shift\Models\Shift;
+use Artwork\Modules\Task\Models\Task;
 use Artwork\Modules\User\Models\User;
 use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Support\Str;
@@ -59,8 +65,56 @@ final class AppNotificationTest extends TestCase
         $this->getJson(route('app.v1.dashboard'))->assertJsonPath('unread_notifications', 1);
     }
 
+    #[Test]
+    public function notificationsLinkToWhatTheirTypeIsAbout(): void
+    {
+        $user = $this->actingAsApiUserWith();
+        $project = Project::factory()->create();
+        $event = EventModel::factory()->create(['project_id' => $project->id]);
+        $shift = Shift::factory()->create(['project_id' => $project->id]);
+        $task = Task::factory()->create(['checklist_id' => Checklist::factory()->create(['project_id' => null])->id]);
+        $gone = EventModel::factory()->create(['project_id' => $project->id]);
+        $gone->delete();
+
+        $cases = [
+            'room request' => [NotificationEnum::NOTIFICATION_ROOM_REQUEST, ['eventId' => $event->id],
+                ['kind' => 'event', 'id' => $event->id, 'project_id' => $project->id]],
+            // A stale project id from an earlier notification does not count for room requests
+            'room request, event gone' => [
+                NotificationEnum::NOTIFICATION_ROOM_REQUEST,
+                ['eventId' => $gone->id, 'projectId' => $project->id],
+                null,
+            ],
+            'answer to a deleted date' => [
+                NotificationEnum::NOTIFICATION_ROOM_ANSWER,
+                ['eventId' => $gone->id, 'projectId' => $project->id],
+                ['kind' => 'project', 'id' => $project->id, 'project_id' => $project->id],
+            ],
+            'project' => [
+                NotificationEnum::NOTIFICATION_PROJECT,
+                ['projectId' => $project->id, 'eventId' => $event->id],
+                ['kind' => 'project', 'id' => $project->id, 'project_id' => $project->id],
+            ],
+            'shift' => [NotificationEnum::NOTIFICATION_SHIFT_CHANGED, ['shiftId' => $shift->id],
+                ['kind' => 'shift', 'id' => $shift->id, 'project_id' => $project->id]],
+            'task' => [NotificationEnum::NOTIFICATION_TASK_REMINDER, ['taskId' => $task->id],
+                ['kind' => 'task', 'id' => $task->id, 'project_id' => null]],
+            'team' => [NotificationEnum::NOTIFICATION_TEAM, ['projectId' => $project->id], null],
+        ];
+        foreach ($cases as $title => [$type, $ids]) {
+            $this->notify($user, $title, [], data: ['type' => $type->value, ...$ids]);
+        }
+
+        $targets = collect($this->getJson(route('app.v1.notifications'))->assertOk()->json('notifications'))
+            ->pluck('target', 'title');
+        foreach ($cases as $title => [, , $target]) {
+            $this->assertSame($target, $targets[$title], $title);
+        }
+    }
+
     /**
      * @param list<array{type: string, title: string, href: string|null}> $description
+     * @param array<string, mixed> $data
      * @param list<string> $buttons
      */
     private function notify(
@@ -70,6 +124,7 @@ final class AppNotificationTest extends TestCase
         array $buttons = ['show_project'],
         ?string $createdAt = null,
         ?string $readAt = null,
+        array $data = [],
     ): DatabaseNotification {
         /** @var DatabaseNotification $notification */
         $notification = $user->notifications()->create([
@@ -80,6 +135,7 @@ final class AppNotificationTest extends TestCase
                 'title' => $title,
                 'description' => $description,
                 'buttons' => $buttons,
+                ...$data,
             ],
             'read_at' => $readAt,
         ]);

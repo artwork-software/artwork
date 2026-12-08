@@ -10597,5 +10597,8 @@
     "Print layout": "Print layout",
     "Tidy": "Tidy",
     "Stage direction": "Stage direction",
-    "Own colour": "Own colour"
+    "Own colour": "Own colour",
+    "This function does not belong to the chosen craft.": "This function does not belong to the chosen craft.",
+    "The requested range must not exceed :days days.": "The requested range must not exceed :days days.",
+    "The total quantity has to match the sum of the quantities per status.": "The total quantity has to match the sum of the quantities per status."
 }

@@ -19,7 +19,9 @@ use Artwork\Modules\Crm\Models\CrmContact;
 use Artwork\Modules\Department\Models\Department;
 use Artwork\Modules\Event\Models\Event;
 use Artwork\Modules\EventType\Models\EventType;
+use Artwork\Modules\ExternalIssue\Models\ExternalIssue;
 use Artwork\Modules\Genre\Models\Genre;
+use Artwork\Modules\InternalIssue\Models\InternalIssue;
 use Artwork\Modules\MoneySource\Models\MoneySource;
 use Artwork\Modules\Project\Policies\ProjectPolicy;
 use Artwork\Modules\Role\Enums\RoleEnum;
@@ -390,6 +392,22 @@ class Project extends Model
         return $this->hasMany(Shift::class, 'project_id', 'id');
     }
 
+    /**
+     * @return HasMany<InternalIssue, $this>
+     */
+    public function internalIssues(): HasMany
+    {
+        return $this->hasMany(InternalIssue::class);
+    }
+
+    /**
+     * @return HasMany<ExternalIssue, $this>
+     */
+    public function externalIssues(): HasMany
+    {
+        return $this->hasMany(ExternalIssue::class);
+    }
+
     public function groups(): BelongsToMany
     {
         return $this->belongsToMany(__CLASS__, 'project_groups', 'project_id', 'group_id', 'id')->with(['users']);
@@ -477,15 +495,30 @@ class Project extends Model
     }
 
     /**
+     * @param array<int, int> $projectIds
+     * @return array<int, array{first_event_date: string, last_event_date: string}|null>
+     */
+    private static function firstAndLastEventDatesFor(array $projectIds): array
+    {
+        return array_map(
+            static fn (?array $period): ?array => $period === null ? null : [
+                'first_event_date' => $period[0]->translatedFormat('d.m.Y H:i'),
+                'last_event_date' => $period[1]->translatedFormat('d.m.Y H:i'),
+            ],
+            self::eventPeriodsFor($projectIds),
+        );
+    }
+
+    /**
      * Gleiche Semantik wie der frühere Accessor: frühester Beginn / spätestes Ende der
      * Termine mit event_types.relevant_for_project_period, sonst aller Termine; Soft-Deletes
      * über den Event-Global-Scope ausgeschlossen. Zwei Aggregat-Queries für beliebig viele
      * Projekte statt bis zu vier Einzel-Queries je Projekt.
      *
      * @param array<int, int> $projectIds
-     * @return array<int, array{first_event_date: string, last_event_date: string}|null>
+     * @return array<int, array{0: Carbon, 1: Carbon}|null>
      */
-    private static function firstAndLastEventDatesFor(array $projectIds): array
+    public static function eventPeriodsFor(array $projectIds): array
     {
         if ($projectIds === []) {
             return [];
@@ -511,10 +544,7 @@ class Project extends Model
         foreach ($projectIds as $projectId) {
             $period = $relevant->get($projectId) ?? $fallback->get($projectId);
             $periods[$projectId] = $period && $period->first_start && $period->last_end
-                ? [
-                    'first_event_date' => Carbon::parse($period->first_start)->translatedFormat('d.m.Y H:i'),
-                    'last_event_date' => Carbon::parse($period->last_end)->translatedFormat('d.m.Y H:i'),
-                ]
+                ? [Carbon::parse($period->first_start), Carbon::parse($period->last_end)]
                 : null;
         }
 

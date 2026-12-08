@@ -4,6 +4,7 @@ namespace Artwork\Modules\ExternalAccess\Services;
 
 use Artwork\Modules\Accommodation\Models\Accommodation;
 use Artwork\Modules\ArtistResidency\Models\Artist;
+use Artwork\Modules\Crm\Enums\CrmContactChannelEnum;
 use Artwork\Modules\Crm\Models\CrmContact;
 use Artwork\Modules\Crm\Models\CrmContactType;
 use Artwork\Modules\Crm\Models\CrmProperty;
@@ -445,7 +446,7 @@ class ExternalAccessService
         string $email,
     ): void {
         $emailProperty = CrmProperty::query()
-            ->where('name', 'Email')
+            ->forChannel(CrmContactChannelEnum::EMAIL)
             ->whereHas(
                 'contactTypes',
                 fn (Builder $ct) => $ct->where('crm_contact_types.id', $contactType->id),
@@ -504,7 +505,7 @@ class ExternalAccessService
     private function resolveStandaloneCrmContactByEmail(string $email): ?CrmContact
     {
         return CrmPropertyValue::query()
-            ->whereHas('property', fn (Builder $p) => $p->where('name', 'Email'))
+            ->whereIn('crm_property_id', CrmProperty::query()->forChannel(CrmContactChannelEnum::EMAIL)->select('id'))
             ->whereRaw('LOWER(value) = ?', [$email])
             ->whereHas('contact', fn (Builder $c) => $c->whereNull('entity_type'))
             ->with('contact')

@@ -5,6 +5,7 @@ namespace Artwork\Modules\AppApi\Http\Controllers;
 use App\Http\Controllers\Controller;
 use Artwork\Modules\AppApi\Http\Requests\AppDateRangeRequest;
 use Artwork\Modules\AppApi\Services\AppCalendarService;
+use Artwork\Modules\AppApi\Services\AppSystemComponentService;
 use Artwork\Modules\Event\Models\Event;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
@@ -40,5 +41,11 @@ class AppCalendarController extends Controller
         $this->authorize('view', $event);
 
         return response()->json($this->calendarService->eventDetail($request->user(), $event));
+    }
+
+    /** The date editor's options for a new date outside a project tab, the same lists the schedule tab carries. */
+    public function eventEditorOptions(AppSystemComponentService $systemComponents): JsonResponse
+    {
+        return response()->json($systemComponents->eventEditorOptions());
     }
 }

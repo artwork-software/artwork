@@ -17,12 +17,14 @@ class AppCalendarService
     public function __construct(
         private readonly HolidayService $holidayService,
         private readonly AppShiftListService $shiftListService,
+        private readonly AppEventDetailsService $eventDetailsService,
     ) {
     }
 
     /**
-     * One date with its status and shifts; shifts only for viewers of the
-     * Dienstplan. can_edit says whether the project's date editor will take it.
+     * One date with its status, the details of the web event dialog and its
+     * shifts; shifts only for viewers of the Dienstplan. can_edit says whether
+     * the project's date editor will take it.
      *
      * @return array<string, mixed>
      */
@@ -40,8 +42,9 @@ class AppCalendarService
             'status' => $event->eventStatus !== null
                 ? ['name' => $event->eventStatus->name, 'color' => $event->eventStatus->color]
                 : null,
+            'details' => $this->eventDetailsService->details($viewer, $event),
             'shifts' => $this->shiftListService->canViewShiftList($viewer)
-                ? $this->shiftListService->shiftsOfEvent($event)
+                ? $this->shiftListService->shiftsOfEvent($viewer, $event)
                 : [],
             'can_edit' => $event->project instanceof Project
                 && $viewer->can('view', $event->project)
@@ -115,7 +118,7 @@ class AppCalendarService
                 'room:id,name',
                 'event_type:id,name,abbreviation,hex_code',
                 'project:id,name',
-                'eventStatus:id,color',
+                'eventStatus:id,name,color',
             ])
             ->where('is_planning', false)
             ->whereHas('room', static function (Builder $query): void {

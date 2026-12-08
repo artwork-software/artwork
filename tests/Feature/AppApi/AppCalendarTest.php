@@ -2,11 +2,17 @@
 
 namespace Tests\Feature\AppApi;
 
+use App\Settings\EventSettings;
 use Artwork\Modules\Event\Models\Event;
+use Artwork\Modules\Event\Models\EventProperty;
 use Artwork\Modules\Event\Models\EventStatus;
 use Artwork\Modules\Permission\Enums\PermissionEnum;
+use Artwork\Modules\Project\Models\Project;
 use Artwork\Modules\Room\Models\Room;
+use Artwork\Modules\Ticketing\Models\TicketingConnection;
+use Artwork\Modules\Ticketing\Models\TicketingEventRelease;
 use Artwork\Modules\User\Models\User;
+use Illuminate\Support\Facades\Http;
 use Laravel\Passport\Passport;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -172,6 +178,83 @@ final class AppCalendarTest extends TestCase
         $this->getJson(route('app.v1.calendar.event', $event))
             ->assertOk()
             ->assertJsonPath('can_edit', true);
+    }
+
+    #[Test]
+    public function calendarEventCarriesTheDetailsOfTheWebDialogAndTicketSalesForProjectViewers(): void
+    {
+        app(EventSettings::class)->enable_admission = true;
+        config()->set('services.tickets.url', 'https://tickets.test');
+        TicketingConnection::query()->create([
+            'tickets_url' => 'https://tickets.test', 'organization_id' => 'org_1', 'organization_slug' => 'theater',
+            'dashboard_url' => 'https://tickets.test/dashboard', 'api_key' => 'tk_plain', 'oauth_client_id' => 1,
+            'connected_by_user_id' => null,
+        ]);
+        $dateId = '7a2e3d4c-5b6f-4a71-9b82-0c3d4e5f6a71';
+        $project = Project::factory()->create();
+        $event = Event::factory()->create([
+            'project_id' => $project->id,
+            'description' => 'Premiere',
+            'admission_time' => '19:00',
+            'is_planning' => false,
+        ]);
+        $event->eventProperties()->attach(EventProperty::factory()->create(['name' => 'Premiere'])->id);
+        TicketingEventRelease::query()->create([
+            'event_id' => $event->id, 'state' => 'released', 'tickets_date_id' => $dateId, 'classes' => [],
+        ]);
+        Http::fake([
+            'https://tickets.test/api/integration/v1/dates?ids=*' => Http::response([
+                ['id' => $dateId, 'status' => 'scheduled', 'capacity' => 200, 'sold' => 142, 'checkedInCount' => 0],
+            ]),
+        ]);
+        $member = User::factory()->create();
+        $project->users()->attach($member->id);
+
+        Passport::actingAs($member, ['app']);
+        $this->getJson(route('app.v1.calendar.event', $event))
+            ->assertOk()
+            ->assertJsonPath('details.description', 'Premiere')
+            ->assertJsonPath('details.admission_time', '19:00')
+            ->assertJsonPath('details.properties.0.name', 'Premiere')
+            ->assertJsonPath('details.is_room_request', false)
+            ->assertJsonPath(
+                'details.ticket_sales',
+                ['sold' => 142, 'capacity' => 200, 'cancelled' => false, 'checked_in' => 0],
+            );
+
+        // Ticket numbers only for people who see the project, like the web's ticket details
+        Passport::actingAs(User::factory()->create(), ['app']);
+        $this->getJson(route('app.v1.calendar.event', $event))
+            ->assertOk()
+            ->assertJsonPath('details.description', 'Premiere')
+            ->assertJsonPath('details.ticket_sales', null);
+    }
+
+    #[Test]
+    public function calendarEventShowsWithoutTicketSalesWhileArtworkTicketsIsUnreachable(): void
+    {
+        config()->set('services.tickets.url', 'https://tickets.test');
+        TicketingConnection::query()->create([
+            'tickets_url' => 'https://tickets.test', 'organization_id' => 'org_1', 'organization_slug' => 'theater',
+            'dashboard_url' => 'https://tickets.test/dashboard', 'api_key' => 'tk_plain', 'oauth_client_id' => 1,
+            'connected_by_user_id' => null,
+        ]);
+        $project = Project::factory()->create();
+        $event = Event::factory()->create(['project_id' => $project->id, 'is_planning' => false]);
+        TicketingEventRelease::query()->create([
+            'event_id' => $event->id,
+            'state' => 'released',
+            'tickets_date_id' => '7a2e3d4c-5b6f-4a71-9b82-0c3d4e5f6a71',
+            'classes' => [],
+        ]);
+        Http::fake(['https://tickets.test/*' => Http::response(null, 503)]);
+        $member = User::factory()->create();
+        $project->users()->attach($member->id);
+        Passport::actingAs($member, ['app']);
+
+        $this->getJson(route('app.v1.calendar.event', $event))
+            ->assertOk()
+            ->assertJsonPath('details.ticket_sales', null);
     }
 
     #[Test]

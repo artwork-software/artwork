@@ -137,6 +137,26 @@ paths:
         '204': { description: Archived }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
+  /api/app/v1/tasks:
+    get:
+      tags: [App]
+      operationId: appTasks
+      summary: All of the user's open tasks, most urgent first
+      description: >-
+        The dashboard's task rows without its limit of five: tasks on the
+        user's own checklists or assigned to the user, not done, by deadline
+        (none last). A task ticked via PATCH tasks/{task}/done drops out on
+        the next load; the same PATCH opens it again. Like the web's "Meine
+        Aufgaben" behind the tasks module (`can_view_tasks`, 403 while off),
+        as are GET checklists and POST checklists/{checklist}/tasks.
+      responses:
+        '200':
+          description: Open tasks
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppTasksResponse' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
   /api/app/v1/tasks/{task}/done:
     patch:
       tags: [App]
@@ -156,6 +176,73 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+  /api/app/v1/checklists:
+    get:
+      tags: [App]
+      operationId: appChecklists
+      summary: The user's checklists that take new tasks
+      description: >-
+        The checklists of the web's "Meine Aufgaben" (own private ones, and
+        shared ones the user is assigned to or has a task on) that the user
+        may edit; private ones first, then by project and name.
+      responses:
+        '200':
+          description: Checklists
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppChecklistsResponse' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [App]
+      operationId: appCreateChecklist
+      summary: Create an empty checklist, on its own or in a project
+      description: >-
+        Owned by and shared with the user. A project's checklist needs the
+        right to add to the project and lands on the given tab, as when
+        created in a project tab in the web, or without one on the first tab
+        with to-do lists, as when created from "Meine Aufgaben". The checklist
+        component's `is_writable` says whether the web offers a new list there.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AppChecklistRequest' }
+      responses:
+        '201':
+          description: Created checklist
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppChecklistResponse' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /api/app/v1/checklists/{checklist}/tasks:
+    post:
+      tags: [App]
+      operationId: appCreateOwnTask
+      summary: Add a task to any checklist the user may edit
+      description: >-
+        Also personal checklists without a project. The task is assigned to
+        its creator, so it shows on the to-do page; a deadline (a date) ends
+        that day.
+      parameters:
+        - { name: checklist, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AppTaskRequest' }
+      responses:
+        '201':
+          description: Created task
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppTaskResponse' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
   /api/app/v1/shift-plan:
     get:
       tags: [App]
@@ -277,14 +364,29 @@ paths:
         Ordered by category, subcategory and name. `q` searches name, inventory
         number and description; a `*` wildcard also searches property values
         (e.g. a serial number). `room_id` keeps articles kept in that room, or with
-        a unit kept there; `available` keeps articles with stock in the ready
-        status. 30 articles per page.
+        a unit kept there; `status_id` keeps articles with stock in that status.
+        `filters` and `tag_ids` are the web filter's property filters and tags
+        (`filters[0][property_id]=7&filters[0][operator]=like&filters[0][value]=Gut&tag_ids[]=3`);
+        an article must match every filter and carry one of the tags. 30 articles per page.
       parameters:
         - { name: q, in: query, required: false, schema: { type: string, maxLength: 100 } }
         - { name: category_id, in: query, required: false, schema: { type: integer } }
         - { name: subcategory_id, in: query, required: false, schema: { type: integer } }
         - { name: room_id, in: query, required: false, schema: { type: integer } }
-        - { name: available, in: query, required: false, schema: { type: boolean } }
+        - { name: status_id, in: query, required: false, schema: { type: integer } }
+        - name: filters
+          in: query
+          required: false
+          style: deepObject
+          explode: true
+          schema:
+            type: array
+            maxItems: 50
+            items: { $ref: '#/components/schemas/AppInventoryPropertyFilter' }
+        - name: tag_ids[]
+          in: query
+          required: false
+          schema: { type: array, maxItems: 100, items: { type: integer } }
         - { name: page, in: query, required: false, schema: { type: integer, minimum: 1 } }
       responses:
         '200':
@@ -295,6 +397,93 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '422': { $ref: '#/components/responses/ValidationError' }
+  /api/app/v1/inventory/filter-options:
+    get:
+      tags: [App]
+      operationId: appInventoryFilterOptions
+      summary: The choices of the web's inventory filter
+      description: >-
+        Statuses, the filterable properties (those of the category and subcategory,
+        or all filterable ones without a category) with the operators the web offers
+        for their type, and the tags by group.
+      parameters:
+        - { name: category_id, in: query, required: false, schema: { type: integer } }
+        - { name: subcategory_id, in: query, required: false, schema: { type: integer } }
+      responses:
+        '200':
+          description: The filter's choices
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppInventoryFilterOptionsResponse' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /api/app/v1/inventory/filter-presets:
+    get:
+      tags: [App]
+      operationId: appInventoryFilterPresets
+      summary: The user's saved inventory filters, shared with the web
+      description: The default first, then by name.
+      responses:
+        '200':
+          description: The saved filters
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppInventoryFilterPresetsResponse' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [App]
+      operationId: appStoreInventoryFilterPreset
+      summary: Save the current property filters and tags under a name
+      description: Made the default, it takes that place from the user's previous default of the same category.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AppInventoryFilterPresetRequest' }
+      responses:
+        '201':
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppInventoryFilterPresetResponse' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /api/app/v1/inventory/filter-presets/{preset}:
+    patch:
+      tags: [App]
+      operationId: appUpdateInventoryFilterPreset
+      summary: Rename a saved filter or make it the default (or not)
+      parameters:
+        - { $ref: '#/components/parameters/InventoryFilterPresetId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AppInventoryFilterPresetUpdateRequest' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppInventoryFilterPresetResponse' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    delete:
+      tags: [App]
+      operationId: appDestroyInventoryFilterPreset
+      summary: Delete a saved filter
+      parameters:
+        - { $ref: '#/components/parameters/InventoryFilterPresetId' }
+      responses:
+        '204': { description: Deleted }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /api/app/v1/inventory/articles/{article}:
     get:
       tags: [App]
@@ -311,6 +500,35 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [App]
+      operationId: appUpdateInventoryArticle
+      summary: Save the article like the web editor
+      description: >-
+        Send the form from the editor endpoint back with the changes; the web
+        editor's service saves it (InventoryArticleService::update). Lists in
+        the body replace the stored ones. Like the web editor: with units the
+        total is their sum and every unit needs a status; without, the
+        quantities per status must add up to `quantity`; required properties
+        need a value; restricted tags only with clearance. 403 unless
+        `can_edit`; 422 with errors keyed by these field names.
+      parameters:
+        - { $ref: '#/components/parameters/InventoryArticleId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AppInventoryArticleForm' }
+      responses:
+        '200':
+          description: The saved article
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppInventoryArticleResponse' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
   /api/app/v1/inventory/articles/{article}/availability:
     get:
       tags: [App]
@@ -319,10 +537,15 @@ paths:
       description: >-
         Ready stock minus the peak of overlapping internal and external material
         issues in the range, as in the web's planning, and those issues. Whole
-        days, defaulting to the current week.
+        days, defaulting to the current week; up to 366 days like the web's usage
+        view (422 naming the limit beyond that).
       parameters:
         - { $ref: '#/components/parameters/InventoryArticleId' }
-        - { $ref: '#/components/parameters/RangeStart' }
+        - name: start
+          in: query
+          required: false
+          description: Y-m-d; defaults to the current week. Max range 366 days.
+          schema: { type: string, format: date }
         - { $ref: '#/components/parameters/RangeEnd' }
       responses:
         '200':
@@ -334,18 +557,330 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/ValidationError' }
+  /api/app/v1/inventory/articles/{article}/edit:
+    get:
+      tags: [App]
+      operationId: appInventoryArticleEditor
+      summary: The article as the web editor's form, and what the editor offers
+      description: >-
+        Only when the article's `can_edit` is true (403 otherwise): "Create and
+        edit inventory" and clearance for the article's restricted tags.
+      parameters:
+        - { $ref: '#/components/parameters/InventoryArticleId' }
+      responses:
+        '200':
+          description: Form and options
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppInventoryArticleEditorResponse' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/app/v1/inventory/articles/{article}/images:
+    post:
+      tags: [App]
+      operationId: appUploadInventoryImage
+      summary: Add a photo to an article
+      description: >-
+        Same rights as editing. The web editor's image rules apply (types incl.
+        HEIC, the instance's size limit `image_max_size_mb`); the thumbnail is
+        made afterwards, so `thumbnail_url` may be null at first. `is_main`
+        makes it the main image in place of the old one.
+      parameters:
+        - { $ref: '#/components/parameters/InventoryArticleId' }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { $ref: '#/components/schemas/AppInventoryImageUpload' }
+      responses:
+        '201':
+          description: The article with the new photo
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppInventoryArticleResponse' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /api/app/v1/inventory/articles/{article}/images/{image}:
+    delete:
+      tags: [App]
+      operationId: appDeleteInventoryImage
+      summary: Remove a photo from an article
+      parameters:
+        - { $ref: '#/components/parameters/InventoryArticleId' }
+        - { name: image, in: path, required: true, schema: { type: integer } }
+      responses:
+        '204': { description: Removed }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/app/v1/crm/types:
+    get:
+      tags: [App]
+      operationId: appCrmTypes
+      summary: The CRM's active contact types with the fields the user sees
+      description: >-
+        Like the web CRM: types in their order, each with the property groups
+        the user sees (confidential groups need a grant, the CRM management
+        sees all) that hold properties of the type, groups and fields in the
+        type's order. Field definitions are read-only here; they are set up in
+        the web. Needs "can view crm" and the CRM module.
+      responses:
+        '200':
+          description: Types, fields, and whether the user manages the CRM
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppCrmTypesResponse' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/app/v1/crm/contacts:
+    get:
+      tags: [App]
+      operationId: appCrmContacts
+      summary: One page of a type's contacts, searched and filtered like the web list
+      description: >-
+        By name. `q` searches the name and the text, textarea and link values
+        the user sees. `filters` is the web list's JSON object
+        `{"<propertyId>": value | [values]}`: text matches partly, number, date
+        and checkbox exactly (`"0"` also finds never-ticked boxes), a list
+        matches any of its options; fields the user does not see are ignored.
+        Inactive contacts are listed too. 30 contacts per page.
+      parameters:
+        - { name: type_id, in: query, required: true, description: An active contact type., schema: { type: integer } }
+        - { name: q, in: query, required: false, schema: { type: string, maxLength: 100 } }
+        - { name: filters, in: query, required: false, description: JSON object of property filters., schema: { type: string } }
+        - { name: page, in: query, required: false, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200':
+          description: The page and where it stands
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppCrmContactsResponse' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    post:
+      tags: [App]
+      operationId: appCreateCrmContact
+      summary: Create a contact
+      description: >-
+        Like the web's new-contact dialog. Not in types that are mirrored from
+        users, freelancers, service providers or Artwork-Tickets buyers.
+        `property_values` may only hold fields of groups the user may edit
+        (403 otherwise); required fields of the type among those must be
+        filled. Errors of a field arrive as `property_values.<id>`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AppCrmContactCreateBody' }
+      responses:
+        '201':
+          description: The new contact
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppCrmContactResponse' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /api/app/v1/crm/contacts/{crmContact}:
+    get:
+      tags: [App]
+      operationId: appCrmContact
+      summary: One contact with the values of its type's fields the user sees
+      parameters:
+        - { $ref: '#/components/parameters/CrmContactId' }
+      responses:
+        '200':
+          description: The contact
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppCrmContactResponse' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [App]
+      operationId: appUpdateCrmContact
+      summary: Change a contact
+      description: >-
+        Only what is sent changes; `null` empties a field. Mirrored contacts
+        are read-only (`can_edit`). `is_active` needs `can_change_active`;
+        `property_values` may only hold fields of groups the user may edit.
+      parameters:
+        - { $ref: '#/components/parameters/CrmContactId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AppCrmContactUpdateBody' }
+      responses:
+        '200':
+          description: The contact
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppCrmContactResponse' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    delete:
+      tags: [App]
+      operationId: appDeleteCrmContact
+      summary: Move a contact to the trash
+      description: >-
+        CRM management only, not for mirrored contacts (`can_delete`). The web
+        restores it from the trash.
+      parameters:
+        - { $ref: '#/components/parameters/CrmContactId' }
+      responses:
+        '204': { description: In the trash }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/app/v1/crm/contacts/{crmContact}/profile-image:
+    post:
+      tags: [App]
+      operationId: appUploadCrmProfileImage
+      summary: Replace a contact's profile image
+      description: >-
+        The web's rules: an image up to 2 MB, not for mirrored contacts
+        (`can_edit`). The previous image goes once no contact uses it.
+      parameters:
+        - { $ref: '#/components/parameters/CrmContactId' }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { $ref: '#/components/schemas/AppCrmProfileImageUpload' }
+      responses:
+        '200':
+          description: The contact with its new image
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppCrmContactResponse' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /api/app/v1/crm/contacts/{crmContact}/files:
+    post:
+      tags: [App]
+      operationId: appUploadCrmPropertyFile
+      summary: Put a file into an upload field
+      description: >-
+        Replaces the field's file. Only upload fields of groups the user may
+        edit, not on mirrored contacts; the web's types (pdf, images, office
+        documents, csv, txt) up to 10 MB.
+      parameters:
+        - { $ref: '#/components/parameters/CrmContactId' }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { $ref: '#/components/schemas/AppCrmPropertyFileUpload' }
+      responses:
+        '200':
+          description: The contact with the file
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppCrmContactResponse' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    delete:
+      tags: [App]
+      operationId: appDeleteCrmPropertyFile
+      summary: Empty an upload field
+      parameters:
+        - { $ref: '#/components/parameters/CrmContactId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AppCrmPropertyFileRemoval' }
+      responses:
+        '200':
+          description: The contact without the file
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppCrmContactResponse' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /api/app/v1/events/editor-options:
+    get:
+      tags: [App]
+      operationId: appEventEditorOptions
+      summary: The date editor's options for a new date outside a project tab
+      description: >-
+        The same lists the schedule tab carries (rooms, event types, statuses,
+        properties and whether status and admission are on). Create the date
+        with `POST projects/{project}/events`; `permissions.can_create_events`
+        says whether to offer it.
+      responses:
+        '200':
+          description: Editor options
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppEventEditorOptions' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
   /api/app/v1/projects:
     get:
       tags: [App]
       operationId: appProjects
-      summary: Projects the user may view
+      summary: One page of the projects the user may view, with the columns of core's project list
+      description: >-
+        By name, 30 per page; `q` searches name, artists and linked CRM
+        artists like the web's project search. `columns` are the columns an
+        admin chose for core's project list (global, in core's order; title
+        and actions are left out, the row carries name and state anyway).
+        Each project's `fields` holds one entry per column, in column order —
+        except where the user may not see the value in core (custom fields of
+        hidden components, budget information without the right), then the
+        entry is missing, like the empty cell in the web.
+      parameters:
+        - name: mine
+          in: query
+          required: false
+          description: >-
+            "Meine Projekte" like the web filter: only projects with the user
+            in the project team (creator or department alone do not count).
+          schema: { type: boolean }
+        - { name: q, in: query, required: false, schema: { type: string, maxLength: 100 } }
+        - { name: page, in: query, required: false, schema: { type: integer, minimum: 1 } }
       responses:
         '200':
-          description: Project list
+          description: The page and where it stands
           content:
             application/json:
               schema: { $ref: '#/components/schemas/AppProjectsResponse' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /api/app/v1/projects/picker:
+    get:
+      tags: [App]
+      operationId: appProjectPicker
+      summary: Projects to pick for a date or shift
+      description: >-
+        Searches name, artists and linked CRM artists like the web's project
+        search, among the projects the user may view; project groups
+        included. Max 30 entries, narrow with `q`.
+      parameters:
+        - { $ref: '#/components/parameters/PickerQuery' }
+      responses:
+        '200':
+          description: Matching projects
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppProjectPickerResponse' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '422': { $ref: '#/components/responses/ValidationError' }
   /api/app/v1/projects/{project}:
     get:
       tags: [App]
@@ -411,7 +946,10 @@ paths:
       description: >-
         The app books directly (403 without the right to book the room
         directly). Events without a room need the right to create events
-        without a room request (403 otherwise).
+        without a room request (403 otherwise). The calendar's "new date"
+        posts here too, to the project picked in the form (GET
+        /projects/picker). Without `event_status_id` the date gets the default
+        status.
       parameters:
         - { $ref: '#/components/parameters/ProjectId' }
       requestBody:
@@ -452,8 +990,11 @@ paths:
       description: >-
         Moving the event to a room the user may not book directly turns it into
         a room request (the room admins are notified), like in the web. Moving
-        a date that is on sale in ticketing needs the header
-        X-Ticketing-Move-Confirmed after the user confirmed it (422 otherwise).
+        a date that is on sale in ticketing (time, room or admission) needs the
+        header X-Ticketing-Move-Confirmed after the user confirmed it (422
+        otherwise). Changes apply to this date only; a date of a series moved
+        on its own becomes a series exception. `project_id` moves it to another
+        project the user may view. Optional fields left out keep their value.
       parameters:
         - { $ref: '#/components/parameters/ProjectId' }
         - { name: X-Ticketing-Move-Confirmed, in: header, required: false, schema: { type: string } }
@@ -519,6 +1060,9 @@ paths:
       tags: [App]
       operationId: appUpdateShift
       summary: Update a shift
+      description: >-
+        `project_id` moves the shift to another project the user may view; the
+        response carries the shift with its new project.
       parameters:
         - { $ref: '#/components/parameters/ProjectId' }
         - { $ref: '#/components/parameters/ShiftId' }
@@ -554,19 +1098,36 @@ paths:
       tags: [App]
       operationId: appShiftWorkers
       summary: Assignable workers for the shift's craft
+      description: >-
+        The craft's workers followed by those of the universally applicable
+        crafts, like the web's staffing dropdown (everyone for a universally
+        applicable craft), each with the functions that count in the craft,
+        whether they are marked unavailable at the shift's time, and their
+        other shifts that day.
       parameters:
         - { $ref: '#/components/parameters/ProjectId' }
         - { $ref: '#/components/parameters/ShiftId' }
         - { $ref: '#/components/parameters/PickerQuery' }
+        - name: shift_qualification_id
+          in: query
+          required: false
+          description: Only people who hold this function in the shift's craft.
+          schema: { type: integer }
+        - name: free_only
+          in: query
+          required: false
+          description: Only people free at the shift's time (`is_free`).
+          schema: { type: boolean }
       responses:
         '200':
-          description: Candidate workers (max 30 — narrow with q)
+          description: Candidate workers (max 30 — narrow with q and the filters)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/AppWorkersResponse' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
     post:
       tags: [App]
       operationId: appAssignWorker
@@ -637,6 +1198,35 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '422': { $ref: '#/components/responses/ValidationError' }
+  /api/app/v1/projects/{project}/files:
+    post:
+      tags: [App]
+      operationId: appUploadProjectFile
+      summary: Upload a project document
+      description: >-
+        Like the web's document components: needs the right to write in the
+        project (ProjectFilePolicy::create, with sight of the tab); the
+        instance's allowed file types and size and the upload area's limits
+        apply (422 with a message otherwise). The document component's
+        `is_writable` is the same rule. Only the uploader gets access besides
+        the usual document rules.
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { $ref: '#/components/schemas/AppProjectFileUpload' }
+      responses:
+        '201':
+          description: Stored document
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppProjectFileResponse' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
   /api/app/v1/projects/{project}/checklists/{checklist}/tasks:
     post:
       tags: [App]
@@ -674,6 +1264,239 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/AppTaskResponse' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/app/v1/projects/{project}/material-issues/people:
+    get:
+      tags: [App]
+      operationId: appMaterialIssuePeople
+      summary: People for an issue's responsible, issued-by and received-by fields
+      description: Whoever may create issues in the project (403 otherwise).
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+        - { $ref: '#/components/parameters/PickerQuery' }
+      responses:
+        '200':
+          description: Users (max 30 — narrow with q)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppCandidatesResponse' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/app/v1/projects/{project}/material-issues/internal:
+    post:
+      tags: [App]
+      operationId: appStoreInternalIssue
+      summary: Create an internal material issue for the project
+      description: >-
+        The web's form and rules (end after start, articles once each, special
+        items); needs the right to create issues in the project (material-issues
+        `is_writable`). Overbooking does not block saving, as in the web.
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AppInternalIssueRequestBody' }
+      responses:
+        '201':
+          description: The issue as the tab shows it
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppInternalIssueResponse' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /api/app/v1/projects/{project}/material-issues/internal/{internalIssue}:
+    patch:
+      tags: [App]
+      operationId: appUpdateInternalIssue
+      summary: Save an internal material issue
+      description: >-
+        The whole issue, like the web form: responsible users and articles not
+        sent are removed; sending special items replaces them and sets
+        `special_items_done` from the body. Needs the issue's `can_edit`.
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+        - { name: internalIssue, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AppInternalIssueRequestBody' }
+      responses:
+        '200':
+          description: The issue as the tab shows it
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppInternalIssueResponse' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    delete:
+      tags: [App]
+      operationId: appDeleteInternalIssue
+      summary: Delete an internal material issue
+      description: >-
+        Needs the issue's `can_delete`.
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+        - { name: internalIssue, in: path, required: true, schema: { type: integer } }
+      responses:
+        '204': { description: Deleted }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/app/v1/projects/{project}/material-issues/internal/{internalIssue}/special-items-done:
+    post:
+      tags: [App]
+      operationId: appCloseInternalSpecialItems
+      summary: Mark the special items as done
+      description: >-
+        Needs the issue's `can_edit`.
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+        - { name: internalIssue, in: path, required: true, schema: { type: integer } }
+      responses:
+        '200':
+          description: The issue as the tab shows it
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppInternalIssueResponse' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/app/v1/projects/{project}/material-issues/external:
+    post:
+      tags: [App]
+      operationId: appStoreExternalIssue
+      summary: Create an external material issue (loan) for the project
+      description: >-
+        The web's form and rules (return not before issue date, borrower name
+        required); needs the right to create issues in the project.
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AppExternalIssueRequestBody' }
+      responses:
+        '201':
+          description: The issue as the tab shows it
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppExternalIssueResponse' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /api/app/v1/projects/{project}/material-issues/external/{externalIssue}:
+    patch:
+      tags: [App]
+      operationId: appUpdateExternalIssue
+      summary: Save an external material issue
+      description: >-
+        The whole issue, like the web form; a changed return date reopens the
+        return reminder. Needs the issue's `can_edit`.
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+        - { name: externalIssue, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AppExternalIssueRequestBody' }
+      responses:
+        '200':
+          description: The issue as the tab shows it
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppExternalIssueResponse' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    delete:
+      tags: [App]
+      operationId: appDeleteExternalIssue
+      summary: Delete an external material issue
+      description: >-
+        Needs the issue's `can_delete`.
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+        - { name: externalIssue, in: path, required: true, schema: { type: integer } }
+      responses:
+        '204': { description: Deleted }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/app/v1/projects/{project}/material-issues/external/{externalIssue}/special-items-done:
+    post:
+      tags: [App]
+      operationId: appCloseExternalSpecialItems
+      summary: Mark the special items as done
+      description: >-
+        Needs the issue's `can_edit`.
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+        - { name: externalIssue, in: path, required: true, schema: { type: integer } }
+      responses:
+        '200':
+          description: The issue as the tab shows it
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppExternalIssueResponse' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/app/v1/projects/{project}/material-issues/external/{externalIssue}/return:
+    post:
+      tags: [App]
+      operationId: appConfirmIssueReturn
+      summary: Confirm that the material came back
+      description: >-
+        As in the web: inventory disposition or the person who issued it
+        (`can_handle_return`). Sets the status, the receiver (the user, if
+        empty) and a return date not after today.
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+        - { name: externalIssue, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AppIssueReturnRequest' }
+      responses:
+        '200':
+          description: The issue as the tab shows it
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppExternalIssueResponse' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /api/app/v1/projects/{project}/material-issues/external/{externalIssue}/return-decline:
+    post:
+      tags: [App]
+      operationId: appDeclineIssueReturn
+      summary: Record that the material has not come back
+      description: >-
+        Same right as confirming; the material stays reserved.
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+        - { name: externalIssue, in: path, required: true, schema: { type: integer } }
+      responses:
+        '200':
+          description: The issue as the tab shows it
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppExternalIssueResponse' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -989,8 +1812,18 @@ components:
       in: path
       required: true
       schema: { type: integer }
+    CrmContactId:
+      name: crmContact
+      in: path
+      required: true
+      schema: { type: integer }
     InventoryArticleId:
       name: article
+      in: path
+      required: true
+      schema: { type: integer }
+    InventoryFilterPresetId:
+      name: preset
       in: path
       required: true
       schema: { type: integer }
@@ -1023,7 +1856,7 @@ components:
         email: { type: string }
         permissions:
           type: object
-          required: [can_view_shift_plan, can_run_ticket_admission, can_view_inventory]
+          required: [can_view_shift_plan, can_run_ticket_admission, can_view_inventory, can_create_events, can_view_crm, can_view_tasks]
           properties:
             can_view_shift_plan: { type: boolean }
             can_run_ticket_admission:
@@ -1032,6 +1865,19 @@ components:
             can_view_inventory:
               type: boolean
               description: The inventory module is on (or the user is an admin) and the user may view the inventory.
+            can_create_events:
+              type: boolean
+              description: >-
+                The user may create a date through the app (`POST projects/{project}/events`):
+                EventPolicy::create plus a direct booking without a room or in at least
+                one room. The app never files room requests, so someone who may only
+                request rooms in the web gets false.
+            can_view_crm:
+              type: boolean
+              description: The CRM module is on (or the user is an admin) and the user has "can view crm".
+            can_view_tasks:
+              type: boolean
+              description: The tasks module is on (or the user is an admin), so the to-do page is open.
     AppDiscoverRequest:
       type: object
       required: [email_hash]
@@ -1077,9 +1923,206 @@ components:
             items: { type: string }
     AppMeResponse:
       type: object
-      required: [user]
+      required: [user, instance]
       properties:
         user: { $ref: '#/components/schemas/AppUser' }
+        instance: { $ref: '#/components/schemas/AppInstance' }
+    AppCrmPropertyType:
+      type: string
+      enum: [text, date, number, checkbox, select, multiselect, link, textarea, upload]
+      description: >-
+        How a field is filled. Values are stored as text: number as written,
+        date Y-m-d, checkbox "1"/"0", select one of `options`, multiselect a
+        list of `options`. Upload fields are filled in the web only.
+    AppCrmProperty:
+      type: object
+      required: [id, name, type, channel, options, multiselect_display, tooltip, is_required, show_in_list, is_filterable]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        type: { $ref: '#/components/schemas/AppCrmPropertyType' }
+        channel:
+          type: string
+          nullable: true
+          enum: [email, phone, null]
+          description: >-
+            The field holds the contact's email address or phone number. Core
+            knows these by the system fields "Email" and "Telefon"; both are
+            text fields.
+        options:
+          type: array
+          items: { type: string }
+          description: The choices of a select or multiselect field, empty otherwise.
+        multiselect_display:
+          type: string
+          enum: [checkboxes, dropdown]
+          description: How the web shows a multiselect field.
+        tooltip: { type: string, nullable: true }
+        is_required: { type: boolean, description: Required in this type. }
+        show_in_list: { type: boolean, description: A column of this type's contact list. }
+        is_filterable: { type: boolean, description: Offered as a filter of this type's contact list. }
+    AppCrmPropertyGroup:
+      type: object
+      required: [id, name, icon, is_confidential, can_edit, properties]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        icon: { type: string, nullable: true }
+        is_confidential: { type: boolean }
+        can_edit:
+          type: boolean
+          description: The user may change the values of this group's fields.
+        properties:
+          type: array
+          items: { $ref: '#/components/schemas/AppCrmProperty' }
+    AppCrmContactType:
+      type: object
+      required: [id, name, slug, icon, color, is_mirrored, groups]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        slug: { type: string }
+        icon: { type: string, nullable: true }
+        color: { type: string, nullable: true }
+        is_mirrored:
+          type: boolean
+          description: >-
+            Contacts come from users, freelancers, service providers or
+            Artwork-Tickets buyers and are read-only; none can be created here.
+        groups:
+          type: array
+          items: { $ref: '#/components/schemas/AppCrmPropertyGroup' }
+    AppCrmTypesResponse:
+      type: object
+      required: [types, can_manage]
+      properties:
+        types:
+          type: array
+          items: { $ref: '#/components/schemas/AppCrmContactType' }
+        can_manage:
+          type: boolean
+          description: The user is CRM management ("crm manager") and may delete and (de)activate contacts.
+    AppCrmValue:
+      type: object
+      required: [property_id, value, values, url]
+      properties:
+        property_id: { type: integer }
+        value:
+          type: string
+          nullable: true
+          description: The stored text (see AppCrmPropertyType); for an upload the file name; null for a multiselect.
+        values:
+          type: array
+          items: { type: string }
+          description: The options a multiselect holds, empty for every other type.
+        url:
+          type: string
+          nullable: true
+          description: >-
+            An upload's file for 30 minutes, opened in a browser without the
+            API token; null for every other type.
+    AppCrmContactSummary:
+      type: object
+      required: [id, display_name, type_id, is_active, is_mirrored, photo_url, email, phone, values]
+      properties:
+        id: { type: integer }
+        display_name: { type: string }
+        type_id: { type: integer }
+        is_active: { type: boolean }
+        is_mirrored: { type: boolean }
+        photo_url:
+          type: string
+          nullable: true
+          description: The uploaded profile picture; null without one.
+        email:
+          type: string
+          nullable: true
+          description: The value of the type's email field (channel email), if the user sees it.
+        phone:
+          type: string
+          nullable: true
+          description: The value of the type's phone field (channel phone), if the user sees it.
+        values:
+          type: array
+          description: The filled list columns (`show_in_list`) the user sees.
+          items: { $ref: '#/components/schemas/AppCrmValue' }
+    AppCrmContactsResponse:
+      type: object
+      required: [contacts, meta]
+      properties:
+        contacts:
+          type: array
+          items: { $ref: '#/components/schemas/AppCrmContactSummary' }
+        meta: { $ref: '#/components/schemas/AppPageMeta' }
+    AppCrmContactTypeRef:
+      type: object
+      required: [id, name, slug, color, icon]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        slug: { type: string }
+        color: { type: string, nullable: true }
+        icon: { type: string, nullable: true }
+    AppCrmContact:
+      allOf:
+        - { $ref: '#/components/schemas/AppCrmContactSummary' }
+        - type: object
+          required: [type, can_edit, can_delete, can_change_active]
+          properties:
+            type:
+              anyOf: [{ $ref: '#/components/schemas/AppCrmContactTypeRef' }]
+              nullable: true
+              description: Null when the type was deleted.
+            can_edit:
+              type: boolean
+              description: Not mirrored; which fields still depends on the groups' `can_edit`.
+            can_delete: { type: boolean }
+            can_change_active: { type: boolean }
+      description: >-
+        `values` holds every filled field of the contact's type the user sees.
+    AppCrmContactResponse:
+      type: object
+      required: [contact]
+      properties:
+        contact: { $ref: '#/components/schemas/AppCrmContact' }
+    AppCrmPropertyValuesInput:
+      type: object
+      description: >-
+        `{"<propertyId>": value}`: text for single fields, a list of options
+        for a multiselect, null to empty a field. Upload fields are ignored.
+      additionalProperties:
+        anyOf:
+          - { type: string, nullable: true }
+          - { type: number }
+          - { type: boolean }
+          - { type: array, items: { type: string } }
+    AppCrmContactCreateBody:
+      type: object
+      required: [crm_contact_type_id, display_name]
+      properties:
+        crm_contact_type_id: { type: integer }
+        display_name: { type: string, maxLength: 255 }
+        is_active: { type: boolean, description: Defaults to true. }
+        property_values: { $ref: '#/components/schemas/AppCrmPropertyValuesInput' }
+    AppCrmContactUpdateBody:
+      type: object
+      properties:
+        display_name: { type: string, maxLength: 255 }
+        is_active: { type: boolean }
+        property_values: { $ref: '#/components/schemas/AppCrmPropertyValuesInput' }
+    AppInstance:
+      type: object
+      required: [logo_url, timezone]
+      properties:
+        logo_url:
+          type: string
+          nullable: true
+          description: The house's big logo; the web shows it where an article has no photo.
+        timezone:
+          type: string
+          description: >-
+            IANA name of the zone core keeps clock times in (e.g. Europe/Berlin);
+            venue times are wall-clock times there, across DST changes.
     AppInventoryCategory:
       type: object
       required: [id, name, subcategories]
@@ -1096,6 +2139,146 @@ components:
         categories:
           type: array
           items: { $ref: '#/components/schemas/AppInventoryCategory' }
+    AppInventoryFilterOperator:
+      type: string
+      enum:
+        - like
+        - starts_with
+        - ends_with
+        - exact
+        - less_than
+        - greater_than
+        - until
+        - from
+        - equals
+        - not_equals
+        - is_null
+        - not_like
+        - date_before
+        - date_after
+    AppInventoryPropertyFilter:
+      type: object
+      required: [property_id, operator, value]
+      properties:
+        property_id: { type: integer }
+        operator: { $ref: '#/components/schemas/AppInventoryFilterOperator' }
+        value:
+          type: string
+          nullable: true
+          maxLength: 255
+          description: As stored; a checkbox filter is "1", `is_null` needs none.
+    AppInventoryFilterStatus:
+      type: object
+      required: [id, name, color, is_default]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        color: { type: string }
+        is_default:
+          type: boolean
+          description: The ready status — stock in it is what counts as available.
+    AppInventoryFilterProperty:
+      type: object
+      required: [id, name, type, select_values, operators]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        type: { $ref: '#/components/schemas/AppInventoryPropertyType' }
+        select_values:
+          type: array
+          description: The choices of a selection property.
+          items: { type: string }
+        operators:
+          type: array
+          description: >-
+            The web's operator choice for the type, in its order; without any the
+            filter compares with `like`.
+          items: { $ref: '#/components/schemas/AppInventoryFilterOperator' }
+    AppInventoryTagGroup:
+      type: object
+      required: [id, name, tags]
+      properties:
+        id:
+          type: integer
+          nullable: true
+          description: Null for the tags without a group, listed last.
+        name: { type: string, nullable: true }
+        tags:
+          type: array
+          items: { $ref: '#/components/schemas/AppInventoryFilterTag' }
+    AppInventoryFilterTag:
+      type: object
+      required: [id, name, color]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        color: { type: string, nullable: true }
+    AppInventoryFilterOptionsResponse:
+      type: object
+      required: [statuses, properties, tag_groups]
+      properties:
+        statuses:
+          type: array
+          items: { $ref: '#/components/schemas/AppInventoryFilterStatus' }
+        properties:
+          type: array
+          items: { $ref: '#/components/schemas/AppInventoryFilterProperty' }
+        tag_groups:
+          type: array
+          items: { $ref: '#/components/schemas/AppInventoryTagGroup' }
+    AppInventoryFilterPreset:
+      type: object
+      required: [id, name, is_default, category_id, subcategory_id, filters, tag_ids]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        is_default:
+          type: boolean
+          description: Applied when the inventory opens (the web does the same).
+        category_id:
+          type: integer
+          nullable: true
+          description: The category it was saved in; null for one saved across all.
+        subcategory_id: { type: integer, nullable: true }
+        filters:
+          type: array
+          items: { $ref: '#/components/schemas/AppInventoryPropertyFilter' }
+        tag_ids:
+          type: array
+          items: { type: integer }
+    AppInventoryFilterPresetsResponse:
+      type: object
+      required: [presets]
+      properties:
+        presets:
+          type: array
+          items: { $ref: '#/components/schemas/AppInventoryFilterPreset' }
+    AppInventoryFilterPresetResponse:
+      type: object
+      required: [preset]
+      properties:
+        preset: { $ref: '#/components/schemas/AppInventoryFilterPreset' }
+    AppInventoryFilterPresetRequest:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 2, maxLength: 80 }
+        category_id: { type: integer, nullable: true }
+        subcategory_id: { type: integer, nullable: true }
+        is_default: { type: boolean }
+        filters:
+          type: array
+          maxItems: 50
+          items: { $ref: '#/components/schemas/AppInventoryPropertyFilter' }
+        tag_ids:
+          type: array
+          maxItems: 100
+          items: { type: integer }
+    AppInventoryFilterPresetUpdateRequest:
+      type: object
+      properties:
+        name: { type: string, minLength: 2, maxLength: 80 }
+        is_default: { type: boolean }
     AppInventoryArticleSummary:
       type: object
       required:
@@ -1138,13 +2321,7 @@ components:
         articles:
           type: array
           items: { $ref: '#/components/schemas/AppInventoryArticleSummary' }
-        meta:
-          type: object
-          required: [current_page, last_page, total]
-          properties:
-            current_page: { type: integer }
-            last_page: { type: integer }
-            total: { type: integer }
+        meta: { $ref: '#/components/schemas/AppPageMeta' }
     AppInventoryStatusRef:
       type: object
       required: [id, name, color]
@@ -1194,16 +2371,17 @@ components:
           items: { $ref: '#/components/schemas/AppInventoryProperty' }
     AppInventoryImage:
       type: object
-      required: [id, url, thumbnail_url]
+      required: [id, url, thumbnail_url, is_main]
       properties:
         id: { type: integer }
         url: { type: string }
         thumbnail_url: { type: string, nullable: true }
+        is_main: { type: boolean }
     AppInventoryArticle:
       allOf:
         - { $ref: '#/components/schemas/AppInventoryArticleSummary' }
         - type: object
-          required: [description, images, statuses, properties, units]
+          required: [description, images, statuses, properties, units, can_edit]
           properties:
             description: { type: string, nullable: true }
             images:
@@ -1221,6 +2399,11 @@ components:
               type: array
               description: The numbered units; empty unless `is_detailed_quantity`.
               items: { $ref: '#/components/schemas/AppInventoryUnit' }
+            can_edit:
+              type: boolean
+              description: >-
+                The user may edit it as in the web: "Create and edit inventory" and
+                clearance for its restricted tags.
     AppInventoryArticleResponse:
       type: object
       required: [article]
@@ -1262,6 +2445,214 @@ components:
           format: date
           description: Last booked day. An external issue not yet returned stays booked until today.
         quantity: { type: number }
+    AppInventoryPropertyValue:
+      type: object
+      required: [id, value]
+      properties:
+        id: { type: integer, description: The property definition. }
+        value:
+          type: string
+          nullable: true
+          description: Stored as text; the format follows the definition's `type`.
+    AppInventoryStatusValue:
+      type: object
+      required: [id, value]
+      properties:
+        id: { type: integer, description: The status. }
+        value: { type: integer, minimum: 0 }
+    AppInventoryStatusId:
+      type: object
+      required: [id]
+      properties:
+        id: { type: integer }
+    AppInventoryUnitForm:
+      type: object
+      required: [id, name, description, quantity, status, properties]
+      properties:
+        id: { type: integer, nullable: true, description: null for a new unit; units left out are removed. }
+        inventory_number:
+          type: string
+          nullable: true
+          description: Shown only; core numbers new units itself.
+        name: { type: string, maxLength: 255 }
+        description: { type: string, nullable: true }
+        quantity: { type: integer, minimum: 0 }
+        status:
+          anyOf: [{ $ref: '#/components/schemas/AppInventoryStatusId' }]
+          nullable: true
+          description: Required when saving.
+        properties:
+          type: array
+          items: { $ref: '#/components/schemas/AppInventoryPropertyValue' }
+    AppInventoryArticleForm:
+      type: object
+      description: >-
+        The web editor's form, with its field names. `statusValues` carries every
+        status with its quantity (ignored with units); `properties` the article's
+        properties (with units, the shared ones live on each unit as well).
+      required:
+        - name
+        - description
+        - inventory_category_id
+        - inventory_sub_category_id
+        - quantity
+        - is_detailed_quantity
+        - statusValues
+        - properties
+        - detailed_article_quantities
+        - tag_ids
+      properties:
+        name: { type: string, maxLength: 255 }
+        description: { type: string, nullable: true }
+        inventory_category_id: { type: integer }
+        inventory_sub_category_id: { type: integer, nullable: true }
+        quantity: { type: integer, minimum: 0, description: With units the server uses their sum. }
+        is_detailed_quantity: { type: boolean }
+        statusValues:
+          type: array
+          items: { $ref: '#/components/schemas/AppInventoryStatusValue' }
+        properties:
+          type: array
+          items: { $ref: '#/components/schemas/AppInventoryPropertyValue' }
+        detailed_article_quantities:
+          type: array
+          items: { $ref: '#/components/schemas/AppInventoryUnitForm' }
+        tag_ids:
+          type: array
+          items: { type: integer }
+    AppInventoryPropertyType:
+      type: string
+      enum: [text, number, date, year, time, datetime, checkbox, selection, file, room, manufacturer]
+      description: >-
+        How a value is written: number as digits, date Y-m-d, year YYYY, time H:i,
+        datetime Y-m-d'T'H:i, checkbox "1"/"0", selection one of `select_values`,
+        room a room id, manufacturer a manufacturer id. A file is uploaded in the
+        web only; send its value back unchanged.
+    AppInventoryPropertyDefinition:
+      type: object
+      required: [id, name, type, tooltip, is_required, select_values, across_articles, individual_value]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        type: { $ref: '#/components/schemas/AppInventoryPropertyType' }
+        tooltip: { type: string, nullable: true }
+        is_required: { type: boolean }
+        select_values:
+          type: array
+          items: { type: string }
+        across_articles:
+          type: boolean
+          description: With units, one value shared by all units (the web edits it once).
+        individual_value:
+          type: boolean
+          description: Not carried over when a unit is copied or added.
+    AppInventoryEditorSubcategory:
+      type: object
+      required: [id, name, properties]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        properties:
+          type: array
+          description: Properties the subcategory brings, with preset values.
+          items: { $ref: '#/components/schemas/AppInventoryPropertyValue' }
+    AppInventoryEditorCategory:
+      type: object
+      required: [id, name, properties, subcategories]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        properties:
+          type: array
+          description: >-
+            Properties the category brings, with preset values. Changing the category
+            swaps the old category's properties for these, as in the web.
+          items: { $ref: '#/components/schemas/AppInventoryPropertyValue' }
+        subcategories:
+          type: array
+          items: { $ref: '#/components/schemas/AppInventoryEditorSubcategory' }
+    AppInventoryStatusOption:
+      type: object
+      required: [id, name, color, ready]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        color: { type: string, nullable: true }
+        ready: { type: boolean, description: The default status new stock goes into. }
+    AppInventoryTagOption:
+      type: object
+      required: [id, name, color, group, can_use]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        color: { type: string, nullable: true }
+        group: { type: string, nullable: true }
+        can_use:
+          type: boolean
+          description: The user may set or keep this tag (restricted tags need clearance).
+    AppInventoryEditorOptions:
+      type: object
+      required:
+        - categories
+        - properties
+        - statuses
+        - rooms
+        - manufacturers
+        - tags
+        - units_always_quantity_one
+        - image_max_size_mb
+      properties:
+        categories:
+          type: array
+          items: { $ref: '#/components/schemas/AppInventoryEditorCategory' }
+        properties:
+          type: array
+          description: Every property definition, in the configured order.
+          items: { $ref: '#/components/schemas/AppInventoryPropertyDefinition' }
+        statuses:
+          type: array
+          items: { $ref: '#/components/schemas/AppInventoryStatusOption' }
+        rooms:
+          type: array
+          items: { $ref: '#/components/schemas/AppIdName' }
+        manufacturers:
+          type: array
+          items: { $ref: '#/components/schemas/AppIdName' }
+        tags:
+          type: array
+          items: { $ref: '#/components/schemas/AppInventoryTagOption' }
+        units_always_quantity_one:
+          type: boolean
+          description: Instance setting; the web fixes each unit's quantity at 1.
+        image_max_size_mb: { type: integer }
+    AppInventoryArticleEditorResponse:
+      type: object
+      required: [form, options]
+      properties:
+        form: { $ref: '#/components/schemas/AppInventoryArticleForm' }
+        options: { $ref: '#/components/schemas/AppInventoryEditorOptions' }
+    AppCrmProfileImageUpload:
+      type: object
+      required: [profile_image]
+      properties:
+        profile_image: { type: string, format: binary }
+    AppCrmPropertyFileUpload:
+      type: object
+      required: [property_id, file]
+      properties:
+        property_id: { type: integer }
+        file: { type: string, format: binary }
+    AppCrmPropertyFileRemoval:
+      type: object
+      required: [property_id]
+      properties:
+        property_id: { type: integer }
+    AppInventoryImageUpload:
+      type: object
+      required: [image]
+      properties:
+        image: { type: string, format: binary }
+        is_main: { type: boolean }
     AppIdName:
       type: object
       required: [id, name]
@@ -1445,9 +2836,16 @@ components:
         event:
           anyOf: [{ $ref: '#/components/schemas/AppDashboardEvent' }]
           nullable: true
+    AppTasksResponse:
+      type: object
+      required: [tasks]
+      properties:
+        tasks:
+          type: array
+          items: { $ref: '#/components/schemas/AppDashboardTask' }
     AppDashboardResponse:
       type: object
-      required: [date, today, events_today, timeline, tasks, unread_notifications]
+      required: [date, today, events_today, timeline, tasks, unread_notifications, open_tasks]
       properties:
         date: { type: string, format: date }
         today: { $ref: '#/components/schemas/AppShiftPlanDay' }
@@ -1462,13 +2860,17 @@ components:
           items: { $ref: '#/components/schemas/AppTimelineRow' }
         tasks:
           type: array
+          description: The five most urgent open tasks.
           items: { $ref: '#/components/schemas/AppDashboardTask' }
         unread_notifications:
           type: integer
           description: All unread notifications, as GET notifications counts them.
+        open_tasks:
+          type: integer
+          description: All open tasks, as GET tasks lists them.
     AppNotification:
       type: object
-      required: [id, title, lines, group, created_at, can_archive]
+      required: [id, title, lines, group, created_at, can_archive, target]
       properties:
         id: { type: string }
         title: { type: string }
@@ -1482,6 +2884,24 @@ components:
           description: The web's notification group, e.g. EVENTS, TASKS, PROJECTS, ROOMS, SHIFTS.
         created_at: { type: string, format: date-time }
         can_archive: { type: boolean }
+        target:
+          anyOf: [{ $ref: '#/components/schemas/AppNotificationTarget' }]
+          nullable: true
+          description: >-
+            What tapping the notification opens; null when its type links to
+            nothing the app shows or the entity is gone.
+    AppNotificationTarget:
+      type: object
+      required: [kind, id, project_id]
+      properties:
+        kind: { type: string, enum: [project, event, shift, task] }
+        id: { type: integer, description: 'Id of the project, event, shift or task' }
+        project_id:
+          type: integer
+          nullable: true
+          description: >-
+            The project the target belongs to (for kind project its own id);
+            null for dates, shifts and tasks without a project.
     AppNotificationsResponse:
       type: object
       required: [notifications, unread]
@@ -1520,12 +2940,13 @@ components:
         color: { type: string, nullable: true }
     AppCalendarEventResponse:
       type: object
-      required: [event, status, shifts, can_edit]
+      required: [event, status, details, shifts, can_edit]
       properties:
         event: { $ref: '#/components/schemas/AppCalendarEvent' }
         status:
           anyOf: [{ $ref: '#/components/schemas/AppEventStatus' }]
           nullable: true
+        details: { $ref: '#/components/schemas/AppEventDetails' }
         shifts:
           type: array
           description: Empty unless the viewer may see the Dienstplan.
@@ -1555,15 +2976,23 @@ components:
           items: { $ref: '#/components/schemas/AppCalendarDay' }
     AppListWorker:
       type: object
-      required: [id, type, name, is_unavailable]
+      required: [id, type, name, is_unavailable, email, phone]
       properties:
         id: { type: integer }
         type: { type: string, enum: [user, freelancer, service_provider] }
         name: { type: string }
         is_unavailable: { type: boolean }
+        email:
+          type: string
+          nullable: true
+          description: Users only, and only when their privacy settings show it to the viewer.
+        phone:
+          type: string
+          nullable: true
+          description: Users only, and only when their privacy settings show it to the viewer.
     AppListShift:
       type: object
-      required: [id, date, start, end, break_minutes, description, is_committed, in_workflow, craft, project, required_count, assigned_count, open_count, workers]
+      required: [id, date, start, end, break_minutes, description, is_committed, in_workflow, craft, project, required_count, assigned_count, open_count, workers, can_edit]
       properties:
         id: { type: integer }
         date: { type: string, format: date, description: Day the shift starts }
@@ -1579,57 +3008,34 @@ components:
         project:
           anyOf: [{ $ref: '#/components/schemas/AppIdName' }]
           nullable: true
+          description: >-
+            The shift's own project, else the project of its date. With
+            `can_edit` it is always the shift's own, so `project.id` opens the
+            shift editor (projects/{project}/shifts/{shift}).
         required_count: { type: integer }
         assigned_count: { type: integer }
         open_count: { type: integer }
         workers:
           type: array
           items: { $ref: '#/components/schemas/AppListWorker' }
-    AppListShiftWorker:
-      allOf:
-        - { $ref: '#/components/schemas/AppListWorker' }
-        - type: object
-          required: [email, phone]
-          properties:
-            email:
-              type: string
-              nullable: true
-              description: Users only, and only when their privacy settings show it to the viewer.
-            phone:
-              type: string
-              nullable: true
-              description: Users only, and only when their privacy settings show it to the viewer.
+        can_edit:
+          type: boolean
+          description: >-
+            The shift belongs to a project the viewer may view and the viewer
+            may plan shifts (same rule as AppListShiftResponse.can_edit).
     AppListShiftDetail:
-      description: AppListShift with its date, room and staff contacts.
-      type: object
-      required: [id, date, start, end, break_minutes, description, is_committed, in_workflow, craft, project, event, room, required_count, assigned_count, open_count, workers]
-      properties:
-        id: { type: integer }
-        date: { type: string, format: date, description: Day the shift starts }
-        start: { type: string }
-        end: { type: string }
-        break_minutes: { type: integer }
-        description: { type: string, nullable: true }
-        is_committed: { type: boolean }
-        in_workflow: { type: boolean }
-        craft:
-          anyOf: [{ $ref: '#/components/schemas/AppCraft' }]
-          nullable: true
-        project:
-          anyOf: [{ $ref: '#/components/schemas/AppIdName' }]
-          nullable: true
-        event:
-          anyOf: [{ $ref: '#/components/schemas/AppIdName' }]
-          nullable: true
-        room:
-          anyOf: [{ $ref: '#/components/schemas/AppIdName' }]
-          nullable: true
-        required_count: { type: integer }
-        assigned_count: { type: integer }
-        open_count: { type: integer }
-        workers:
-          type: array
-          items: { $ref: '#/components/schemas/AppListShiftWorker' }
+      description: AppListShift with its date and room.
+      allOf:
+        - { $ref: '#/components/schemas/AppListShift' }
+        - type: object
+          required: [event, room]
+          properties:
+            event:
+              anyOf: [{ $ref: '#/components/schemas/AppIdName' }]
+              nullable: true
+            room:
+              anyOf: [{ $ref: '#/components/schemas/AppIdName' }]
+              nullable: true
     AppListShiftResponse:
       type: object
       required: [shift, can_edit]
@@ -1677,7 +3083,7 @@ components:
         color: { type: string, nullable: true, description: 'Hex color (#rrggbb) or null' }
     AppProjectListItem:
       type: object
-      required: [id, name, is_group, state, team_count]
+      required: [id, name, is_group, state, team_count, fields]
       properties:
         id: { type: integer }
         name: { type: string }
@@ -1686,13 +3092,157 @@ components:
           anyOf: [{ $ref: '#/components/schemas/AppProjectState' }]
           nullable: true
         team_count: { type: integer }
+        fields:
+          type: array
+          items: { $ref: '#/components/schemas/AppProjectListField' }
+    AppProjectListColumnKind:
+      type: string
+      enum: [state, names, people, text, link, date, period, checkbox, budget, key_figures]
+    AppProjectListColumn:
+      type: object
+      required: [id, label, kind]
+      properties:
+        id: { type: integer }
+        label: { type: string, description: 'Column header as core shows it' }
+        kind: { $ref: '#/components/schemas/AppProjectListColumnKind' }
+    AppProjectListField:
+      oneOf:
+        - { $ref: '#/components/schemas/AppProjectListStateField' }
+        - { $ref: '#/components/schemas/AppProjectListNamesField' }
+        - { $ref: '#/components/schemas/AppProjectListPeopleField' }
+        - { $ref: '#/components/schemas/AppProjectListTextField' }
+        - { $ref: '#/components/schemas/AppProjectListLinkField' }
+        - { $ref: '#/components/schemas/AppProjectListDateField' }
+        - { $ref: '#/components/schemas/AppProjectListPeriodField' }
+        - { $ref: '#/components/schemas/AppProjectListCheckboxField' }
+        - { $ref: '#/components/schemas/AppProjectListBudgetField' }
+        - { $ref: '#/components/schemas/AppProjectListKeyFiguresField' }
+      discriminator:
+        propertyName: kind
+        mapping:
+          state: '#/components/schemas/AppProjectListStateField'
+          names: '#/components/schemas/AppProjectListNamesField'
+          people: '#/components/schemas/AppProjectListPeopleField'
+          text: '#/components/schemas/AppProjectListTextField'
+          link: '#/components/schemas/AppProjectListLinkField'
+          date: '#/components/schemas/AppProjectListDateField'
+          period: '#/components/schemas/AppProjectListPeriodField'
+          checkbox: '#/components/schemas/AppProjectListCheckboxField'
+          budget: '#/components/schemas/AppProjectListBudgetField'
+          key_figures: '#/components/schemas/AppProjectListKeyFiguresField'
+    AppProjectListStateField:
+      type: object
+      required: [column_id, kind, state]
+      properties:
+        column_id: { type: integer }
+        kind: { type: string, enum: [state] }
+        state:
+          anyOf: [{ $ref: '#/components/schemas/AppProjectState' }]
+          nullable: true
+    AppProjectListNamesField:
+      type: object
+      description: Project groups, attributes (main first), shift-relevant event types, CRM list entries, selected options
+      required: [column_id, kind, names]
+      properties:
+        column_id: { type: integer }
+        kind: { type: string, enum: [names] }
+        names: { type: array, items: { type: string } }
+    AppProjectListPeopleField:
+      type: object
+      description: Project team and shift contacts, by full name
+      required: [column_id, kind, names]
+      properties:
+        column_id: { type: integer }
+        kind: { type: string, enum: [people] }
+        names: { type: array, items: { type: string } }
+    AppProjectListTextField:
+      type: object
+      required: [column_id, kind, text]
+      properties:
+        column_id: { type: integer }
+        kind: { type: string, enum: [text] }
+        text: { type: string, nullable: true }
+    AppProjectListLinkField:
+      type: object
+      required: [column_id, kind, url]
+      properties:
+        column_id: { type: integer }
+        kind: { type: string, enum: [link] }
+        url: { type: string, nullable: true, description: 'As entered in core; may lack a scheme' }
+    AppProjectListDateField:
+      type: object
+      required: [column_id, kind, date]
+      properties:
+        column_id: { type: integer }
+        kind: { type: string, enum: [date] }
+        date: { type: string, format: date, nullable: true }
+    AppProjectListPeriodField:
+      type: object
+      description: First start and last end of the project's dates (dates of types relevant for the project period, else all)
+      required: [column_id, kind, start, end]
+      properties:
+        column_id: { type: integer }
+        kind: { type: string, enum: [period] }
+        start: { type: string, format: date, nullable: true }
+        end: { type: string, format: date, nullable: true }
+    AppProjectListCheckboxField:
+      type: object
+      required: [column_id, kind, checked]
+      properties:
+        column_id: { type: integer }
+        kind: { type: string, enum: [checkbox] }
+        checked: { type: boolean }
+    AppProjectListBudgetField:
+      type: object
+      required: [column_id, kind, cost_center, gema, description]
+      properties:
+        column_id: { type: integer }
+        kind: { type: string, enum: [budget] }
+        cost_center: { type: string, nullable: true }
+        gema: { type: boolean }
+        description: { type: string, nullable: true }
+    AppProjectListKeyFiguresField:
+      type: object
+      required: [column_id, kind, visitors, revenue, occupancy]
+      properties:
+        column_id: { type: integer }
+        kind: { type: string, enum: [key_figures] }
+        visitors: { type: integer, nullable: true }
+        revenue: { type: number, nullable: true, description: 'EUR' }
+        occupancy: { type: number, nullable: true, description: 'Percent' }
     AppProjectsResponse:
       type: object
-      required: [projects]
+      required: [projects, columns, meta]
       properties:
         projects:
           type: array
           items: { $ref: '#/components/schemas/AppProjectListItem' }
+        columns:
+          type: array
+          items: { $ref: '#/components/schemas/AppProjectListColumn' }
+        meta: { $ref: '#/components/schemas/AppPageMeta' }
+    AppPageMeta:
+      type: object
+      required: [current_page, last_page, total]
+      properties:
+        current_page: { type: integer }
+        last_page: { type: integer }
+        total: { type: integer }
+    AppProjectPickerItem:
+      type: object
+      required: [id, name, is_group]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        is_group: { type: boolean }
+    AppProjectPickerResponse:
+      type: object
+      required: [projects, has_more]
+      properties:
+        projects:
+          type: array
+          items: { $ref: '#/components/schemas/AppProjectPickerItem' }
+        has_more: { type: boolean }
     AppRole:
       type: object
       required: [id, name]
@@ -1721,11 +3271,19 @@ components:
           items: { $ref: '#/components/schemas/AppRole' }
     AppProjectDetail:
       type: object
-      required: [id, name, is_group, artists, state, team, can_edit_team, project_roles, tabs]
+      required: [id, name, is_group, groups, group_projects, artists, state, team, can_edit_team, project_roles, tabs]
       properties:
         id: { type: integer }
         name: { type: string }
         is_group: { type: boolean }
+        groups:
+          type: array
+          description: The groups the project belongs to that the user may open
+          items: { $ref: '#/components/schemas/AppIdName' }
+        group_projects:
+          type: array
+          description: For a group, its projects that the user may open
+          items: { $ref: '#/components/schemas/AppIdName' }
         artists: { type: string, nullable: true }
         state:
           anyOf: [{ $ref: '#/components/schemas/AppProjectState' }]
@@ -1758,7 +3316,7 @@ components:
             project-title, project-state, project-team, project-attributes,
             project-period, shift-information, shift-contacts, budget-deadline,
             budget-information, calendar, shifts, checklist, checklist-all,
-            comments, comments-all, documents, documents-all.
+            comments, comments-all, documents, documents-all, material-issues.
         name: { type: string, nullable: true }
         data:
           type: object
@@ -1810,7 +3368,7 @@ components:
           additionalProperties: true
     AppEvent:
       type: object
-      required: [id, name, start, end, all_day, event_type, room, status_color, can_edit]
+      required: [id, name, start, end, all_day, event_type, room, project, status_color, can_edit]
       properties:
         id: { type: integer }
         name: { type: string, nullable: true }
@@ -1823,48 +3381,178 @@ components:
         room:
           anyOf: [{ $ref: '#/components/schemas/AppIdName' }]
           nullable: true
+        project:
+          anyOf: [{ $ref: '#/components/schemas/AppIdName' }]
+          nullable: true
         status_color: { type: string, nullable: true }
         can_edit: { type: boolean }
+    AppEventStatusRef:
+      type: object
+      required: [id, name, color]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        color: { type: string }
+    AppEventStatusOption:
+      allOf:
+        - { $ref: '#/components/schemas/AppEventStatusRef' }
+        - type: object
+          required: [is_default]
+          properties:
+            is_default: { type: boolean, description: What a new date gets without a choice }
+    AppEventProperty:
+      type: object
+      required: [id, name, icon]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        icon: { type: string, description: The web's icon name }
+    AppEventSeries:
+      type: object
+      required: [frequency, end_date, occurrence_count, weekdays]
+      description: The series the date belongs to; the series itself is edited in the web.
+      properties:
+        frequency: { type: string, enum: [daily, weekly, biweekly, monthly] }
+        end_date: { type: string, format: date, nullable: true }
+        occurrence_count: { type: integer, nullable: true, description: Ends after this many dates instead of a date }
+        weekdays:
+          type: array
+          description: ISO weekdays (1 = Monday) of weekly and biweekly series; empty otherwise.
+          items: { type: integer }
+    AppTicketSales:
+      type: object
+      required: [sold, capacity, checked_in, cancelled]
+      properties:
+        sold: { type: integer }
+        capacity: { type: integer }
+        checked_in: { type: integer }
+        cancelled: { type: boolean, description: The date was cancelled in Artwork-Tickets }
+    AppEventDetails:
+      type: object
+      required: [description, admission_time, status, properties, series, is_room_request, ticket_sales]
+      description: What the web event dialog shows of a date beyond the calendar entry.
+      properties:
+        description: { type: string, nullable: true }
+        admission_time:
+          type: string
+          nullable: true
+          example: '19:00'
+          description: Admission on the start day; null when the instance has no admission field.
+        status:
+          anyOf: [{ $ref: '#/components/schemas/AppEventStatusRef' }]
+          nullable: true
+        properties:
+          type: array
+          items: { $ref: '#/components/schemas/AppEventProperty' }
+        series:
+          anyOf: [{ $ref: '#/components/schemas/AppEventSeries' }]
+          nullable: true
+        is_room_request:
+          type: boolean
+          description: The room is requested, not booked yet; the room admins answer in the web.
+        ticket_sales:
+          anyOf: [{ $ref: '#/components/schemas/AppTicketSales' }]
+          nullable: true
+          description: >-
+            Only for a date on sale in Artwork-Tickets whose project the viewer
+            may see; also null while Artwork-Tickets cannot be reached.
+    AppEditorEventType:
+      allOf:
+        - { $ref: '#/components/schemas/AppEventType' }
+        - type: object
+          required: [individual_name]
+          properties:
+            individual_name: { type: boolean, description: Dates of this type need a name }
     AppEventRequestBody:
       type: object
       required: [start, end, all_day, event_type_id]
       properties:
-        name: { type: string, nullable: true, maxLength: 255 }
+        name:
+          type: string
+          nullable: true
+          maxLength: 255
+          description: >-
+            Required when the event type has `individual_name`. Always
+            written: left out, the date has no name.
         start: { type: string }
         end: { type: string }
         all_day: { type: boolean }
-        room_id: { type: integer, nullable: true }
+        room_id:
+          type: integer
+          nullable: true
+          description: Left out on update, the room stays; null takes it away.
         event_type_id: { type: integer }
+        description: { type: string, nullable: true }
+        admission_time:
+          type: string
+          nullable: true
+          example: '19:00'
+          description: H:i on the start day; only while `admission_enabled` (422 otherwise).
+        event_status_id:
+          type: integer
+          description: Only while `status_enabled` (422 otherwise).
+        event_property_ids:
+          type: array
+          description: Replaces the date's properties.
+          items: { type: integer }
+        project_id:
+          type: integer
+          description: >-
+            Update only: moves the date to this project (the user must be able
+            to view it). A new date belongs to the project in the path.
     AppEventResponse:
       type: object
-      required: [event]
+      required: [event, details]
       properties:
         event: { $ref: '#/components/schemas/AppEvent' }
-    AppEventShowResponse:
+        details: { $ref: '#/components/schemas/AppEventDetails' }
+    AppEventEditorOptions:
       type: object
-      required: [event, ticketing_on_sale, rooms, event_types]
+      required: [rooms, event_types, status_enabled, admission_enabled, event_statuses, event_properties]
       properties:
-        event: { $ref: '#/components/schemas/AppEvent' }
-        ticketing_on_sale:
-          type: boolean
-          description: >-
-            The date is on sale in Artwork-Tickets; moving it needs the
-            user's confirmation (X-Ticketing-Move-Confirmed on the update).
         rooms:
           type: array
           items: { $ref: '#/components/schemas/AppIdName' }
         event_types:
           type: array
-          items: { $ref: '#/components/schemas/AppEventType' }
+          items: { $ref: '#/components/schemas/AppEditorEventType' }
+        status_enabled: { type: boolean, description: The instance shows and edits the status of dates }
+        admission_enabled: { type: boolean, description: The instance has the admission field }
+        event_statuses:
+          type: array
+          items: { $ref: '#/components/schemas/AppEventStatusOption' }
+        event_properties:
+          type: array
+          items: { $ref: '#/components/schemas/AppEventProperty' }
+    AppEventShowResponse:
+      allOf:
+        - { $ref: '#/components/schemas/AppEventResponse' }
+        - { $ref: '#/components/schemas/AppEventEditorOptions' }
+        - type: object
+          required: [ticketing_on_sale]
+          properties:
+            ticketing_on_sale:
+              type: boolean
+              description: >-
+                The date is on sale in Artwork-Tickets; moving it needs the
+                user's confirmation (X-Ticketing-Move-Confirmed on the update).
     AppShiftWorker:
       type: object
-      required: [id, type, name, qualification_id, is_overbooked]
+      required: [id, type, name, qualification_id, is_overbooked, email, phone]
       properties:
         id: { type: integer }
         type: { type: string, enum: [user, freelancer, service_provider] }
         name: { type: string }
         qualification_id: { type: integer, nullable: true }
         is_overbooked: { type: boolean }
+        email:
+          type: string
+          nullable: true
+          description: Users only, and only when their privacy settings show it to the viewer.
+        phone:
+          type: string
+          nullable: true
+          description: Users only, and only when their privacy settings show it to the viewer.
     AppQualificationSlot:
       type: object
       required: [id, name, required, assigned, overbooked]
@@ -1876,7 +3564,7 @@ components:
         overbooked: { type: integer }
     AppProjectShift:
       type: object
-      required: [id, date, end_date, start, end, break_minutes, description, craft, room, event, is_committed, required_count, assigned_count, workers, qualifications]
+      required: [id, date, end_date, start, end, break_minutes, description, craft, room, project, event, is_committed, required_count, assigned_count, workers, qualifications]
       properties:
         id: { type: integer }
         date: { type: string, format: date, nullable: true }
@@ -1889,6 +3577,9 @@ components:
           anyOf: [{ $ref: '#/components/schemas/AppCraft' }]
           nullable: true
         room:
+          anyOf: [{ $ref: '#/components/schemas/AppIdName' }]
+          nullable: true
+        project:
           anyOf: [{ $ref: '#/components/schemas/AppIdName' }]
           nullable: true
         event: { type: string, nullable: true, description: Event name }
@@ -1915,8 +3606,17 @@ components:
           type: integer
           nullable: true
           description: Required for shifts without an event (always on create).
+        project_id:
+          type: integer
+          description: >-
+            Update only: moves the shift to this project (the user must be able
+            to view it). A new shift belongs to the project in the path.
         qualifications:
           type: array
+          description: >-
+            Requirements per function. Only the craft's functions
+            (`qualification_ids` of the craft in the editor options) and, on
+            update, functions the shift already has slots for (422 otherwise).
           items:
             type: object
             required: [shift_qualification_id, value]
@@ -1936,24 +3636,77 @@ components:
         overbooking_allowed: { type: boolean }
         crafts:
           type: array
-          items: { $ref: '#/components/schemas/AppCraft' }
+          description: The crafts the user may plan, by name.
+          items: { $ref: '#/components/schemas/AppShiftEditorCraft' }
         rooms:
           type: array
           items: { $ref: '#/components/schemas/AppIdName' }
         shift_qualifications:
           type: array
           items: { $ref: '#/components/schemas/AppIdName' }
+    AppShiftEditorCraft:
+      allOf:
+        - { $ref: '#/components/schemas/AppCraft' }
+        - type: object
+          required: [qualification_ids]
+          properties:
+            qualification_ids:
+              type: array
+              description: >-
+                The craft's functions (ids in `shift_qualifications`); the editor
+                offers these as requirements, plus slots the shift already has.
+              items: { type: integer }
+    AppWorkerBooking:
+      type: object
+      required: [shift_id, start, end, overlaps, room, project]
+      properties:
+        shift_id: { type: integer }
+        start: { type: string, example: '14:00', description: The person's own start on that shift }
+        end: { type: string, example: '17:00' }
+        overlaps: { type: boolean, description: Overlaps the time of the shift being staffed }
+        room:
+          anyOf: [{ $ref: '#/components/schemas/AppIdName' }]
+          nullable: true
+        project:
+          anyOf: [{ $ref: '#/components/schemas/AppIdName' }]
+          nullable: true
     AppWorkerOption:
       type: object
-      required: [id, type, name]
+      required: [id, type, name, craft_abbreviation, qualification_ids, is_unavailable, is_free, bookings]
       properties:
         id: { type: integer }
         type: { type: string, enum: [user, freelancer, service_provider] }
         name: { type: string }
+        craft_abbreviation:
+          type: string
+          nullable: true
+          description: >-
+            Abbreviation of the universally applicable craft the person comes from, shown next to them
+            like in the web's staffing dropdown; null for people of the shift's own craft.
+        qualification_ids:
+          type: array
+          description: The person's functions that count in the shift's craft.
+          items: { type: integer }
+        is_unavailable:
+          type: boolean
+          description: Marked absent or unavailable at the shift's time (like the Dienstplan list).
+        is_free:
+          type: boolean
+          description: Not unavailable and no other shift overlapping the shift's time.
+        bookings:
+          type: array
+          description: The person's other shifts on the shift's day, earliest first.
+          items: { $ref: '#/components/schemas/AppWorkerBooking' }
     AppWorkersResponse:
       type: object
-      required: [workers, has_more]
+      required: [crafts, workers, has_more]
       properties:
+        crafts:
+          type: array
+          description: >-
+            The crafts the candidates come from: the shift's craft, then the universally applicable
+            ones. Empty when everyone is offered (no craft, or a universally applicable one).
+          items: { $ref: '#/components/schemas/AppCraft' }
         workers:
           type: array
           items: { $ref: '#/components/schemas/AppWorkerOption' }
@@ -2010,6 +3763,39 @@ components:
       required: [task]
       properties:
         task: { $ref: '#/components/schemas/AppTask' }
+    AppChecklistSummary:
+      type: object
+      required: [id, name, private, project]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        private: { type: boolean }
+        project:
+          anyOf: [{ $ref: '#/components/schemas/AppIdName' }]
+          nullable: true
+    AppChecklistsResponse:
+      type: object
+      required: [checklists]
+      properties:
+        checklists:
+          type: array
+          items: { $ref: '#/components/schemas/AppChecklistSummary' }
+    AppChecklistRequest:
+      type: object
+      required: [name, private]
+      properties:
+        name: { type: string, maxLength: 255 }
+        private: { type: boolean }
+        project_id: { type: integer, nullable: true }
+        tab_id:
+          type: integer
+          nullable: true
+          description: The project tab to show the list on; only with a project_id.
+    AppChecklistResponse:
+      type: object
+      required: [checklist]
+      properties:
+        checklist: { $ref: '#/components/schemas/AppChecklistSummary' }
     AppCandidatesResponse:
       type: object
       required: [users, has_more]
@@ -2060,26 +3846,34 @@ components:
         name: { type: string }
         created_at: { type: string, nullable: true }
         url: { type: string, description: Short-lived signed download URL }
-    AppCalendarTabValue:
+    AppProjectFileUpload:
       type: object
-      required: [days, rooms, event_types]
+      required: [file]
       properties:
-        days:
-          type: array
-          items:
-            type: object
-            required: [date, events]
-            properties:
-              date: { type: string, format: date }
-              events:
-                type: array
-                items: { $ref: '#/components/schemas/AppEvent' }
-        rooms:
-          type: array
-          items: { $ref: '#/components/schemas/AppIdName' }
-        event_types:
-          type: array
-          items: { $ref: '#/components/schemas/AppEventType' }
+        file: { type: string, format: binary }
+        tab_id: { type: integer, nullable: true, description: 'The tab the document component is in' }
+        placement_key: { type: string, nullable: true, description: 'AppFilesValue.placement_key' }
+    AppProjectFileResponse:
+      type: object
+      required: [file]
+      properties:
+        file: { $ref: '#/components/schemas/AppFile' }
+    AppCalendarTabValue:
+      allOf:
+        - { $ref: '#/components/schemas/AppEventEditorOptions' }
+        - type: object
+          required: [days]
+          properties:
+            days:
+              type: array
+              items:
+                type: object
+                required: [date, events]
+                properties:
+                  date: { type: string, format: date }
+                  events:
+                    type: array
+                    items: { $ref: '#/components/schemas/AppEvent' }
     AppShiftTabValue:
       type: object
       required: [days, overbooking_allowed, crafts, rooms, shift_qualifications]
@@ -2097,7 +3891,8 @@ components:
         overbooking_allowed: { type: boolean }
         crafts:
           type: array
-          items: { $ref: '#/components/schemas/AppCraft' }
+          description: The crafts the user may plan, by name.
+          items: { $ref: '#/components/schemas/AppShiftEditorCraft' }
         rooms:
           type: array
           items: { $ref: '#/components/schemas/AppIdName' }
@@ -2120,11 +3915,18 @@ components:
           items: { $ref: '#/components/schemas/AppComment' }
     AppFilesValue:
       type: object
-      required: [files]
+      required: [files, placement_key]
       properties:
         files:
           type: array
           items: { $ref: '#/components/schemas/AppFile' }
+        placement_key:
+          type: string
+          nullable: true
+          description: >-
+            The upload area of this document component; send it with the tab
+            id to POST projects/{project}/files. null for the all-documents
+            component (uploads there go to the tab only).
     AppAttributesValue:
       type: object
       required: [categories, genres, sectors]
@@ -2160,6 +3962,236 @@ components:
         cost_center: { type: string, nullable: true }
         description: { type: string, nullable: true }
         gema: { type: boolean }
+    AppMaterialIssuesValue:
+      type: object
+      description: >-
+        `value` of the material-issues component (the web's "Materialausgaben"
+        tab). `is_writable` says whether the user may add issues to the project.
+        While the inventory module is off (admins excepted) the issues are
+        read-only: `is_writable` and every `can_*` are false and the
+        material-issues endpoints answer 403, like the web.
+        Core keeps no picked/packed state per issue or article.
+      required: [internal, external, rooms]
+      properties:
+        internal:
+          type: array
+          description: By start date.
+          items: { $ref: '#/components/schemas/AppInternalIssue' }
+        external:
+          type: array
+          description: By issue date.
+          items: { $ref: '#/components/schemas/AppExternalIssue' }
+        rooms:
+          type: array
+          description: Rooms to pick for an internal issue.
+          items: { $ref: '#/components/schemas/AppIdName' }
+    AppIssueArticle:
+      type: object
+      required: [id, name, inventory_number, quantity, thumbnail_url, available, is_deleted]
+      properties:
+        id: { type: integer, description: The inventory article. }
+        name: { type: string }
+        inventory_number: { type: string }
+        quantity: { type: integer, description: How many the issue holds. }
+        thumbnail_url: { type: string, nullable: true }
+        available:
+          type: number
+          nullable: true
+          description: >-
+            Free over the internal issue's period counting every issue, this one
+            included (negative means overbooked); null on external issues.
+        is_deleted: { type: boolean, description: The article was moved to the trash meanwhile. }
+    AppIssueSpecialItem:
+      type: object
+      required: [id, name, quantity, description, inventory_category_id, inventory_sub_category_id]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        quantity: { type: integer }
+        description: { type: string, nullable: true }
+        inventory_category_id: { type: integer, nullable: true }
+        inventory_sub_category_id: { type: integer, nullable: true }
+    AppInternalIssue:
+      type: object
+      required:
+        - id
+        - name
+        - start_date
+        - start_time
+        - end_date
+        - end_time
+        - room
+        - notes
+        - responsible_users
+        - articles
+        - special_items
+        - special_items_done
+        - can_edit
+        - can_delete
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        start_date: { type: string, format: date, nullable: true }
+        start_time: { type: string, description: 'H:i' }
+        end_date: { type: string, format: date, nullable: true }
+        end_time: { type: string, description: 'H:i' }
+        room:
+          anyOf: [{ $ref: '#/components/schemas/AppIdName' }]
+          nullable: true
+        notes: { type: string, nullable: true }
+        responsible_users:
+          type: array
+          items: { $ref: '#/components/schemas/AppIdName' }
+        articles:
+          type: array
+          items: { $ref: '#/components/schemas/AppIssueArticle' }
+        special_items:
+          type: array
+          items: { $ref: '#/components/schemas/AppIssueSpecialItem' }
+        special_items_done: { type: boolean }
+        can_edit: { type: boolean }
+        can_delete: { type: boolean }
+    AppIssueBorrower:
+      type: object
+      required: [name, address, email, phone]
+      properties:
+        name: { type: string }
+        address: { type: string, nullable: true }
+        email: { type: string, nullable: true }
+        phone: { type: string, nullable: true }
+    AppExternalIssue:
+      type: object
+      required:
+        - id
+        - name
+        - issue_date
+        - return_date
+        - material_value
+        - borrower
+        - issued_by
+        - received_by
+        - return_status
+        - is_returned
+        - is_overdue
+        - return_remarks
+        - articles
+        - special_items
+        - special_items_done
+        - can_edit
+        - can_delete
+        - can_handle_return
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        issue_date: { type: string, format: date, nullable: true }
+        return_date: { type: string, format: date, nullable: true }
+        material_value: { type: number }
+        borrower: { $ref: '#/components/schemas/AppIssueBorrower' }
+        issued_by:
+          anyOf: [{ $ref: '#/components/schemas/AppIdName' }]
+          nullable: true
+        received_by:
+          anyOf: [{ $ref: '#/components/schemas/AppIdName' }]
+          nullable: true
+        return_status:
+          type: string
+          nullable: true
+          enum: [returned, not_returned, null]
+          description: Recorded answer to the return; null while open.
+        is_returned:
+          type: boolean
+          description: Returned by status, by a receiver entered, or issued before return tracking.
+        is_overdue:
+          type: boolean
+          description: Return date passed without a return; the material stays reserved.
+        return_remarks: { type: string, nullable: true }
+        articles:
+          type: array
+          items: { $ref: '#/components/schemas/AppIssueArticle' }
+        special_items:
+          type: array
+          items: { $ref: '#/components/schemas/AppIssueSpecialItem' }
+        special_items_done: { type: boolean }
+        can_edit: { type: boolean }
+        can_delete: { type: boolean }
+        can_handle_return:
+          type: boolean
+          description: May confirm or decline the return (inventory disposition or the issuer).
+    AppInternalIssueResponse:
+      type: object
+      required: [issue]
+      properties:
+        issue: { $ref: '#/components/schemas/AppInternalIssue' }
+    AppExternalIssueResponse:
+      type: object
+      required: [issue]
+      properties:
+        issue: { $ref: '#/components/schemas/AppExternalIssue' }
+    AppIssueArticleInput:
+      type: object
+      required: [id, quantity]
+      properties:
+        id: { type: integer, description: 'An inventory article, each once.' }
+        quantity: { type: integer, minimum: 1 }
+    AppIssueSpecialItemInput:
+      type: object
+      required: [name, quantity]
+      properties:
+        name: { type: string, maxLength: 255 }
+        quantity: { type: integer, minimum: 1 }
+        description: { type: string, nullable: true }
+        inventory_category_id: { type: integer, nullable: true }
+        inventory_sub_category_id: { type: integer, nullable: true }
+    AppInternalIssueRequestBody:
+      type: object
+      required: [name, start_date, start_time, end_date, end_time]
+      properties:
+        name: { type: string, maxLength: 255 }
+        start_date: { type: string, format: date }
+        start_time: { type: string, description: 'H:i' }
+        end_date: { type: string, format: date }
+        end_time: { type: string, description: 'H:i; the end must lie after the start.' }
+        room_id: { type: integer, nullable: true }
+        notes: { type: string, nullable: true }
+        responsible_user_ids:
+          type: array
+          items: { type: integer }
+        articles:
+          type: array
+          items: { $ref: '#/components/schemas/AppIssueArticleInput' }
+        special_items:
+          type: array
+          items: { $ref: '#/components/schemas/AppIssueSpecialItemInput' }
+        special_items_done: { type: boolean }
+    AppExternalIssueRequestBody:
+      type: object
+      required: [name, material_value, issue_date, return_date, external_name]
+      properties:
+        name: { type: string, maxLength: 255 }
+        material_value: { type: number, minimum: 0 }
+        issue_date: { type: string, format: date }
+        return_date: { type: string, format: date, description: Not before the issue date. }
+        return_remarks: { type: string, nullable: true }
+        external_name: { type: string, maxLength: 255, description: The borrower. }
+        external_address: { type: string, nullable: true, maxLength: 255 }
+        external_email: { type: string, nullable: true, format: email }
+        external_phone: { type: string, nullable: true, maxLength: 50 }
+        issued_by_id: { type: integer, nullable: true }
+        received_by_id:
+          type: integer
+          nullable: true
+          description: Entering a receiver counts as returned.
+        articles:
+          type: array
+          items: { $ref: '#/components/schemas/AppIssueArticleInput' }
+        special_items:
+          type: array
+          items: { $ref: '#/components/schemas/AppIssueSpecialItemInput' }
+        special_items_done: { type: boolean }
+    AppIssueReturnRequest:
+      type: object
+      properties:
+        return_remarks: { type: string, nullable: true }
     AppTicketingDate:
       type: object
       required: [event_id, name, project, room, start, end, cancelled, capacity, sold, checked_in]

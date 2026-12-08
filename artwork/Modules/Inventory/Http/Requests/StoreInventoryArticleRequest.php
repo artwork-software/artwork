@@ -2,10 +2,7 @@
 
 namespace Artwork\Modules\Inventory\Http\Requests;
 
-use Artwork\Core\FileHandling\Upload\SafeUploadFile;
-use App\Rules\InventoryArticleImageDimensions;
 use App\Rules\InventoryPropertyFileValue;
-use Artwork\Modules\GeneralSettings\Models\GeneralSettings;
 use Illuminate\Foundation\Http\FormRequest;
 
 class StoreInventoryArticleRequest extends FormRequest
@@ -27,8 +24,6 @@ class StoreInventoryArticleRequest extends FormRequest
      */
     public function rules(): array
     {
-        $maxImageSizeKb = app(GeneralSettings::class)->inventory_article_image_max_size_mb * 1024;
-
         return [
             'name' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string'],
@@ -36,15 +31,7 @@ class StoreInventoryArticleRequest extends FormRequest
             'inventory_sub_category_id' => ['nullable', 'integer', 'exists:inventory_sub_categories,id'],
             'inventory_article_images' => ['nullable', 'array'],
             'newImages' => ['nullable', 'array'],
-            // Laravel's 'image' rule plus HEIC/HEIF (iPhone photos) — those
-            // get converted to JPEG on upload (InventoryArticleImageService).
-            'newImages.*' => [
-                'bail',
-                new SafeUploadFile(),
-                'mimes:jpg,jpeg,png,gif,webp,bmp,heic,heif',
-                'max:' . $maxImageSizeKb,
-                new InventoryArticleImageDimensions(),
-            ],
+            'newImages.*' => UpdateInventoryArticleRequest::newImageRules(),
             'quantity' => ['required', 'integer', 'min:0'],
             'is_detailed_quantity' => ['nullable', 'boolean'],
             'detailed_article_quantities' => ['nullable', 'array', 'list'],

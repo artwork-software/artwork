@@ -3,12 +3,13 @@
 namespace Artwork\Modules\AppApi\Services;
 
 use Artwork\Modules\AppApi\Enums\WorkerType;
+use Artwork\Modules\AppApi\Support\CraftPayload;
+use Artwork\Modules\AppApi\Support\WorkerContact;
 use Artwork\Modules\Craft\Models\Craft;
 use Artwork\Modules\Event\Services\EventService;
 use Artwork\Modules\Freelancer\Models\Freelancer;
 use Artwork\Modules\ModuleSettings\Services\ModuleSettingsService;
 use Artwork\Modules\Permission\Enums\PermissionEnum;
-use Artwork\Modules\Role\Enums\RoleEnum;
 use Artwork\Modules\ServiceProvider\Models\ServiceProvider;
 use Artwork\Modules\Room\Models\Room;
 use Artwork\Modules\Shift\Models\Shift;
@@ -35,8 +36,7 @@ class AppShiftPlanService
             return false;
         }
 
-        return $this->moduleSettingsService->isModuleVisible('shift_plan')
-            || $user->hasRole(RoleEnum::ARTWORK_ADMIN->value);
+        return $this->moduleSettingsService->isModuleOpenFor($user, 'shift_plan');
     }
 
     /**
@@ -225,16 +225,7 @@ class AppShiftPlanService
      */
     private function mapCraft(mixed $craft): ?array
     {
-        if (!$craft instanceof Craft) {
-            return null;
-        }
-
-        return [
-            'id' => $craft->id,
-            'name' => $craft->name,
-            'abbreviation' => $craft->abbreviation,
-            'color' => $craft->color,
-        ];
+        return $craft instanceof Craft ? CraftPayload::of($craft) : null;
     }
 
     /**
@@ -293,13 +284,11 @@ class AppShiftPlanService
                 continue;
             }
 
-            // Contact data of users only, behind their privacy settings like in the web.
             $colleagues[] = [
                 'id' => $worker->id,
                 'type' => WorkerType::of($worker)->value,
                 'name' => WorkerType::displayName($worker),
-                'email' => $worker instanceof User ? ($worker->visibleEmailFor($user) ?: null) : null,
-                'phone' => $worker instanceof User ? ($worker->visiblePhoneNumberFor($user) ?: null) : null,
+                ...WorkerContact::for($worker, $user),
             ];
         }
 

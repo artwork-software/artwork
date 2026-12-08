@@ -1,31 +1,27 @@
 <template>
     <div>
-        <h3 class="text-[11px] font-semibold uppercase tracking-wide text-text-subtle mb-2">{{ $t('artist management') }}</h3>
-        <div v-if="residencies?.length > 0">
-            <table class="min-w-full divide-y divide-border text-sm">
-                <thead>
-                    <tr>
-                        <th scope="col" class="py-2 pr-3 text-left font-semibold text-text">{{ $t('Name') }}</th>
-                        <th scope="col" class="px-3 py-2 text-left font-semibold text-text">{{ $t('Position') }}</th>
-                        <th scope="col" class="px-3 py-2 text-left font-semibold text-text">{{ $t('Arrival date') }}</th>
-                        <th scope="col" class="px-3 py-2 text-left font-semibold text-text">{{ $t('Date departure') }}</th>
-                        <th scope="col" class="px-3 py-2 text-left font-semibold text-text">{{ $t('Accommodation') }}</th>
-                    </tr>
-                </thead>
-                <tbody class="divide-y divide-border-subtle">
-                    <tr v-for="residency in residencies" :key="residency.id">
-                        <td class="whitespace-nowrap py-2 pr-3 text-text">{{ residency.display_name || '-' }}</td>
-                        <td class="whitespace-nowrap px-3 py-2 text-text-subtle">{{ residency.position || '-' }}</td>
-                        <td class="whitespace-nowrap px-3 py-2 text-text-subtle">{{ formatDate(residency.arrival_date) }}</td>
-                        <td class="whitespace-nowrap px-3 py-2 text-text-subtle">{{ formatDate(residency.departure_date) }}</td>
-                        <td class="whitespace-nowrap px-3 py-2 text-text-subtle">{{ residency.accommodation?.name || '-' }}</td>
-                    </tr>
-                </tbody>
-            </table>
-        </div>
-        <div v-else class="text-sm text-text-subtle">
-            {{ $t('No entries') }}
-        </div>
+        <div class="pl-label">{{ $t('artist management') }}</div>
+        <table v-if="residencies?.length > 0" class="pl-table">
+            <thead>
+                <tr>
+                    <th scope="col">{{ $t('Name') }}</th>
+                    <th scope="col">{{ $t('Position') }}</th>
+                    <th scope="col">{{ $t('Arrival date') }}</th>
+                    <th scope="col">{{ $t('Date departure') }}</th>
+                    <th scope="col">{{ $t('Accommodation') }}</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr v-for="residency in residencies" :key="residency.id">
+                    <td class="pl-strong">{{ residency.display_name || '–' }}</td>
+                    <td>{{ residency.position || '–' }}</td>
+                    <td class="pl-nowrap">{{ formatDate(residency.arrival_date) }}</td>
+                    <td class="pl-nowrap">{{ formatDate(residency.departure_date) }}</td>
+                    <td>{{ residency.accommodation?.name || '–' }}</td>
+                </tr>
+            </tbody>
+        </table>
+        <div v-else class="pl-empty">{{ $t('No entries') }}</div>
     </div>
 </template>
 <script setup>

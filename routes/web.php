@@ -1766,6 +1766,8 @@ Route::group(['middleware' => ['auth']], function (): void {
     Route::get('/notifications/list', [NotificationController::class, 'list'])
         ->name('notifications.list');
     Route::post('/collision/room', [RoomController::class, 'collisionsCount'])->name('collisions.room');
+    Route::get('/collision/room/{room}/events', [RoomController::class, 'collisionEvents'])
+        ->name('collisions.room.events');
     Route::patch('/notifications', [NotificationController::class, 'setReadAt'])->name('notifications.setReadAt');
     Route::patch('/notifications/all', [NotificationController::class, 'setOnReadAll'])
         ->name('notifications.setReadAtAll');
@@ -4012,6 +4014,14 @@ Route::group(['middleware' => ['auth']], function (): void {
         // project-print-layout.components.move
         Route::patch('/components/{printLayoutComponent}/move', [ProjectPrintLayoutController::class, 'moveComponent'])
             ->name('project-print-layout.components.move');
+
+        // project-print-layout.appearance.update
+        Route::patch('/{projectPrintLayout}/appearance', [ProjectPrintLayoutController::class, 'updateAppearance'])
+            ->name('project-print-layout.appearance.update');
+
+        // project-print-layout.rows.move
+        Route::patch('/{projectPrintLayout}/rows/move', [ProjectPrintLayoutController::class, 'moveRow'])
+            ->name('project-print-layout.rows.move');
 
         // project-print-layout.update
         Route::patch('/{projectPrintLayout}/update', [ProjectPrintLayoutController::class, 'update'])

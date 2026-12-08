@@ -31,6 +31,11 @@ use Illuminate\Support\Carbon;
  * @property string $created_at
  * @property string $updated_at
  * @property string $deleted_at
+ *
+ * Altbestand (Stand 12/2026): Untertermine sind eine veraltete Funktion. Der Menüpunkt „Untertermin anlegen“ ist
+ * entfernt; bestehende Untertermine werden weiter angezeigt, bearbeitet und mit dem Haupttermin gelöscht.
+ * Offener Punkt für eine spätere Verbesserung: Untertermine ganz ablösen (Daten in eigenständige Termine überführen,
+ * dann Model, SubEventsController, SubEventService, AddSubEventModal.vue und die Anzeige im Kalender abbauen).
  */
 class SubEvent extends Model
 {

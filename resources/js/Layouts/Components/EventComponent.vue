@@ -324,6 +324,7 @@
                                     id="seriesEndDate"
                                     type="date"
                                     v-model="seriesEndDate"
+                                    :min="startDate || undefined"
                                     :label="$t('End date Repeat event')"
                                     :disabled="seriesFieldsLocked"
                                     class="ui-input"
@@ -395,10 +396,34 @@
 
                     <div
                         v-if="selectedRoom && roomCollisionArray?.[selectedRoom.id] > 0"
-                        class="mt-2 flex items-center gap-2 rounded-[8px] border border-warning-border bg-warning-surface px-3 py-2 text-[13px] text-warning"
+                        class="mt-2 rounded-[8px] border border-warning-border bg-warning-surface px-3 py-2 text-[13px] text-warning"
                     >
-                        <IconAlertTriangle class="size-4 shrink-0" />
-                        <span>{{ $t('{0} potential conflicts detected', [roomCollisionArray[selectedRoom.id]]) }}</span>
+                        <div class="flex items-center gap-2">
+                            <IconAlertTriangle class="size-4 shrink-0" />
+                            <span>{{ roomCollisionArray[selectedRoom.id] === 1
+                                ? $t('1 potential conflict found with:')
+                                : $t('{0} potential conflicts found with:', [roomCollisionArray[selectedRoom.id]]) }}</span>
+                        </div>
+                        <!-- Konflikt-Details: erst bei Konflikt nachgeladen, höchstens 10 Termine -->
+                        <div v-if="collisionDetailsLoading && !collisionDetails" class="mt-1.5 space-y-1.5 pl-6" aria-hidden="true">
+                            <div class="h-3 w-4/5 animate-pulse rounded bg-warning-border/60" />
+                            <div class="h-3 w-3/5 animate-pulse rounded bg-warning-border/60" />
+                        </div>
+                        <ul v-else-if="collisionDetails?.events?.length" class="mt-1.5 space-y-1 pl-6" :class="collisionDetailsLoading ? 'opacity-60' : ''">
+                            <li v-for="collision in collisionDetails.events" :key="collision.id" class="text-[12px] leading-[18px] text-text">
+                                <span class="font-semibold">{{ formatCollisionPeriod(collision, $t('All day')) }}</span>
+                                <span> · {{ collision.name || collision.event_type?.name || $t('Event') }}</span>
+                                <span v-if="collision.event_type" class="whitespace-nowrap"> ·
+                                    <span class="inline-block size-2 rounded-full align-middle" :style="{ backgroundColor: collision.event_type.color || 'transparent' }" />
+                                    {{ collision.event_type.name }}
+                                </span>
+                                <span v-if="collision.project"> · {{ collision.project.name }}</span>
+                                <span v-if="collision.is_planning" class="text-text-muted"> ({{ $t('Planned Event') }})</span>
+                            </li>
+                        </ul>
+                        <p v-if="collisionDetails && unlistedCollisionCount(collisionDetails) > 0" class="mt-1 pl-6 text-[12px] text-text-muted">
+                            {{ $t('and {0} more', [unlistedCollisionCount(collisionDetails)]) }}
+                        </p>
                     </div>
 
                     <p class="ui-error mt-1" v-if="errorMsg('roomId')" v-html="errorMsg('roomId')" />
@@ -965,7 +990,7 @@
 
 
 <script setup>
-import {computed, inject, nextTick, onMounted, ref, watch} from 'vue'
+import {computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch} from 'vue'
 import { router, useForm, usePage } from '@inertiajs/vue3'
 import axios from 'axios'
 import dayjs from 'dayjs'
@@ -996,6 +1021,8 @@ import PropertyIcon from "@/Artwork/Icon/PropertyIcon.vue";
 import ToolTipComponent from "@/Components/ToolTips/ToolTipComponent.vue";
 import BasePageTitle from "@/Artwork/Titles/BasePageTitle.vue";
 import LastedProjects from "@/Artwork/LastedProjects.vue";
+import { defaultSeriesEndDate, followStartDate } from '@/Helper/seriesEndDateDefault.js'
+import { collisionDetailsKey, formatCollisionPeriod, unlistedCollisionCount } from '@/Helper/collisionDetails.js'
 const { t } = useI18n(), $t = t;
 const props = defineProps({
     showHints: { type: Boolean, default: false },
@@ -1294,8 +1321,24 @@ function onSeriesToggle() {
     if (isSeriesEvent.value && !series.value) {
         series.value = true
         showSeriesDetachModal.value = true
+        return
     }
+    prefillSeriesEndDate()
 }
+/**
+ * Beim Anhaken von „Wiederholungstermin“ steht im Enddatum das Startdatum des Termins statt eines leeren Felds,
+ * dessen Datumsauswahl beim heutigen Tag aufging.
+ */
+function prefillSeriesEndDate() {
+    const prefill = defaultSeriesEndDate(series.value, seriesEndDate.value, startDate.value)
+    if (prefill) seriesEndDate.value = prefill
+}
+// Neue Serie: ein vorbelegtes Enddatum zieht mit, wenn das Startdatum danach noch geändert wird
+watch(startDate, (newStart, previousStart) => {
+    if (!series.value || isSeriesEvent.value || seriesEndMode.value !== 'date') return
+    const followed = followStartDate(seriesEndDate.value, previousStart, newStart)
+    if (followed) seriesEndDate.value = followed
+})
 function cancelDetach() {
     showSeriesDetachModal.value = false
 }
@@ -1872,6 +1915,61 @@ function normalizeDateInput(raw) {
     const d = dayjs(s)
     return d.isValid() ? d.format('YYYY-MM-DD') : null
 }
+// Konflikt-Details zum gewählten Raum: nur bei Konflikt, nur der gewählte Raum, gleiche Abfrage wird nicht wiederholt
+const collisionDetails = ref(null)
+const collisionDetailsLoading = ref(false)
+let loadedCollisionDetailsKey = null
+let collisionDetailsAbort = null
+let collisionDetailsTimer = null
+function collisionPeriod() {
+    if (!((startTime.value && startDate.value && endTime.value && endDate.value) || (allDayEvent.value && startDate.value && endDate.value))) {
+        return null
+    }
+    return {
+        start: formatDate(startDate.value, startTime.value ?? '00:00'),
+        end: formatDate(endDate.value, endTime.value ?? '23:59'),
+    }
+}
+async function loadCollisionDetails() {
+    const roomId = selectedRoom.value?.id ?? null
+    const period = collisionPeriod()
+    const key = collisionDetailsKey(roomId, period?.start, period?.end, props.event?.id ?? null, roomCollisionArray.value?.[roomId])
+    if (key === null) {
+        collisionDetailsAbort?.abort()
+        loadedCollisionDetailsKey = null
+        collisionDetails.value = null
+        collisionDetailsLoading.value = false
+        return
+    }
+    if (key === loadedCollisionDetailsKey) return
+    collisionDetailsAbort?.abort()
+    const controller = new AbortController()
+    collisionDetailsAbort = controller
+    collisionDetailsLoading.value = true
+    try {
+        const { data } = await axios.get(route('collisions.room.events', { room: roomId }), {
+            params: { start: period.start, end: period.end, currentEventId: props.event?.id ?? null },
+            signal: controller.signal,
+            skipErrorToast: true, // Lesezugriff im Hintergrund, der Zähler bleibt auch ohne Details sichtbar
+        })
+        loadedCollisionDetailsKey = key
+        collisionDetails.value = data
+    } catch {
+        if (!controller.signal.aborted) collisionDetails.value = null
+    } finally {
+        if (collisionDetailsAbort === controller) collisionDetailsLoading.value = false
+    }
+}
+function scheduleCollisionDetails() {
+    clearTimeout(collisionDetailsTimer)
+    collisionDetailsTimer = setTimeout(loadCollisionDetails, 250)
+}
+// Raumwechsel oder neuer Zählerstand; Zeitänderungen kommen über checkCollisions()
+watch(() => [selectedRoom.value?.id, roomCollisionArray.value?.[selectedRoom.value?.id]], scheduleCollisionDetails, { immediate: true })
+onBeforeUnmount(() => {
+    clearTimeout(collisionDetailsTimer)
+    collisionDetailsAbort?.abort()
+})
 async function checkCollisions() {
     if ((startTime.value && startDate.value && endTime.value && endDate.value) || (allDayEvent.value && startDate.value && endDate.value)) {
         const startFull = formatDate(startDate.value, startTime.value ?? '00:00')
@@ -1879,6 +1977,7 @@ async function checkCollisions() {
         try {
             const { data } = await axios.post('/collision/room', { params: { start: startFull, end: endFull, currentEventId: props.event?.id ?? null } }, { skipErrorToast: true }) // Lesezugriff im Hintergrund
             roomCollisionArray.value = data
+            scheduleCollisionDetails()
         } catch { /* ignore */ }
     }
 }

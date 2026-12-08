@@ -518,6 +518,30 @@ class RoomController extends Controller
         return $this->collisionService->findCollisionCountsForRooms($roomIds, $startDate, $endDate, $currentEventId);
     }
 
+    /**
+     * Konflikt-Details für den Termin-Dialog: die überschneidenden Termine im gewählten Raum. Der Dialog lädt das erst,
+     * wenn {@see collisionsCount()} für den Raum einen Konflikt meldet.
+     */
+    public function collisionEvents(Room $room, Request $request): \Illuminate\Http\JsonResponse
+    {
+        $validated = $request->validate([
+            'start' => ['required', 'date'],
+            'end' => ['required', 'date', 'after:start'],
+            'currentEventId' => ['nullable', 'integer'],
+        ]);
+
+        $startDate = Carbon::parse($validated['start'])->setTimezone(config('app.timezone'));
+        $endDate = Carbon::parse($validated['end'])->setTimezone(config('app.timezone'));
+
+        return response()->json($this->collisionService->findCollidingEventsForRoom(
+            (int) $room->id,
+            $startDate,
+            $endDate,
+            isset($validated['currentEventId']) ? (int) $validated['currentEventId'] : null,
+            $request->user(),
+        ));
+    }
+
     public function search(Request $request): \Illuminate\Http\JsonResponse
     {
         $search = $request->get('search');

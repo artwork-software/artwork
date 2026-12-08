@@ -491,13 +491,8 @@
 
                         <BaseMenuItem white-menu-background v-if="event.occupancy_option && !event.isPlanning && (isRoomAdmin || hasAdminRole)" @click="$emit('acceptRoomRequest', event)" :icon="IconChecks" title="Accept room request" />
                         <BaseMenuItem white-menu-background @click="$emit('editEvent', event)" :icon="IconEdit" title="edit" />
-                        <BaseMenuItem
-                            white-menu-background
-                            v-if="(isRoomAdmin || isCreator || hasAdminRole) && event?.eventType?.id === 1"
-                            @click="$emit('openAddSubEventModal', event, 'create', null)"
-                            :icon="IconCirclePlus"
-                            title="Add Sub-Event"
-                        />
+                        <!-- „Untertermin anlegen“ entfernt (12/2026): Untertermine sind Altbestand, bestehende werden nur noch
+                             angezeigt und bearbeitet. Offener Punkt: Untertermine ganz ablösen (siehe SubEvent-Model). -->
                         <BaseMenuItem white-menu-background v-if="isRoomAdmin || isCreator || hasAdminRole || can('create events without request') || (event.isPlanning && can('can edit planning calendar'))" @click="$emit('showDeclineEventModal', event)" :icon="IconX" title="Decline event" />
                         <BaseMenuItem white-menu-background v-if="(isRoomAdmin || isCreator || hasAdminRole || can('create events without request') || (event.isPlanning && can('can edit planning calendar'))) && (event.is_series || event.series_id)" @click="deleteSeriesEvents" :icon="IconTrash" title="Delete all series events" />
                         <BaseMenuItem white-menu-background v-if="(isRoomAdmin || isCreator || hasAdminRole || can('create events without request') || (event.isPlanning && can('can edit planning calendar'))) && (event.is_series || event.series_id)" @click="showEditSeriesModal = true" :icon="IconEdit" title="Edit all series events" />
@@ -931,6 +926,8 @@
         <!-- Convert to Planning Modal -->
         <ConvertToPlanningModal
             v-if="showConvertToPlanningModal"
+            :is-series="!!(event.is_series || event.series_id)"
+            :processing="convertingToPlanning"
             @close="showConvertToPlanningModal = false"
             @convert="convertToPlanning"
         />
@@ -992,7 +989,6 @@ import axios from "axios";
 import {
     IconCalendarPlus,
     IconChecks,
-    IconCirclePlus,
     IconCircleX,
     IconClock,
     IconDeviceFloppy,
@@ -1568,12 +1564,19 @@ const approveRequest = () => {
     router.post(route("event-verifications.approved-by-event", props.event.id), {}, { preserveScroll: true, preserveState: true });
 };
 
-const convertToPlanning = () => {
-    router.post(route("events.convertToPlanning", props.event.id), {}, {
+const convertingToPlanning = ref(false);
+// scope: single | following | all – bei Serienterminen im Dialog gewählt
+const convertToPlanning = (scope = 'single') => {
+    if (convertingToPlanning.value) return;
+    convertingToPlanning.value = true;
+    router.post(route("events.convertToPlanning", props.event.id), { scope }, {
         preserveScroll: true,
         preserveState: true,
         onSuccess: () => {
             showConvertToPlanningModal.value = false;
+        },
+        onFinish: () => {
+            convertingToPlanning.value = false;
         },
     });
 };

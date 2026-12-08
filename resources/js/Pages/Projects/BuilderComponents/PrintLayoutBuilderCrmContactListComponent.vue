@@ -1,30 +1,24 @@
 <template>
-    <div class="space-y-2">
-        <div class="text-sm font-bold text-text">{{ title }}</div>
-        <p v-if="contacts.length === 0" class="text-xs text-text-subtle">{{ $t('No entries') }}</p>
-        <div
-            v-for="contact in contacts"
-            :key="contact.id"
-            class="break-inside-avoid rounded border border-border-subtle px-3 py-2"
-        >
-            <div class="flex items-baseline justify-between gap-3">
-                <span class="text-sm font-semibold text-text">
-                    {{ contact.display_name }}
-                    <span v-if="contact.is_artist || contact.roles?.length" class="font-normal text-text-muted">
+    <div>
+        <div class="pl-label">{{ title }}</div>
+        <div v-if="contacts.length === 0" class="pl-empty">{{ $t('No entries') }}</div>
+        <ul v-else class="pl-list">
+            <li v-for="contact in contacts" :key="contact.id">
+                <div>
+                    <span class="pl-strong">{{ contact.display_name }}</span>
+                    <span v-if="contact.is_artist || contact.roles?.length" class="pl-muted">
                         · {{ [contact.is_artist ? $t('Artist') : null, ...(contact.roles ?? [])].filter(Boolean).join(', ') }}
                     </span>
-                </span>
-                <span v-if="contact.contact_type" class="shrink-0 text-[11px] uppercase tracking-wide text-text-subtle">
-                    {{ $t(contact.contact_type.name) }}
-                </span>
-            </div>
-            <dl v-if="contact.fields.length" class="mt-1.5 grid grid-cols-2 gap-x-4 gap-y-1">
-                <div v-for="field in contact.fields" :key="field.property_id" class="min-w-0">
-                    <dt class="text-[10px] uppercase tracking-wide text-text-subtle">{{ $t(field.name) }}</dt>
-                    <dd class="whitespace-pre-line break-words text-xs text-text">{{ formatValue(field) }}</dd>
+                    <span v-if="contact.contact_type" class="pl-muted"> · {{ $t(contact.contact_type.name) }}</span>
                 </div>
-            </dl>
-        </div>
+                <dl v-if="contact.fields.length" class="pl-kv" style="margin-top: 1mm">
+                    <div v-for="field in contact.fields" :key="field.property_id">
+                        <dt>{{ $t(field.name) }}</dt>
+                        <dd class="pl-value" style="font-weight: 400">{{ formatValue(field) }}</dd>
+                    </div>
+                </dl>
+            </li>
+        </ul>
     </div>
 </template>
 

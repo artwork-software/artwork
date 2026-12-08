@@ -10,6 +10,10 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Artwork\Modules\Shift\Support\SafeBroadcast;
 
+/**
+ * Altbestand: Untertermine werden nicht mehr neu angelegt (Menüpunkt entfernt 12/2026), siehe {@see SubEvent}.
+ * store() bleibt nur, bis die Untertermine abgelöst sind; update()/destroy() bedienen bestehende Untertermine.
+ */
 class SubEventsController extends Controller
 {
     public function store(Request $request): bool

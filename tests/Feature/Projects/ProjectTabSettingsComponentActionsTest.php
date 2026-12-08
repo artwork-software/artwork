@@ -355,7 +355,8 @@ final class ProjectTabSettingsComponentActionsTest extends FeatureTestCase
     public function print_layout_component_can_be_added_and_removed(): void
     {
         $layout = $this->printLayout();
-        $component = $this->makeComponent();
+        // Zweispaltiger Hauptteil nimmt nur seitenleistenfähige Komponenten (serverseitig geprüft)
+        $component = $this->makeComponent(sidebarEnabled: true);
 
         $this->post(route('project.print.layout.add.component', $layout), [
             'component_id' => $component->id,

@@ -1774,6 +1774,7 @@ const closeShowRejectEventVerificationModal = () => {
     cancelMultiEditDuplicateSelection();
 };
 
+// Untertermine sind Altbestand: Anlegen ist aus dem Terminmenü entfernt (12/2026), 'edit' bedient bestehende
 const openAddSubEventModal = (mainEvent, mode, desiredEvent) => {
     if (mode === 'create') {
         //only set eventToEdit as base for new sub event

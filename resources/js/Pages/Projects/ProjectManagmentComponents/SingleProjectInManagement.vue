@@ -73,7 +73,7 @@
                             <BaseMenuItem white-menu-background title="Edit basic data" @click="openEditProjectModal()" v-if="role('artwork admin') || can('write projects') || checkPermission(project, 'edit')" />
                             <BaseMenuItem white-menu-background title="Undo pinning" :icon="IconPinnedOff" v-if="fullProject.pinned_by_users && fullProject.pinned_by_users.includes($page.props.auth.user.id)" @click="pinProject()" />
                             <BaseMenuItem white-menu-background title="Pin" :icon="IconPin" v-else @click="pinProject()" />
-                            <BaseMenuItem white-menu-background title="Duplicate" :icon="IconCopy" @click="duplicateProject()" v-if="role('artwork admin') || can('write projects') || checkPermission(project, 'edit')" />
+                            <BaseMenuItem white-menu-background title="Duplicate" :icon="IconCopy" @click="showDuplicateProjectModal = true" v-if="role('artwork admin') || can('write projects') || checkPermission(project, 'edit')" />
                             <BaseMenuItem white-menu-background title="Put in the trash" :icon="IconTrash" @click="openDeleteProjectModal()" v-if="role('artwork admin') || can('delete projects') || checkPermission(project, 'delete')" />
                         </BaseMenu>
                     </div>
@@ -90,7 +90,7 @@
                         <BaseMenuItem white-menu-background title="Edit basic data" @click="openEditProjectModal()" v-if="role('artwork admin') || can('write projects') || checkPermission(project, 'edit')" />
                         <BaseMenuItem white-menu-background title="Undo pinning" :icon="IconPinnedOff" v-if="fullProject.pinned_by_users && fullProject.pinned_by_users.includes($page.props.auth.user.id)" @click="pinProject()" />
                         <BaseMenuItem white-menu-background title="Pin" :icon="IconPin" v-else @click="pinProject()" />
-                        <BaseMenuItem white-menu-background title="Duplicate" :icon="IconCopy" @click="duplicateProject()" v-if="role('artwork admin') || can('write projects') || checkPermission(project, 'edit')" />
+                        <BaseMenuItem white-menu-background title="Duplicate" :icon="IconCopy" @click="showDuplicateProjectModal = true" v-if="role('artwork admin') || can('write projects') || checkPermission(project, 'edit')" />
                         <BaseMenuItem white-menu-background title="Put in the trash" :icon="IconTrash" @click="openDeleteProjectModal()" v-if="role('artwork admin') || can('delete projects') || checkPermission(project, 'delete')" />
                     </BaseMenu>
                 </div>
@@ -109,6 +109,14 @@
             @close-create-project-modal="closeEditProjectModal"
             :create-settings="createSettings"
             :project="fullProject"
+        />
+
+        <DuplicateProjectModal
+            v-if="showDuplicateProjectModal"
+            :project-name="project.name"
+            :processing="duplicatingProject"
+            @close="showDuplicateProjectModal = false"
+            @duplicate="duplicateProject"
         />
 
         <!-- Delete Modal -->
@@ -170,6 +178,7 @@ import BuilderDropDown from "@/Pages/Projects/BuilderComponents/BuilderDropDown.
 import BuilderCrmContactListComponent from "@/Pages/Projects/BuilderComponents/BuilderCrmContactListComponent.vue";
 import BuilderLink from "@/Pages/Projects/BuilderComponents/BuilderLinkComponent.vue";
 import ProjectCreateModal from "@/Layouts/Components/ProjectCreateModal.vue";
+import DuplicateProjectModal from "@/Pages/Projects/Components/DuplicateProjectModal.vue";
 import ArtworkBaseModal from "@/Artwork/Modals/ArtworkBaseModal.vue";
 import BaseUIButton from "@/Artwork/Buttons/BaseUIButton.vue";
 import BaseChip from "@/Artwork/Chips/BaseChip.vue";
@@ -332,11 +341,25 @@ const pinProject = () => {
     );
 };
 
-const duplicateProject = () => {
+const showDuplicateProjectModal = ref(false);
+const duplicatingProject = ref(false);
+
+// withComponentContents: zusätzlich die Inhalte der Komponenten kopieren (sonst nur Stammdaten wie bisher)
+const duplicateProject = (withComponentContents = false) => {
+    if (duplicatingProject.value) return;
+    duplicatingProject.value = true;
     router.post(
         route("projects.duplicate", { project: props.project.id }),
-        { page: page.value, query: query.value },
-        { preserveScroll: true }
+        { page: page.value, query: query.value, with_component_contents: withComponentContents },
+        {
+            preserveScroll: true,
+            onSuccess: () => {
+                showDuplicateProjectModal.value = false;
+            },
+            onFinish: () => {
+                duplicatingProject.value = false;
+            },
+        }
     );
 };
 

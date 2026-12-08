@@ -1,18 +1,16 @@
 <template>
     <div>
-        <h3 class="text-[11px] font-semibold uppercase tracking-wide text-text-subtle mb-2">{{ $t('Comments') }}</h3>
-        <div v-if="project.comments_all?.length > 0" class="space-y-3">
-            <div v-for="comment in project.comments_all" :key="comment.id" class="border-b border-border-subtle pb-2">
-                <div class="flex items-center gap-2 mb-1">
-                    <span class="text-xs font-medium text-text">{{ comment.user?.full_name || comment.user?.name || '-' }}</span>
-                    <span class="text-xs text-text-subtle">{{ formatDate(comment.created_at) }}</span>
+        <div class="pl-label">{{ $t('Comments') }}</div>
+        <ul v-if="project.comments_all?.length > 0" class="pl-list">
+            <li v-for="comment in project.comments_all" :key="comment.id">
+                <div>
+                    <span class="pl-strong">{{ comment.user?.full_name || comment.user?.name || '–' }}</span>
+                    <span class="pl-muted"> · {{ formatDate(comment.created_at) }}</span>
                 </div>
-                <div class="text-sm text-text-muted">{{ comment.text }}</div>
-            </div>
-        </div>
-        <div v-else class="text-sm text-text-subtle">
-            {{ $t('No entries') }}
-        </div>
+                <div class="pl-value">{{ comment.text }}</div>
+            </li>
+        </ul>
+        <div v-else class="pl-empty">{{ $t('No entries') }}</div>
     </div>
 </template>
 <script setup>

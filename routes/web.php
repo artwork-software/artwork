@@ -672,6 +672,34 @@ Route::group(['middleware' => ['auth']], function (): void {
             Route::patch('/ai-assistant', [AiAssistantSettingsController::class, 'update'])
                 ->name('tool.ai-assistant.update');
         });
+        // PROZESSE (Prozessbaukasten: Regeln aus WENN und DANN, Version 1.0 Terminketten)
+        Route::group([
+            'prefix' => 'processes',
+            'middleware' => 'can:change tool settings',
+        ], function (): void {
+            Route::get('/', [\Artwork\Modules\Process\Http\Controllers\ProcessRuleController::class, 'index'])
+                ->name('tool.processes.index');
+            Route::post('/', [\Artwork\Modules\Process\Http\Controllers\ProcessRuleController::class, 'store'])
+                ->name('tool.processes.store');
+            Route::post('/test', [\Artwork\Modules\Process\Http\Controllers\ProcessRuleController::class, 'test'])
+                ->name('tool.processes.test');
+            Route::post(
+                '/reorder',
+                [\Artwork\Modules\Process\Http\Controllers\ProcessRuleController::class, 'reorder']
+            )->name('tool.processes.reorder');
+            Route::put(
+                '/{processRule}',
+                [\Artwork\Modules\Process\Http\Controllers\ProcessRuleController::class, 'update']
+            )->name('tool.processes.update');
+            Route::patch(
+                '/{processRule}/toggle',
+                [\Artwork\Modules\Process\Http\Controllers\ProcessRuleController::class, 'toggle']
+            )->name('tool.processes.toggle');
+            Route::delete(
+                '/{processRule}',
+                [\Artwork\Modules\Process\Http\Controllers\ProcessRuleController::class, 'destroy']
+            )->name('tool.processes.destroy');
+        });
         Route::group([
             'namespace' => 'System',
             'prefix' => 'system',
@@ -1478,6 +1506,24 @@ Route::group(['middleware' => ['auth']], function (): void {
         ->middleware('can:can access trash')->whereNumber('shiftId')->name('shifts.trashed.force');
     Route::delete('/trashedShifts/force-all', [ShiftTrashController::class, 'forceDeleteAll'])
         ->middleware('can:can access trash')->name('shifts.trashed.force-all');
+
+    // Terminketten (Prozessbaukasten): liefern nur Vorschläge, angelegt wird über events.store
+    Route::post(
+        '/event-chains/match',
+        [\Artwork\Modules\Process\Http\Controllers\EventChainController::class, 'match']
+    )->name('event-chains.match');
+    Route::post(
+        '/event-chains/step',
+        [\Artwork\Modules\Process\Http\Controllers\EventChainController::class, 'step']
+    )->name('event-chains.step');
+    Route::post(
+        '/event-chains/preview',
+        [\Artwork\Modules\Process\Http\Controllers\EventChainController::class, 'preview']
+    )->name('event-chains.preview');
+    Route::post(
+        '/event-chains/start/{event}',
+        [\Artwork\Modules\Process\Http\Controllers\EventChainController::class, 'start']
+    )->name('event-chains.start');
 
     // Event Api
     Route::post('/events', [EventController::class, 'storeEvent'])->name('events.store');

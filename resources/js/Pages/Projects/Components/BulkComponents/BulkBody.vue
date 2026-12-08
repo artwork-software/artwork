@@ -447,7 +447,16 @@
                   ]"
                   :configuration="getExportModalConfiguration()"/>
 
-    <BulkMultiEditModal
+    <BulkEventChainModal
+            v-if="chainRow"
+            :row="chainRow"
+            :chains="chainsForRow(chainRow)"
+            :rooms="rooms"
+            :project="project"
+            @close="chainRow = null"
+            @confirm="onEventChainConfirmed"
+        />
+        <BulkMultiEditModal
         v-if="showMultiEditModal"
         :event-statuses="eventStatuses"
         :event-types="eventTypes"
@@ -512,6 +521,8 @@ import SwitchIconTooltip from "@/Artwork/Toggles/SwitchIconTooltip.vue";
 import BaseUIButton from "@/Artwork/Buttons/BaseUIButton.vue";
 import VueVirtualScroller, {DynamicScroller} from 'vue-virtual-scroller';
 import BulkScrollerItem from '@/Pages/Projects/Components/BulkComponents/BulkScrollerItem.vue';
+import BulkEventChainModal from '@/Pages/Projects/Components/BulkComponents/BulkEventChainModal.vue';
+import {matchEventChains, newChainId, startEventChain} from '@/Composeables/useEventChain.js';
 import 'vue-virtual-scroller/dist/vue-virtual-scroller.css';
 import axios from 'axios';
 import {rekeyDescriptionEdit, resetDescriptionEdits} from '@/Pages/Projects/Components/BulkComponents/bulkDescriptionEdits.js';
@@ -768,6 +779,7 @@ const mapPayloadToBulkRow = (payload) => ({
     created_by_id: payload.created_by_id ?? null,
     is_series: payload.is_series || false,
     series_id: payload.series_id || null,
+    process_chain_position: payload.process_chain_position ?? null,
     eventProperties: payload.eventProperties || payload.event_properties || [],
     created_at: payload.created_at,
     updated_at: payload.updated_at,
@@ -1050,6 +1062,109 @@ const mapBulkEventToModalEvent = (e) => {
         created_by: e.created_by ?? e.creator ?? null,
         eventProperties: e.eventProperties ?? e.event_properties ?? [],
     };
+};
+
+// Terminketten (Prozessbaukasten): passende Regeln je Kombination aus Termintyp und Raum. Abgefragt wird
+// gesammelt und nur für Kombinationen, die noch fehlen; ohne aktive Regel entsteht keine Anfrage.
+const eventChainsActive = !!usePage().props.event_chains_active;
+const chainsByPair = ref({});
+const chainPairKey = (event) => `${event.type?.id ?? ''}:${event.room?.id ?? ''}`;
+const neededChainPairs = computed(() => {
+    if (!eventChainsActive) return '';
+    const keys = new Set();
+    events.value.forEach((event) => {
+        if (event.type?.id) keys.add(chainPairKey(event));
+    });
+    return [...keys].sort().join('|');
+});
+let chainMatchTimer = null;
+watch(neededChainPairs, (value) => {
+    if (!value) return;
+    clearTimeout(chainMatchTimer);
+    chainMatchTimer = setTimeout(async () => {
+        const missing = value.split('|').filter((key) => !(key in chainsByPair.value));
+        if (!missing.length) return;
+        try {
+            const result = await matchEventChains(missing.map((key) => {
+                const [typeId, roomId] = key.split(':');
+                return {key, event_type_id: Number(typeId), room_id: roomId ? Number(roomId) : null};
+            }));
+            chainsByPair.value = {
+                ...chainsByPair.value,
+                ...Object.fromEntries(missing.map((key) => [key, result[key] ?? []])),
+            };
+        } catch (e) {
+            console.error('bulk:event-chains-failed', e);
+        }
+    }, 300);
+}, {immediate: true});
+
+// Folgetermine einer Kette und Serientermine lösen keine Kette aus
+const chainsForRow = (event) => {
+    if (!eventChainsActive || !event || event.process_chain_position > 0 || event.is_series || event.series_id) return [];
+    return chainsByPair.value[chainPairKey(event)] ?? [];
+};
+const chainRow = ref(null);
+provide('bulkEventChains', {chainsForRow, open: (event) => { chainRow.value = event; }});
+
+// Bestätigte Folgetermine als neue Zeilen anlegen. Der Ausgangstermin wird gekennzeichnet: gespeicherte
+// Zeilen über den Server, noch nicht gespeicherte (Fenster-Modus) beim späteren Speichern.
+const onEventChainConfirmed = async ({rule, steps}) => {
+    const origin = chainRow.value;
+    chainRow.value = null;
+    if (!origin || !steps.length) return;
+
+    let chainId;
+    if (origin.id) {
+        try {
+            chainId = await startEventChain(origin.id, rule.id);
+        } catch (e) {
+            console.error('bulk:event-chain-start-failed', e);
+            return;
+        }
+    } else {
+        chainId = origin.process_chain_id ?? newChainId();
+        origin.process_rule_id = rule.id;
+        origin.process_chain_id = chainId;
+        origin.process_chain_position = 0;
+    }
+
+    events.value.forEach((e) => {
+        e.isNew = false;
+    });
+    steps.forEach(({draft, position}) => {
+        const [startDay, startClock = ''] = String(draft.start_local).split(' ');
+        const [endDay, endClock = ''] = String(draft.end_local).split(' ');
+        const base = {
+            localUid: nextLocalRowUid(),
+            index: events.value.length + 1,
+            status: props.eventStatuses?.find((status) => status.id === draft.eventStatusId)
+                ?? props.eventStatuses?.find((status) => status.default) ?? null,
+            type: props.eventTypes?.find((type) => type.id === draft.eventTypeId) ?? origin.type,
+            name: draft.eventName ?? '',
+            room: props.rooms?.find((room) => room.id === draft.roomId) ?? origin.room,
+            day: startDay,
+            end_day: endDay || startDay,
+            start_time: draft.allDay ? '' : startClock.slice(0, 5),
+            end_time: draft.allDay ? '' : endClock.slice(0, 5),
+            admission_time: null,
+            copy: false,
+            copyCount: 1,
+            copyType: copyTypes.value[0],
+            description: draft.description ?? '',
+            isNew: true,
+            is_planning: !!origin.is_planning,
+            process_rule_id: rule.id,
+            process_chain_id: chainId,
+            process_chain_position: position,
+            event_property_ids: draft.eventPropertyIds ?? [],
+        };
+        if (props.isInModal) {
+            events.value.push(base);
+        } else {
+            persistNewEventRow(base);
+        }
+    });
 };
 
 // Das Termin-Modal wird aus den Bulk-Daten befüllt (einen JSON-Endpunkt für Einzeltermine gibt es nicht).
@@ -1467,6 +1582,7 @@ async function fetchBulkEditData() {
                     created_by_id: event.created_by?.id ?? event.user_id ?? null,
                     is_series: event.is_series || false,
                     series_id: event.series_id || null,
+                    process_chain_position: event.process_chain_position ?? null,
                     eventProperties: event.eventProperties || event.event_properties || [],
                 });
             });

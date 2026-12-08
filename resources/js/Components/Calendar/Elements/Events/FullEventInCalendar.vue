@@ -491,6 +491,7 @@
 
                         <BaseMenuItem white-menu-background v-if="event.occupancy_option && !event.isPlanning && (isRoomAdmin || hasAdminRole)" @click="$emit('acceptRoomRequest', event)" :icon="IconChecks" title="Accept room request" />
                         <BaseMenuItem white-menu-background @click="$emit('editEvent', event)" :icon="IconEdit" title="edit" />
+                        <BaseMenuItem white-menu-background v-if="canStartEventChain" @click="calendarStartEventChain(event)" :icon="IconRoute" title="Create event chain" />
                         <!-- „Untertermin anlegen“ entfernt (12/2026): Untertermine sind Altbestand, bestehende werden nur noch
                              angezeigt und bearbeitet. Offener Punkt: Untertermine ganz ablösen (siehe SubEvent-Model). -->
                         <BaseMenuItem white-menu-background v-if="isRoomAdmin || isCreator || hasAdminRole || can('create events without request') || (event.isPlanning && can('can edit planning calendar'))" @click="$emit('showDeclineEventModal', event)" :icon="IconX" title="Decline event" />
@@ -994,6 +995,7 @@ import {
     IconDeviceFloppy,
     IconDoorEnter,
     IconEdit,
+    IconRoute,
     IconFileImport,
     IconInfoCircle,
     IconLock,
@@ -1197,6 +1199,14 @@ const showAdmissionTime = computed(() =>
 // Verkauft/Plätze aus Artwork-Tickets; BaseCalendar stellt sie bereit, andere Kalender nicht.
 const calendarTicketSales = inject('calendarTicketSales', null);
 const calendarRefetchLoadedMonths = inject('calendarRefetchLoadedMonths', null);
+// Terminkette nachträglich starten: nur im Kalender (provide in BaseCalendar), nicht für Folgetermine
+// einer Kette und nicht für Serientermine
+const calendarStartEventChain = inject('calendarStartEventChain', null);
+const canStartEventChain = computed(() => !!calendarStartEventChain
+    && !!usePage().props.event_chains_active
+    && !props.event.processChainPosition
+    && !props.event.is_series
+    && !props.event.series_id);
 const ticketSales = computed(() =>
     isStartDayCell.value ? calendarTicketSales?.get(props.event.id) ?? null : null
 );

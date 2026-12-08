@@ -242,7 +242,7 @@
             <div
                 v-if="canEditComponent && hasPermission"
                 class="flex items-center col-span-1 print:hidden shrink-0"
-                :class="isInModal ? 'w-16' : 'w-56'"
+                :class="isInModal ? (eventChainsActive ? 'w-28' : 'w-16') : (eventChainsActive ? 'w-64' : 'w-56')"
             >
                 <div class="flex items-center gap-x-3">
                     <ToolTipComponent
@@ -261,6 +261,16 @@
                         icon-size="size-5"
                         stroke="1.5"
                         @click="removeTime"
+                        classes-button="ui-button"
+                    />
+
+                    <ToolTipComponent
+                        v-if="rowChains.length && !event.copy"
+                        :icon="IconRoute"
+                        :tooltip-text="$t('Create event chain')"
+                        icon-size="size-5"
+                        stroke="1.5"
+                        @click="bulkEventChains.open(event)"
                         classes-button="ui-button"
                     />
 
@@ -353,7 +363,7 @@
             <div
                 v-else-if="reserveActionsSpace"
                 class="col-span-1 print:hidden shrink-0"
-                :class="isInModal ? 'w-16' : 'w-56'"
+                :class="isInModal ? (eventChainsActive ? 'w-28' : 'w-16') : (eventChainsActive ? 'w-64' : 'w-56')"
                 aria-hidden="true"
             ></div>
         </div>
@@ -433,7 +443,7 @@ import {
     IconCheck,
     IconChevronDown,
     IconCircleCheckFilled, IconCopy, IconEdit, IconNote,
-    IconCirclePlus, IconHourglassEmpty, IconRepeat, IconTrash, IconX,
+    IconCirclePlus, IconHourglassEmpty, IconRepeat, IconRoute, IconTrash, IconX,
 } from "@tabler/icons-vue";
 import {
     Listbox,
@@ -473,6 +483,10 @@ const storeFocus     = inject('storeFocusGlobal');
 // B: Multi-Edit-Status zentral injizieren (siehe BulkBody provide('bulkMultiEdit', ...)).
 // Fallback auf die Prop, falls die Komponente ohne Provider verwendet wird.
 const injectedMultiEdit = inject('bulkMultiEdit', null);
+// Terminketten: passende Regeln der Zeile kommen aus BulkBody (gesammelte Abfrage)
+const bulkEventChains = inject('bulkEventChains', null);
+const eventChainsActive = !!bulkEventChains && !!usePage().props.event_chains_active;
+const rowChains = computed(() => bulkEventChains?.chainsForRow(props.event) ?? []);
 const {hasAdminRole, can} = usePermission(usePage().props);
 const $t = useTranslation();
 

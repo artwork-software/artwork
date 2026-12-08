@@ -1,0 +1,176 @@
+/**
+ * Prozessbaukasten: Hilfen für Parameter-Formulare und die Beschreibung von Terminketten.
+ * Die Sichtbarkeitsregeln entsprechen ParameterSchemaValidator (PHP).
+ */
+
+/** Felder, die bei den aktuellen Werten gelten (showIf hängt am sichtbaren Elternfeld). */
+export function visibleFields(schema, values) {
+    const visible = []
+    const seen = {}
+    for (const field of schema ?? []) {
+        const condition = field.show_if
+        if (condition && !(seen[condition.field] && condition.in.includes(String(values?.[condition.field])))) {
+            continue
+        }
+        seen[field.key] = true
+        visible.push(field)
+    }
+    return visible
+}
+
+/** Ergänzt fehlende Werte sichtbarer Felder um ihren Standard und wirft Werte verborgener Felder weg. */
+export function withDefaults(schema, values) {
+    const result = {}
+    for (const field of schema ?? []) {
+        const condition = field.show_if
+        if (condition && !(condition.field in result && condition.in.includes(String(result[condition.field])))) {
+            continue
+        }
+        const current = values?.[field.key]
+        result[field.key] = current === undefined ? structuredCloneSafe(field.default) : current
+    }
+    return result
+}
+
+function structuredCloneSafe(value) {
+    return Array.isArray(value) ? [...value] : value
+}
+
+/** 135 → "2:15" */
+export function formatMinutes(minutes) {
+    const absolute = Math.abs(Number(minutes) || 0)
+    return `${Math.floor(absolute / 60)}:${String(absolute % 60).padStart(2, '0')}`
+}
+
+/** "2027-03-12 22:30" → "12.03.2027" */
+export function formatLocalDate(local) {
+    const [date] = String(local ?? '').split(' ')
+    const parts = date.split('-')
+    return parts.length === 3 ? `${parts[2]}.${parts[1]}.${parts[0]}` : date
+}
+
+/** "2027-03-12 22:30" → "22:30" */
+export function formatLocalTime(local) {
+    return String(local ?? '').split(' ')[1] ?? ''
+}
+
+export function formatLocalDateTime(local) {
+    return `${formatLocalDate(local)}, ${formatLocalTime(local)}`
+}
+
+/** Bezugstermin im Genitiv mit Artikel, passend zu "Abstand zum Beginn {reference}". */
+export function referencePhrase(reference, t) {
+    return reference === 'previous' ? t('of the previous event') : t('of the initial event')
+}
+
+function dayShiftText(days, reference, t) {
+    const number = Number(days) || 0
+    if (number === 0) return null
+    const params = { days: Math.abs(number), reference: referencePhrase(reference, t) }
+    return number > 0
+        ? t('{days} day(s) after the day {reference}', params)
+        : t('{days} day(s) before the day {reference}', params)
+}
+
+function timePointText(mode, minutes, time, reference, t) {
+    const params = { duration: formatMinutes(minutes), reference: referencePhrase(reference, t), time }
+    const number = Number(minutes) || 0
+    if (mode === 'fixed') return t('at {time}', params)
+    if (mode === 'duration') return t('after a duration of {duration}', params)
+    const edge = mode === 'offset_start' ? 'start' : 'end'
+    if (number === 0) return t(`at the ${edge} {reference}`, params)
+    return number > 0
+        ? t(`{duration} after the ${edge} {reference}`, params)
+        : t(`{duration} before the ${edge} {reference}`, params)
+}
+
+/**
+ * Zeitvorgabe einer Folgetermin-Aktion als Satz, z. B.
+ * "beginnt 0:00 nach Ende des Ausgangstermins, endet nach einer Dauer von 2:00".
+ */
+export function describeFollowUpTiming(params, reference, t) {
+    const parts = []
+    const shift = dayShiftText(params?.day_offset, reference, t)
+    if (shift) parts.push(shift)
+
+    if (params?.time_mode === 'all_day') {
+        parts.push(t('all day'))
+    } else if (params?.time_mode === 'times') {
+        parts.push(t('starts {point}', {
+            point: timePointText(params.start_mode, params.start_offset, params.start_time, reference, t),
+        }))
+        const endMinutes = params.end_mode === 'duration' ? params.duration : params.end_offset
+        parts.push(t('ends {point}', {
+            point: timePointText(params.end_mode, endMinutes, params.end_time, reference, t),
+        }))
+    } else {
+        parts.push(t('time as in every new event window'))
+    }
+
+    return parts.join(', ')
+}
+
+/** Bezugstermin eines berechneten Folgetermins, z. B. "‚Hamlet‘ (Veranstaltung, 12.03.2027, 19:30 bis 22:30)". */
+export function describeReferenceEvent(reference, t) {
+    if (!reference) return ''
+    const name = reference.event_name ? `„${reference.event_name}“` : (reference.event_type_name ?? t('Event'))
+    const details = [
+        reference.event_name ? reference.event_type_name : null,
+        formatLocalDate(reference.start_local),
+        t('{start} to {end}', {
+            start: formatLocalTime(reference.start_local),
+            end: formatLocalTime(reference.end_local),
+        }),
+    ].filter(Boolean).join(', ')
+    return `${name} (${details})`
+}
+
+/**
+ * Herleitung der vorbelegten Zeiten eines berechneten Folgetermins, z. B.
+ * "Berechnet aus dem Ausgangstermin „Hamlet“ (…): beginnt 0:00 nach Ende des Ausgangstermins, …".
+ */
+export function describeDraftDerivation(draft, t) {
+    if (!draft?.derivation) return ''
+    const kind = draft.reference?.kind === 'previous' ? 'previous' : 'trigger'
+    const derivation = draft.derivation
+    const timing = describeFollowUpTiming({
+        day_offset: derivation.day_offset,
+        time_mode: derivation.time_mode,
+        start_mode: derivation.start?.mode,
+        start_offset: derivation.start?.minutes,
+        start_time: formatLocalTime(draft.start_local),
+        end_mode: derivation.end?.mode,
+        end_offset: derivation.end?.minutes,
+        duration: derivation.end?.minutes,
+        end_time: formatLocalTime(draft.end_local),
+    }, kind, t)
+    const origin = kind === 'previous'
+        ? t('Calculated from the previous event {event}', { event: describeReferenceEvent(draft.reference, t) })
+        : t('Calculated from the initial event {event}', { event: describeReferenceEvent(draft.reference, t) })
+    return `${origin}: ${timing.replace(/\.$/, '')}.`
+}
+
+/** Kurzname eines Folgetermins für Listen: Bezeichnung, sonst Termintyp, sonst "Folgetermin n". */
+export function followUpTitle(params, index, eventTypes, t) {
+    if (params?.label) return params.label
+    if (params?.event_type_mode === 'specific') {
+        const type = (eventTypes ?? []).find((entry) => Number(entry.id) === Number(params.event_type_id))
+        if (type) return type.name
+    }
+    return t('Follow-up event {number}', { number: index + 1 })
+}
+
+/** Bedingung als Kurztext, z. B. "Termintyp: Probe, Veranstaltung" oder "Alle Räume". */
+export function describeCondition(condition, definition, entities, t) {
+    const modeField = definition?.schema?.find((field) => field.key === 'mode')
+    const idsField = definition?.schema?.find((field) => field.key === 'ids')
+    if (!modeField) return definition ? t(definition.label) : ''
+    if (condition?.params?.mode !== 'selected') {
+        return t(modeField.options.find((option) => option.value === 'all')?.label ?? definition.label)
+    }
+    const list = entities?.[idsField?.entity] ?? []
+    const names = (condition.params.ids ?? []).map(
+        (id) => list.find((entry) => Number(entry.id) === Number(id))?.name ?? t('deleted entry')
+    )
+    return `${t(definition.label)}: ${names.join(', ')}`
+}

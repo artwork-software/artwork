@@ -1,0 +1,329 @@
+<?php
+
+namespace Artwork\Modules\Process\Services;
+
+use Artwork\Modules\Event\Models\Event;
+use Artwork\Modules\EventType\Models\EventType;
+use Artwork\Modules\GeneralSettings\Models\GeneralSettings;
+use Artwork\Modules\Process\Actions\OfferFollowUpEventAction as FollowUp;
+use Artwork\Modules\Process\Support\ReferenceEvent;
+use Artwork\Modules\Process\Triggers\EventCreatedTrigger;
+use Carbon\Carbon;
+
+/**
+ * Terminketten: findet die Regeln, die zu einem neuen Termin passen, und berechnet die vorbelegten
+ * Folgetermine. Angelegt wird hier nichts; Terminfenster, Massen-Termine und "Regel testen" nutzen
+ * dieselbe Berechnung.
+ */
+class EventChainService
+{
+    private const FALLBACK_MINUTES = 60;
+
+    public function __construct(
+        private readonly ProcessRuleService $processRuleService,
+        private readonly GeneralSettings $generalSettings,
+    ) {
+    }
+
+    /**
+     * Gibt es überhaupt aktive Terminketten? Ohne sie fragt das Terminfenster gar nicht erst nach.
+     */
+    public function hasActiveChains(): bool
+    {
+        foreach ($this->processRuleService->activeRules(EventCreatedTrigger::KEY) as $rule) {
+            if ($this->followUpActions($rule) !== []) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Terminketten, die für einen Termin mit diesem Termintyp und Raum angeboten werden.
+     *
+     * @return array<int, array{id: int, name: string, steps: int, reference: string}>
+     */
+    public function chainsFor(?int $eventTypeId, ?int $roomId): array
+    {
+        $rules = $this->processRuleService->matchingRules(EventCreatedTrigger::KEY, [
+            'event_type_id' => $eventTypeId,
+            'room_id' => $roomId,
+        ]);
+
+        $chains = [];
+        foreach ($rules as $rule) {
+            $steps = $this->followUpActions($rule);
+            if ($steps === []) {
+                continue;
+            }
+            $chains[] = [
+                'id' => $rule['id'],
+                'name' => $rule['name'],
+                'steps' => count($steps),
+                'reference' => $this->referenceMode($rule),
+            ];
+        }
+
+        return $chains;
+    }
+
+    /**
+     * Vorbelegung eines Folgetermins.
+     *
+     * @param array<string, mixed> $rule Regel als Array (ProcessRuleService::toArray)
+     * @param int $step ab 1
+     * @param ReferenceEvent|null $previous zuvor bestätigter Termin der Kette; null beim ersten Folgetermin
+     * @return array<string, mixed>|null null, wenn es den Schritt nicht gibt
+     */
+    public function step(array $rule, int $step, ReferenceEvent $trigger, ?ReferenceEvent $previous = null): ?array
+    {
+        $actions = $this->followUpActions($rule);
+        $params = $actions[$step - 1] ?? null;
+        if ($params === null) {
+            return null;
+        }
+
+        $usesPrevious = $this->referenceMode($rule) === FollowUp::REFERENCE_PREVIOUS && $step > 1 && $previous;
+        $reference = $usesPrevious ? $previous : $trigger;
+        $times = $this->times($params, $reference);
+
+        return [
+            'rule_id' => $rule['id'] ?? null,
+            'rule_name' => $rule['name'] ?? null,
+            'step' => $step,
+            'steps_total' => count($actions),
+            'label' => $params['label'] ?? null,
+            'eventTypeId' => $this->pick($params, 'event_type_mode', 'event_type_id', $reference->eventTypeId),
+            'eventStatusId' => $this->pick($params, 'status_mode', 'event_status_id', $reference->eventStatusId),
+            'roomId' => $this->pick($params, 'room_mode', 'room_id', $reference->roomId),
+            'eventName' => !empty($params['copy_name']) ? $reference->eventName : null,
+            'project' => !empty($params['copy_project']) && $reference->projectId
+                ? ['id' => $reference->projectId, 'name' => $reference->projectName]
+                : null,
+            'description' => !empty($params['copy_description']) ? $reference->description : null,
+            'eventPropertyIds' => !empty($params['copy_properties']) ? $reference->propertyIds : [],
+            'isPlanning' => $trigger->isPlanning,
+            'allDay' => $times['all_day'],
+            'start' => $times['start']->copy()->utc()->toIso8601String(),
+            'end' => $times['end']->copy()->utc()->toIso8601String(),
+            'start_local' => $times['start']->format('Y-m-d H:i'),
+            'end_local' => $times['end']->format('Y-m-d H:i'),
+            'reference' => ['kind' => $usesPrevious ? FollowUp::REFERENCE_PREVIOUS : FollowUp::REFERENCE_TRIGGER]
+                + $reference->summary(),
+            'derivation' => $times['derivation'],
+        ];
+    }
+
+    /**
+     * Ganze Kette auf einmal, gerechnet mit den Vorgabewerten (Massen-Termine, "Regel testen"). Bei Bezug
+     * "vorheriger Termin" rechnet jeder Schritt ab dem berechneten Vorgänger.
+     *
+     * @param array<string, mixed> $rule
+     * @return array<int, array<string, mixed>>
+     */
+    public function preview(array $rule, ReferenceEvent $trigger, bool $withChecks = true): array
+    {
+        $steps = [];
+        $previous = null;
+        $typeNames = [];
+        $total = count($this->followUpActions($rule));
+
+        for ($number = 1; $number <= $total; $number++) {
+            $draft = $this->step($rule, $number, $trigger, $previous);
+            if ($draft === null) {
+                break;
+            }
+            if ($draft['eventTypeId'] && !array_key_exists($draft['eventTypeId'], $typeNames)) {
+                $typeNames[$draft['eventTypeId']] = EventType::query()->whereKey($draft['eventTypeId'])->value('name');
+            }
+            $draft['event_type_name'] = $typeNames[$draft['eventTypeId']] ?? null;
+            if ($withChecks) {
+                $draft += $this->checks($draft);
+            }
+            $steps[] = $draft;
+
+            $previous = new ReferenceEvent(
+                start: Carbon::parse($draft['start_local'], config('app.timezone')),
+                end: Carbon::parse($draft['end_local'], config('app.timezone')),
+                allDay: $draft['allDay'],
+                eventTypeId: $draft['eventTypeId'],
+                eventStatusId: $draft['eventStatusId'],
+                roomId: $draft['roomId'],
+                projectId: $draft['project']['id'] ?? null,
+                projectName: $draft['project']['name'] ?? null,
+                eventName: $draft['eventName'],
+                description: $draft['description'],
+                propertyIds: $draft['eventPropertyIds'],
+                isPlanning: $draft['isPlanning'],
+                eventTypeName: $draft['event_type_name'],
+            );
+        }
+
+        return $steps;
+    }
+
+    /**
+     * Kennzeichnet einen Termin als Teil einer Terminkette. Der Regelname wird mitgespeichert, damit der
+     * Hinweis im Terminfenster auch nach dem Umbenennen oder Löschen der Regel stimmt.
+     */
+    public function tag(Event $event, int $ruleId, string $chainId, int $position): void
+    {
+        $rule = $this->processRuleService->activeRule(EventCreatedTrigger::KEY, $ruleId);
+        if ($rule === null) {
+            return;
+        }
+
+        $event->forceFill([
+            'process_rule_id' => $rule['id'],
+            'process_rule_name' => $rule['name'],
+            'process_chain_id' => $chainId,
+            'process_chain_position' => $position,
+        ])->saveQuietly();
+    }
+
+    /**
+     * @param array<string, mixed> $rule
+     * @return array<int, array<string, mixed>> Parameter der Folgetermin-Aktionen in Reihenfolge
+     */
+    private function followUpActions(array $rule): array
+    {
+        $steps = [];
+        foreach ($rule['actions'] ?? [] as $action) {
+            if (($action['type'] ?? null) === FollowUp::KEY) {
+                $steps[] = $action['params'] ?? [];
+            }
+        }
+
+        return $steps;
+    }
+
+    /**
+     * @param array<string, mixed> $rule
+     */
+    private function referenceMode(array $rule): string
+    {
+        return ($rule['options']['reference'] ?? null) === FollowUp::REFERENCE_PREVIOUS
+            ? FollowUp::REFERENCE_PREVIOUS
+            : FollowUp::REFERENCE_TRIGGER;
+    }
+
+    /**
+     * @param array<string, mixed> $params
+     */
+    private function pick(array $params, string $modeKey, string $idKey, ?int $same): ?int
+    {
+        return match ($params[$modeKey] ?? FollowUp::MODE_NONE) {
+            FollowUp::MODE_SAME => $same,
+            FollowUp::MODE_SPECIFIC => isset($params[$idKey]) ? (int) $params[$idKey] : null,
+            default => null,
+        };
+    }
+
+    /**
+     * @param array<string, mixed> $params
+     * @return array{start: Carbon, end: Carbon, all_day: bool, derivation: array<string, mixed>}
+     */
+    private function times(array $params, ReferenceEvent $reference): array
+    {
+        $days = (int) ($params['day_offset'] ?? 0);
+        $refStart = $reference->start->copy()->addDays($days);
+        $refEnd = $reference->end->copy()->addDays($days);
+        $mode = $params['time_mode'] ?? FollowUp::MODE_NONE;
+        $derivation = ['day_offset' => $days, 'time_mode' => $mode, 'adjusted' => false];
+
+        if ($mode === FollowUp::TIME_ALL_DAY) {
+            return [
+                'start' => $refStart->copy()->startOfDay(),
+                'end' => ($reference->allDay ? $refEnd : $refStart)->copy()->setTime(23, 59),
+                'all_day' => true,
+                'derivation' => $derivation,
+            ];
+        }
+
+        if ($mode !== FollowUp::TIME_TIMES) {
+            // Keine Vorgabe: Standard des Terminfensters (Beginn und Dauer aus den Termin-Einstellungen)
+            [$hour, $minute] = array_map('intval', explode(':', $this->generalSettings->event_start_time ?: '09:00'));
+            $start = $refStart->copy()->setTime($hour, $minute);
+            $length = (int) ($this->generalSettings->event_time_length_minutes ?: self::FALLBACK_MINUTES);
+
+            return [
+                'start' => $start,
+                'end' => $start->copy()->addMinutes(max(1, $length)),
+                'all_day' => false,
+                'derivation' => $derivation,
+            ];
+        }
+
+        $startMode = $params['start_mode'] ?? FollowUp::AT_OFFSET_END;
+        $start = match ($startMode) {
+            FollowUp::AT_FIXED => $this->atTime($refStart, (string) $params['start_time']),
+            FollowUp::AT_OFFSET_START => $refStart->copy()->addMinutes((int) ($params['start_offset'] ?? 0)),
+            default => $refEnd->copy()->addMinutes((int) ($params['start_offset'] ?? 0)),
+        };
+        $derivation['start'] = ['mode' => $startMode, 'minutes' => (int) ($params['start_offset'] ?? 0)];
+
+        $endMode = $params['end_mode'] ?? FollowUp::AT_DURATION;
+        $end = match ($endMode) {
+            FollowUp::AT_FIXED => $this->atTime($start, (string) $params['end_time']),
+            FollowUp::AT_OFFSET_START => $refStart->copy()->addMinutes((int) ($params['end_offset'] ?? 0)),
+            FollowUp::AT_OFFSET_END => $refEnd->copy()->addMinutes((int) ($params['end_offset'] ?? 0)),
+            default => $start->copy()->addMinutes(max(1, (int) ($params['duration'] ?? self::FALLBACK_MINUTES))),
+        };
+        $derivation['end'] = [
+            'mode' => $endMode,
+            'minutes' => (int) ($endMode === FollowUp::AT_DURATION
+                ? ($params['duration'] ?? self::FALLBACK_MINUTES)
+                : ($params['end_offset'] ?? 0)),
+        ];
+
+        if ($endMode === FollowUp::AT_FIXED && $end->lessThanOrEqualTo($start)) {
+            // Feste Endzeit vor dem Beginn: Ende am Folgetag (z. B. 22:00 bis 01:00)
+            $end->addDay();
+        }
+        if ($end->lessThanOrEqualTo($start)) {
+            // Abstände ergeben ein Ende vor dem Beginn: auf eine Stunde setzen und im Fenster darauf hinweisen
+            $end = $start->copy()->addMinutes(self::FALLBACK_MINUTES);
+            $derivation['adjusted'] = true;
+        }
+
+        return ['start' => $start, 'end' => $end, 'all_day' => false, 'derivation' => $derivation];
+    }
+
+    private function atTime(Carbon $day, string $time): Carbon
+    {
+        [$hour, $minute] = array_map('intval', explode(':', $time));
+
+        return $day->copy()->setTime($hour, $minute);
+    }
+
+    /**
+     * Raumkonflikte und bereits vorhandene Termine für die Vorschau.
+     *
+     * @param array<string, mixed> $draft
+     * @return array{conflicts: int, already_exists: bool}
+     */
+    private function checks(array $draft): array
+    {
+        if (!$draft['roomId']) {
+            return ['conflicts' => 0, 'already_exists' => false];
+        }
+
+        $overlapping = Event::query()
+            ->where('room_id', $draft['roomId'])
+            ->where('start_time', '<', $draft['end_local'])
+            ->where('end_time', '>', $draft['start_local']);
+
+        $existing = (clone $overlapping)
+            ->where('event_type_id', $draft['eventTypeId'])
+            ->where('start_time', $draft['start_local'])
+            ->where('end_time', $draft['end_local'])
+            ->when(
+                $draft['project']['id'] ?? null,
+                fn ($query, $projectId) => $query->where('project_id', $projectId)
+            )
+            ->exists();
+
+        return ['conflicts' => $overlapping->count(), 'already_exists' => $existing];
+    }
+}

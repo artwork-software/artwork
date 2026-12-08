@@ -35,6 +35,7 @@ use Artwork\Modules\Event\Events\EventUpdated;
 use Artwork\Modules\Event\Events\RemoveEvent;
 use Artwork\Modules\Event\Http\Requests\EventBulkCreateRequest;
 use Artwork\Modules\Event\Http\Requests\EventStoreRequest;
+use Artwork\Modules\Process\Services\EventChainService;
 use Artwork\Modules\Event\Http\Requests\EventUpdateRequest;
 use Artwork\Modules\Event\Http\Resources\CalendarEventResource;
 use Artwork\Modules\Event\Models\Event;
@@ -1538,6 +1539,16 @@ class EventController extends Controller
             Cache::put($storeKey, (int) $firstEvent->id, now()->addMinutes(self::EVENT_STORE_KEY_MINUTES));
         }
         $firstEvent->eventProperties()->sync($request->input('event_properties', []));
+        // input() statt filled(): filled() liest über data(), das dieser Request überschreibt
+        if ($request->input('processRuleId') && $request->input('processChainId')) {
+            // Termin stammt aus einer Terminkette: Herkunft für den Hinweis im Terminfenster festhalten
+            app(EventChainService::class)->tag(
+                $firstEvent,
+                (int) $request->input('processRuleId'),
+                (string) $request->input('processChainId'),
+                (int) $request->input('processChainPosition', 0)
+            );
+        }
         $this->conflictCheck($request, $firstEvent);
         if ($request->get('projectName')) {
             $this->associateProject($request, $firstEvent, $this->budgetService);
@@ -1803,7 +1814,7 @@ class EventController extends Controller
     {
         $collisionsCount = $this->collisionService->getCollision($request, $event)->count();
         if ($collisionsCount > 0) {
-            $collisions = $this->collisionService->getConflictEvents($request);
+            $collisions = $this->collisionService->getConflictEvents($request, $event);
             if (!empty($collisions)) {
                 foreach ($collisions as $collision) {
                     $this->createConflictNotification($collision, $event);
@@ -4831,6 +4842,12 @@ class EventController extends Controller
             // Bestätigte Belegung eines fest gebuchten Termins: der Dialog sagt vorher, ob eine Änderung neu
             // angefragt werden muss (EventChangeApprovalService)
             'approved_booking' => $this->approvedBookingPayload($event),
+            // Herkunft aus einer Terminkette (Prozessbaukasten): Position 0 = Ausgangstermin, ab 1 = Folgetermin
+            'process_chain' => $event->getAttribute('process_chain_id') === null ? null : [
+                'rule_name' => $event->getAttribute('process_rule_name'),
+                'chain_id' => $event->getAttribute('process_chain_id'),
+                'position' => (int) $event->getAttribute('process_chain_position'),
+            ],
         ]);
     }
 

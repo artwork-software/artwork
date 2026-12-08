@@ -1970,12 +1970,18 @@ onBeforeUnmount(() => {
     clearTimeout(collisionDetailsTimer)
     collisionDetailsAbort?.abort()
 })
+// Nur die Antwort der zuletzt gestarteten Abfrage zählt; Tippen löst mehrere Abfragen kurz hintereinander aus
+let collisionCountRequestId = 0
 async function checkCollisions() {
     if ((startTime.value && startDate.value && endTime.value && endDate.value) || (allDayEvent.value && startDate.value && endDate.value)) {
         const startFull = formatDate(startDate.value, startTime.value ?? '00:00')
         const endFull = formatDate(endDate.value, endTime.value ?? '23:59')
+        // halb getippte Uhrzeiten wie „9“ oder „12:“ ergeben kein gültiges Datum
+        if (!startFull || !endFull) return
+        const requestId = ++collisionCountRequestId
         try {
             const { data } = await axios.post('/collision/room', { params: { start: startFull, end: endFull, currentEventId: props.event?.id ?? null } }, { skipErrorToast: true }) // Lesezugriff im Hintergrund
+            if (requestId !== collisionCountRequestId) return
             roomCollisionArray.value = data
             scheduleCollisionDetails()
         } catch { /* ignore */ }

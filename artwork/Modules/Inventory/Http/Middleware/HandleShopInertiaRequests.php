@@ -56,6 +56,8 @@ class HandleShopInertiaRequests extends Middleware
                 'banner' => $logoUrl($this->generalSettings->banner_path),
                 'impressum_link' => $this->generalSettings->impressum_link ?? null,
                 'privacy_link' => $this->generalSettings->privacy_link ?? null,
+                // Shop als Startseite: Mitarbeitende finden von hier zur Anmeldung
+                'staff_login_url' => $this->lendingSettings->shop_as_start_page ? route('login') : null,
             ],
             'instanceFormat' => $this->formatter->toFrontend(),
             // erst beim Rendern auswerten: die Sprache wird nach dieser Middleware bestimmt

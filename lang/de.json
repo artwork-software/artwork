@@ -10909,5 +10909,10 @@
     "This category was changed elsewhere in the meantime. Nothing was saved.": "Diese Kategorie wurde inzwischen an anderer Stelle geändert. Es wurde nichts gespeichert.",
     "The consequences below now compare your draft with the current state. Save again to overwrite it, or discard your draft to load it.": "Die Folgen unten vergleichen deinen Entwurf jetzt mit dem aktuellen Stand. Speichere erneut, um ihn zu überschreiben, oder verwirf deinen Entwurf, um ihn zu laden.",
     "This category was deleted elsewhere in the meantime. Discard your draft to continue.": "Diese Kategorie wurde inzwischen an anderer Stelle gelöscht. Verwirf deinen Entwurf, um fortzufahren.",
-    "Remove default value": "Standardwert entfernen"
+    "Remove default value": "Standardwert entfernen",
+    "Staff sign-in": "Anmeldung für Mitarbeitende",
+    "Looking to borrow something? No account is needed for that.": "Du möchtest etwas ausleihen? Dafür ist kein Konto nötig.",
+    "To the shop": "Zum Shop",
+    "Shop as start page for visitors": "Shop als Startseite für Besucher*innen",
+    "Whoever opens {0} without being signed in lands in the shop instead of on the sign-in page. Devices on which someone has signed in before still get the sign-in page. The shop footer then shows a link to the staff sign-in, and the sign-in page points to the shop.": "Wer {0} ohne Anmeldung öffnet, landet im Shop statt auf der Anmeldeseite. Geräte, auf denen sich schon jemand angemeldet hat, bekommen weiterhin die Anmeldeseite. Im Fuß des Shops steht dann ein Link zur Anmeldung für Mitarbeitende, und die Anmeldeseite verweist auf den Shop."
 }

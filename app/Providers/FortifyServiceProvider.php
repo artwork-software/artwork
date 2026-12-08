@@ -28,6 +28,7 @@ use Inertia\Inertia;
 use Laravel\Fortify\Fortify;
 use Laravel\Fortify\Contracts\FailedPasswordResetLinkRequestResponse;
 use Laravel\Fortify\Contracts\FailedPasswordResetResponse;
+use Artwork\Modules\Inventory\Services\InventoryShopStartPage;
 use Laravel\Fortify\Contracts\LoginResponse;
 
 class FortifyServiceProvider extends ServiceProvider
@@ -59,6 +60,12 @@ class FortifyServiceProvider extends ServiceProvider
             return Inertia::render('Auth/Login', [
                 'canResetPassword' => Route::has('password.request'),
                 'status' => session('status'),
+                // Shop als Startseite: Hinweis für Besucher*innen, die versehentlich bei der Anmeldung landen
+                'shopUrl' => rescue(
+                    fn () => app(InventoryShopStartPage::class)->isActive() ? route('shop.index') : null,
+                    null,
+                    false
+                ),
                 'identityProviderSources' => rescue(
                     fn () => app(ExternalUserSourceRepository::class)->getActiveIdentityProviderSourcesForLogin(),
                     collect(),

@@ -10909,5 +10909,10 @@
     "This category was changed elsewhere in the meantime. Nothing was saved.": "This category was changed elsewhere in the meantime. Nothing was saved.",
     "The consequences below now compare your draft with the current state. Save again to overwrite it, or discard your draft to load it.": "The consequences below now compare your draft with the current state. Save again to overwrite it, or discard your draft to load it.",
     "This category was deleted elsewhere in the meantime. Discard your draft to continue.": "This category was deleted elsewhere in the meantime. Discard your draft to continue.",
-    "Remove default value": "Remove default value"
+    "Remove default value": "Remove default value",
+    "Staff sign-in": "Staff sign-in",
+    "Looking to borrow something? No account is needed for that.": "Looking to borrow something? No account is needed for that.",
+    "To the shop": "To the shop",
+    "Shop as start page for visitors": "Shop as start page for visitors",
+    "Whoever opens {0} without being signed in lands in the shop instead of on the sign-in page. Devices on which someone has signed in before still get the sign-in page. The shop footer then shows a link to the staff sign-in, and the sign-in page points to the shop.": "Whoever opens {0} without being signed in lands in the shop instead of on the sign-in page. Devices on which someone has signed in before still get the sign-in page. The shop footer then shows a link to the staff sign-in, and the sign-in page points to the shop."
 }

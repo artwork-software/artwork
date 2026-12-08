@@ -20,6 +20,7 @@ class UpdateInventoryShopSettingsRequest extends FormRequest
     {
         return [
             'shop_enabled' => ['required', 'boolean'],
+            'shop_as_start_page' => ['sometimes', 'boolean'],
             'shop_title' => ['nullable', 'string', 'max:100'],
             'shop_intro_text' => ['nullable', 'string', 'max:1000'],
             // Nur sechsstellige Hex-Farben: der Wert landet als CSS-Variable in der öffentlichen Seite

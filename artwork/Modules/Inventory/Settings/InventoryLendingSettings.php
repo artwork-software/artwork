@@ -42,6 +42,9 @@ class InventoryLendingSettings extends Settings
 
     public bool $shop_enabled = false;
 
+    /** Startadresse der Instanz führt Besucher*innen ohne Anmeldung in den Shop. */
+    public bool $shop_as_start_page = false;
+
     public string $shop_primary_color = '#222831';
 
     public string $shop_secondary_color = '#276293';

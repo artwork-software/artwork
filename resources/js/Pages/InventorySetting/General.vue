@@ -360,6 +360,12 @@
                 />
 
                 <template v-if="shopForm.shop_enabled">
+                    <BaseCheckbox
+                        v-model="shopForm.shop_as_start_page"
+                        :label="$t('Shop as start page for visitors')"
+                        :description="$t('Whoever opens {0} without being signed in lands in the shop instead of on the sign-in page. Devices on which someone has signed in before still get the sign-in page. The shop footer then shows a link to the staff sign-in, and the sign-in page points to the shop.', [shopSettings.start_url])"
+                        @change="saveShopSettings"
+                    />
                     <p class="text-sm text-text">
                         {{ $t('Address of the shop') }}:
                         <a :href="shopSettings.shop_url" target="_blank" rel="noopener" class="text-accent-600 underline">{{ shopSettings.shop_url }}</a>
@@ -694,6 +700,7 @@ const saveRentalSettings = () => {
  */
 const shopForm = useForm({
     shop_enabled: props.shopSettings.shop_enabled,
+    shop_as_start_page: props.shopSettings.shop_as_start_page,
     shop_title: props.shopSettings.shop_title,
     shop_intro_text: props.shopSettings.shop_intro_text,
     shop_primary_color: props.shopSettings.shop_primary_color,

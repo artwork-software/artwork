@@ -70,6 +70,9 @@ class InventoryLendingSettingsController extends Controller
         $validated = $request->validated();
 
         $this->settings->shop_enabled = (bool) $validated['shop_enabled'];
+        if (array_key_exists('shop_as_start_page', $validated)) {
+            $this->settings->shop_as_start_page = (bool) $validated['shop_as_start_page'];
+        }
         $this->settings->shop_title = (string) ($validated['shop_title'] ?? '');
         $this->settings->shop_intro_text = (string) ($validated['shop_intro_text'] ?? '');
         $this->settings->shop_primary_color = strtoupper($validated['shop_primary_color']);

@@ -52,6 +52,8 @@ class GeneralSettingsController extends Controller
             'imageOptimization' => app(InventoryImageOptimizationService::class)->status(),
             'shopSettings' => [
                 'shop_enabled' => $lendingSettings->shop_enabled,
+                'shop_as_start_page' => $lendingSettings->shop_as_start_page,
+                'start_url' => url('/'),
                 'shop_title' => $lendingSettings->shop_title,
                 'shop_intro_text' => $lendingSettings->shop_intro_text,
                 'shop_primary_color' => $lendingSettings->shop_primary_color,

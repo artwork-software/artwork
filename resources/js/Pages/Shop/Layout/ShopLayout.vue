@@ -53,9 +53,10 @@
         <footer class="border-t border-border-subtle bg-surface">
             <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-4 text-xs text-text-muted sm:px-6">
                 <span class="font-lexend font-medium text-text">{{ shop.title }}</span>
-                <span v-if="shop.impressum_link || shop.privacy_link" class="flex gap-x-5">
+                <span v-if="shop.impressum_link || shop.privacy_link || shop.staff_login_url" class="flex flex-wrap gap-x-5 gap-y-1">
                     <a v-if="shop.impressum_link" :href="shop.impressum_link" class="shop-link" rel="noopener">{{ $t('Imprint') }}</a>
                     <a v-if="shop.privacy_link" :href="shop.privacy_link" class="shop-link" rel="noopener">{{ $t('Privacy Policy') }}</a>
+                    <a v-if="shop.staff_login_url" :href="shop.staff_login_url" class="shop-link">{{ $t('Staff sign-in') }}</a>
                 </span>
             </div>
         </footer>

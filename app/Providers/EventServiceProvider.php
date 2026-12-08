@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Http\Middleware\UpdateUserStatus;
+use App\Listeners\RememberStaffDevice;
 use App\Listeners\RememberTrustedLoginSource;
 use App\Listeners\SkipNotificationsForDeactivatedUsers;
 use App\Listeners\UpdateUserOnLogout;
@@ -40,6 +41,7 @@ class EventServiceProvider extends ServiceProvider
         ],
         Login::class => [
             RememberTrustedLoginSource::class,
+            RememberStaffDevice::class,
         ],
         Logout::class => [
             UpdateUserOnLogout::class,

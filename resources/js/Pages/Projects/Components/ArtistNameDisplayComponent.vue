@@ -64,7 +64,7 @@ const props = defineProps({
 })
 
 const page = usePage();
-const { hasAdminRole } = usePermission(page.props);
+const { canAny, hasAdminRole } = usePermission(page.props);
 
 const loading = ref(false);
 const loadError = ref(null);
@@ -77,8 +77,13 @@ const resolvedProjectId = computed(() => props.project?.id ?? props.projectId);
 
 // Frontend-Gate: das Backend autorisiert Link/Unlink zusätzlich via ProjectPolicy::update
 const canEditLinks = computed(() => {
-    // headerObject.canWriteProject kommt aus ProjectPolicy::update
-    return hasAdminRole() || page.props.headerObject?.canWriteProject === true;
+    if (hasAdminRole() || canAny(['write projects', 'create and edit own project'])) {
+        return true;
+    }
+    const userId = page.props.auth?.user?.id;
+    const writeUsers = props.project?.write_auth ?? [];
+    const managers = props.project?.project_managers ?? [];
+    return [...writeUsers, ...managers].some((user) => user?.id === userId);
 });
 
 onMounted(() => {

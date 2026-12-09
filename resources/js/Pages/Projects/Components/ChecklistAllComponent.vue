@@ -8,6 +8,8 @@
             {{ $t('Loading data...') }}
         </div>
         <ChecklistFunctionBar
+            :project-manager-ids="projectManagerIds"
+            :project-can-write-ids="projectCanWriteIds"
             :can-edit-component="canEditComponent"
             :is-admin="isAdmin"
             :project="project"
@@ -55,6 +57,8 @@
             <ChecklistListView
                 :checklists="filteredChecklists"
                 :can-edit-component="canEditComponent"
+                :project-can-write-ids="projectCanWriteIds"
+                :project-manager-ids="projectManagerIds"
                 :is-admin="isAdmin"
                 :checklist_templates="checklist_templates"
                 :project="project"
@@ -65,6 +69,8 @@
             <ChecklistKanbanView
                 :checklists="filteredChecklists"
                 :can-edit-component="canEditComponent"
+                :project-can-write-ids="projectCanWriteIds"
+                :project-manager-ids="projectManagerIds"
                 :is-admin="isAdmin"
                 :checklist_templates="checklist_templates"
                 :project="project"
@@ -146,6 +152,14 @@ async function fetchAllChecklists() {
         isLoadingChecklists.value = false;
     }
 }
+
+const projectCanWriteIds = computed(() => {
+    let canWriteArray = [];
+    props.project.write_auth?.forEach(write => {
+        canWriteArray.push(write.id);
+    });
+    return canWriteArray;
+});
 
 const allChecklists = computed(() => {
     const publicLists = Array.isArray(localPublicAllChecklists.value)

@@ -4,6 +4,8 @@
             <SingleChecklistListView
                 :checklist="checklist"
                 :can-edit-component="canEditComponent"
+                :project-can-write-ids="projectCanWriteIds"
+                :project-manager-ids="projectManagerIds"
                 :is-admin="isAdmin"
                 :checklist_templates="checklist_templates"
                 :project="project ?? checklist?.project"
@@ -28,6 +30,16 @@ const props = defineProps({
         type: Boolean,
         required: false,
         default: false
+    },
+    projectCanWriteIds: {
+        type: Array,
+        required: false,
+        default: []
+    },
+    projectManagerIds: {
+        type: Array,
+        required: false,
+        default: []
     },
     isAdmin: {
         type: Boolean,

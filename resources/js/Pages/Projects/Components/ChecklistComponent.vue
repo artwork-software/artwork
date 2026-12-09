@@ -131,6 +131,8 @@
         <!-- Project-context function bar (search + sort only) -->
         <ChecklistFunctionBar
             v-if="!isInOwnTaskManagement"
+            :project-manager-ids="projectManagerIds"
+            :project-can-write-ids="projectCanWriteIds"
             :can-edit-component="canEditComponent"
             :is-admin="isAdmin"
             :project="project"
@@ -198,6 +200,8 @@
             <ChecklistListView
                 :checklists="finalChecklists"
                 :can-edit-component="canEditComponent"
+                :project-can-write-ids="projectCanWriteIds"
+                :project-manager-ids="projectManagerIds"
                 :is-admin="isAdmin"
                 :checklist_templates="localChecklistTemplates"
                 :project="project"
@@ -209,6 +213,8 @@
             <ChecklistKanbanView
                 :checklists="finalChecklists"
                 :can-edit-component="canEditComponent"
+                :project-can-write-ids="projectCanWriteIds"
+                :project-manager-ids="projectManagerIds"
                 :is-admin="isAdmin"
                 :checklist_templates="localChecklistTemplates"
                 :project="project"
@@ -266,6 +272,18 @@ const localPrivateChecklists = ref([]);
 const isAdmin = computed(() => role('artwork admin'));
 const currentSort = ref(0)
 const checklistStyle = ref(usePage()?.props?.auth?.user?.checklist_style ?? 'list');
+const projectCanWriteIds = computed(() => {
+    let canWriteArray = [];
+    if (props.project?.write_auth && Array.isArray(props.project.write_auth)) {
+        props.project.write_auth.forEach(write => {
+            if (write?.id) {
+                canWriteArray.push(write.id);
+            }
+        });
+    }
+    return canWriteArray;
+});
+
 // OwnTasksManagement filter state
 const page = usePage();
 const user = computed(() => page.props.auth.user);

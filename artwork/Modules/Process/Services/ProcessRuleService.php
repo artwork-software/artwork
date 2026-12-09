@@ -115,6 +115,21 @@ class ProcessRuleService
         return $rule;
     }
 
+    /**
+     * Kopie einer Regel: steht am Ende der Liste und ist inaktiv, bis sie angepasst und eingeschaltet wird.
+     */
+    public function duplicate(ProcessRule $rule, string $name): ProcessRule
+    {
+        return $this->create([
+            'name' => mb_substr($name, 0, 255),
+            'trigger' => $rule->getAttribute('trigger'),
+            'is_active' => false,
+            'conditions' => $rule->getAttribute('conditions') ?? [],
+            'actions' => $rule->getAttribute('actions') ?? [],
+            'options' => $rule->getAttribute('options') ?? [],
+        ]);
+    }
+
     public function delete(ProcessRule $rule): void
     {
         $rule->delete();

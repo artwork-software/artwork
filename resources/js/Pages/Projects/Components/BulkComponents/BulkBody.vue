@@ -129,6 +129,13 @@
                             <IconCheck class="w-5 h-5" v-if="usePage().props.auth.user.bulk_sort_id === 3"/>
                         </div>
                     </MenuItem>
+                    <MenuItem v-if="hasEventChains" v-slot="{ active }">
+                        <div @click="updateUserSortId(4)"
+                             :class="[active ? 'bg-text-inverse/10 text-accent-700' : 'text-text-subtle', 'group flex items-center justify-between px-4 py-2 text-sm subpixel-antialiased cursor-pointer']">
+                            {{ $t('Group by event chain') }}
+                            <IconCheck class="w-5 h-5" v-if="usePage().props.auth.user.bulk_sort_id === 4"/>
+                        </div>
+                    </MenuItem>
                     <MenuItem v-slot="{ active }">
                         <div @click="updateUserSortId(0)"
                              :class="[active ? 'bg-text-inverse/10 text-accent-700' : 'text-text-subtle', 'group flex items-center justify-between px-4 py-2 text-sm subpixel-antialiased cursor-pointer']">
@@ -265,8 +272,16 @@
                                 :class="usePage().props.auth.user.bulk_sort_id === 3 ? 'cursor-pointer' : ''"
                                 variant="brand"
                                 :label="item.group.label"
+                                :align="usePage().props.auth.user.bulk_sort_id === 4 ? 'start' : 'center'"
                                 @click="usePage().props.auth.user.bulk_sort_id === 3 ? navigateToCalendarForDay(item.group.key, $event) : null"
-                            />
+                            >
+                                <!-- Kettengruppe: linksbündig mit Kettensymbol, damit die Überschrift auch in der
+                                     breiten, seitlich scrollenden Liste sofort zu sehen ist -->
+                                <span v-if="item.group.chain" class="inline-flex items-center gap-1.5">
+                                    <IconRoute class="size-3.5 shrink-0" stroke-width="2" />
+                                    {{ item.group.label }}
+                                </span>
+                            </DividerChip>
 
                             <!-- Single Event -->
                             <div v-else-if="item.kind === 'event'" :id="item.eventIndex" class="mx-1 pb-2">
@@ -494,7 +509,8 @@ import {
     IconCircuitCapacitorPolarized,
     IconFileExport,
     IconHourglassEmpty,
-    IconNote
+    IconNote,
+    IconRoute
 } from "@tabler/icons-vue";
 import BulkHeader from "@/Pages/Projects/Components/BulkComponents/BulkHeader.vue";
 import {onBeforeUnmount, onMounted, ref, watch, provide, computed} from "vue";
@@ -524,6 +540,7 @@ import VueVirtualScroller, {DynamicScroller} from 'vue-virtual-scroller';
 import BulkScrollerItem from '@/Pages/Projects/Components/BulkComponents/BulkScrollerItem.vue';
 import BulkEventChainModal from '@/Pages/Projects/Components/BulkComponents/BulkEventChainModal.vue';
 import {matchEventChains, newChainId, startEventChain} from '@/Composeables/useEventChain.js';
+import {groupEventsByChain} from '@/Helper/processChain.js';
 import 'vue-virtual-scroller/dist/vue-virtual-scroller.css';
 import axios from 'axios';
 import {rekeyDescriptionEdit, resetDescriptionEdits} from '@/Pages/Projects/Components/BulkComponents/bulkDescriptionEdits.js';
@@ -781,6 +798,8 @@ const mapPayloadToBulkRow = (payload) => ({
     is_series: payload.is_series || false,
     series_id: payload.series_id || null,
     process_chain_position: payload.process_chain_position ?? null,
+    process_chain_id: payload.process_chain_id ?? null,
+    process_rule_name: payload.process_rule_name ?? null,
     eventProperties: payload.eventProperties || payload.event_properties || [],
     created_at: payload.created_at,
     updated_at: payload.updated_at,
@@ -929,10 +948,16 @@ const eventGroups = computed(() => {
             currentGroup.events.push(event);
         });
         if (currentGroup) groups.push(currentGroup);
+    } else if (sortId === 4) {
+        // Terminketten zusammen: je Kette eine Gruppe (Ausgangstermin zuerst, dann die Folgetermine),
+        // danach alle Termine ohne Kette
+        groupEventsByChain(sortedEvents.value, $t).forEach((group) => groups.push(group));
     }
 
     return groups;
 });
+
+const hasEventChains = computed(() => eventChainsActive || events.value.some((event) => event.process_chain_id));
 
 // Flache Zeilenliste für die Virtualisierung (DynamicScroller).
 // Jede Zeile ist entweder ein Gruppen-Divider, ein Event oder ein "Event hinzufügen"-Button.
@@ -951,7 +976,8 @@ const flatRows = computed(() => {
             rows.push({id: `event-${event.id ?? event.localUid}`, kind: 'event', event, eventIndex, group});
         });
 
-        if (showAddButtons) {
+        // Eine Kettengruppe wächst nur über die Terminkette selbst, nicht über "Termin hinzufügen"
+        if (showAddButtons && !group.chain) {
             rows.push({id: `add-${group.key}`, kind: 'add', group});
         }
     });
@@ -1106,7 +1132,12 @@ const chainsForRow = (event) => {
     return chainsByPair.value[chainPairKey(event)] ?? [];
 };
 const chainRow = ref(null);
-provide('bulkEventChains', {chainsForRow, open: (event) => { chainRow.value = event; }});
+provide('bulkEventChains', {
+    chainsForRow,
+    open: (event) => { chainRow.value = event; },
+    // Kettensymbol einer Zeile: Liste nach Terminketten gruppieren bzw. zurück zur vorigen Ansicht
+    toggleGrouping: () => updateUserSortId(usePage().props.auth.user.bulk_sort_id === 4 ? 0 : 4),
+});
 
 // Bestätigte Folgetermine als neue Zeilen anlegen. Der Ausgangstermin wird gekennzeichnet: gespeicherte
 // Zeilen über den Server, noch nicht gespeicherte (Fenster-Modus) beim späteren Speichern.
@@ -1126,6 +1157,7 @@ const onEventChainConfirmed = async ({rule, steps}) => {
     } else {
         chainId = origin.process_chain_id ?? newChainId();
         origin.process_rule_id = rule.id;
+        origin.process_rule_name = rule.name;
         origin.process_chain_id = chainId;
         origin.process_chain_position = 0;
     }
@@ -1156,6 +1188,7 @@ const onEventChainConfirmed = async ({rule, steps}) => {
             isNew: true,
             is_planning: !!origin.is_planning,
             process_rule_id: rule.id,
+            process_rule_name: rule.name,
             process_chain_id: chainId,
             process_chain_position: position,
             event_property_ids: draft.eventPropertyIds ?? [],
@@ -1584,6 +1617,8 @@ async function fetchBulkEditData() {
                     is_series: event.is_series || false,
                     series_id: event.series_id || null,
                     process_chain_position: event.process_chain_position ?? null,
+                    process_chain_id: event.process_chain_id ?? null,
+                    process_rule_name: event.process_rule_name ?? null,
                     eventProperties: event.eventProperties || event.event_properties || [],
                 });
             });

@@ -598,6 +598,15 @@ const showEventsWithoutRoomComponent = ref(false);
 const showAddSubEventModal = ref(false);
 const showDeclineEventModal = ref(false);
 const showEventComponent = ref(false);
+// Terminfenster: aus der Kettenübersicht zu einem anderen Termin der Kette wechseln (Fenster neu öffnen)
+provide('calendarOpenChainEvent', (event) => {
+    showEventComponent.value = false;
+    nextTick(() => {
+        chainStartEvent.value = null;
+        eventToEdit.value = event;
+        showEventComponent.value = true;
+    });
+});
 const deleteComponentVisible = ref(false);
 const deleteTitle = ref("");
 const deleteDescription = ref("");

@@ -3,6 +3,7 @@
 namespace Artwork\Modules\Process\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use Artwork\Modules\Event\Http\Resources\CalendarEventResource;
 use Artwork\Modules\Event\Models\Event;
 use Artwork\Modules\EventType\Models\EventType;
 use Artwork\Modules\Process\Http\Requests\EventChainPreviewRequest;
@@ -88,11 +89,26 @@ class EventChainController extends Controller
     public function preview(EventChainPreviewRequest $request): JsonResponse
     {
         $rule = $this->rule((int) $request->integer('rule_id'));
+        $skip = array_map('intval', (array) $request->validated('skip', []));
+
+        if ($request->filled('trigger_event_id')) {
+            $event = Event::query()->findOrFail($request->integer('trigger_event_id'));
+            $this->authorize('view', $event);
+
+            return response()->json(['steps' => $this->eventChainService->preview(
+                $rule,
+                ReferenceEvent::fromEvent($event),
+                true,
+                $skip,
+                $event->getAttribute('process_chain_id')
+            )]);
+        }
+
         $trigger = $request->validated('trigger');
         $trigger['event_type_name'] = EventType::query()->whereKey($trigger['event_type_id'])->value('name');
 
         return response()->json([
-            'steps' => $this->eventChainService->preview($rule, ReferenceEvent::fromArray($trigger)),
+            'steps' => $this->eventChainService->preview($rule, ReferenceEvent::fromArray($trigger), true, $skip),
         ]);
     }
 
@@ -122,7 +138,45 @@ class EventChainController extends Controller
             }
         }
 
-        return response()->json(['chain_id' => $chainId, 'steps' => count($rule['actions'])]);
+        return response()->json([
+            'chain_id' => $chainId,
+            'steps' => count($rule['actions']),
+            // Folgetermine, die es in dieser Kette schon gibt (Position => Termin): ein erneuter Start bietet
+            // nur die fehlenden an
+            'existing' => (object) array_map(
+                static fn (Event $existing): int => (int) $existing->getKey(),
+                $this->eventChainService->existingFollowUps($chainId, (int) $rule['id'])
+            ),
+        ]);
+    }
+
+    /**
+     * "Kette mitverschieben": zeigt, wohin die späteren Termine der Kette rücken würden. Verschoben wird erst
+     * nach Bestätigung über event-chains.shift.
+     */
+    public function shiftPreview(Request $request, Event $event): JsonResponse
+    {
+        // Angeboten wird das Mitverschieben nur, wer den Termin selbst gerade verschieben durfte
+        $this->authorize('update', $event);
+        $validated = $request->validate([
+            'delta_minutes' => ['required', 'integer', 'between:-1051200,1051200', 'not_in:0'],
+        ]);
+
+        return response()->json([
+            'events' => $this->eventChainService->shiftPreview($event, (int) $validated['delta_minutes']),
+        ]);
+    }
+
+    /**
+     * Ein Termin der Kette im Format des Kalenders, damit das Terminfenster aus der Kettenübersicht zu ihm
+     * springen kann.
+     */
+    public function event(Event $event): JsonResponse
+    {
+        $this->authorize('view', $event);
+        abort_if($event->getAttribute('process_chain_id') === null, 404);
+
+        return response()->json(['event' => (new CalendarEventResource($event))->resolve()]);
     }
 
     /**

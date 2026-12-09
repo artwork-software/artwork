@@ -140,6 +140,89 @@ function localPeriod(event, t) {
     })]
 }
 
+/** Datum und Zeit eines Termins als Text, z. B. "12.03.2027, 22:30 bis 13.03.2027, 00:30". */
+export function describeChainPeriod(event, t) {
+    return localPeriod(event, t).join(', ')
+}
+
+/** Minuten seit 1970 nach Uhrzeit (ohne Zeitzone und Zeitumstellung), für Abstände zwischen zwei Eingaben. */
+export function wallClockMinutes(date, time) {
+    const [year, month, day] = String(date ?? '').split('-').map(Number)
+    const [hour, minute] = String(time ?? '').split(':').map(Number)
+    if (![year, month, day, hour, minute].every(Number.isFinite)) return null
+    return Date.UTC(year, month - 1, day, hour, minute) / 60000
+}
+
+/** Verschiebung als Text, z. B. "7 Tag(e) später" oder "1 Tag(e) und 2:30 Std. früher". */
+export function describeShift(minutes, t) {
+    const absolute = Math.abs(Number(minutes) || 0)
+    const days = Math.floor(absolute / 1440)
+    const rest = absolute % 1440
+    const parts = []
+    if (days > 0) parts.push(t('{days} day(s)', { days }))
+    if (rest > 0) parts.push(t('{duration} h', { duration: formatMinutes(rest) }))
+    return `${parts.join(` ${t('and')} `)} ${minutes < 0 ? t('earlier') : t('later')}`
+}
+
+/**
+ * Nächster Folgetermin, der angelegt werden soll. Ausgelassene Schritte, die es in der Kette schon gibt,
+ * liefern den vorhandenen Termin als "vorherigen Termin".
+ *
+ * @param {number} afterStep zuletzt behandelter Schritt (0 = Beginn)
+ * @param {number} total Anzahl der Folgetermine der Regel
+ * @param {boolean[]|null} plan Auswahl je Schritt; null = alle
+ * @param {Object<string, number>} existing Position → Termin-ID vorhandener Folgetermine
+ * @returns {{step: number|null, previousEventId: number|null}}
+ */
+export function nextPlannedStep(afterStep, total, plan = null, existing = {}) {
+    let previousEventId = null
+    for (let step = afterStep + 1; step <= total; step++) {
+        if (!plan || plan[step - 1]) return { step, previousEventId }
+        if (existing?.[step]) previousEventId = Number(existing[step])
+    }
+    return { step: null, previousEventId }
+}
+
+/**
+ * Massen-Termine nach Terminkette gruppieren: je Kette eine Gruppe (Ausgangstermin zuerst, dann die
+ * Folgetermine in ihrer Reihenfolge), Ketten nach ihrem frühesten Termin, zum Schluss alles ohne Kette.
+ *
+ * @param {Array<Object>} rows Zeilen mit process_chain_id, process_chain_position, process_rule_name, day, start_time
+ * @returns {Array<{key: string, label: string, chain: boolean, events: Array<Object>}>}
+ */
+export function groupEventsByChain(rows, t) {
+    const moment = (row) => `${row.day || ''} ${row.start_time || ''}`
+    const chains = new Map()
+    const rest = []
+    for (const row of rows ?? []) {
+        if (!row.process_chain_id) {
+            rest.push(row)
+            continue
+        }
+        if (!chains.has(row.process_chain_id)) chains.set(row.process_chain_id, [])
+        chains.get(row.process_chain_id).push(row)
+    }
+    const groups = [...chains.entries()].map(([chainId, events]) => {
+        events.sort((a, b) => (Number(a.process_chain_position) || 0) - (Number(b.process_chain_position) || 0)
+            || moment(a).localeCompare(moment(b)))
+        const days = events.map((row) => row.day).filter(Boolean).sort()
+        const first = formatLocalDate(days[0])
+        const last = formatLocalDate(days[days.length - 1])
+        const name = events.find((row) => row.process_rule_name)?.process_rule_name ?? ''
+        const parts = [
+            t('Event chain "{name}"', { name }),
+            t('{count} event(s)', { count: events.length }),
+        ]
+        if (first) parts.push(first === last ? first : t('{start} to {end}', { start: first, end: last }))
+        return { key: `chain_${chainId}`, label: parts.join(' · '), chain: true, events, start: [...events].map(moment).sort()[0] }
+    })
+    groups.sort((a, b) => a.start.localeCompare(b.start))
+    if (rest.length) {
+        groups.push({ key: 'no_chain', label: groups.length ? t('Events without event chain') : null, chain: false, events: rest })
+    }
+    return groups
+}
+
 /** Zeile der Kettenübersicht im Terminfenster, z. B. "Aufbau · Hamlet · 11.03.2027, 09:00 bis 17:00 · Saal". */
 export function describeChainEvent(entry, t) {
     return [

@@ -2371,9 +2371,9 @@ class UserController extends Controller
     {
         $this->authorize('updateOwnPreferences', $user);
 
-        // Sortierungen 0 bis 3 der Bulk-Ansicht
+        // Sortierungen 0 bis 4 der Bulk-Ansicht (4 = nach Terminkette gruppiert)
         $user->update($request->validate([
-            'bulk_sort_id' => ['required', 'integer', 'between:0,3'],
+            'bulk_sort_id' => ['required', 'integer', 'between:0,4'],
         ]));
     }
 

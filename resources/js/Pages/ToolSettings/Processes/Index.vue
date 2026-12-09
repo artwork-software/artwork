@@ -58,6 +58,9 @@
                     <button type="button" class="rounded p-1 text-text-subtle hover:text-text" :title="$t('Edit')" :aria-label="$t('Edit')" @click="openModal(item)">
                         <IconEdit class="size-4" stroke-width="1.5" />
                     </button>
+                    <button type="button" class="rounded p-1 text-text-subtle hover:text-text" :title="$t('Duplicate rule (the copy is inactive)')" :aria-label="$t('Duplicate')" @click="duplicate(item)">
+                        <IconCopy class="size-4" stroke-width="1.5" />
+                    </button>
                     <button type="button" class="rounded p-1 text-text-subtle hover:text-danger" :title="$t('Delete')" :aria-label="$t('Delete')" @click="ruleToDelete = item">
                         <IconTrash class="size-4" stroke-width="1.5" />
                     </button>
@@ -86,7 +89,7 @@
 import { ref, watch } from 'vue'
 import { router } from '@inertiajs/vue3'
 import { useI18n } from 'vue-i18n'
-import { IconEdit, IconTrash } from '@tabler/icons-vue'
+import { IconCopy, IconEdit, IconTrash } from '@tabler/icons-vue'
 import ToolSettingsHeader from '@/Pages/ToolSettings/ToolSettingsHeader.vue'
 import SettingsGuideBanner from '@/Artwork/Guide/SettingsGuideBanner.vue'
 import BaseUIButton from '@/Artwork/Buttons/BaseUIButton.vue'
@@ -145,6 +148,10 @@ function actionSummary(rule) {
 
 function toggle(rule, value) {
     router.patch(route('tool.processes.toggle', { processRule: rule.id }), { is_active: value }, { preserveScroll: true })
+}
+
+function duplicate(rule) {
+    router.post(route('tool.processes.duplicate', { processRule: rule.id }), {}, { preserveScroll: true })
 }
 
 function reorder(rules) {

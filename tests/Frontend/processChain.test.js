@@ -10,6 +10,10 @@ import {
     formatMinutes,
     visibleFields,
     withDefaults,
+    wallClockMinutes,
+    describeShift,
+    nextPlannedStep,
+    groupEventsByChain,
 } from '../../resources/js/Helper/processChain.js'
 
 // Übersetzung wie vue-i18n: Platzhalter {name} werden ersetzt, der Schlüssel bleibt der Text
@@ -91,4 +95,60 @@ test('a calculated follow-up is recognised in unsaved bulk rows', () => {
             {type: {id: 1}, room: {id: 5}, day: '2027-03-13', end_day: '', start_time: '', end_time: ''}),
         true
     )
+})
+
+test('wallClockMinutes misst Abstände nach Uhrzeit, auch über Tages- und Monatsgrenzen', () => {
+    const before = wallClockMinutes('2027-03-31', '19:30')
+    assert.equal(wallClockMinutes('2027-04-07', '19:30') - before, 7 * 1440)
+    assert.equal(wallClockMinutes('2027-03-31', '18:00') - before, -90)
+    // Zeitumstellung (28.03.2027) zählt nicht mit: derselbe Wandzeit-Abstand
+    assert.equal(wallClockMinutes('2027-03-29', '10:00') - wallClockMinutes('2027-03-27', '10:00'), 2 * 1440)
+    assert.equal(wallClockMinutes('', '10:00'), null)
+    assert.equal(wallClockMinutes('2027-03-29', null), null)
+})
+
+test('describeShift nennt Tage, Stunden und Richtung', () => {
+    const t = (key, params = {}) => key.replace(/\{(\w+)\}/g, (match, name) => params[name])
+    assert.equal(describeShift(7 * 1440, t), '7 day(s) later')
+    assert.equal(describeShift(-90, t), '1:30 h earlier')
+    assert.equal(describeShift(1440 + 150, t), '1 day(s) and 2:30 h later')
+})
+
+test('nextPlannedStep überspringt abgewählte Schritte und merkt sich vorhandene als vorherigen Termin', () => {
+    assert.deepEqual(nextPlannedStep(0, 3), { step: 1, previousEventId: null })
+    assert.deepEqual(nextPlannedStep(3, 3), { step: null, previousEventId: null })
+    assert.deepEqual(nextPlannedStep(0, 3, [false, false, true]), { step: 3, previousEventId: null })
+    // Schritt 2 ist abgewählt, weil es ihn schon gibt: Schritt 3 rechnet ab dem vorhandenen Termin
+    assert.deepEqual(nextPlannedStep(1, 3, [true, false, true], { 2: 77 }), { step: 3, previousEventId: 77 })
+    assert.deepEqual(nextPlannedStep(1, 3, [true, false, false], { 2: 77 }), { step: null, previousEventId: 77 })
+    // "Überspringen" ohne Auswahl (plan = null) geht einfach zum nächsten Schritt
+    assert.deepEqual(nextPlannedStep(1, 3, null, { 2: 77 }), { step: 2, previousEventId: null })
+})
+
+test('groupEventsByChain stellt Ketten zusammen: Ausgangstermin zuerst, Ketten nach frühestem Termin, Rest am Ende', () => {
+    const t = (key, params = {}) => key.replace(/\{(\w+)\}/g, (match, name) => params[name])
+    const row = (id, day, time, chain = null, position = null, name = null) => ({
+        id, day, start_time: time, process_chain_id: chain, process_chain_position: position, process_rule_name: name,
+    })
+    const groups = groupEventsByChain([
+        row(1, '2027-03-10', '10:00'),
+        row(2, '2027-03-13', '08:00', 'b', 2, 'Gastspiel'),
+        row(3, '2027-03-12', '19:30', 'b', 0, 'Gastspiel'),
+        row(4, '2027-03-11', '09:00', 'a', 1, 'Führung'),
+        row(5, '2027-03-12', '22:30', 'b', 1, 'Gastspiel'),
+        row(6, '2027-03-11', '08:00', 'a', 0, 'Führung'),
+    ], t)
+
+    assert.deepEqual(groups.map((group) => group.key), ['chain_a', 'chain_b', 'no_chain'])
+    assert.deepEqual(groups[1].events.map((event) => event.id), [3, 5, 2])
+    assert.equal(groups[0].label, 'Event chain "Führung" · 2 event(s) · 11.03.2027')
+    assert.equal(groups[1].label, 'Event chain "Gastspiel" · 3 event(s) · 12.03.2027 to 13.03.2027')
+    assert.equal(groups[2].label, 'Events without event chain')
+    assert.equal(groups[1].chain, true)
+    assert.equal(groups[2].chain, false)
+
+    // Ohne Ketten bleibt eine Gruppe ohne Überschrift
+    const plain = groupEventsByChain([row(1, '2027-03-10', '10:00')], t)
+    assert.deepEqual(plain.map((group) => [group.key, group.label]), [['no_chain', null]])
+    assert.deepEqual(groupEventsByChain([], t), [])
 })

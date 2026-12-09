@@ -1,5 +1,11 @@
 <template>
-    <div ref="rowRootEl" class="print:w-full group w-full">
+    <div
+        ref="rowRootEl"
+        class="print:w-full group w-full rounded-lg"
+        :data-chain-id="event.process_chain_id || null"
+        @mouseenter="highlightChain(true)"
+        @mouseleave="highlightChain(false)"
+    >
         <!-- Row-Wrapper mit modernem Card-Look + kontextabhängiger Markierung.
              Markierung liegt komplett INNERHALB der Karte (Tönung + Innenkontur via
              negativem outline-offset): die Kartenkanten aller Zeilen bleiben auf der
@@ -267,11 +273,21 @@
                     <ToolTipComponent
                         v-if="rowChains.length && !event.copy"
                         :icon="IconRoute"
-                        :tooltip-text="$t('Create event chain')"
+                        :tooltip-text="event.process_chain_id ? chainMemberText + ' ' + $t('Click: create missing follow-up events.') : $t('Create event chain')"
                         icon-size="size-5"
                         stroke="1.5"
                         @click="bulkEventChains.open(event)"
-                        classes-button="ui-button"
+                        :classes-button="event.process_chain_id ? 'ui-button !border-info border-2' : 'ui-button'"
+                    />
+                    <!-- Folgetermin einer Kette: Symbol zeigt die Zugehörigkeit, Klick gruppiert nach Ketten -->
+                    <ToolTipComponent
+                        v-else-if="bulkEventChains && event.process_chain_id && !event.copy"
+                        :icon="IconRoute"
+                        :tooltip-text="chainMemberText + ' ' + $t('Click: show event chains together.')"
+                        icon-size="size-5"
+                        stroke="1.5"
+                        @click="bulkEventChains.toggleGrouping()"
+                        classes-button="ui-button !border-info border-2"
                     />
 
                     <!-- Copy Menu -->
@@ -487,6 +503,20 @@ const injectedMultiEdit = inject('bulkMultiEdit', null);
 const bulkEventChains = inject('bulkEventChains', null);
 const eventChainsActive = !!bulkEventChains && !!usePage().props.event_chains_active;
 const rowChains = computed(() => bulkEventChains?.chainsForRow(props.event) ?? []);
+const chainMemberText = computed(() => {
+    const name = props.event.process_rule_name ?? '';
+    return Number(props.event.process_chain_position) > 0
+        ? $t('Follow-up event {position} of event chain "{name}"', { position: props.event.process_chain_position, name }) + '.'
+        : $t('Initial event of event chain "{name}"', { name }) + '.';
+});
+// Beim Überfahren heben sich alle Zeilen derselben Kette hervor (über das DOM, ohne Neuberechnung der Zeilen)
+const highlightChain = (on) => {
+    const chainId = props.event.process_chain_id;
+    if (!chainId) return;
+    document.querySelectorAll(`[data-chain-id="${chainId}"]`).forEach((element) => {
+        element.classList.toggle('event-chain-highlight', on);
+    });
+};
 const {hasAdminRole, can} = usePermission(usePage().props);
 const $t = useTranslation();
 

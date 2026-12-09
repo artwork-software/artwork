@@ -159,6 +159,11 @@ class OfferFollowUpEventAction implements ProcessAction
                 $offsetModes
             ),
             ParameterSchema::boolean('copy_name', 'Take over event name', true),
+            ParameterSchema::help(
+                ParameterSchema::text('name_pattern', 'Own event name', 120),
+                'Optional, replaces the taken-over name. {name} stands for the name of the initial event, '
+                . 'e.g. "Setup: {name}".'
+            ),
             ParameterSchema::boolean('copy_project', 'Take over project', true),
             ParameterSchema::boolean('copy_description', 'Take over description', false),
             ParameterSchema::boolean('copy_properties', 'Take over event properties', false),

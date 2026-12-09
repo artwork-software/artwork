@@ -26,6 +26,9 @@
       isInDailyView ? '[container:event/size] overflow-x-hidden' : (adaptToTileWidth ? '@container/tile overflow-x-hidden' : ''),
       multiEdit ? 'relative' : 'cursor-pointer'
     ]"
+        :data-chain-id="event.processChainId || null"
+        @mouseenter="highlightChain(event.processChainId, true)"
+        @mouseleave="highlightChain(event.processChainId, false)"
         @click="onTileClick"
     >
         <!-- Multi-Edit Overlay -->
@@ -327,6 +330,9 @@
                                 stroke-width="2"
                                 :style="{ color: eventTextColor }"
                             />
+                            <span v-if="event.processChainId" class="inline-flex shrink-0" :title="chainTitle">
+                                <IconRoute class="size-3.5" stroke-width="2" :style="{ color: eventTextColor }" />
+                            </span>
                             <component
                                 :is="IconClock"
                                 v-if="!event.allDay && isSameDay"
@@ -720,6 +726,9 @@
                                                 class="size-3.5 shrink-0"
                                                 stroke-width="2"
                                             />
+                                            <span v-if="event.processChainId" class="inline-flex shrink-0" :title="chainTitle">
+                                                <IconRoute class="size-3.5" stroke-width="2" />
+                                            </span>
                                             <component
                                                 :is="IconClock"
                                                 v-if="!event.allDay && isSameDay"
@@ -1135,6 +1144,22 @@ const showDetailRows = computed(() => props.isInDailyView || zoom_factor.value >
 // und Klicks, die eine Textauswahl abschließen.
 const TILE_CLICK_IGNORE_SELECTOR = 'a, button, input, select, textarea, label, [role="button"], [id^="headlessui-"], [data-no-edit-click]';
 
+// Terminkette: Symbol mit Herkunft; beim Überfahren heben sich die anderen Termine der Kette hervor.
+// Bewusst über das DOM statt über reaktiven Zustand, damit nicht jede Terminkarte neu rechnet.
+const chainTitle = computed(() => {
+    if (!props.event.processChainId) return '';
+    const name = props.event.processRuleName ?? '';
+    return Number(props.event.processChainPosition) > 0
+        ? t('Follow-up event {position} of event chain "{name}"', { position: props.event.processChainPosition, name })
+        : t('Initial event of event chain "{name}"', { name });
+});
+const highlightChain = (chainId, on) => {
+    if (!chainId) return;
+    document.querySelectorAll(`[data-chain-id="${chainId}"]`).forEach((element) => {
+        element.classList.toggle('event-chain-highlight', on);
+    });
+};
+
 const onTileClick = (e) => {
     if (props.multiEdit) return;
     if (e.target instanceof Element && e.target.closest(TILE_CLICK_IGNORE_SELECTOR)) return;
@@ -1417,6 +1442,7 @@ watch(showSmallZoomTooltip, (open) => {
     }
 });
 onBeforeUnmount(() => {
+    highlightChain(props.event.processChainId, false);
     document.removeEventListener('click', handleClickOutside);
 });
 

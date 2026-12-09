@@ -23,6 +23,24 @@
                             {{ $t('{count} room conflict(s)', { count: step.conflicts }) }}
                         </span>
                     </div>
+                    <!-- Schon angelegt und nicht erneut ausgewählt: so zeigen, wie der Termin gespeichert ist -->
+                    <template v-if="showsExisting(step, index)">
+                        <div class="mt-0.5 text-sm text-text">
+                            {{ formatLocalDate(step.existing.start_local) }},
+                            <template v-if="step.existing.all_day">{{ $t('all day') }}</template>
+                            <template v-else>
+                                {{ formatLocalTime(step.existing.start_local) }} – {{ endLabel(step.existing) }}
+                            </template>
+                            <span class="text-text-muted">
+                                · {{ step.event_type_name ?? $t('No default') }}
+                                · {{ roomName(step.existing.room_id) }}
+                            </span>
+                        </div>
+                        <p class="mt-1 text-xs text-text-muted">
+                            {{ $t('This follow-up event has already been created and is shown as it is saved. Select it only if you want to create it a second time.') }}
+                        </p>
+                    </template>
+                    <template v-else>
                     <div class="mt-0.5 text-sm text-text">
                         {{ formatLocalDate(step.start_local) }},
                         <template v-if="step.allDay">{{ $t('all day') }}</template>
@@ -38,6 +56,7 @@
                     <p v-if="step.derivation?.adjusted" class="mt-1 text-xs text-warning">
                         {{ $t('The distances result in an end before the start. The end was set to one hour after the start.') }}
                     </p>
+                    </template>
                 </div>
             </div>
         </li>
@@ -68,6 +87,10 @@ const $t = t
 function roomName(roomId) {
     if (!roomId) return t('No room')
     return (props.entities?.room ?? []).find((room) => Number(room.id) === Number(roomId))?.name ?? t('Room')
+}
+
+function showsExisting(step, index) {
+    return !!step.existing && props.selectable && !props.selected[index]
 }
 
 function endLabel(step) {

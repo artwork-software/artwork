@@ -109,7 +109,7 @@ class EventChainService
             'eventTypeId' => $this->pick($params, 'event_type_mode', 'event_type_id', $reference->eventTypeId),
             'eventStatusId' => $this->pick($params, 'status_mode', 'event_status_id', $reference->eventStatusId),
             'roomId' => $this->pick($params, 'room_mode', 'room_id', $reference->roomId),
-            'eventName' => !empty($params['copy_name']) ? $reference->eventName : null,
+            'eventName' => $this->eventName($params, $reference, $trigger),
             'project' => !empty($params['copy_project']) && $reference->projectId
                 ? ['id' => $reference->projectId, 'name' => $reference->projectName]
                 : null,
@@ -129,13 +129,21 @@ class EventChainService
 
     /**
      * Ganze Kette auf einmal, gerechnet mit den Vorgabewerten (Massen-Termine, "Regel testen"). Bei Bezug
-     * "vorheriger Termin" rechnet jeder Schritt ab dem berechneten Vorgänger.
+     * "vorheriger Termin" rechnet jeder Schritt ab dem berechneten Vorgänger, übersprungene Schritte zählen
+     * dabei nicht. Mit Ketten-Kennung gelten Schritte, die es in der Kette schon gibt, als vorhanden.
      *
      * @param array<string, mixed> $rule
+     * @param array<int, int> $skip Schritte (ab 1), die nicht angelegt werden
      * @return array<int, array<string, mixed>>
      */
-    public function preview(array $rule, ReferenceEvent $trigger, bool $withChecks = true): array
-    {
+    public function preview(
+        array $rule,
+        ReferenceEvent $trigger,
+        bool $withChecks = true,
+        array $skip = [],
+        ?string $chainId = null
+    ): array {
+        $existing = $chainId === null ? [] : $this->existingFollowUps($chainId, (int) ($rule['id'] ?? 0));
         $steps = [];
         $previous = null;
         $typeNames = [];
@@ -153,7 +161,27 @@ class EventChainService
             if ($withChecks) {
                 $draft += $this->checks($draft);
             }
+            if (isset($existing[$number])) {
+                // Den Folgetermin gibt es in der Kette schon: gezeigt wird er so, wie er gespeichert ist
+                $draft['already_exists'] = true;
+                $draft['existing'] = [
+                    'id' => $existing[$number]->getKey(),
+                    'start_local' => Carbon::parse($existing[$number]->getAttribute('start_time'))->format('Y-m-d H:i'),
+                    'end_local' => Carbon::parse($existing[$number]->getAttribute('end_time'))->format('Y-m-d H:i'),
+                    'all_day' => (bool) $existing[$number]->getAttribute('allDay'),
+                    'room_id' => $existing[$number]->getAttribute('room_id'),
+                ];
+            }
+            $draft['skipped'] = in_array($number, $skip, true);
             $steps[] = $draft;
+            if ($draft['skipped']) {
+                // Ein übersprungener Folgetermin wird nicht angelegt und ist kein "vorheriger Termin"; gibt es
+                // ihn in der Kette schon, zählt der vorhandene Termin
+                if (isset($existing[$number])) {
+                    $previous = ReferenceEvent::fromEvent($existing[$number]);
+                }
+                continue;
+            }
 
             $previous = new ReferenceEvent(
                 start: Carbon::parse($draft['start_local'], config('app.timezone')),
@@ -192,6 +220,111 @@ class EventChainService
             'process_chain_id' => $chainId,
             'process_chain_position' => $position,
         ])->saveQuietly();
+    }
+
+    /**
+     * Folgetermine, die es in einer Kette schon gibt (ohne Papierkorb), je Position der zuerst angelegte.
+     *
+     * @return array<int, Event>
+     */
+    public function existingFollowUps(string $chainId, int $ruleId): array
+    {
+        // Nur Folgetermine derselben Regel: ein Ausgangstermin kann Ketten aus mehreren Regeln tragen
+        return Event::query()
+            ->where('process_chain_id', $chainId)
+            ->where('process_rule_id', $ruleId)
+            ->where('process_chain_position', '>', 0)
+            ->orderByDesc('id')
+            ->limit(self::CHAIN_EVENTS_LIMIT)
+            ->get()
+            ->keyBy(static fn (Event $event): int => (int) $event->getAttribute('process_chain_position'))
+            ->all();
+    }
+
+    /**
+     * Vorschau für "Kette mitverschieben": die späteren Termine der Kette um denselben Abstand versetzt, mit
+     * Raumkonflikten am neuen Platz. Verschoben wird hier nichts.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function shiftPreview(Event $event, int $deltaMinutes): array
+    {
+        $later = $this->laterChainEvents($event)
+            ->filter(fn (Event $entry): bool => $this->movesBy($entry, $deltaMinutes))
+            ->values();
+        $movedIds = $later->modelKeys();
+
+        return $later->map(function (Event $entry) use ($deltaMinutes, $movedIds): array {
+            $allDay = (bool) $entry->getAttribute('allDay');
+            $start = $this->shifted($entry->getAttribute('start_time'), $deltaMinutes, $allDay);
+            $end = $this->shifted($entry->getAttribute('end_time'), $deltaMinutes, $allDay);
+            $conflicts = $entry->getAttribute('room_id') === null ? 0 : Event::query()
+                ->where('room_id', $entry->getAttribute('room_id'))
+                ->where('start_time', '<', $end)
+                ->where('end_time', '>', $start)
+                ->whereKeyNot($movedIds)
+                ->count();
+
+            return [
+                'id' => $entry->getKey(),
+                'position' => (int) $entry->getAttribute('process_chain_position'),
+                'event_name' => $entry->getAttribute('eventName'),
+                'event_type_name' => $entry->getRelation('event_type')?->getAttribute('name'),
+                'room_name' => $entry->getRelation('room')?->getAttribute('name'),
+                'all_day' => (bool) $entry->getAttribute('allDay'),
+                'start_local' => Carbon::parse($entry->getAttribute('start_time'))->format('Y-m-d H:i'),
+                'end_local' => Carbon::parse($entry->getAttribute('end_time'))->format('Y-m-d H:i'),
+                'new_start_local' => $start->format('Y-m-d H:i'),
+                'new_end_local' => $end->format('Y-m-d H:i'),
+                'conflicts' => $conflicts,
+                'can_update' => auth()->user()?->can('update', $entry) ?? false,
+            ];
+        })->values()->all();
+    }
+
+    /**
+     * Zeitpunkt um einen Abstand versetzt: ganze Tage nach Uhrzeit (auch über die Zeitumstellung), der Rest
+     * in Minuten. Ganztägige Termine wandern nur um ganze Tage, sie bleiben ganztägig.
+     */
+    public function shifted(mixed $time, int $deltaMinutes, bool $allDay = false): Carbon
+    {
+        $shifted = Carbon::parse($time)->addDays(intdiv($deltaMinutes, 1440));
+
+        return $allDay ? $shifted : $shifted->addMinutes($deltaMinutes % 1440);
+    }
+
+    /**
+     * Ändert der Abstand diesen Termin überhaupt? Ein ganztägiger Termin bleibt bei weniger als einem Tag
+     * stehen und wird beim Mitverschieben nicht angeboten.
+     */
+    public function movesBy(Event $event, int $deltaMinutes): bool
+    {
+        return !$event->getAttribute('allDay') || intdiv($deltaMinutes, 1440) !== 0;
+    }
+
+    /**
+     * Termine derselben Kette, die nach diesem Termin kommen (höhere Position), ohne Papierkorb.
+     *
+     * @return \Illuminate\Database\Eloquent\Collection<int, Event>
+     */
+    public function laterChainEvents(Event $event): \Illuminate\Database\Eloquent\Collection
+    {
+        $chainId = $event->getAttribute('process_chain_id');
+        if ($chainId === null) {
+            return Event::query()->whereRaw('1 = 0')->get();
+        }
+
+        return Event::query()
+            ->where('process_chain_id', $chainId)
+            ->where('process_chain_position', '>', (int) $event->getAttribute('process_chain_position'))
+            ->whereKeyNot($event->getKey())
+            ->with(['event_type:id,name', 'room:id,name'])
+            ->orderBy('process_chain_position')
+            ->orderBy('start_time')
+            ->limit(self::CHAIN_EVENTS_LIMIT)
+            ->get()
+            ->filter(fn (Event $entry): bool => auth()->user()?->can('view', $entry) ?? false)
+            ->values();
     }
 
     /**
@@ -245,6 +378,8 @@ class EventChainService
                 'id' => $entry->getKey(),
                 'position' => (int) $entry->getAttribute('process_chain_position'),
                 'current' => $entry->is($event),
+                'room_id' => $entry->getAttribute('room_id'),
+                'can_delete' => auth()->user()?->can('delete', $entry) ?? false,
                 'event_name' => $entry->getAttribute('eventName'),
                 'event_type_name' => $entry->getRelation('event_type')?->getAttribute('name'),
                 'room_name' => $entry->getRelation('room')?->getAttribute('name'),
@@ -280,6 +415,24 @@ class EventChainService
         return ($rule['options']['reference'] ?? null) === FollowUp::REFERENCE_PREVIOUS
             ? FollowUp::REFERENCE_PREVIOUS
             : FollowUp::REFERENCE_TRIGGER;
+    }
+
+    /**
+     * Terminname des Folgetermins: eigener Name mit {name} für den Namen des Ausgangstermins, sonst der
+     * übernommene Name des Bezugstermins.
+     *
+     * @param array<string, mixed> $params
+     */
+    private function eventName(array $params, ReferenceEvent $reference, ReferenceEvent $trigger): ?string
+    {
+        $pattern = trim((string) ($params['name_pattern'] ?? ''));
+        if ($pattern !== '') {
+            $name = trim(str_replace('{name}', (string) $trigger->eventName, $pattern), " \t:-");
+
+            return $name === '' ? null : mb_substr($name, 0, 255);
+        }
+
+        return !empty($params['copy_name']) ? $reference->eventName : null;
     }
 
     /**

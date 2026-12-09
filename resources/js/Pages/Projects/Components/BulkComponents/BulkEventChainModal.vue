@@ -25,10 +25,11 @@
                     :entities="{ room: rooms }"
                     selectable
                     :selected="selected"
-                    @toggle="(index, value) => (selected[index] = value)"
+                    :class="state === 'refreshing' ? 'opacity-60' : ''"
+                    @toggle="toggle"
                 />
                 <p v-if="selectedChain?.reference === 'previous'" class="text-xs text-text-muted">
-                    {{ $t('This chain calculates each follow-up event from the previous one. The preview uses the default values; deselected follow-up events do not change the calculation of the following ones.') }}
+                    {{ $t('This chain calculates each follow-up event from the previous one. If you deselect a follow-up event, the following ones are calculated from the last selected one.') }}
                 </p>
             </template>
         </div>
@@ -54,7 +55,7 @@ import ArtworkBaseModal from '@/Artwork/Modals/ArtworkBaseModal.vue'
 import ArtworkBaseListbox from '@/Artwork/Listbox/ArtworkBaseListbox.vue'
 import BaseUIButton from '@/Artwork/Buttons/BaseUIButton.vue'
 import EventChainStepList from '@/Pages/ToolSettings/Processes/EventChainStepList.vue'
-import { previewEventChain } from '@/Composeables/useEventChain.js'
+import { previewEventChain, previewEventChainForEvent } from '@/Composeables/useEventChain.js'
 import { draftMatchesBulkRow } from '@/Helper/processChain.js'
 
 /**
@@ -103,17 +104,30 @@ function triggerPayload() {
     }
 }
 
+/** Vorschau holen. Gespeicherte Zeilen rechnen am Termin selbst, damit schon vorhandene Folgetermine zählen. */
+async function fetchSteps(skip) {
+    const loaded = props.row.id
+        ? await previewEventChainForEvent(selectedChain.value.id, props.row.id, skip)
+        : await previewEventChain(selectedChain.value.id, triggerPayload(), skip)
+    return loaded.map((step) => ({
+        ...step,
+        already_exists: step.already_exists
+            || props.rows.some((row) => row !== props.row && draftMatchesBulkRow(step, row)),
+    }))
+}
+
+function skipped() {
+    return selected.value.map((on, index) => (on ? null : index + 1)).filter(Boolean)
+}
+
 async function load() {
     if (!selectedChain.value) return
     state.value = 'loading'
     try {
-        steps.value = (await previewEventChain(selectedChain.value.id, triggerPayload())).map((step) => ({
-            ...step,
-            already_exists: step.already_exists
-                || props.rows.some((row) => row !== props.row && draftMatchesBulkRow(step, row)),
-        }))
+        steps.value = await fetchSteps([])
         // Bereits vorhandene Folgetermine sind abgewählt, damit nichts doppelt entsteht
         selected.value = steps.value.map((step) => !step.already_exists)
+        if (selectedChain.value.reference === 'previous' && skipped().length) steps.value = await fetchSteps(skipped())
         state.value = 'ready'
     } catch (error) {
         errorMessage.value = error?.response?.data?.message ?? t('The event chain could not be calculated.')
@@ -122,6 +136,19 @@ async function load() {
 }
 
 watch(selectedChain, load, { immediate: true })
+
+/** Abwählen ändert bei Bezug "vorheriger Termin" die folgenden Termine: Vorschau neu rechnen. */
+async function toggle(index, value) {
+    selected.value[index] = value
+    if (selectedChain.value?.reference !== 'previous') return
+    state.value = 'refreshing'
+    try {
+        steps.value = await fetchSteps(skipped())
+    } catch (error) {
+        // Vorschau bleibt auf dem letzten Stand
+    }
+    state.value = 'ready'
+}
 
 function confirm() {
     emit('confirm', {

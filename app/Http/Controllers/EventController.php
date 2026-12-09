@@ -5272,6 +5272,75 @@ class EventController extends Controller
     }
 
     /**
+     * "Kette mitverschieben": versetzt die ausgewählten späteren Termine derselben Terminkette um denselben
+     * Abstand wie den gerade verschobenen Termin. Nur nach ausdrücklicher Bestätigung im Terminfenster.
+     */
+    public function shiftChainEvents(Request $request, Event $event): JsonResponse
+    {
+        $this->authorize('update', $event);
+        $validated = $request->validate([
+            'delta_minutes' => ['required', 'integer', 'between:-1051200,1051200', 'not_in:0'],
+            'event_ids' => ['required', 'array', 'min:1', 'max:60'],
+            'event_ids.*' => ['integer', 'distinct'],
+        ]);
+        $delta = (int) $validated['delta_minutes'];
+
+        // Nur Termine derselben Kette, die nach dem verschobenen Termin kommen
+        $events = app(EventChainService::class)->laterChainEvents($event)
+            ->whereIn('id', array_map('intval', $validated['event_ids']))
+            ->filter(fn (Event $entry): bool => app(EventChainService::class)->movesBy($entry, $delta))
+            ->values();
+        foreach ($events as $chainEvent) {
+            $this->authorize('update', $chainEvent);
+        }
+
+        $chainService = app(EventChainService::class);
+        $movedEvents = DB::transaction(function () use ($events, $delta, $chainService): array {
+            $moved = [];
+            foreach ($events as $chainEvent) {
+                $approvalBefore = $this->changeApprovalService->snapshot($chainEvent);
+                $allDay = (bool) $chainEvent->getAttribute('allDay');
+                $chainEvent->setAttribute(
+                    'start_time',
+                    $chainService->shifted($chainEvent->getAttribute('start_time'), $delta, $allDay)
+                );
+                $chainEvent->setAttribute(
+                    'end_time',
+                    $chainService->shifted($chainEvent->getAttribute('end_time'), $delta, $allDay)
+                );
+                $chainEvent->save();
+                // Ohne Direktbuchrecht verschoben: wird wie beim Einzeltermin zur Raumanfrage
+                $this->changeApprovalService->applyAfterChange(
+                    $this->authManager->user(),
+                    $chainEvent,
+                    $approvalBefore
+                );
+                $moved[] = $chainEvent;
+            }
+
+            return $moved;
+        }, attempts: 3);
+
+        foreach ($movedEvents as $movedEvent) {
+            if (!$movedEvent->getAttribute('occupancy_option') || $movedEvent->getAttribute('is_planning')) {
+                continue;
+            }
+            try {
+                $movedEvent->unsetRelation('room');
+                $this->roomRequestNotificationService->notifyRoomAdmins($movedEvent);
+            } catch (Throwable $exception) {
+                report($exception);
+            }
+        }
+        $this->broadcastCreatedEventsAfterResponse($movedEvents);
+
+        return response()->json([
+            'moved' => count($movedEvents),
+            'rooms' => collect($movedEvents)->pluck('room_id')->filter()->unique()->values(),
+        ]);
+    }
+
+    /**
      * Reverb failures must not turn a successfully committed bulk write into an HTTP 500.
      *
      * @param array<int, Event> $events

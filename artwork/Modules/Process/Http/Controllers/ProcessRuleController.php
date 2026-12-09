@@ -78,6 +78,16 @@ class ProcessRuleController extends Controller
         return redirect()->back();
     }
 
+    public function duplicate(ProcessRule $processRule): RedirectResponse
+    {
+        $this->processRuleService->duplicate(
+            $processRule,
+            __(':name (copy)', ['name' => $processRule->getAttribute('name')])
+        );
+
+        return redirect()->back();
+    }
+
     public function destroy(ProcessRule $processRule): RedirectResponse
     {
         $this->processRuleService->delete($processRule);

@@ -37,7 +37,88 @@
             <p v-else-if="chainStartState === 'none'" class="text-sm text-text">
                 {{ chainStartMessage || $t('No active rule matches this event, so there is no event chain to create.') }}
             </p>
-            <div v-else class="space-y-2">
+            <!-- Ganze Kette auf einen Blick: auswählen, dann einzeln prüfen oder alle anlegen -->
+            <template v-else-if="chainStartState === 'overview'">
+                <div>
+                    <p class="text-sm font-medium text-text">
+                        {{ $t('Event chain "{name}": {count} follow-up event(s)', { name: chain?.rule?.name, count: chainPlan.length }) }}
+                    </p>
+                    <p class="mt-1 text-sm text-text-muted">
+                        {{ chainPlan.some((step) => step.already_exists)
+                            ? $t('Follow-up events that already exist are deselected. Choose the missing ones you want. You can check each one in the event window or create all selected ones at once with the values shown.')
+                            : $t('Nothing has been created yet. Choose the follow-up events you want. You can check each one in the event window or create all selected ones at once with the values shown.') }}
+                    </p>
+                </div>
+                <p v-if="chainPlanLoading && !chainPlan.length" class="text-sm text-text-muted">{{ $t('Loading event chain …') }}</p>
+                <EventChainStepList
+                    v-else
+                    :steps="chainPlan"
+                    :entities="{ room: rooms }"
+                    selectable
+                    :selected="chainPlanSelected"
+                    :class="chainPlanLoading ? 'opacity-60' : ''"
+                    @toggle="toggleChainPlan"
+                />
+                <div class="flex flex-wrap justify-end gap-2">
+                    <BaseUIButton type="button" hide-icon @click="closeModal(false)">{{ $t('Create no follow-up events') }}</BaseUIButton>
+                    <BaseUIButton type="button" hide-icon :disabled="!chainPlanCount || chainPlanLoading" @click="runChainPlan('steps')">
+                        {{ $t('Check one by one') }}
+                    </BaseUIButton>
+                    <BaseUIButton type="button" variant="primary" hide-icon :disabled="!chainPlanCount || chainPlanLoading" @click="runChainPlan('auto')">
+                        {{ $t('Create {count} follow-up event(s)', { count: chainPlanCount }) }}
+                    </BaseUIButton>
+                </div>
+            </template>
+            <p v-else-if="chainStartState === 'creating'" class="text-sm text-text-muted" role="status">
+                {{ $t('Creating follow-up event {step} of {total} …', { step: chain?.step, total: chain?.total }) }}
+            </p>
+            <!-- Kette mitverschieben: nur auf Bestätigung, mit Vorschau der neuen Zeiten -->
+            <template v-else-if="chainStartState === 'shift'">
+                <div>
+                    <p class="text-sm font-medium text-text">
+                        {{ $t('The event was saved {shift}. Move the later events of the chain along?', { shift: describeShift(chainShift.delta, $t) }) }}
+                    </p>
+                    <p class="mt-1 text-sm text-text-muted">
+                        {{ $t('The selected events are moved by the same distance. Without your confirmation they stay where they are.') }}
+                    </p>
+                </div>
+                <p v-if="chainShift.loading" class="text-sm text-text-muted">{{ $t('Loading event chain …') }}</p>
+                <ul v-else class="space-y-2">
+                    <li
+                        v-for="(entry, index) in chainShift.events"
+                        :key="entry.id"
+                        class="flex items-start gap-3 rounded-lg border border-border-subtle bg-surface p-3"
+                        :class="chainShift.selected[index] ? '' : 'opacity-60'"
+                    >
+                        <BaseCheckbox
+                            :model-value="!!chainShift.selected[index]"
+                            :disabled="!entry.can_update"
+                            class="mt-0.5"
+                            @update:model-value="(value) => chainShift.selected[index] = !!value && entry.can_update"
+                        />
+                        <div class="min-w-0 flex-1 text-sm">
+                            <div class="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium text-text">
+                                <span>{{ $t('Follow-up event {number}', { number: entry.position }) }} · {{ describeChainEvent({ ...entry, start_local: entry.new_start_local, end_local: entry.new_end_local }, $t) }}</span>
+                                <span v-if="entry.conflicts > 0" class="rounded-full bg-warning-surface px-2 py-0.5 text-xs font-normal text-warning">
+                                    {{ $t('{count} room conflict(s)', { count: entry.conflicts }) }}
+                                </span>
+                            </div>
+                            <p class="mt-0.5 text-xs text-text-muted">
+                                {{ $t('so far: {period}', { period: describeChainPeriod(entry, $t) }) }}
+                                <template v-if="!entry.can_update"> · {{ $t('You may not change this event.') }}</template>
+                            </p>
+                        </div>
+                    </li>
+                </ul>
+                <p v-if="chainShift.error" class="text-sm text-danger">{{ chainShift.error }}</p>
+                <div class="flex flex-wrap justify-end gap-2">
+                    <BaseUIButton type="button" hide-icon :disabled="chainShift.saving" @click="closeModal(true)">{{ $t('Do not move') }}</BaseUIButton>
+                    <BaseUIButton type="button" variant="primary" hide-icon :disabled="!chainShiftCount || chainShift.loading || chainShift.saving" @click="applyChainShift">
+                        {{ $t('Move {count} event(s) along', { count: chainShiftCount }) }}
+                    </BaseUIButton>
+                </div>
+            </template>
+            <div v-else-if="chainStartState === 'choose'" class="space-y-2">
                 <p class="text-sm text-text">{{ $t('Several event chains match this event. Which one do you want to create?') }}</p>
                 <button
                     v-for="option in availableChains"
@@ -50,7 +131,7 @@
                     <span class="text-xs text-text-muted">{{ $t('{count} follow-up event(s)', { count: option.steps }) }}</span>
                 </button>
             </div>
-            <div class="flex justify-end">
+            <div v-if="['loading', 'none', 'choose'].includes(chainStartState)" class="flex justify-end">
                 <BaseUIButton type="button" hide-icon @click="closeModal(false)">{{ $t('Close') }}</BaseUIButton>
             </div>
         </div>
@@ -64,7 +145,7 @@
                     <span v-if="chainDraft.label" class="font-normal">· {{ chainDraft.label }}</span>
                 </div>
                 <p class="mt-0.5 text-xs text-text-muted">
-                    {{ $t('This event has not been created yet. Check the pre-filled values and confirm. If you decline, the chain ends and no further follow-up events are offered.') }}
+                    {{ $t('This event has not been created yet. Check the pre-filled values and confirm. "Skip" leaves out only this follow-up event. If you decline, the chain ends and no further follow-up events are offered.') }}
                 </p>
                 <p class="mt-0.5 text-xs text-text-muted">{{ describeDraftDerivation(chainDraft, $t) }}</p>
                 <p v-if="chainDraft.derivation?.adjusted" class="mt-0.5 text-xs text-warning">
@@ -102,7 +183,7 @@
                         </button>
                     </div>
                     <p class="mt-1">
-                        {{ $t('The events of a chain are independent: if you change, move or delete this event, the other events of the chain stay as they are.') }}
+                        {{ $t('The events of a chain are independent: if you change or delete this event, the other events of the chain stay as they are. If you move it, you are asked whether the later events should follow.') }}
                     </p>
                     <ul v-if="showChainEvents" class="mt-2 space-y-1 border-t border-border-hairline pt-2">
                         <li
@@ -114,8 +195,31 @@
                             <span class="w-28 shrink-0">
                                 {{ entry.position > 0 ? $t('Follow-up event {number}', { number: entry.position }) : $t('Initial event') }}
                             </span>
-                            <span>{{ describeChainEvent(entry, $t) }}</span>
+                            <button
+                                v-if="openChainEvent && !entry.current"
+                                type="button"
+                                class="text-left underline underline-offset-2 hover:text-text"
+                                :title="$t('Open this event')"
+                                @click="jumpToChainEvent(entry)"
+                            >
+                                {{ describeChainEvent(entry, $t) }}
+                            </button>
+                            <span v-else>{{ describeChainEvent(entry, $t) }}</span>
                             <span v-if="entry.current">({{ $t('this event') }})</span>
+                        </li>
+                        <li v-if="deletableChainEvents.length > 1" class="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1">
+                            <template v-if="!confirmChainTrash">
+                                <button type="button" class="text-danger underline underline-offset-2" @click="confirmChainTrash = true">
+                                    {{ $t('Move all {count} events of the chain to the trash', { count: deletableChainEvents.length }) }}
+                                </button>
+                            </template>
+                            <template v-else>
+                                <span class="text-text">{{ $t('Really move all {count} events of the chain to the trash? They can be restored from the trash.', { count: deletableChainEvents.length }) }}</span>
+                                <button type="button" class="font-medium text-danger underline underline-offset-2" :disabled="isLoading" @click="trashChain">
+                                    {{ $t('Yes, move to trash') }}
+                                </button>
+                                <button type="button" class="underline underline-offset-2" @click="confirmChainTrash = false">{{ $t('Cancel') }}</button>
+                            </template>
                         </li>
                     </ul>
                 </div>
@@ -791,6 +895,16 @@
                             <BaseUIButton type="button" hide-icon @click="closeModal(false)">
                                 {{ chain ? $t('Decline') : $t('Cancel') }}
                             </BaseUIButton>
+                            <BaseUIButton
+                                v-if="chain"
+                                type="button"
+                                hide-icon
+                                :disabled="isLoading"
+                                :title="$t('Leaves out only this follow-up event and continues with the next one.')"
+                                @click="skipChainStep"
+                            >
+                                {{ $t('Skip') }}
+                            </BaseUIButton>
 
                             <!-- Terminkette: speichert den Termin und öffnet danach den ersten Folgetermin -->
                             <template v-if="showChainButton">
@@ -1129,8 +1243,19 @@ import BasePageTitle from "@/Artwork/Titles/BasePageTitle.vue";
 import LastedProjects from "@/Artwork/LastedProjects.vue";
 import { defaultSeriesEndDate, followStartDate } from '@/Helper/seriesEndDateDefault.js'
 import { collisionDetailsKey, formatCollisionPeriod, unlistedCollisionCount } from '@/Helper/collisionDetails.js'
-import { fetchEventChainStep, matchEventChains, newChainId, startEventChain } from '@/Composeables/useEventChain.js'
-import { describeChainEvent, describeDraftDerivation } from '@/Helper/processChain.js'
+import {
+    fetchChainEvent,
+    fetchEventChainStep,
+    matchEventChains,
+    newChainId,
+    previewChainShift,
+    previewEventChainForEvent,
+    shiftChainEvents,
+    startEventChainWithExisting,
+} from '@/Composeables/useEventChain.js'
+import EventChainStepList from '@/Pages/ToolSettings/Processes/EventChainStepList.vue'
+import BaseCheckbox from '@/Artwork/Inputs/BaseCheckbox.vue'
+import { describeChainEvent, describeChainPeriod, describeDraftDerivation, describeShift, nextPlannedStep, wallClockMinutes } from '@/Helper/processChain.js'
 const { t } = useI18n(), $t = t;
 const props = defineProps({
     showHints: { type: Boolean, default: false },
@@ -1652,6 +1777,20 @@ const chainAffected = { rooms: new Set(), days: new Set() }
 const processChain = ref(null)
 const chainEvents = computed(() => processChain.value?.events ?? [])
 const showChainEvents = ref(false)
+const deletableChainEvents = computed(() => chainEvents.value.filter((entry) => entry.can_delete))
+const confirmChainTrash = ref(false)
+// Kalender stellt das Öffnen eines anderen Termins bereit; ohne ihn ist die Kettenübersicht nur Text
+const openChainEvent = inject('calendarOpenChainEvent', null)
+// Ganze Kette auf einen Blick (vor dem ersten Folgetermin)
+const chainPlan = ref([])
+const chainPlanSelected = ref([])
+const chainPlanLoading = ref(false)
+const chainPlanCount = computed(() => chainPlanSelected.value.filter(Boolean).length)
+// Kette mitverschieben (nach dem Speichern eines verschobenen Kettentermins)
+const chainShift = ref({ delta: 0, events: [], selected: [], loading: false, saving: false, error: '' })
+const chainShiftCount = computed(() => chainShift.value.selected.filter(Boolean).length)
+let initialWallStart = null
+let pendingShiftDelta = 0
 // Nachträglicher Start über das Kontextmenü: 'loading' | 'choose' | 'none' | null
 const chainStartState = ref(props.chainStartEvent ? 'loading' : null)
 const chainStartMessage = ref('')
@@ -1693,8 +1832,9 @@ const declinedRoomName = computed(() => {
 })
 
 const modalTitle = computed(() => {
-    if (chain.value) return $t('Follow-up event')
+    if (chainStartState.value === 'shift') return $t('Move event chain along')
     if (chainStartState.value) return $t('Create event chain')
+    if (chain.value) return $t('Follow-up event')
     if (props.event?.id) {
         if (props.event?.occupancy_option) return $t('Change & confirm occupancy')
         if (props.event?.isPlanning) return $t('Planned Event')
@@ -1704,6 +1844,8 @@ const modalTitle = computed(() => {
 })
 
 const modalDescription = computed(() => {
+    if (chainStartState.value === 'shift') return $t('Your change is saved. Here you decide whether the later events of the chain follow.')
+    if (chainStartState.value) return $t('Follow-up events are only created after you confirm them.')
     if (props.event?.id) {
         if (props.event?.occupancy_option) return $t('Please review the event details and confirm the booking by selecting "Commitments" or "Optional commitment". You can also send a message to the inquirer if needed.')
         if (props.event?.isPlanning) return $t('Here you can view and edit the details of the planned event. Planned events are never room requests; saving keeps the event firmly planned.')
@@ -1835,6 +1977,9 @@ watch(
 
 // --- Watches / Mount
 watch(selectedRoom, () => checkChanges(), { deep: true })
+// Nur die Antwort der zuletzt gestarteten Konfliktabfrage zählt; Tippen löst mehrere kurz hintereinander aus.
+// Steht vor dem sofort laufenden Watcher, der über openModal() schon checkCollisions() aufruft.
+let collisionCountRequestId = 0
 watch(() => props.event, () => openModal(), { deep: true, immediate: true })
 // Falls Räume asynchron/als Map eintreffen: gewünschten Raum nachtragen
 watch(
@@ -1979,6 +2124,7 @@ function openModal() {
     description.value = props.event.description ?? ''
     loadFullDescription()
     initialTiming.value = timingSnapshot()
+    initialWallStart = wallClockMinutes(startDate.value, allDayEvent.value ? '00:00' : startTime.value)
 
     ;(event_properties ?? []).forEach(ep => {
         ep.checked = props.event?.eventProperties?.some(eep => eep.id === ep.id) || false
@@ -2159,8 +2305,6 @@ onBeforeUnmount(() => {
     clearTimeout(collisionDetailsTimer)
     collisionDetailsAbort?.abort()
 })
-// Nur die Antwort der zuletzt gestarteten Abfrage zählt; Tippen löst mehrere Abfragen kurz hintereinander aus
-let collisionCountRequestId = 0
 async function checkCollisions() {
     if ((startTime.value && startDate.value && endTime.value && endDate.value) || (allDayEvent.value && startDate.value && endDate.value)) {
         const startFull = formatDate(startDate.value, startTime.value ?? '00:00')
@@ -2416,15 +2560,108 @@ async function advanceChain(createdEvent) {
             previousEventId: null,
             step: 0,
             total: pendingChain.rule.steps,
-            lastWasRequest: false,
+            lastWasRequest: !!createdEvent.occupancy_option,
             reloadPage: savesViaInertia(),
+            existing: {},
+            plan: null,
+            mode: 'steps',
         }
         pendingChain = null
-    } else {
-        chain.value.previousEventId = createdEvent.id
+        await beginChain()
+        return
     }
+    chain.value.previousEventId = createdEvent.id
     chain.value.lastWasRequest = !!createdEvent.occupancy_option
-    await loadChainStep(chain.value.step + 1)
+    await continueChain(chain.value.step)
+}
+
+/** Kette beginnen: bei mehreren Folgeterminen erst die Übersicht, sonst gleich der eine Folgetermin. */
+async function beginChain() {
+    if (chain.value.total > 1 || Object.keys(chain.value.existing ?? {}).length > 0) {
+        await openChainOverview()
+        return
+    }
+    await loadChainStep(1)
+    if (chain.value && chainDraft.value) chainStartState.value = null
+}
+
+function skippedPlanSteps() {
+    return chainPlanSelected.value.map((on, index) => (on ? null : index + 1)).filter(Boolean)
+}
+
+async function loadChainPlan(initial = false) {
+    chainPlanLoading.value = true
+    try {
+        const load = (skip) => previewEventChainForEvent(chain.value.rule.id, chain.value.triggerEventId, skip)
+        let steps = await load(initial ? [] : skippedPlanSteps())
+        if (initial) {
+            // Folgetermine, die es in der Kette schon gibt, sind abgewählt: es entsteht nichts doppelt
+            chainPlanSelected.value = steps.map((step) => !step.already_exists)
+            if (skippedPlanSteps().length) steps = await load(skippedPlanSteps())
+        }
+        if (chain.value) chainPlan.value = steps
+    } finally {
+        chainPlanLoading.value = false
+    }
+}
+
+async function openChainOverview() {
+    chainPlan.value = []
+    chainStartState.value = 'overview'
+    try {
+        await loadChainPlan(true)
+    } catch (e) {
+        chainStartMessage.value = $t('The event chain could not be continued, for example because the rule was changed or deactivated in the meantime. Events already created are kept; no further follow-up events are offered.')
+        chainStartState.value = 'none'
+    }
+}
+
+/** Auswahl geändert: neu rechnen, weil abgewählte Folgetermine kein "vorheriger Termin" sind. */
+async function toggleChainPlan(index, value) {
+    chainPlanSelected.value[index] = value
+    try {
+        await loadChainPlan()
+    } catch (e) {
+        // Vorschau bleibt auf dem letzten Stand; beim Anlegen rechnet der Server ohnehin neu
+    }
+}
+
+/** Übersicht bestätigt: einzeln durchgehen ('steps') oder alle ausgewählten anlegen ('auto'). */
+async function runChainPlan(mode) {
+    chain.value.plan = [...chainPlanSelected.value]
+    chain.value.mode = mode
+    chainStartState.value = mode === 'auto' ? 'creating' : null
+    await continueChain(0)
+}
+
+/** Nächster ausgewählter Folgetermin nach diesem Schritt; nichts mehr übrig beendet die Kette. */
+async function continueChain(afterStep) {
+    const { step, previousEventId } = nextPlannedStep(afterStep, chain.value.total, chain.value.plan, chain.value.existing)
+    if (previousEventId) chain.value.previousEventId = previousEventId
+    if (step === null) {
+        finishChain()
+        return
+    }
+    await loadChainStep(step)
+}
+
+/** "Überspringen": nur diesen Folgetermin auslassen, die Kette läuft weiter. */
+async function skipChainStep() {
+    if (!chain.value || isLoading.value) return
+    await continueChain(chain.value.step)
+}
+
+/** "Alle anlegen": vorbelegten Folgetermin ohne weiteren Klick speichern; bei Hindernissen einzeln weiter. */
+async function autoConfirmChainStep(step) {
+    await nextTick()
+    await nextTick()
+    const blocked = canCreateDirect.value ? isPrimaryDisabled.value : requestDisabled.value
+    if (!blocked) await updateOrCreateEvent(!canCreateDirect.value)
+    // Nicht gespeichert (Pflichtangabe fehlt, Fehler vom Server): diesen Folgetermin im Fenster zeigen
+    if (chain.value && chain.value.step === step && chainStartState.value === 'creating') {
+        chain.value.mode = 'steps'
+        chainStartState.value = null
+    }
 }
 
 async function loadChainStep(step) {
@@ -2453,6 +2690,9 @@ async function loadChainStep(step) {
     } finally {
         isLoading.value = false
     }
+    if (chain.value?.mode === 'auto' && chainDraft.value && chain.value.step === step) {
+        await autoConfirmChainStep(step)
+    }
 }
 
 /** Vorbelegung eines Folgetermins ins Formular übernehmen; alles bleibt änderbar. */
@@ -2460,6 +2700,8 @@ function applyChainDraft(draft) {
     const start = dayjs(draft.start)
     const end = dayjs(draft.end)
     allDayEvent.value = !!draft.allDay
+    // Das Ende kommt aus der Regel: die Automatik "Ende = Start + Standarddauer" darf es nicht überschreiben
+    endAutoFilled.value = false
     startDate.value = start.format('YYYY-MM-DD')
     startTime.value = start.format('HH:mm')
     endDate.value = end.format('YYYY-MM-DD')
@@ -2490,6 +2732,8 @@ function finishChain() {
     const days = Array.from(chainAffected.days)
     chain.value = null
     chainDraft.value = null
+    chainPlan.value = []
+    chainPlanSelected.value = []
     pendingChain = null
     chainAffected.rooms.clear()
     chainAffected.days.clear()
@@ -2525,7 +2769,7 @@ async function initChainStart() {
 async function beginStartedChain(rule) {
     chainStartState.value = 'loading'
     try {
-        const chainId = await startEventChain(props.chainStartEvent.id, rule.id)
+        const { chainId, existing } = await startEventChainWithExisting(props.chainStartEvent.id, rule.id)
         chain.value = {
             rule,
             chainId,
@@ -2535,9 +2779,11 @@ async function beginStartedChain(rule) {
             total: rule.steps,
             lastWasRequest: false,
             reloadPage: savesViaInertia(),
+            existing,
+            plan: null,
+            mode: 'steps',
         }
-        await loadChainStep(1)
-        if (chain.value) chainStartState.value = null
+        await beginChain()
     } catch (e) {
         chainStartMessage.value = e?.response?.status === 422
             ? $t('For series events and for events that were created by an event chain themselves, no event chain can be started.')
@@ -2668,6 +2914,7 @@ async function doSaveEvent() {
 
     // Vor dem Speichern festhalten: danach können die Termindaten schon neu geladen sein
     const predictedRequest = props.event?.id ? editNeedsApproval.value : (isOption.value && !canCreateDirect.value)
+    pendingShiftDelta = chainShiftDelta()
     // Terminketten brauchen die Antwort mit dem gespeicherten Termin: immer über axios, Neuladen am Ende der Kette
     if (!chainFlowActive() && savesViaInertia()) {
         if (!props.event?.id) {
@@ -2746,7 +2993,84 @@ function handleSuccessfulSave({ serverState = null, createdAsRequest = null, pre
     }
     if (skippedSeriesEvents.value > 0) return
 
+    // Kettentermin verschoben: anbieten, die späteren Termine der Kette mitzunehmen (nie ungefragt)
+    if (pendingShiftDelta !== 0 && !savesViaInertia()) {
+        openChainShiftOffer(pendingShiftDelta)
+        return
+    }
     closeModal(true)
+}
+
+/** Um wie viele Minuten (nach Uhrzeit) wurde der Beginn dieses Kettentermins verschoben? 0 = kein Angebot. */
+function chainShiftDelta() {
+    if (!props.event?.id || !processChain.value || initialWallStart === null) return 0
+    const position = processChain.value.position
+    if (!chainEvents.value.some((entry) => !entry.current && entry.position > position)) return 0
+    const now = wallClockMinutes(startDate.value, allDayEvent.value ? '00:00' : startTime.value)
+    return now === null ? 0 : now - initialWallStart
+}
+
+async function openChainShiftOffer(delta) {
+    pendingShiftDelta = 0
+    chainShift.value = { delta, events: [], selected: [], loading: true, saving: false, error: '' }
+    chainStartState.value = 'shift'
+    try {
+        const events = await previewChainShift(props.event.id, delta)
+        if (!events.length) {
+            closeModal(true)
+            return
+        }
+        chainShift.value.events = events
+        chainShift.value.selected = events.map((entry) => !!entry.can_update)
+    } catch (e) {
+        closeModal(true)
+        return
+    } finally {
+        chainShift.value.loading = false
+    }
+}
+
+async function applyChainShift() {
+    const ids = chainShift.value.events.filter((entry, index) => chainShift.value.selected[index]).map((entry) => entry.id)
+    if (!ids.length || chainShift.value.saving) return
+    chainShift.value.saving = true
+    chainShift.value.error = ''
+    try {
+        await shiftChainEvents(props.event.id, chainShift.value.delta, ids)
+        refetchCalendarAfterSeriesChange()
+        closeModal(true)
+    } catch (e) {
+        chainShift.value.error = e?.response?.data?.message ?? $t('The events could not be moved.')
+    } finally {
+        chainShift.value.saving = false
+    }
+}
+
+/** Aus der Kettenübersicht zu einem anderen Termin der Kette wechseln. */
+async function jumpToChainEvent(entry) {
+    if (!openChainEvent || isLoading.value) return
+    try {
+        openChainEvent(await fetchChainEvent(entry.id))
+    } catch (e) {
+        error.value = e?.response?.data?.errors ?? e
+    }
+}
+
+/** Alle Termine der Kette, die die Person löschen darf, in den Papierkorb legen. */
+async function trashChain() {
+    const ids = deletableChainEvents.value.map((entry) => entry.id)
+    if (!ids.length || isLoading.value) return
+    isLoading.value = true
+    try {
+        await axios.delete(route('event.bulk.multi-edit.delete'), { data: { eventIds: ids } })
+        refetchCalendarAfterSeriesChange()
+        isLoading.value = false
+        closeModal(true)
+    } catch (e) {
+        isLoading.value = false
+        confirmChainTrash.value = false
+        error.value = e?.response?.data?.errors ?? e
+    }
 }
 
 function newClientRequestId() {

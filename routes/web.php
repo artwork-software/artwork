@@ -691,6 +691,10 @@ Route::group(['middleware' => ['auth']], function (): void {
                 '/{processRule}',
                 [\Artwork\Modules\Process\Http\Controllers\ProcessRuleController::class, 'update']
             )->name('tool.processes.update');
+            Route::post(
+                '/{processRule}/duplicate',
+                [\Artwork\Modules\Process\Http\Controllers\ProcessRuleController::class, 'duplicate']
+            )->name('tool.processes.duplicate');
             Route::patch(
                 '/{processRule}/toggle',
                 [\Artwork\Modules\Process\Http\Controllers\ProcessRuleController::class, 'toggle']
@@ -1524,6 +1528,16 @@ Route::group(['middleware' => ['auth']], function (): void {
         '/event-chains/start/{event}',
         [\Artwork\Modules\Process\Http\Controllers\EventChainController::class, 'start']
     )->name('event-chains.start');
+    Route::post(
+        '/event-chains/shift-preview/{event}',
+        [\Artwork\Modules\Process\Http\Controllers\EventChainController::class, 'shiftPreview']
+    )->name('event-chains.shift-preview');
+    Route::post('/event-chains/shift/{event}', [EventController::class, 'shiftChainEvents'])
+        ->name('event-chains.shift');
+    Route::get(
+        '/event-chains/event/{event}',
+        [\Artwork\Modules\Process\Http\Controllers\EventChainController::class, 'event']
+    )->name('event-chains.event');
 
     // Event Api
     Route::post('/events', [EventController::class, 'storeEvent'])->name('events.store');

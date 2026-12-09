@@ -735,4 +735,317 @@ final class EventChainTest extends FeatureTestCase
         ]))->assertStatus(422);
         $this->assertSame(0, ProcessRule::query()->count());
     }
+
+    // ---------- Ergänzungen: eigener Name, Überspringen, Nachholen, Mitverschieben, Duplizieren ----------
+
+    /**
+     * @return array{0: Event, 1: Event, 2: Event, 3: string}
+     */
+    private function savedChain(): array
+    {
+        $chainId = (string) \Illuminate\Support\Str::uuid();
+        $make = function (int $position, string $start, string $end, array $extra = []) use ($chainId): Event {
+            $event = $this->showEvent(array_replace(['start_time' => $start, 'end_time' => $end], $extra));
+            $event->forceFill([
+                'process_rule_name' => 'Veranstaltung Saal',
+                'process_chain_id' => $chainId,
+                'process_chain_position' => $position,
+            ])->save();
+
+            return $event;
+        };
+
+        return [
+            $make(0, '2027-03-12 19:30:00', '2027-03-12 22:30:00'),
+            $make(1, '2027-03-12 22:30:00', '2027-03-13 00:30:00', ['event_type_id' => $this->setupType->id]),
+            $make(2, '2027-03-13 08:00:00', '2027-03-13 09:00:00', ['event_type_id' => $this->setupType->id]),
+            $chainId,
+        ];
+    }
+
+    #[Test]
+    public function a_follow_up_can_have_its_own_name_built_from_the_initial_event(): void
+    {
+        $this->actingAsAdmin();
+        $rule = $this->createRule([
+            $this->followUp(['name_pattern' => 'Abbau: {name}']),
+            $this->followUp(['name_pattern' => 'Reinigung', 'copy_name' => false]),
+            $this->followUp(['name_pattern' => '{name}', 'copy_name' => false]),
+        ]);
+        $trigger = $this->showEvent();
+        $unnamed = $this->showEvent(['eventName' => null]);
+
+        $name = fn (int $step, Event $event): ?string => $this->postJson(route('event-chains.step'), [
+            'rule_id' => $rule->id,
+            'step' => $step,
+            'trigger_event_id' => $event->id,
+        ])->assertOk()->json('draft.eventName');
+
+        $this->assertSame('Abbau: Hamlet', $name(1, $trigger));
+        $this->assertSame('Reinigung', $name(2, $trigger));
+        $this->assertSame('Hamlet', $name(3, $trigger));
+        // Ausgangstermin ohne Namen: vom Muster bleibt kein loses Trennzeichen übrig
+        $this->assertSame('Abbau', $name(1, $unnamed));
+    }
+
+    #[Test]
+    public function skipped_steps_are_not_the_previous_event_in_the_preview(): void
+    {
+        $this->actingAsAdmin();
+        $rule = $this->createRule(
+            [$this->followUp(), $this->followUp(['duration' => 60])],
+            ['options' => ['reference' => FollowUp::REFERENCE_PREVIOUS]]
+        );
+        $trigger = $this->showEvent();
+
+        $all = $this->postJson(route('event-chains.preview'), [
+            'rule_id' => $rule->id,
+            'trigger_event_id' => $trigger->id,
+        ])->assertOk()->json('steps');
+        $this->assertSame('2027-03-13 00:30', $all[1]['start_local']);
+
+        $steps = $this->postJson(route('event-chains.preview'), [
+            'rule_id' => $rule->id,
+            'trigger_event_id' => $trigger->id,
+            'skip' => [1],
+        ])->assertOk()->json('steps');
+
+        $this->assertTrue($steps[0]['skipped']);
+        $this->assertFalse($steps[1]['skipped']);
+        // Folgetermin 2 rechnet ohne Folgetermin 1 direkt ab dem Ausgangstermin
+        $this->assertSame(['2027-03-12 22:30', '2027-03-12 23:30'], [$steps[1]['start_local'], $steps[1]['end_local']]);
+    }
+
+    #[Test]
+    public function starting_a_chain_again_reports_existing_follow_ups_and_calculates_from_them(): void
+    {
+        $this->actingAsAdmin();
+        $rule = $this->createRule(
+            [$this->followUp(), $this->followUp(['duration' => 60]), $this->followUp(['duration' => 30])],
+            ['options' => ['reference' => FollowUp::REFERENCE_PREVIOUS]]
+        );
+        $otherRule = $this->createRule(null, ['name' => 'Andere Kette']);
+        $trigger = $this->showEvent();
+        $chainId = $this->postJson(route('event-chains.start', $trigger), ['rule_id' => $rule->id])
+            ->assertOk()->json('chain_id');
+        // Folgetermin 2 gibt es schon, im Bestätigungsfenster auf den nächsten Morgen gelegt
+        $second = $this->showEvent([
+            'event_type_id' => $this->setupType->id,
+            'start_time' => '2027-03-13 08:00:00',
+            'end_time' => '2027-03-13 09:00:00',
+        ]);
+        $second->forceFill([
+            'process_rule_id' => $rule->id,
+            'process_chain_id' => $chainId,
+            'process_chain_position' => 2,
+        ])->save();
+        // Folgetermin einer anderen Regel am selben Ausgangstermin zählt für diese Kette nicht
+        $foreign = $this->showEvent(['event_type_id' => $this->setupType->id]);
+        $foreign->forceFill([
+            'process_rule_id' => $otherRule->id,
+            'process_chain_id' => $chainId,
+            'process_chain_position' => 1,
+        ])->save();
+
+        $again = $this->postJson(route('event-chains.start', $trigger), ['rule_id' => $rule->id])->assertOk();
+        $again->assertJsonPath('chain_id', $chainId);
+        $this->assertSame([2 => $second->id], $again->json('existing'));
+
+        $steps = $this->postJson(route('event-chains.preview'), [
+            'rule_id' => $rule->id,
+            'trigger_event_id' => $trigger->id,
+            // So fragt die Übersicht: vorhandene Folgetermine sind abgewählt
+            'skip' => [2],
+        ])->assertOk()->json('steps');
+        $this->assertSame([false, true, false], array_column($steps, 'already_exists'));
+        // Der vorhandene Folgetermin wird so gezeigt, wie er gespeichert ist
+        $this->assertSame($second->id, $steps[1]['existing']['id']);
+        $this->assertSame('2027-03-13 08:00', $steps[1]['existing']['start_local']);
+        // Folgetermin 3 rechnet ab dem vorhandenen Folgetermin 2, nicht ab dessen Vorbelegung
+        $this->assertSame('2027-03-13 09:00', $steps[2]['start_local']);
+    }
+
+    #[Test]
+    public function the_preview_for_a_saved_event_needs_a_matching_visible_event(): void
+    {
+        $this->actingAsAdmin();
+        $rule = $this->createRule();
+
+        $this->postJson(route('event-chains.preview'), ['rule_id' => $rule->id])
+            ->assertStatus(422);
+        $this->postJson(route('event-chains.preview'), ['rule_id' => $rule->id, 'trigger_event_id' => 999999])
+            ->assertStatus(422);
+    }
+
+    #[Test]
+    public function moving_a_chain_event_offers_the_later_events_and_moves_only_confirmed_ones(): void
+    {
+        $this->actingAsAdmin();
+        [$trigger, $first, $second] = $this->savedChain();
+        // Fremde Belegung am neuen Platz von Folgetermin 2 (eine Woche später)
+        $this->showEvent(['start_time' => '2027-03-20 08:30:00', 'end_time' => '2027-03-20 10:00:00']);
+        $week = 7 * 1440;
+
+        $preview = $this->postJson(route('event-chains.shift-preview', $trigger), ['delta_minutes' => $week])
+            ->assertOk()->json('events');
+        $this->assertSame([$first->id, $second->id], array_column($preview, 'id'));
+        $this->assertSame(['2027-03-19 22:30', '2027-03-20 00:30'], [$preview[0]['new_start_local'], $preview[0]['new_end_local']]);
+        $this->assertSame([0, 1], array_column($preview, 'conflicts'));
+        $this->assertSame([true, true], array_column($preview, 'can_update'));
+        // Die Vorschau ändert nichts
+        $this->assertSame('2027-03-12 22:30:00', $first->fresh()->getRawOriginal('start_time'));
+
+        // Vom mittleren Termin aus zählen nur die späteren
+        $this->assertSame(
+            [$second->id],
+            array_column($this->postJson(route('event-chains.shift-preview', $first), ['delta_minutes' => 60])->json('events'), 'id')
+        );
+
+        // Bestätigt wird nur Folgetermin 1; der Ausgangstermin selbst und fremde Termine werden nie verschoben
+        $this->postJson(route('event-chains.shift', $trigger), [
+            'delta_minutes' => $week,
+            'event_ids' => [$first->id, $trigger->id],
+        ])->assertOk()->assertJsonPath('moved', 1);
+
+        $this->assertSame('2027-03-19 22:30:00', $first->fresh()->getRawOriginal('start_time'));
+        $this->assertSame('2027-03-20 00:30:00', $first->fresh()->getRawOriginal('end_time'));
+        $this->assertSame('2027-03-13 08:00:00', $second->fresh()->getRawOriginal('start_time'));
+        $this->assertSame('2027-03-12 19:30:00', $trigger->fresh()->getRawOriginal('start_time'));
+    }
+
+    #[Test]
+    public function chain_events_can_be_moved_earlier_across_midnight(): void
+    {
+        $this->actingAsAdmin();
+        [$trigger, $first] = $this->savedChain();
+
+        $this->postJson(route('event-chains.shift', $trigger), [
+            'delta_minutes' => -1500,
+            'event_ids' => [$first->id],
+        ])->assertOk();
+
+        $this->assertSame('2027-03-11 21:30:00', $first->fresh()->getRawOriginal('start_time'));
+        $this->assertSame('2027-03-11 23:30:00', $first->fresh()->getRawOriginal('end_time'));
+    }
+
+    #[Test]
+    public function moving_chain_events_needs_a_distance_and_the_right_to_change_them(): void
+    {
+        $this->actingAsAdmin();
+        [$trigger, $first] = $this->savedChain();
+
+        $this->postJson(route('event-chains.shift', $trigger), ['delta_minutes' => 0, 'event_ids' => [$first->id]])
+            ->assertStatus(422);
+        $this->postJson(route('event-chains.shift-preview', $trigger), ['delta_minutes' => 0])
+            ->assertStatus(422);
+
+        $this->actingAs(User::factory()->create());
+        $this->postJson(route('event-chains.shift', $trigger), ['delta_minutes' => 60, 'event_ids' => [$first->id]])
+            ->assertForbidden();
+        $this->assertSame('2027-03-12 22:30:00', $first->fresh()->getRawOriginal('start_time'));
+    }
+
+    #[Test]
+    public function the_chain_overview_can_open_other_events_and_tells_which_ones_may_be_deleted(): void
+    {
+        $this->actingAsAdmin();
+        [$trigger, $first] = $this->savedChain();
+
+        $events = $this->getJson(route('events.description', $trigger))->assertOk()->json('process_chain.events');
+        $this->assertTrue($events[1]['can_delete']);
+        $this->assertSame($this->hall->id, $events[1]['room_id']);
+
+        $this->getJson(route('event-chains.event', $first))->assertOk()->assertJsonPath('event.id', $first->id);
+        // Termine ohne Kette liefert der Endpunkt nicht aus
+        $this->getJson(route('event-chains.event', $this->showEvent()))->assertNotFound();
+    }
+
+    #[Test]
+    public function a_rule_can_be_duplicated_as_an_inactive_copy(): void
+    {
+        $this->actingAsAdmin();
+        $rule = $this->createRule([$this->followUp(['name_pattern' => 'Abbau: {name}'])]);
+
+        $this->postJson(route('tool.processes.duplicate', $rule))->assertRedirect();
+
+        $copy = ProcessRule::query()->latest('id')->firstOrFail();
+        $this->assertNotSame($rule->id, $copy->id);
+        $this->assertStringStartsWith('Veranstaltung Saal', $copy->name);
+        $this->assertNotSame($rule->name, $copy->name);
+        $this->assertFalse((bool) $copy->is_active);
+        $this->assertSame($rule->actions, $copy->actions);
+        $this->assertSame($rule->conditions, $copy->conditions);
+        $this->assertSame($rule->options, $copy->options);
+        // Die inaktive Kopie wird nicht angeboten: es bleibt bei der einen Kette
+        $this->assertCount(1, $this->chains($this->showType->id, $this->hall->id));
+
+        $this->actingAs(User::factory()->create());
+        $this->postJson(route('tool.processes.duplicate', $rule))->assertForbidden();
+    }
+
+    #[Test]
+    public function the_bulk_list_can_be_grouped_by_event_chain(): void
+    {
+        $this->actingAsAdmin();
+
+        $this->patchJson(route('user.update_bulk_sort_id', ['user' => auth()->id()]), ['bulk_sort_id' => 4])
+            ->assertSuccessful();
+        $this->assertSame(4, (int) auth()->user()->fresh()->bulk_sort_id);
+    }
+
+    #[Test]
+    public function all_day_chain_events_only_move_by_whole_days(): void
+    {
+        $this->actingAsAdmin();
+        [$trigger, $first, $second] = $this->savedChain();
+        $second->forceFill([
+            'allDay' => true,
+            'start_time' => '2027-03-13 00:00:00',
+            'end_time' => '2027-03-13 23:59:00',
+        ])->save();
+
+        // Eine Stunde später: der ganztägige Termin bleibt stehen und wird gar nicht erst angeboten
+        $this->assertSame(
+            [$first->id],
+            array_column($this->postJson(route('event-chains.shift-preview', $trigger), ['delta_minutes' => 60])->json('events'), 'id')
+        );
+        $this->postJson(route('event-chains.shift', $trigger), [
+            'delta_minutes' => 60,
+            'event_ids' => [$second->id],
+        ])->assertOk()->assertJsonPath('moved', 0);
+        $this->assertSame('2027-03-13 00:00:00', $second->fresh()->getRawOriginal('start_time'));
+
+        // Ein Tag und zwei Stunden später: er wandert um genau einen Tag und bleibt ganztägig
+        $preview = $this->postJson(route('event-chains.shift-preview', $trigger), ['delta_minutes' => 1560])->json('events');
+        $this->assertSame(['2027-03-14 00:00', '2027-03-14 23:59'], [$preview[1]['new_start_local'], $preview[1]['new_end_local']]);
+        $this->postJson(route('event-chains.shift', $trigger), [
+            'delta_minutes' => 1560,
+            'event_ids' => [$second->id],
+        ])->assertOk()->assertJsonPath('moved', 1);
+        $this->assertSame('2027-03-14 00:00:00', $second->fresh()->getRawOriginal('start_time'));
+        $this->assertSame('2027-03-14 23:59:00', $second->fresh()->getRawOriginal('end_time'));
+    }
+
+    #[Test]
+    public function calendar_and_bulk_list_receive_the_chain_of_an_event(): void
+    {
+        $this->actingAsAdmin();
+        [$trigger, $first, , $chainId] = $this->savedChain();
+
+        // Live-Aktualisierung des Kalenders: Kettensymbol und Hervorhebung brauchen die Kennung
+        $card = \Artwork\Modules\Calendar\DTO\BroadcastEventDTO::formModel($first->fresh())->toArray();
+        $this->assertSame($chainId, $card['processChainId']);
+        $this->assertSame(1, $card['processChainPosition']);
+        $this->assertSame('Veranstaltung Saal', $card['processRuleName']);
+
+        // Massen-Termine: Zeilen einer Kette lassen sich zusammen anzeigen
+        $row = \Artwork\Modules\Event\Events\BulkEventChanged::eventPayload($trigger->fresh());
+        $this->assertSame($chainId, $row['process_chain_id']);
+        $this->assertSame(0, $row['process_chain_position']);
+        $this->assertSame('Veranstaltung Saal', $row['process_rule_name']);
+
+        // Termine ohne Kette bleiben ohne Kennung
+        $plain = \Artwork\Modules\Calendar\DTO\BroadcastEventDTO::formModel($this->showEvent()->fresh())->toArray();
+        $this->assertNull($plain['processChainId']);
+    }
 }

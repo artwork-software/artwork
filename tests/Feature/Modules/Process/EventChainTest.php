@@ -1048,4 +1048,85 @@ final class EventChainTest extends FeatureTestCase
         $plain = \Artwork\Modules\Calendar\DTO\BroadcastEventDTO::formModel($this->showEvent()->fresh())->toArray();
         $this->assertNull($plain['processChainId']);
     }
+
+    #[Test]
+    public function moving_a_follow_up_only_offers_later_events_of_the_same_rule(): void
+    {
+        $this->actingAsAdmin();
+        $ruleA = $this->createRule();
+        $ruleB = $this->createRule(null, ['name' => 'Zweite Kette']);
+        [$trigger, $firstA, $secondA] = $this->savedChain();
+        $firstA->forceFill(['process_rule_id' => $ruleA->id])->save();
+        $secondA->forceFill(['process_rule_id' => $ruleA->id])->save();
+        $secondB = $this->showEvent(['start_time' => '2027-03-14 08:00:00', 'end_time' => '2027-03-14 09:00:00']);
+        $secondB->forceFill([
+            'process_rule_id' => $ruleB->id,
+            'process_chain_id' => $trigger->getAttribute('process_chain_id'),
+            'process_chain_position' => 2,
+        ])->save();
+
+        $fromFollowUp = $this->postJson(route('event-chains.shift-preview', $firstA), ['delta_minutes' => 60])
+            ->assertOk()->json('events');
+        $this->assertSame([$secondA->id], array_column($fromFollowUp, 'id'));
+
+        // Der Ausgangstermin nimmt weiterhin die Folgetermine aller Regeln mit
+        $fromTrigger = $this->postJson(route('event-chains.shift-preview', $trigger), ['delta_minutes' => 60])
+            ->assertOk()->json('events');
+        $this->assertEqualsCanonicalizing(
+            [$firstA->id, $secondA->id, $secondB->id],
+            array_column($fromTrigger, 'id')
+        );
+    }
+
+    #[Test]
+    public function starting_a_chain_without_the_right_to_change_the_event_still_remembers_the_chain(): void
+    {
+        $this->actingAsAdmin();
+        $rule = $this->createRule();
+        $trigger = $this->showEvent();
+
+        $requester = User::factory()->create();
+        $requester->givePermissionTo(\Artwork\Modules\Permission\Enums\PermissionEnum::EVENT_REQUEST->value);
+        $this->actingAs($requester);
+        $this->assertFalse($requester->can('update', $trigger));
+
+        $chainId = $this->postJson(route('event-chains.start', $trigger), ['rule_id' => $rule->id])
+            ->assertOk()->json('chain_id');
+
+        $this->assertSame($chainId, $trigger->fresh()->getAttribute('process_chain_id'));
+        $this->assertSame(0, (int) $trigger->fresh()->getAttribute('process_chain_position'));
+        // Ein zweiter Start bleibt in derselben Kette und erkennt so vorhandene Folgetermine
+        $this->postJson(route('event-chains.start', $trigger), ['rule_id' => $rule->id])
+            ->assertOk()->assertJsonPath('chain_id', $chainId);
+    }
+
+    #[Test]
+    public function bulk_rows_with_a_malformed_chain_are_rejected_before_anything_is_created(): void
+    {
+        $this->actingAsAdmin();
+        $rule = $this->createRule();
+        $project = Project::factory()->create();
+        $row = [
+            'type' => ['id' => $this->setupType->id],
+            'room' => ['id' => $this->hall->id],
+            'name' => 'Abbau',
+            'day' => '2027-03-12',
+            'end_day' => '2027-03-12',
+            'start_time' => '22:30',
+            'end_time' => '23:30',
+            'process_rule_id' => $rule->id,
+            'process_chain_id' => str_repeat('x', 60),
+            'process_chain_position' => 1,
+        ];
+        $before = Event::query()->count();
+
+        $this->postJson(route('event.store.bulk.single', ['project' => $project->id]), ['event' => $row])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('event.process_chain_id');
+        $this->postJson(route('event.store.bulk.single', ['project' => $project->id]), [
+            'event' => array_replace($row, ['process_chain_id' => ['a']]),
+        ])->assertUnprocessable();
+
+        $this->assertSame($before, Event::query()->count());
+    }
 }

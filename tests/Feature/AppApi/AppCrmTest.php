@@ -172,6 +172,12 @@ final class AppCrmTest extends TestCase
             'filters' => json_encode([$this->fields['fee']->id => '250']),
         ]))->assertJsonPath('meta.total', 3);
 
+        // Verschachtelte Werte werden verworfen statt die Abfrage scheitern zu lassen
+        $this->getJson(route('app.v1.crm.contacts', [
+            'type_id' => $this->press->id,
+            'filters' => json_encode([$this->fields['desk']->id => [[1]], $this->fields['email']->id => ['a' => ['b']]]),
+        ]))->assertOk()->assertJsonPath('meta.total', 3);
+
         $this->getJson(route('app.v1.crm.contacts', ['type_id' => $this->press->id, 'filters' => 'kein json']))
             ->assertUnprocessable()
             ->assertJsonValidationErrors('filters');

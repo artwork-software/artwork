@@ -135,8 +135,10 @@ class AppProjectMaterialIssueController extends Controller
     {
         $this->authorize('create', [InternalIssue::class, $project->id]);
 
-        $query = User::query();
-        $search = trim((string) $request->query('q', ''));
+        $validated = $request->validate(['q' => ['nullable', 'string', 'max:100']]);
+
+        $query = User::query()->active()->excludeDeletedPlaceholder();
+        $search = trim((string) ($validated['q'] ?? ''));
         if ($search !== '') {
             $query->where(static function ($builder) use ($search): void {
                 $builder->where('first_name', 'like', "%{$search}%")

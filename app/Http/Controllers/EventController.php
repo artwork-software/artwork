@@ -1225,6 +1225,8 @@ class EventController extends Controller
                 fn () => $this->singleShiftPresetService->getAllPresets()
             ),
             // Vorlagengruppen für den Dialog „Schichtvorlagen anwenden“, gleicher Cache wie die Wochenansicht
+            // Gewerk-Bereich der Person (null = keine Einschränkung) für den Vorlagen-Dialog
+            'plannableCraftIds' => static fn (): ?array => app(CraftScopeService::class)->plannableCraftIdsFor($user),
             'shiftGroupPresets' => fn () => $this->shiftPlanService->getCachedShiftGroupPresets(),
             'shiftGroups' => fn () => $this->shiftGroupService->getAllShiftGroups(),
             'globalQualifications' => fn () => $this->globalQualificationService->getAll(),
@@ -4781,6 +4783,11 @@ class EventController extends Controller
             'event.room.id' => ['required', 'integer', Rule::exists('rooms', 'id')->whereNull('deleted_at')],
             'event.type.id' => ['required', 'integer', 'exists:event_types,id'],
             'event.is_planning' => ['sometimes', 'boolean'],
+            'event.process_rule_id' => ['sometimes', 'nullable', 'integer'],
+            'event.process_chain_id' => ['sometimes', 'nullable', 'uuid'],
+            'event.process_chain_position' => ['sometimes', 'nullable', 'integer', 'between:0,50'],
+            'event.event_property_ids' => ['sometimes', 'nullable', 'array'],
+            'event.event_property_ids.*' => ['integer'],
         ]);
         // WICHTIG: input('event') statt validated('event') — bei verschachtelten Regeln
         // entfernt Laravel alle nicht explizit validierten Keys aus dem Array. Dadurch

@@ -2,6 +2,8 @@
 
 namespace Artwork\Modules\AppApi\Http\Requests;
 
+use Illuminate\Validation\Rule;
+
 class AppAddTeamMemberRequest extends AppTeamRightsRequest
 {
     /**
@@ -10,7 +12,11 @@ class AppAddTeamMemberRequest extends AppTeamRightsRequest
     public function rules(): array
     {
         return [
-            'user_id' => ['required', 'integer', 'exists:users,id'],
+            'user_id' => [
+                'required',
+                'integer',
+                Rule::exists('users', 'id')->whereNull('deactivated_at')->where('is_deleted_placeholder', false),
+            ],
             ...parent::rules(),
         ];
     }

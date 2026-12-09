@@ -33,7 +33,7 @@ class AppCalendarService
         $event->load([
             'room:id,name',
             'event_type:id,name,abbreviation,hex_code',
-            'project:id,name',
+            'project:id,name,user_id',
             'eventStatus:id,name,color',
         ]);
 

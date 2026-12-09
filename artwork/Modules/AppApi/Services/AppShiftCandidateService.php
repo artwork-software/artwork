@@ -112,14 +112,20 @@ class AppShiftCandidateService
             $crafts = (new Collection([$craft]))->concat($universalCrafts);
 
             return [
-                $this->membersOf($crafts, static fn (Craft $member): Collection => $member->users),
+                // Deaktivierte Accounts werden nicht mehr eingeplant
+                $this->membersOf(
+                    $crafts,
+                    static fn (Craft $member): Collection => $member->users
+                        ->filter(static fn (User $user): bool => $user->deactivated_at === null)
+                        ->values()
+                ),
                 $this->membersOf($crafts, static fn (Craft $member): Collection => $member->freelancers),
                 $this->membersOf($crafts, static fn (Craft $member): Collection => $member->serviceProviders),
             ];
         }
 
         return [
-            User::query()->canWorkShifts()->with('shiftQualifications')->orderBy('last_name')->get(),
+            User::query()->active()->canWorkShifts()->with('shiftQualifications')->orderBy('last_name')->get(),
             Freelancer::query()->canWorkShifts()->with('shiftQualifications')->orderBy('last_name')->get(),
             ServiceProvider::query()->canWorkShifts()->with('shiftQualifications')->orderBy('provider_name')->get(),
         ];

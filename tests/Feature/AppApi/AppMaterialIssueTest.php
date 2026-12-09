@@ -258,12 +258,18 @@ final class AppMaterialIssueTest extends TestCase
     {
         $this->member(canWrite: true);
         User::factory()->create(['first_name' => 'Greta', 'last_name' => 'Lichtwald']);
+        // Deaktivierte Accounts bietet die Auswahl nicht an
+        User::factory()->create(['first_name' => 'Gero', 'last_name' => 'Lichtaus', 'deactivated_at' => now()]);
 
         $this->getJson(route('app.v1.projects.material-issues.people', [$this->project, 'q' => 'licht']))
             ->assertOk()
             ->assertJsonCount(1, 'users')
             ->assertJsonPath('users.0.name', 'Greta Lichtwald')
             ->assertJsonPath('has_more', false);
+
+        $this->getJson(route('app.v1.projects.material-issues.people', [$this->project, 'q' => ['licht']]))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('q');
     }
 
     private function member(bool $canWrite): User

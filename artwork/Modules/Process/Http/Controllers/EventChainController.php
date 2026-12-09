@@ -132,10 +132,10 @@ class EventChainController extends Controller
 
         $chainId = $event->getAttribute('process_chain_id');
         if ($chainId === null) {
+            // Die Kennzeichnung ist nur ein Herkunftsvermerk und hängt nicht am Bearbeitungsrecht: ohne sie
+            // bekäme jeder weitere Start eine neue Kette und legte vorhandene Folgetermine doppelt an
             $chainId = (string) Str::uuid();
-            if ($request->user()->can('update', $event)) {
-                $this->eventChainService->tag($event, $rule['id'], $chainId, 0);
-            }
+            $this->eventChainService->tag($event, $rule['id'], $chainId, 0);
         }
 
         return response()->json([

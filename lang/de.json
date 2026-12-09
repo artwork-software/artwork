@@ -10717,6 +10717,7 @@
     "this event": "dieser Termin",
     "no room": "kein Raum",
     "The event chain could not be continued, for example because the rule was changed or deactivated in the meantime. Events already created are kept; no further follow-up events are offered.": "Die Terminkette konnte nicht fortgesetzt werden, zum Beispiel weil die Regel inzwischen geändert oder deaktiviert wurde. Bereits angelegte Termine bleiben bestehen; weitere Folgetermine werden nicht angeboten.",
+    "The event chain could not be loaded. Events already created are kept. Please try again via \"Create event chain\" on the initial event.": "Die Terminkette konnte nicht geladen werden. Bereits angelegte Termine bleiben bestehen. Bitte versuche es über „Terminkette anlegen“ am Ausgangstermin erneut.",
     ":name (copy)": ":name (Kopie)",
     "Check one by one": "Einzeln prüfen",
     "Click: create missing follow-up events.": "Klick: fehlende Folgetermine anlegen.",

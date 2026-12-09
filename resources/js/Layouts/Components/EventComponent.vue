@@ -2605,13 +2605,23 @@ async function loadChainPlan(initial = false) {
     }
 }
 
+/**
+ * Meldung, wenn Übersicht oder Folgetermin nicht geladen werden konnten. Nur ein 404 heißt, dass die Regel
+ * fehlt oder deaktiviert ist; alles andere (Verbindung, Serverfehler) soll nicht nach geänderter Regel klingen.
+ */
+function chainLoadErrorMessage(e) {
+    return e?.response?.status === 404
+        ? $t('The event chain could not be continued, for example because the rule was changed or deactivated in the meantime. Events already created are kept; no further follow-up events are offered.')
+        : $t('The event chain could not be loaded. Events already created are kept. Please try again via "Create event chain" on the initial event.')
+}
+
 async function openChainOverview() {
     chainPlan.value = []
     chainStartState.value = 'overview'
     try {
         await loadChainPlan(true)
     } catch (e) {
-        chainStartMessage.value = $t('The event chain could not be continued, for example because the rule was changed or deactivated in the meantime. Events already created are kept; no further follow-up events are offered.')
+        chainStartMessage.value = chainLoadErrorMessage(e)
         chainStartState.value = 'none'
     }
 }
@@ -2685,7 +2695,7 @@ async function loadChainStep(step) {
         // Regel inzwischen geändert oder deaktiviert, oder Verbindungsfehler: nicht still schließen, sondern
         // sagen, dass die Kette hier endet. Schließen meldet die schon angelegten Termine an den Kalender.
         chainDraft.value = null
-        chainStartMessage.value = $t('The event chain could not be continued, for example because the rule was changed or deactivated in the meantime. Events already created are kept; no further follow-up events are offered.')
+        chainStartMessage.value = chainLoadErrorMessage(e)
         chainStartState.value = 'none'
     } finally {
         isLoading.value = false
@@ -2953,6 +2963,14 @@ async function doSaveEvent() {
             const createdEvent = created?.data ?? created
             if (chainFlowActive()) {
                 isLoading.value = false
+                // Ohne gespeicherten Termin in der Antwort fehlt der Kette der Bezug: nicht mit leerer ID weiterrechnen
+                if (!createdEvent?.id) {
+                    pendingChain = null
+                    chainDraft.value = null
+                    chainStartMessage.value = chainLoadErrorMessage(null)
+                    chainStartState.value = 'none'
+                    return
+                }
                 await advanceChain(createdEvent)
                 return
             }

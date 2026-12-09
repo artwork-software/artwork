@@ -1522,7 +1522,7 @@ class EventController extends Controller
         $storeKey = $this->eventStoreIdempotencyKey($request, $user);
         $alreadyStoredEvent = $storeKey !== null ? $this->claimEventStoreKey($storeKey) : null;
         if ($alreadyStoredEvent !== null) {
-            return $request->booleanValue('showProjectPeriodInCalendar')
+            return $this->storeAnswersWithRedirect($request)
                 ? $this->redirector->back()
                 : new CalendarEventResource($alreadyStoredEvent);
         }
@@ -1595,11 +1595,21 @@ class EventController extends Controller
             $firstEvent->room_id
         ));
 
-        if ($request->booleanValue('showProjectPeriodInCalendar')) {
+        if ($this->storeAnswersWithRedirect($request)) {
             return $this->redirector->back();
         }
 
         return new CalendarEventResource($firstEvent);
+    }
+
+    /**
+     * Im Projektzeitraum-Modus lädt der Kalender nach dem Anlegen über Inertia neu. Die Weiterleitung gilt nur
+     * für Inertia-Anfragen: wer per axios speichert (Terminketten), braucht den angelegten Termin als Antwort,
+     * sonst fehlt der Kette der Ausgangstermin.
+     */
+    private function storeAnswersWithRedirect(EventStoreRequest $request): bool
+    {
+        return $request->booleanValue('showProjectPeriodInCalendar') && $request->hasHeader('X-Inertia');
     }
 
     /**

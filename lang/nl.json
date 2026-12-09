@@ -10361,6 +10361,7 @@
     "this event": "deze afspraak",
     "no room": "geen ruimte",
     "The event chain could not be continued, for example because the rule was changed or deactivated in the meantime. Events already created are kept; no further follow-up events are offered.": "De afsprakenketen kon niet worden voortgezet, bijvoorbeeld omdat de regel intussen is gewijzigd of gedeactiveerd. Reeds aangemaakte afspraken blijven bestaan; er worden geen verdere vervolgafspraken aangeboden.",
+    "The event chain could not be loaded. Events already created are kept. Please try again via \"Create event chain\" on the initial event.": "De afsprakenketen kon niet worden geladen. Reeds aangemaakte afspraken blijven bestaan. Probeer het opnieuw via \"Evenementketen aanmaken\" bij de uitgangsafspraak.",
     ":name (copy)": ":name (kopie)",
     "Check one by one": "Eén voor één controleren",
     "Click: create missing follow-up events.": "Klik: ontbrekende vervolgafspraken aanmaken.",

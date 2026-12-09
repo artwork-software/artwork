@@ -10717,6 +10717,7 @@
     "this event": "this event",
     "no room": "no room",
     "The event chain could not be continued, for example because the rule was changed or deactivated in the meantime. Events already created are kept; no further follow-up events are offered.": "The event chain could not be continued, for example because the rule was changed or deactivated in the meantime. Events already created are kept; no further follow-up events are offered.",
+    "The event chain could not be loaded. Events already created are kept. Please try again via \"Create event chain\" on the initial event.": "The event chain could not be loaded. Events already created are kept. Please try again via \"Create event chain\" on the initial event.",
     ":name (copy)": ":name (copy)",
     "Check one by one": "Check one by one",
     "Click: create missing follow-up events.": "Click: create missing follow-up events.",

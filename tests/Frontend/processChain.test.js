@@ -1,0 +1,154 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import {
+    describeChainEvent,
+    describeReferenceEvent,
+    draftMatchesBulkRow,
+    describeDraftDerivation,
+    formatLocalDate,
+    formatLocalTime,
+    formatMinutes,
+    visibleFields,
+    withDefaults,
+    wallClockMinutes,
+    describeShift,
+    nextPlannedStep,
+    groupEventsByChain,
+} from '../../resources/js/Helper/processChain.js'
+
+// Übersetzung wie vue-i18n: Platzhalter {name} werden ersetzt, der Schlüssel bleibt der Text
+const t = (key, values = {}) => key.replace(/\{(\w+)\}/g, (match, name) => values[name] ?? match)
+
+const schema = [
+    {key: 'time_mode', default: 'times'},
+    {key: 'start_mode', default: 'offset_end', show_if: {field: 'time_mode', in: ['times']}},
+    {key: 'start_time', default: '09:00', show_if: {field: 'start_mode', in: ['fixed']}},
+    {key: 'start_offset', default: 0, show_if: {field: 'start_mode', in: ['offset_start', 'offset_end']}},
+]
+
+test('fields depending on a hidden field stay hidden', () => {
+    assert.deepEqual(visibleFields(schema, {time_mode: 'all_day', start_mode: 'fixed'}).map((field) => field.key), ['time_mode'])
+    assert.deepEqual(
+        visibleFields(schema, {time_mode: 'times', start_mode: 'fixed'}).map((field) => field.key),
+        ['time_mode', 'start_mode', 'start_time']
+    )
+})
+
+test('defaults are filled for visible fields and values of hidden fields are dropped', () => {
+    assert.deepEqual(withDefaults(schema, {start_time: '11:00'}), {time_mode: 'times', start_mode: 'offset_end', start_offset: 0})
+    assert.deepEqual(withDefaults(schema, {time_mode: 'all_day', start_offset: 30}), {time_mode: 'all_day'})
+})
+
+test('local date and time are shown in the german format', () => {
+    assert.equal(formatLocalDate('2027-03-12 22:30'), '12.03.2027')
+    assert.equal(formatLocalTime('2027-03-12 22:30'), '22:30')
+    assert.equal(formatMinutes(150), '2:30')
+})
+
+test('the derivation names the reference event and ends with exactly one full stop', () => {
+    const draft = {
+        start_local: '2027-03-12 22:30',
+        end_local: '2027-03-13 00:30',
+        reference: {kind: 'previous', event_name: 'Hamlet', start_local: '2027-03-12 19:30', end_local: '2027-03-12 22:30'},
+        derivation: {day_offset: 0, time_mode: 'times', start: {mode: 'offset_end', minutes: 0}, end: {mode: 'duration', minutes: 120}},
+    }
+    const text = describeDraftDerivation(draft, (key, values) => (key === 'after a duration of {duration}' ? `nach einer Dauer von ${values.duration} Std.` : t(key, values)))
+
+    assert.match(text, /^Calculated from the previous event /)
+    assert.match(text, /Hamlet/)
+    assert.ok(text.endsWith('Std.'))
+    assert.ok(!text.endsWith('..'))
+    assert.equal(describeDraftDerivation({}, t), '')
+})
+
+test('an all-day reference event is described without clock times', () => {
+    assert.equal(
+        describeReferenceEvent({event_name: 'Sperrtag', event_type_name: 'Blocker', start_local: '2027-03-12 00:00', end_local: '2027-03-12 23:59', all_day: true}, t),
+        '„Sperrtag“ (Blocker, 12.03.2027, all day)'
+    )
+    assert.equal(
+        describeReferenceEvent({event_type_name: 'Blocker', start_local: '2027-03-12 00:00', end_local: '2027-03-13 23:59', all_day: true}, t),
+        'Blocker (12.03.2027 to 13.03.2027, all day)'
+    )
+})
+
+test('a chain event is listed with type, name, period and room', () => {
+    assert.equal(
+        describeChainEvent({event_type_name: 'Abbau', event_name: 'Hamlet', room_name: 'Saal', start_local: '2027-03-12 22:30', end_local: '2027-03-13 00:30', all_day: false}, t),
+        'Abbau · „Hamlet“ · 12.03.2027, 22:30 to 13.03.2027, 00:30 · Saal'
+    )
+    assert.equal(
+        describeChainEvent({event_type_name: 'Probe', event_name: null, room_name: null, start_local: '2027-03-12 10:00', end_local: '2027-03-12 13:00', all_day: false}, t),
+        'Probe · 12.03.2027, 10:00 to 13:00 · no room'
+    )
+})
+
+test('a calculated follow-up is recognised in unsaved bulk rows', () => {
+    const draft = {eventTypeId: 8, roomId: 5, allDay: false, start_local: '2027-03-12 22:30', end_local: '2027-03-13 00:30'}
+    const row = {type: {id: 8}, room: {id: 5}, day: '2027-03-12', end_day: '2027-03-13', start_time: '22:30', end_time: '00:30'}
+    assert.equal(draftMatchesBulkRow(draft, row), true)
+    assert.equal(draftMatchesBulkRow(draft, {...row, start_time: '22:00'}), false)
+    assert.equal(draftMatchesBulkRow(draft, {...row, room: {id: 6}}), false)
+    assert.equal(draftMatchesBulkRow(draft, {...row, start_time: '', end_time: ''}), false)
+    assert.equal(
+        draftMatchesBulkRow({eventTypeId: 1, roomId: 5, allDay: true, start_local: '2027-03-13 00:00', end_local: '2027-03-13 23:59'},
+            {type: {id: 1}, room: {id: 5}, day: '2027-03-13', end_day: '', start_time: '', end_time: ''}),
+        true
+    )
+})
+
+test('wallClockMinutes misst Abstände nach Uhrzeit, auch über Tages- und Monatsgrenzen', () => {
+    const before = wallClockMinutes('2027-03-31', '19:30')
+    assert.equal(wallClockMinutes('2027-04-07', '19:30') - before, 7 * 1440)
+    assert.equal(wallClockMinutes('2027-03-31', '18:00') - before, -90)
+    // Zeitumstellung (28.03.2027) zählt nicht mit: derselbe Wandzeit-Abstand
+    assert.equal(wallClockMinutes('2027-03-29', '10:00') - wallClockMinutes('2027-03-27', '10:00'), 2 * 1440)
+    assert.equal(wallClockMinutes('', '10:00'), null)
+    assert.equal(wallClockMinutes('2027-03-29', null), null)
+})
+
+test('describeShift nennt Tage, Stunden und Richtung', () => {
+    const t = (key, params = {}) => key.replace(/\{(\w+)\}/g, (match, name) => params[name])
+    assert.equal(describeShift(7 * 1440, t), '7 day(s) later')
+    assert.equal(describeShift(-90, t), '1:30 h earlier')
+    assert.equal(describeShift(1440 + 150, t), '1 day(s) and 2:30 h later')
+})
+
+test('nextPlannedStep überspringt abgewählte Schritte und merkt sich vorhandene als vorherigen Termin', () => {
+    assert.deepEqual(nextPlannedStep(0, 3), { step: 1, previousEventId: null })
+    assert.deepEqual(nextPlannedStep(3, 3), { step: null, previousEventId: null })
+    assert.deepEqual(nextPlannedStep(0, 3, [false, false, true]), { step: 3, previousEventId: null })
+    // Schritt 2 ist abgewählt, weil es ihn schon gibt: Schritt 3 rechnet ab dem vorhandenen Termin
+    assert.deepEqual(nextPlannedStep(1, 3, [true, false, true], { 2: 77 }), { step: 3, previousEventId: 77 })
+    assert.deepEqual(nextPlannedStep(1, 3, [true, false, false], { 2: 77 }), { step: null, previousEventId: 77 })
+    // "Überspringen" ohne Auswahl (plan = null) geht einfach zum nächsten Schritt
+    assert.deepEqual(nextPlannedStep(1, 3, null, { 2: 77 }), { step: 2, previousEventId: null })
+})
+
+test('groupEventsByChain stellt Ketten zusammen: Ausgangstermin zuerst, Ketten nach frühestem Termin, Rest am Ende', () => {
+    const t = (key, params = {}) => key.replace(/\{(\w+)\}/g, (match, name) => params[name])
+    const row = (id, day, time, chain = null, position = null, name = null) => ({
+        id, day, start_time: time, process_chain_id: chain, process_chain_position: position, process_rule_name: name,
+    })
+    const groups = groupEventsByChain([
+        row(1, '2027-03-10', '10:00'),
+        row(2, '2027-03-13', '08:00', 'b', 2, 'Gastspiel'),
+        row(3, '2027-03-12', '19:30', 'b', 0, 'Gastspiel'),
+        row(4, '2027-03-11', '09:00', 'a', 1, 'Führung'),
+        row(5, '2027-03-12', '22:30', 'b', 1, 'Gastspiel'),
+        row(6, '2027-03-11', '08:00', 'a', 0, 'Führung'),
+    ], t)
+
+    assert.deepEqual(groups.map((group) => group.key), ['chain_a', 'chain_b', 'no_chain'])
+    assert.deepEqual(groups[1].events.map((event) => event.id), [3, 5, 2])
+    assert.equal(groups[0].label, 'Event chain "Führung" · 2 event(s) · 11.03.2027')
+    assert.equal(groups[1].label, 'Event chain "Gastspiel" · 3 event(s) · 12.03.2027 to 13.03.2027')
+    assert.equal(groups[2].label, 'Events without event chain')
+    assert.equal(groups[1].chain, true)
+    assert.equal(groups[2].chain, false)
+
+    // Ohne Ketten bleibt eine Gruppe ohne Überschrift
+    const plain = groupEventsByChain([row(1, '2027-03-10', '10:00')], t)
+    assert.deepEqual(plain.map((group) => [group.key, group.label]), [['no_chain', null]])
+    assert.deepEqual(groupEventsByChain([], t), [])
+})

@@ -157,6 +157,22 @@ enum ProjectTabComponentEnum: string
     ];
 
     /**
+     * Komponenten, deren Projektwerte „Projekt duplizieren mit Komponenteninhalten“ mitkopiert. Nur selbst gebaute
+     * Werte-Komponenten und die CRM-Kontaktliste; Spezialkomponenten (Team, Budget, Schichten, Termine, Dokumente,
+     * Kommentare, Checklisten …) und Dateiuploads bleiben draußen, ihre Daten hängen nicht an der Komponente.
+     */
+    private const CONTENT_COPYABLE = [
+        self::CHECKBOX,
+        self::TEXT_FIELD,
+        self::DROPDOWN,
+        self::CHECKBOX_LIST,
+        self::TEXT_AREA,
+        self::LINK,
+        self::LINK_LIST,
+        self::CRM_CONTACT_LIST,
+    ];
+
+    /**
      * Große Layout-Komponenten, die in Ordnern (DisclosureComponent) nicht funktionieren.
      * Frontend-Gegenstück: resources/js/Pages/Projects/Tab/projectTabComponentRules.js
      */
@@ -204,6 +220,14 @@ enum ProjectTabComponentEnum: string
     public static function scopedValues(): array
     {
         return array_map(static fn (self $case): string => $case->value, self::SCOPED);
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    public static function contentCopyableValues(): array
+    {
+        return array_map(static fn (self $case): string => $case->value, self::CONTENT_COPYABLE);
     }
 
     public function isPrintable(): bool
@@ -261,6 +285,7 @@ enum ProjectTabComponentEnum: string
         self::COMMENT_ALL_TAB,
         self::PROJECT_DOCUMENTS,
         self::PROJECT_ALL_DOCUMENTS,
+        self::PROJECT_MATERIAL_ISSUE_COMPONENT,
     ];
 
     /**
@@ -310,6 +335,7 @@ enum ProjectTabComponentEnum: string
         self::COMMENT_ALL_TAB->value => 'comments-all',
         self::PROJECT_DOCUMENTS->value => 'documents',
         self::PROJECT_ALL_DOCUMENTS->value => 'documents-all',
+        self::PROJECT_MATERIAL_ISSUE_COMPONENT->value => 'material-issues',
     ];
 
     public function appWireType(): string

@@ -146,7 +146,7 @@ class ShiftReplacementService
             // (c) Überschneidung mit anderen Zuweisungen → raus; sonst Tages-Hinweis
             $collides = false;
             foreach ($otherPivots->get($key, collect()) as $pivot) {
-                $window = $this->pivotWindow($pivot);
+                $window = $pivot->workWindow();
                 if ($window === null) {
                     continue;
                 }
@@ -598,34 +598,6 @@ class ShiftReplacementService
         }
 
         return [$startDate, $endDate, $slotStart, $slotEnd];
-    }
-
-    /**
-     * @return array{0: Carbon, 1: Carbon}|null
-     */
-    private function pivotWindow(ShiftWorker $pivot): ?array
-    {
-        $shift = $pivot->shift;
-        if (!$shift) {
-            return null;
-        }
-
-        $startDate = $pivot->start_date ?? $shift->start_date;
-        $endDate = $pivot->end_date ?? $shift->end_date ?? $startDate;
-        $startTime = $this->normalizeTime($pivot->start_time) ?? $this->normalizeTime($shift->start);
-        $endTime = $this->normalizeTime($pivot->end_time) ?? $this->normalizeTime($shift->end);
-
-        if (!$startDate || !$startTime || !$endTime) {
-            return null;
-        }
-
-        $start = Carbon::parse(Carbon::parse($startDate)->toDateString() . ' ' . $startTime);
-        $end = Carbon::parse(Carbon::parse($endDate)->toDateString() . ' ' . $endTime);
-        if ($end->lessThanOrEqualTo($start)) {
-            $end->addDay();
-        }
-
-        return [$start, $end];
     }
 
     private function vacationOverlaps(

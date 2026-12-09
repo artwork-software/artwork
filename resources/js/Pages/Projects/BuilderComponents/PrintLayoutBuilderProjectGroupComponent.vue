@@ -1,23 +1,11 @@
 <template>
-    <div class="flex items-center" v-if="project?.is_group || project?.groupProjects?.length > 0">
-        <span>
-            <img src="/Svgs/IconSvgs/icon_group_black.svg" class="h-4 w-4 mr-2" aria-hidden="true" alt=""/>
-        </span>
-        <div class="flex items-center" v-if="project?.is_group">
-            {{ $t('Projects of this group') }}:
-            <div v-for="project in project?.projectsOfGroup">
-                <div class="text-accent-600 ml-1 mr-3">
-                    {{ project?.name }}
-                </div>
-            </div>
-        </div>
-        <div class="flex items-center" v-else>
-            {{$t('This Project is part of the group')}}:
-            <div v-for="project in project?.groupProjects">
-                <div class="text-accent-600 ml-1">
-                    {{ project?.name }}
-                </div>
-            </div>
+    <!-- Ohne Gruppe nichts drucken; vorher stand hier jedes Projekt mit „gehört zur Gruppe“ samt ALLER Gruppen -->
+    <div v-if="project?.is_group ? project?.projectsOfGroup?.length > 0 : project?.group?.length > 0" class="pl-field">
+        <div class="pl-label">{{ project?.is_group ? $t('Projects of this group') : $t('This Project is part of the group') }}</div>
+        <div class="pl-chips">
+            <span v-for="groupProject in (project?.is_group ? project?.projectsOfGroup : project?.group)" :key="groupProject.id" class="pl-chip">
+                {{ groupProject?.name }}
+            </span>
         </div>
     </div>
 </template>

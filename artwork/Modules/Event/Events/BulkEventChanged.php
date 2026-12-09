@@ -76,6 +76,9 @@ class BulkEventChanged implements ShouldBroadcastNow, HasPlanningCompanionBroadc
             // die eigenen Termine
             'occupancy_option' => (bool) $event->occupancy_option,
             'created_by_id' => $event->user_id,
+            'process_chain_position' => $event->getAttribute('process_chain_position'),
+            'process_chain_id' => $event->getAttribute('process_chain_id'),
+            'process_rule_name' => $event->getAttribute('process_rule_name'),
             'created_at' => $event->created_at,
             'updated_at' => $event->updated_at,
             'isNew' => $event->created_at->eq($event->updated_at),

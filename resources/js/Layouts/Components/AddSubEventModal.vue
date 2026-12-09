@@ -124,6 +124,11 @@
     </ArtworkBaseModal>
 </template>
 
+<!--
+    Altbestand (12/2026): Untertermine sind veraltet, „Untertermin anlegen“ ist aus dem Terminmenü entfernt.
+    Das Modal dient nur noch zum Bearbeiten bestehender Untertermine. Offener Punkt: Untertermine ganz ablösen
+    (siehe artwork/Modules/Event/Models/SubEvent.php).
+-->
 <script>
 import {inject} from "vue";
 import axios from "axios";

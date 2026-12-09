@@ -672,6 +672,38 @@ Route::group(['middleware' => ['auth']], function (): void {
             Route::patch('/ai-assistant', [AiAssistantSettingsController::class, 'update'])
                 ->name('tool.ai-assistant.update');
         });
+        // PROZESSE (Prozessbaukasten: Regeln aus WENN und DANN, Version 1.0 Terminketten)
+        Route::group([
+            'prefix' => 'processes',
+            'middleware' => 'can:change tool settings',
+        ], function (): void {
+            Route::get('/', [\Artwork\Modules\Process\Http\Controllers\ProcessRuleController::class, 'index'])
+                ->name('tool.processes.index');
+            Route::post('/', [\Artwork\Modules\Process\Http\Controllers\ProcessRuleController::class, 'store'])
+                ->name('tool.processes.store');
+            Route::post('/test', [\Artwork\Modules\Process\Http\Controllers\ProcessRuleController::class, 'test'])
+                ->name('tool.processes.test');
+            Route::post(
+                '/reorder',
+                [\Artwork\Modules\Process\Http\Controllers\ProcessRuleController::class, 'reorder']
+            )->name('tool.processes.reorder');
+            Route::put(
+                '/{processRule}',
+                [\Artwork\Modules\Process\Http\Controllers\ProcessRuleController::class, 'update']
+            )->name('tool.processes.update');
+            Route::post(
+                '/{processRule}/duplicate',
+                [\Artwork\Modules\Process\Http\Controllers\ProcessRuleController::class, 'duplicate']
+            )->name('tool.processes.duplicate');
+            Route::patch(
+                '/{processRule}/toggle',
+                [\Artwork\Modules\Process\Http\Controllers\ProcessRuleController::class, 'toggle']
+            )->name('tool.processes.toggle');
+            Route::delete(
+                '/{processRule}',
+                [\Artwork\Modules\Process\Http\Controllers\ProcessRuleController::class, 'destroy']
+            )->name('tool.processes.destroy');
+        });
         Route::group([
             'namespace' => 'System',
             'prefix' => 'system',
@@ -1479,6 +1511,34 @@ Route::group(['middleware' => ['auth']], function (): void {
     Route::delete('/trashedShifts/force-all', [ShiftTrashController::class, 'forceDeleteAll'])
         ->middleware('can:can access trash')->name('shifts.trashed.force-all');
 
+    // Terminketten (Prozessbaukasten): liefern nur Vorschläge, angelegt wird über events.store
+    Route::post(
+        '/event-chains/match',
+        [\Artwork\Modules\Process\Http\Controllers\EventChainController::class, 'match']
+    )->name('event-chains.match');
+    Route::post(
+        '/event-chains/step',
+        [\Artwork\Modules\Process\Http\Controllers\EventChainController::class, 'step']
+    )->name('event-chains.step');
+    Route::post(
+        '/event-chains/preview',
+        [\Artwork\Modules\Process\Http\Controllers\EventChainController::class, 'preview']
+    )->name('event-chains.preview');
+    Route::post(
+        '/event-chains/start/{event}',
+        [\Artwork\Modules\Process\Http\Controllers\EventChainController::class, 'start']
+    )->name('event-chains.start');
+    Route::post(
+        '/event-chains/shift-preview/{event}',
+        [\Artwork\Modules\Process\Http\Controllers\EventChainController::class, 'shiftPreview']
+    )->name('event-chains.shift-preview');
+    Route::post('/event-chains/shift/{event}', [EventController::class, 'shiftChainEvents'])
+        ->name('event-chains.shift');
+    Route::get(
+        '/event-chains/event/{event}',
+        [\Artwork\Modules\Process\Http\Controllers\EventChainController::class, 'event']
+    )->name('event-chains.event');
+
     // Event Api
     Route::post('/events', [EventController::class, 'storeEvent'])->name('events.store');
     Route::put('/events/bulk-accept', [EventController::class, 'bulkAcceptEvents'])->name('events.bulk-accept');
@@ -1766,6 +1826,8 @@ Route::group(['middleware' => ['auth']], function (): void {
     Route::get('/notifications/list', [NotificationController::class, 'list'])
         ->name('notifications.list');
     Route::post('/collision/room', [RoomController::class, 'collisionsCount'])->name('collisions.room');
+    Route::get('/collision/room/{room}/events', [RoomController::class, 'collisionEvents'])
+        ->name('collisions.room.events');
     Route::patch('/notifications', [NotificationController::class, 'setReadAt'])->name('notifications.setReadAt');
     Route::patch('/notifications/all', [NotificationController::class, 'setOnReadAll'])
         ->name('notifications.setReadAtAll');
@@ -4012,6 +4074,14 @@ Route::group(['middleware' => ['auth']], function (): void {
         // project-print-layout.components.move
         Route::patch('/components/{printLayoutComponent}/move', [ProjectPrintLayoutController::class, 'moveComponent'])
             ->name('project-print-layout.components.move');
+
+        // project-print-layout.appearance.update
+        Route::patch('/{projectPrintLayout}/appearance', [ProjectPrintLayoutController::class, 'updateAppearance'])
+            ->name('project-print-layout.appearance.update');
+
+        // project-print-layout.rows.move
+        Route::patch('/{projectPrintLayout}/rows/move', [ProjectPrintLayoutController::class, 'moveRow'])
+            ->name('project-print-layout.rows.move');
 
         // project-print-layout.update
         Route::patch('/{projectPrintLayout}/update', [ProjectPrintLayoutController::class, 'update'])

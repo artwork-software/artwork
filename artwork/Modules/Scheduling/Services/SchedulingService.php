@@ -29,6 +29,16 @@ class SchedulingService
     ) {
     }
 
+    /**
+     * Collects a public change of the project for everyone in its team (sent later as one notification).
+     */
+    public function schedulePublicChangesForTeam(Project $project): void
+    {
+        foreach ($project->users()->get() as $member) {
+            $this->create($member->id, 'PUBLIC_CHANGES', 'PROJECTS', $project->id);
+        }
+    }
+
     public function create(
         int $userId,
         string $type,

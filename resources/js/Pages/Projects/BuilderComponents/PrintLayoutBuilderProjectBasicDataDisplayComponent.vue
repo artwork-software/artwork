@@ -1,46 +1,24 @@
 <template>
-    <div class="space-y-2">
-        <div class="font-lexend font-black tracking-wide text-primaryText text-md">
-            {{ $t('Basic data') }}
-        </div>
-        <div class="space-y-1.5 text-sm text-primaryText">
-            <div v-if="project.basic_data?.name">
-                <span class="text-[11px] font-semibold uppercase tracking-wide text-text-subtle">{{ $t('Project name') }}</span>
-                <div>{{ project.basic_data.name }}</div>
-            </div>
-            <div v-if="project.basic_data?.artists">
-                <span class="text-[11px] font-semibold uppercase tracking-wide text-text-subtle">{{ $t('Artists') }}</span>
-                <div>{{ project.basic_data.artists }}</div>
-            </div>
-            <div v-if="project.basic_data?.description">
-                <span class="text-[11px] font-semibold uppercase tracking-wide text-text-subtle">{{ $t('Description') }}</span>
-                <div>{{ project.basic_data.description }}</div>
-            </div>
-            <div v-if="project.basic_data?.number_of_participants">
-                <span class="text-[11px] font-semibold uppercase tracking-wide text-text-subtle">{{ $t('Number of participants') }}</span>
-                <div>{{ project.basic_data.number_of_participants }}</div>
-            </div>
+    <div>
+        <div class="pl-label">{{ $t('Basic data') }}</div>
+        <dl class="pl-kv">
+            <div v-if="project.basic_data?.name"><dt>{{ $t('Project name') }}</dt><dd>{{ project.basic_data.name }}</dd></div>
+            <div v-if="project.basic_data?.artists"><dt>{{ $t('Artists') }}</dt><dd>{{ project.basic_data.artists }}</dd></div>
+            <div v-if="project.basic_data?.number_of_participants"><dt>{{ $t('Number of participants') }}</dt><dd>{{ project.basic_data.number_of_participants }}</dd></div>
             <div v-if="project.basic_data?.state">
-                <span class="text-[11px] font-semibold uppercase tracking-wide text-text-subtle">{{ $t('Status') }}</span>
-                <div>
-                    <span class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium" :style="{ backgroundColor: project.basic_data.state.color, color: '#fff' }">
+                <dt>{{ $t('Status') }}</dt>
+                <dd>
+                    <span class="pl-chip">
+                        <span class="pl-chip__dot" :style="{ backgroundColor: project.basic_data.state.color }"></span>
                         {{ project.basic_data.state.name }}
                     </span>
-                </div>
+                </dd>
             </div>
-            <div v-if="project.basic_data?.categories?.length">
-                <span class="text-[11px] font-semibold uppercase tracking-wide text-text-subtle">{{ $t('Categories') }}</span>
-                <div>{{ project.basic_data.categories.map(c => c.name).join(', ') }}</div>
-            </div>
-            <div v-if="project.basic_data?.genres?.length">
-                <span class="text-[11px] font-semibold uppercase tracking-wide text-text-subtle">{{ $t('Genres') }}</span>
-                <div>{{ project.basic_data.genres.map(g => g.name).join(', ') }}</div>
-            </div>
-            <div v-if="project.basic_data?.sectors?.length">
-                <span class="text-[11px] font-semibold uppercase tracking-wide text-text-subtle">{{ $t('Sectors') }}</span>
-                <div>{{ project.basic_data.sectors.map(s => s.name).join(', ') }}</div>
-            </div>
-        </div>
+            <div v-if="project.basic_data?.categories?.length"><dt>{{ $t('Categories') }}</dt><dd>{{ project.basic_data.categories.map(c => c.name).join(', ') }}</dd></div>
+            <div v-if="project.basic_data?.genres?.length"><dt>{{ $t('Genres') }}</dt><dd>{{ project.basic_data.genres.map(g => g.name).join(', ') }}</dd></div>
+            <div v-if="project.basic_data?.sectors?.length"><dt>{{ $t('Sectors') }}</dt><dd>{{ project.basic_data.sectors.map(s => s.name).join(', ') }}</dd></div>
+        </dl>
+        <div v-if="project.basic_data?.description" class="pl-value" style="margin-top: 2mm">{{ project.basic_data.description }}</div>
     </div>
 </template>
 

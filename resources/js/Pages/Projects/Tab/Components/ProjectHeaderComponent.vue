@@ -142,7 +142,7 @@
                                     />
                                 </template>
 
-                                <BaseMenuItem v-if="canWriteProject" white-menu-background @click="duplicateProject(project)" :icon="IconCopy" title="Duplicate" />
+                                <BaseMenuItem v-if="canWriteProject" white-menu-background @click="showDuplicateProjectModal = true" :icon="IconCopy" title="Duplicate" />
 
                                 <BaseMenuItem
                                     white-menu-background
@@ -336,6 +336,14 @@
 
         <project-history-component @closed="closeProjectHistoryModal" v-if="showProjectHistory" :project_id="project.id" />
 
+        <DuplicateProjectModal
+            v-if="showDuplicateProjectModal"
+            :project-name="project.name"
+            :processing="duplicatingProject"
+            @close="showDuplicateProjectModal = false"
+            @duplicate="(withComponentContents) => duplicateProject(project, withComponentContents)"
+        />
+
         <ArtworkBaseModal
             @close="closeDeleteProjectModal"
             v-if="deletingProject"
@@ -386,6 +394,7 @@ import ProjectCreateModal from "@/Layouts/Components/ProjectCreateModal.vue";
 import ProjectGroupAddProject from "@/Pages/Projects/Components/Modals/ProjectGroupAddProject.vue";
 import ToolTipComponent from "@/Components/ToolTips/ToolTipComponent.vue";
 import PrintLayoutSelectorModal from "@/Pages/Projects/Components/PrintLayoutSelectorModal.vue";
+import DuplicateProjectModal from "@/Pages/Projects/Components/DuplicateProjectModal.vue";
 import ProjectPlanExportModal from "@/Pages/Projects/Components/Modals/ProjectPlanExportModal.vue";
 import ProjectStateChangeModal from "@/Layouts/Components/ProjectStateChangeModal.vue";
 import BaseMenuItem from "@/Components/Menu/BaseMenuItem.vue";
@@ -660,8 +669,21 @@ function closeEditProjectModal() {
     editingProject.value = false;
 }
 
-function duplicateProject(project) {
-    router.post(route("projects.duplicate", project.id));
+const showDuplicateProjectModal = ref(false);
+const duplicatingProject = ref(false);
+
+// withComponentContents: zusätzlich die Inhalte der Komponenten kopieren (sonst nur Stammdaten wie bisher)
+function duplicateProject(project, withComponentContents = false) {
+    if (duplicatingProject.value) return;
+    duplicatingProject.value = true;
+    router.post(route("projects.duplicate", project.id), { with_component_contents: withComponentContents }, {
+        onSuccess: () => {
+            showDuplicateProjectModal.value = false;
+        },
+        onFinish: () => {
+            duplicatingProject.value = false;
+        },
+    });
 }
 
 function openDeleteProjectModal(project) {

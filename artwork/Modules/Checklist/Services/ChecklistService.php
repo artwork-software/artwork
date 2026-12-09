@@ -2,7 +2,11 @@
 
 namespace Artwork\Modules\Checklist\Services;
 
+use Artwork\Modules\Change\Services\ChangeService;
+use Artwork\Modules\Checklist\Events\ChecklistUpdated;
+use Artwork\Modules\Project\Models\Project;
 use Artwork\Modules\Project\Services\ProjectTeamService;
+use Artwork\Modules\Shift\Support\SafeBroadcast;
 use Artwork\Core\Database\Models\Model;
 use Artwork\Modules\Checklist\Http\Requests\ChecklistUpdateRequest;
 use Artwork\Modules\Checklist\Http\Resources\ChecklistIndexResource;
@@ -23,6 +27,7 @@ readonly class ChecklistService
     public function __construct(
         private ChecklistRepository $checklistRepository,
         private ProjectTeamNotificationService $projectTeamNotificationService,
+        private ChangeService $changeService,
     ) {
     }
 
@@ -61,15 +66,16 @@ readonly class ChecklistService
     }
 
     /**
-     * Build the checklist payload for OwnTasksManagement using ChecklistIndexResource.
-     * Returns public and private checklists in the same format as the project checklist endpoint.
+     * The checklists of "Meine Aufgaben": the user's own private ones, and shared ones the user is
+     * assigned to or has a task on.
+     *
+     * @return Collection<int, Checklist>
      */
-    public function buildOwnTasksChecklistPayload(int $userId, int $sort): array
+    public function ownTasksChecklists(int $userId): Collection
     {
-        $checklists = Checklist::with(['users', 'tasks.task_users', 'tasks.user_who_done', 'project'])
+        return Checklist::with(['users', 'tasks.task_users', 'tasks.user_who_done', 'project'])
             ->where(function ($query) use ($userId): void {
                 $query->where(function ($q) use ($userId): void {
-                    // Public checklists where user is assigned, has tasks, or is a project member
                     $q->where('private', false)
                         ->where(function ($inner) use ($userId): void {
                             $inner->whereHas('users', function ($uq) use ($userId): void {
@@ -78,37 +84,56 @@ readonly class ChecklistService
                             ->orWhereHas('tasks.task_users', function ($tq) use ($userId): void {
                                 $tq->where('user_id', $userId);
                             });
-                            // Kein Zweig "Projektmitglied": der Filter unten verwarf genau diese Checklisten
-                            // wieder – geladen wurden trotzdem alle Checklisten aller eigenen Projekte.
                         });
                 })
                 ->orWhere(function ($q) use ($userId): void {
-                    // Private checklists owned by the user
                     $q->where('private', true)
                         ->where('user_id', $userId);
                 });
             })
             ->get();
+    }
 
-        // Filter out checklists that have no tasks assigned to the user AND are not assigned to the user
-        $checklists = $checklists->filter(function ($checklist) use ($userId) {
-            // Private checklists owned by user - always keep
-            if ($checklist->private && $checklist->user_id === $userId) {
-                return true;
-            }
-            // Keep if checklist is assigned to the user
-            if ($checklist->users->contains('id', $userId)) {
-                return true;
-            }
-            // Keep if any task is assigned to the user
-            if (
-                $checklist->tasks->contains(function ($task) use ($userId) {
-                    return $task->task_users->contains('id', $userId);
-                })
-            ) {
-                return true;
-            }
-        });
+    /** A new empty checklist, owned by and shared with its creator. */
+    public function createForUser(string $name, ?int $projectId, ?int $tabId, bool $private, User $creator): Checklist
+    {
+        $checklist = Checklist::create([
+            'name' => $name,
+            'project_id' => $projectId,
+            'user_id' => $creator->id,
+            'tab_id' => $tabId,
+            'private' => $private,
+        ]);
+        $checklist->users()->attach($creator->id);
+
+        return $checklist;
+    }
+
+    /** Notes a new checklist in its project's history and refreshes open project pages. */
+    public function announceInProject(Checklist $checklist): void
+    {
+        if ($checklist->belongsInProjectHistory()) {
+            $this->changeService->saveFromBuilder(
+                $this->changeService
+                    ->createBuilder()
+                    ->setModelClass(Project::class)
+                    ->setModelId($checklist->project_id)
+                    ->setTranslationKey('Checklist added')
+                    ->setTranslationKeyPlaceholderValues([$checklist->name])
+            );
+        }
+        if ($checklist->project_id !== null) {
+            SafeBroadcast::send(new ChecklistUpdated($checklist->project_id), true);
+        }
+    }
+
+    /**
+     * Build the checklist payload for OwnTasksManagement using ChecklistIndexResource.
+     * Returns public and private checklists in the same format as the project checklist endpoint.
+     */
+    public function buildOwnTasksChecklistPayload(int $userId, int $sort): array
+    {
+        $checklists = $this->ownTasksChecklists($userId);
 
         // Apply sorting
         $checklists = $this->applySorting($checklists, $sort);

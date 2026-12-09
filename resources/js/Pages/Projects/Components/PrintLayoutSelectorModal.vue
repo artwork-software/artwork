@@ -13,6 +13,7 @@
             option-label="name"
             label="Select print layout"
         />
+        <p v-if="selectedLayout?.description" class="ui-hint mt-2">{{ selectedLayout.description }}</p>
         <EmptyState
             v-else
             icon="IconPrinter"

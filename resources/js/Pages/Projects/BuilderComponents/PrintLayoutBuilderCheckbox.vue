@@ -1,9 +1,7 @@
 <template>
-    <div class="text-xs/[18px] text-text-subtle">
-        <div v-if="component.data?.label" class="text-sm font-bold text-text mb-0.5">{{ component.data.label }}</div>
-        <div>
-            {{ project['Checkbox'][component.id]?.data?.checked ? $t('Yes') : $t('No') }}
-        </div>
+    <div class="pl-field">
+        <div v-if="component.data?.label" class="pl-label">{{ component.data.label }}</div>
+        <div class="pl-value">{{ project['Checkbox'][component.id]?.data?.checked ? '☑ ' + $t('Yes') : '☐ ' + $t('No') }}</div>
     </div>
 </template>
 <script setup>

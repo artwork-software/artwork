@@ -6,6 +6,7 @@ use Artwork\Core\FileHandling\Upload\SafeUploadFile;
 use App\Rules\InventoryArticleImageDimensions;
 use App\Rules\InventoryPropertyFileValue;
 use Artwork\Modules\GeneralSettings\Models\GeneralSettings;
+use Artwork\Modules\Inventory\Models\InventoryArticle;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -20,7 +21,7 @@ class UpdateInventoryArticleRequest extends FormRequest
 
     public function rules(): array
     {
-        $articleId = $this->route('inventoryArticle')?->id;
+        $articleId = $this->article()?->id;
         $maxImageSizeKb = app(GeneralSettings::class)->inventory_article_image_max_size_mb * 1024;
 
         return [
@@ -34,15 +35,7 @@ class UpdateInventoryArticleRequest extends FormRequest
             'images' => ['nullable', 'array'],
             'images.*' => ['bail', 'nullable', 'image', 'max:' . $maxImageSizeKb, new SafeUploadFile(), new InventoryArticleImageDimensions()],
             'newImages' => ['nullable', 'array'],
-            // Laravel's 'image' rule plus HEIC/HEIF (iPhone photos) — those
-            // get converted to JPEG on upload (InventoryArticleImageService).
-            'newImages.*' => [
-                'bail',
-                new SafeUploadFile(),
-                'mimes:jpg,jpeg,png,gif,webp,bmp,heic,heif',
-                'max:' . $maxImageSizeKb,
-                new InventoryArticleImageDimensions(),
-            ],
+            'newImages.*' => self::newImageRules(),
 
             'main_image_index' => ['nullable', 'integer'],
 
@@ -84,5 +77,30 @@ class UpdateInventoryArticleRequest extends FormRequest
             'tag_ids' => ['nullable', 'array'],
             'tag_ids.*' => ['integer', 'exists:inventory_tags,id'],
         ];
+    }
+
+    /**
+     * Rules for one uploaded article image: Laravel's 'image' rule plus HEIC/HEIF (iPhone photos) —
+     * those get converted to JPEG after the upload (InventoryArticleImageService).
+     *
+     * @return list<mixed>
+     */
+    public static function newImageRules(): array
+    {
+        return [
+            'bail',
+            new SafeUploadFile(),
+            'mimes:jpg,jpeg,png,gif,webp,bmp,heic,heif',
+            'max:' . app(GeneralSettings::class)->inventory_article_image_max_size_mb * 1024,
+            new InventoryArticleImageDimensions(),
+        ];
+    }
+
+    /** The article being edited, bound by the web route as {inventoryArticle}. */
+    protected function article(): ?InventoryArticle
+    {
+        $article = $this->route('inventoryArticle');
+
+        return $article instanceof InventoryArticle ? $article : null;
     }
 }

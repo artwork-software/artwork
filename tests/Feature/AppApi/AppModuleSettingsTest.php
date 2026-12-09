@@ -28,6 +28,8 @@ final class AppModuleSettingsTest extends TestCase
             'Raumbelegung' => ['room_assignment', 'app.v1.calendar'],
             'Projektliste' => ['projects', 'app.v1.projects'],
             'Inventar' => ['inventory', 'app.v1.inventory.articles'],
+            'To-dos' => ['tasks', 'app.v1.tasks'],
+            'To-do-Listen' => ['tasks', 'app.v1.checklists'],
         ];
     }
 
@@ -75,6 +77,17 @@ final class AppModuleSettingsTest extends TestCase
         $this->getJson(route('app.v1.projects.show', $project))->assertForbidden();
         $this->postJson(route('app.v1.projects.comments.store', $project), ['text' => 'x'])->assertForbidden();
         $this->assertSame(0, $project->comments()->count());
+    }
+
+    #[Test]
+    public function meSaysWhetherTheToDoPageIsOpen(): void
+    {
+        $this->actingAsApiUserWith();
+        $this->getJson(route('app.v1.me'))->assertJsonPath('user.permissions.can_view_tasks', true);
+
+        $this->disableModule('tasks');
+
+        $this->getJson(route('app.v1.me'))->assertJsonPath('user.permissions.can_view_tasks', false);
     }
 
     private function disableModule(string $module): void

@@ -1,5 +1,5 @@
 <template>
-    <div class="relative p-5 rounded-lg border-2 h-full cursor-grab active:cursor-grabbing flex items-center justify-center duration-200 ease-in-out group"
+    <div class="relative min-h-[64px] sm:min-h-[72px] px-2.5 sm:px-3 py-3 rounded-lg border bg-surface h-full cursor-grab active:cursor-grabbing flex items-center gap-2 sm:gap-3 duration-200 ease-in-out group shadow-sm"
          :class="[dropOver ? 'border-accent-600 bg-accent-600/10' : 'border-border hover:border-accent-600']"
          draggable="true"
          @dragstart="onDragStart"
@@ -7,16 +7,40 @@
          @dragover="onDragOver"
          @dragleave="onDragLeave"
          @drop="onDrop">
-        <div class="absolute bg-accent-600/40 inset-0 rounded-md hidden group-hover:block">
-            <div class="flex items-center justify-center gap-x-4 h-full">
-                <div class="rounded-full p-1 bg-danger shadow-md" @click="showDeleteModal = true">
-                    <component :is="IconX" class="size-5 text-white" />
-                </div>
+        <component :is="IconGripVertical" class="hidden size-4 shrink-0 text-text-subtle pointer-events-none sm:block" stroke-width="1.5" />
+        <div class="flex min-w-0 flex-1 items-center gap-2 pointer-events-none">
+            <ComponentIcons :type="component.component.type" />
+            <div class="min-w-0">
+                <div class="truncate text-[13px] font-semibold text-text">{{ $t(component.component.name) }}</div>
+                <div v-if="component.component.special" class="truncate text-[11px] text-text-muted">{{ $t('Special component') }}</div>
             </div>
         </div>
-        <div class="flex flex-col items-center justify-between pointer-events-none">
-            <ComponentIcons :type="component.component.type" />
-            <div>{{ $t(component.component.name) }}</div>
+        <!-- Reihenfolge ohne Drag & Drop; auf kleinen Bildschirmen immer sichtbar -->
+        <div class="flex shrink-0 items-center gap-0.5 transition xl:opacity-0 xl:focus-within:opacity-100 xl:group-hover:opacity-100" @mousedown.stop>
+            <template v-for="action in moveActions" :key="action.direction">
+                <button
+                    v-if="action.visible"
+                    type="button"
+                    class="rounded-full p-1 text-text-subtle transition hover:bg-accent-50 hover:text-accent-600 disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-text-subtle"
+                    :aria-label="$t(action.label)"
+                    :title="$t(action.label)"
+                    :disabled="!action.enabled || moving"
+                    draggable="false"
+                    @click.stop="action.run"
+                >
+                    <component :is="action.icon" class="size-4" stroke-width="1.5" />
+                </button>
+            </template>
+            <button
+                type="button"
+                class="rounded-full p-1 text-text-subtle transition hover:bg-danger-surface hover:text-danger"
+                :aria-label="$t('Remove component')"
+                :title="$t('Remove component')"
+                draggable="false"
+                @click.stop="showDeleteModal = true"
+            >
+                <component :is="IconTrash" class="size-4" stroke-width="1.5" />
+            </button>
         </div>
     </div>
 
@@ -34,12 +58,14 @@
 <script setup>
 
 import ConfirmDeleteModal from "@/Layouts/Components/ConfirmDeleteModal.vue";
-import {ref, watch} from "vue";
+import {computed, ref, watch} from "vue";
 import {router} from "@inertiajs/vue3";
 import ComponentIcons from "@/Components/Globale/ComponentIcons.vue";
 import SideNotification from "@/Layouts/Components/General/SideNotification.vue";
 import {EventListenerForDragging} from "@/Composeables/EventListenerForDragging.js";
-import {IconX} from "@tabler/icons-vue";
+import {IconArrowDown, IconArrowLeft, IconArrowRight, IconArrowUp, IconGripVertical, IconTrash} from "@tabler/icons-vue";
+import {useI18n} from "vue-i18n";
+import {columnCount, placementErrorKey} from "@/Helper/printLayoutPlacement.js";
 
 const props = defineProps({
     component: {
@@ -49,8 +75,15 @@ const props = defineProps({
     layout: {
         type: Object,
         required: true,
-    }
+    },
+    // Belegte Zeilen im Hauptteil, für "nach unten" an der letzten Zeile
+    rowCount: {
+        type: Number,
+        default: 1,
+    },
 })
+
+const {t} = useI18n();
 
 const { dispatchEventStart, dispatchEventEnd } = EventListenerForDragging();
 
@@ -61,7 +94,7 @@ const dropOver = ref(false);
 
 const deleteComponent = () => {
     showDeleteModal.value = false;
-    router.delete(route('project-print-layout.components.destroy', {printLayoutComponent: props.component.id}));
+    router.delete(route('project-print-layout.components.destroy', {printLayoutComponent: props.component.id}), {preserveScroll: true});
 }
 
 const onDragStart = (event) => {
@@ -95,15 +128,58 @@ const onDragLeave = () => {
     dropOver.value = false;
 }
 
-const columnSizeFor = (sectionType) => props.layout['columns_' + sectionType] ?? 1;
+const moving = ref(false);
+const requestOptions = {
+    preserveState: true,
+    preserveScroll: true,
+    onStart: () => { moving.value = true; },
+    onFinish: () => { moving.value = false; },
+    onError: (errors) => {
+        dropFeedback.value = errors.placement ?? Object.values(errors)[0] ?? '';
+        showError.value = Boolean(dropFeedback.value);
+    },
+};
 
-// Gleiche Regeln wie beim Hinzufügen aus der Palette (EmptyProjectPrintComponentDropElement)
-const isAllowedIn = (sidebarEnabled, sectionType) => {
-    if ((sectionType === 'header' || sectionType === 'footer') && !sidebarEnabled) {
-        return false;
-    }
-    return !(sectionType === 'body' && columnSizeFor('body') > 1 && !sidebarEnabled);
-}
+const isBody = computed(() => props.component.type === 'body');
+const columns = computed(() => columnCount(props.layout, props.component.type));
+const rowLabel = computed(() => columns.value > 1 ? 'row' : 'component');
+
+const moveRow = (direction) => {
+    router.patch(route('project-print-layout.rows.move', {projectPrintLayout: props.layout.id}), {
+        row: props.component.row,
+        direction,
+    }, requestOptions);
+};
+
+// Seitlich: mit der Nachbarzelle tauschen (leer oder belegt)
+const moveSideways = (step) => {
+    router.patch(route('project-print-layout.components.move', {printLayoutComponent: props.component.id}), {
+        type: props.component.type,
+        row: props.component.row,
+        col: props.component.position + step,
+    }, requestOptions);
+};
+
+const moveActions = computed(() => [
+    {
+        direction: 'up', icon: IconArrowUp, visible: isBody.value,
+        label: rowLabel.value === 'row' ? 'Move row up' : 'Move up',
+        enabled: props.component.row > 1, run: () => moveRow('up'),
+    },
+    {
+        direction: 'down', icon: IconArrowDown, visible: isBody.value,
+        label: rowLabel.value === 'row' ? 'Move row down' : 'Move down',
+        enabled: props.component.row < props.rowCount, run: () => moveRow('down'),
+    },
+    {
+        direction: 'left', icon: IconArrowLeft, visible: columns.value > 1,
+        label: 'Move left', enabled: props.component.position > 1, run: () => moveSideways(-1),
+    },
+    {
+        direction: 'right', icon: IconArrowRight, visible: columns.value > 1,
+        label: 'Move right', enabled: props.component.position < columns.value, run: () => moveSideways(1),
+    },
+]);
 
 const onDrop = (event) => {
     event.preventDefault();
@@ -115,22 +191,18 @@ const onDrop = (event) => {
 
     const data = JSON.parse(event.dataTransfer.getData('application/json'));
 
-    // Nur bereits platzierte Komponenten tauschen — Palette-Komponenten gehören in leere Zellen
+    // Nur bereits platzierte Komponenten tauschen; Palette-Komponenten gehören in leere Zellen
     if (data.drop_type !== 'placed_component' || data.id === props.component.id) {
         return;
     }
 
-    if (!isAllowedIn(data.sidebar_enabled, props.component.type)) {
-        dropFeedback.value = props.component.type === 'body'
-            ? "Fehler: Im Hauptteil-Bereich mit einer Spaltenanzahl größer als 1 sind keine speziellen Komponenten erlaubt."
-            : "Fehler: Im \"Kopf\"- oder \"Fuß\"-Bereich sind keine speziellen Komponenten erlaubt.";
-        showError.value = true;
-        return;
-    }
-
+    const targetReason = placementErrorKey(data, props.component.type, props.layout);
     // Beim Tausch muss auch die hiesige Komponente an der Ursprungszelle erlaubt sein
-    if (data.origin_type && !isAllowedIn(props.component.component.sidebar_enabled, data.origin_type)) {
-        dropFeedback.value = "Fehler: Die Komponenten können nicht getauscht werden, da eine der beiden am Zielort nicht erlaubt ist.";
+    const originReason = data.origin_type
+        ? placementErrorKey(props.component.component, data.origin_type, props.layout)
+        : null;
+    if (targetReason || originReason) {
+        dropFeedback.value = t(targetReason || originReason);
         showError.value = true;
         return;
     }
@@ -139,10 +211,7 @@ const onDrop = (event) => {
         type: props.component.type,
         row: props.component.row,
         col: props.component.position,
-    }, {
-        preserveState: true,
-        preserveScroll: true,
-    });
+    }, requestOptions);
 }
 
 watch(showError, (value) => {

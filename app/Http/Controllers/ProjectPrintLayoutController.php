@@ -7,6 +7,7 @@ use Artwork\Modules\BusinessIntelligence\Services\BiProjectMetricsService;
 use Artwork\Modules\Checklist\Http\Resources\ChecklistIndexResource;
 use Artwork\Modules\Checklist\Services\ChecklistService;
 use Artwork\Modules\Contract\Models\Contract;
+use Artwork\Modules\Crm\Services\CrmPropertyGroupService;
 use Artwork\Modules\Event\Http\Resources\MinimalCalendarEventResource;
 use Artwork\Modules\Event\Models\Event;
 use Artwork\Modules\Event\Models\EventStatus;
@@ -21,6 +22,7 @@ use Artwork\Modules\Project\Http\Requests\UpdateProjectPrintLayoutRequest;
 use Artwork\Modules\Project\Models\PrintLayoutComponents;
 use Artwork\Modules\Project\Models\ProjectPrintLayout;
 use Artwork\Modules\Project\Services\ProjectPrintLayoutService;
+use Artwork\Modules\Project\Support\PrintLayoutAppearance;
 use Artwork\Modules\Project\Enum\ProjectTabComponentEnum;
 use Artwork\Modules\Project\Models\ProjectComponentCrmContact;
 use Artwork\Modules\Project\Services\ProjectComponentCrmContactService;
@@ -36,9 +38,9 @@ use Artwork\Modules\ServiceProvider\Models\ServiceProvider;
 use Artwork\Modules\User\Services\UserService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use stdClass;
 
@@ -168,7 +170,10 @@ class ProjectPrintLayoutController extends Controller
             $projectData->write_auth = $project->writeUsers;
             $projectData->delete_permission_users = $project->delete_permission_users;
             $projectData->projectGroups = $project->groups;
-            $projectData->groupProjects = Project::where('is_group', 1)->get();
+            // Für Titelblock und Fenstertitel immer vorhanden, nicht nur mit platzierter Titelkomponente
+            $projectData->title = $project->name;
+            $projectData->key_visual_path = $project->key_visual_path;
+            $projectData->is_group = $project->is_group;
             $projectData->projectsOfGroup = $project->projectsOfGroup()->get();
             // Projektwerte aller Komponenten des Layouts in einer Abfrage statt je Komponente
             $componentValues = ProjectComponentValue::query()
@@ -415,6 +420,7 @@ class ProjectPrintLayoutController extends Controller
         return Inertia::render('Projects/ProjectPrintLayoutWindow', [
             'project' => $projectComponents[0],
             'layout' => $projectPrintLayout,
+            'appearance' => PrintLayoutAppearance::normalize($projectPrintLayout->appearance),
             'components' => Component::query()
                 ->whereIn('id', $projectPrintLayout->components->pluck('component_id'))
                 ->get(),
@@ -454,7 +460,7 @@ class ProjectPrintLayoutController extends Controller
         /** @var \Artwork\Modules\User\Models\User $user */
         $user = auth()->user();
         $service = app(ProjectComponentCrmContactService::class);
-        $visiblePropertyIds = $service->visiblePropertyIdsFor($user);
+        $visiblePropertyIds = app(CrmPropertyGroupService::class)->visiblePropertyIdsFor($user);
 
         return $service->entries($project, $component)
             ->map(fn (ProjectComponentCrmContact $entry) => $service->serializeEntry(
@@ -498,56 +504,70 @@ class ProjectPrintLayoutController extends Controller
     public function addComponent(ProjectPrintLayout $projectPrintLayout, Request $request): void
     {
         // Ohne Validierung endeten fehlende Komponenten als 500er und beliebige Bereiche als Datenmüll
-        $request->validate([
+        $validated = $request->validate([
             'component_id' => ['required', 'integer', 'exists:components,id'],
-            'type' => ['required', 'string', 'in:header,body,footer'],
-            'row' => ['required', 'integer', 'min:0'],
-            'col' => ['required', 'integer', 'min:0'],
+            'type' => ['required', 'string', Rule::in(ProjectPrintLayoutService::SECTIONS)],
+            'row' => ['required', 'integer', 'min:1'],
+            'col' => ['required', 'integer', 'min:1'],
+            'insert_row' => ['sometimes', 'boolean'],
         ]);
 
-        $projectPrintLayout->components()->create([
-            'component_id' => $request->get('component_id'),
-            'type' => $request->get('type'),
-            'position' => $request->get('col'),
-            'row' => $request->get('row'),
-        ]);
+        $this->projectService->addComponent(
+            $projectPrintLayout,
+            Component::query()->findOrFail($validated['component_id']),
+            $validated['type'],
+            (int) $validated['row'],
+            (int) $validated['col'],
+            $request->boolean('insert_row'),
+        );
     }
 
     public function destroyComponent(PrintLayoutComponents $printLayoutComponent): void
     {
-        $printLayoutComponent->delete();
+        $this->projectService->removeComponent($printLayoutComponent);
     }
 
     public function moveComponent(PrintLayoutComponents $printLayoutComponent, Request $request): void
     {
-        $type = $request->get('type');
-        $row = (int) $request->get('row');
-        $position = (int) $request->get('col');
+        $validated = $request->validate([
+            'type' => ['required', 'string', Rule::in(ProjectPrintLayoutService::SECTIONS)],
+            'row' => ['required', 'integer', 'min:1'],
+            'col' => ['required', 'integer', 'min:1'],
+            'insert_row' => ['sometimes', 'boolean'],
+        ]);
 
-        DB::transaction(function () use ($printLayoutComponent, $type, $row, $position): void {
-            // Belegte Ziel-Zelle: Positionen tauschen statt überschreiben
-            $occupant = PrintLayoutComponents::query()
-                ->where('project_print_layout_id', $printLayoutComponent->project_print_layout_id)
-                ->where('type', $type)
-                ->where('row', $row)
-                ->where('position', $position)
-                ->where('id', '!=', $printLayoutComponent->id)
-                ->first();
+        $this->projectService->moveComponent(
+            $printLayoutComponent,
+            $validated['type'],
+            (int) $validated['row'],
+            (int) $validated['col'],
+            $request->boolean('insert_row'),
+        );
+    }
 
-            if ($occupant) {
-                $occupant->update([
-                    'type' => $printLayoutComponent->type,
-                    'row' => $printLayoutComponent->row,
-                    'position' => $printLayoutComponent->position,
-                ]);
-            }
+    /**
+     * Speichert das Erscheinungsbild (Farbe, Schrift, Stil, Seite). Unbekannte Werte fallen auf den Standard zurück.
+     */
+    public function updateAppearance(ProjectPrintLayout $projectPrintLayout, Request $request): void
+    {
+        $validated = $request->validate(PrintLayoutAppearance::rules());
 
-            $printLayoutComponent->update([
-                'type' => $type,
-                'row' => $row,
-                'position' => $position,
-            ]);
-        });
+        $projectPrintLayout->update([
+            'appearance' => PrintLayoutAppearance::normalize($validated['appearance']),
+        ]);
+    }
+
+    /**
+     * Tauscht eine Zeile des Hauptteils mit ihrer Nachbarzeile (Reihenfolge ohne Drag & Drop).
+     */
+    public function moveRow(ProjectPrintLayout $projectPrintLayout, Request $request): void
+    {
+        $validated = $request->validate([
+            'row' => ['required', 'integer', 'min:1'],
+            'direction' => ['required', 'string', Rule::in(['up', 'down'])],
+        ]);
+
+        $this->projectService->moveBodyRow($projectPrintLayout, (int) $validated['row'], $validated['direction']);
     }
 
     public function updateHeaderNote(Request $request, ProjectPrintLayout $projectPrintLayout): void

@@ -10756,5 +10756,19 @@
     "This follow-up event has already been created and is shown as it is saved. Select it only if you want to create it a second time.": "This follow-up event has already been created and is shown as it is saved. Select it only if you want to create it a second time.",
     "This function does not belong to the chosen craft.": "This function does not belong to the chosen craft.",
     "The requested range must not exceed :days days.": "The requested range must not exceed :days days.",
-    "The total quantity has to match the sum of the quantities per status.": "The total quantity has to match the sum of the quantities per status."
+    "The total quantity has to match the sum of the quantities per status.": "The total quantity has to match the sum of the quantities per status.",
+    "PositionTable": "Position table (with totals)",
+    "Position description": "Description",
+    "Unit price": "Unit price",
+    "Pos.": "No.",
+    "Add position": "Add position",
+    "Edit positions": "Edit positions",
+    "Subtotal (net)": "Subtotal (net)",
+    "VAT {0} %": "VAT {0} %",
+    "Total amount": "Total amount",
+    "Max positions": "Max. positions",
+    "Tax rate in percent": "Tax rate in percent",
+    "Maximum number of positions that can be added in the project.": "Maximum number of positions that can be added in the project.",
+    "Currency code shown in front of every amount, e.g. CHF or EUR. Leave empty to use the currency of this installation.": "Currency code shown in front of every amount, e.g. CHF or EUR. Leave empty to use the currency of this installation.",
+    "Value added tax in percent. It is added to the sum of all positions and shown as a separate row. With 0 there is no tax row.": "Value added tax in percent. It is added to the sum of all positions and shown as a separate row. With 0 there is no tax row."
 }

@@ -474,6 +474,46 @@
     background: var(--pl-accent-soft);
 }
 
+/* Positionstabelle: Zahlen rechtsbündig, Summen rechts unter der Tabelle */
+.pl-position-table .pl-position-table__number {
+    width: 9mm;
+    color: var(--pl-muted);
+}
+
+.pl-position-table :is(th, td).pl-position-table__amount {
+    text-align: right;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.pl-position-totals {
+    width: 50%;
+    min-width: 62mm;
+    margin: 2mm 0 0 auto;
+    font-size: 0.92em;
+    break-inside: avoid;
+}
+
+.pl-position-totals > div {
+    display: flex;
+    justify-content: space-between;
+    gap: 6mm;
+    padding: 1mm 2mm;
+}
+
+.pl-position-totals dd {
+    margin: 0;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.pl-position-totals__total {
+    margin-top: 1mm;
+    border-top: 1.5px solid var(--pl-accent);
+    font-size: 1.1em;
+    font-weight: 700;
+}
+
 .pl-nowrap {
     white-space: nowrap;
 }

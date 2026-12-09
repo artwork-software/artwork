@@ -30,6 +30,7 @@ import BuilderLinkListComponent from "@/Pages/Projects/BuilderComponents/PrintLa
 import BuilderProjectPeriodComponent from "@/Pages/Projects/BuilderComponents/PrintLayoutBuilderProjectPeriodComponent.vue";
 import BuilderBiKeyFiguresDisplay from "@/Pages/Projects/BuilderComponents/PrintLayoutBuilderBiKeyFiguresDisplay.vue";
 import BuilderShiftComponent from "@/Pages/Projects/BuilderComponents/PrintLayoutBuilderShiftComponent.vue";
+import BuilderPositionTable from "@/Pages/Projects/BuilderComponents/PrintLayoutBuilderPositionTable.vue";
 import BuilderCrmContactListComponent from "@/Pages/Projects/BuilderComponents/PrintLayoutBuilderCrmContactListComponent.vue";
 
 /**
@@ -66,6 +67,7 @@ export const printLayoutComponentMapping = {
     BuilderProjectContractsDocumentsComponent,
     BuilderLink: BuilderLinkComponent,
     BuilderLinkList: BuilderLinkListComponent,
+    BuilderPositionTable,
     BuilderBusinessIntelligenceComponent,
     BuilderProjectPeriodComponent,
     BuilderBiKeyFiguresDisplay,

@@ -9,6 +9,7 @@
  * Reines JS-Modul (tests/Frontend/printLayoutEmptiness.test.js).
  */
 import { selectedValues } from './ComponentSelection.js'
+import { storedPositions } from './positionTable.js'
 
 const isBlank = (value) => value === null || value === undefined || String(value).trim() === ''
 const isEmptyList = (value) => !Array.isArray(value) ? (value === null || value === undefined || (typeof value === 'object' && Object.keys(value).length === 0)) : value.length === 0
@@ -29,6 +30,7 @@ const RULES = {
     TextArea: (project, component) => isBlank(storedData(project, component)?.text),
     Link: (project, component) => isBlank(storedData(project, component)?.text),
     LinkList: (project, component) => !(storedData(project, component)?.links ?? []).some(link => !isBlank(link?.url)),
+    PositionTable: (project, component) => storedPositions(storedData(project, component)).length === 0,
     DropDown: (project, component) => selectedValues(storedSelection(project, component)).length === 0,
     CheckboxList: (project, component) => selectedValues(storedSelection(project, component)).length === 0,
     CrmContactListComponent: (project, component) => isEmptyList(project?.crm_contact_lists?.[component?.id]),

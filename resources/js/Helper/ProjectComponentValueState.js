@@ -1,4 +1,5 @@
 import { selectedValues } from './ComponentSelection.js';
+import { normalizePositions } from './positionTable.js';
 
 const textValueState = {
     read: (data) => data?.text,
@@ -35,6 +36,11 @@ const componentValueStates = {
             }))
             .filter((link) => link.label.length > 0 || link.url.length > 0),
         isMeaningful: (links) => links.length > 0,
+    },
+    PositionTable: {
+        read: (data) => data?.positions,
+        normalize: (positions) => normalizePositions(positions),
+        isMeaningful: (positions) => positions.length > 0,
     },
     TextArea: textValueState,
     TextField: textValueState,

@@ -10753,5 +10753,8 @@
     "Follow-up events are only created after you confirm them.": "Folgetermine werden erst angelegt, wenn du sie bestätigst.",
     "The events of a chain are independent: if you change or delete this event, the other events of the chain stay as they are. If you move it, you are asked whether the later events should follow.": "Die Termine einer Kette sind eigenständig: Wenn du diesen Termin änderst oder löschst, bleiben die anderen Termine der Kette unverändert. Wenn du ihn verschiebst, wirst du gefragt, ob die späteren Termine mitwandern sollen.",
     "Follow-up events that already exist are deselected. Choose the missing ones you want. You can check each one in the event window or create all selected ones at once with the values shown.": "Bereits vorhandene Folgetermine sind abgewählt. Wähle die fehlenden aus, die du möchtest. Du kannst jeden einzeln im Terminfenster prüfen oder alle ausgewählten auf einmal mit den angezeigten Werten anlegen.",
-    "This follow-up event has already been created and is shown as it is saved. Select it only if you want to create it a second time.": "Diesen Folgetermin gibt es schon; er wird so gezeigt, wie er gespeichert ist. Wähle ihn nur aus, wenn du ihn ein zweites Mal anlegen möchtest."
+    "This follow-up event has already been created and is shown as it is saved. Select it only if you want to create it a second time.": "Diesen Folgetermin gibt es schon; er wird so gezeigt, wie er gespeichert ist. Wähle ihn nur aus, wenn du ihn ein zweites Mal anlegen möchtest.",
+    "This function does not belong to the chosen craft.": "Diese Funktion gehört nicht zum gewählten Gewerk.",
+    "The requested range must not exceed :days days.": "Der Zeitraum darf höchstens :days Tage umfassen.",
+    "The total quantity has to match the sum of the quantities per status.": "Die Gesamtmenge muss der Summe der Mengen je Status entsprechen."
 }

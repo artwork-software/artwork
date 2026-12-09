@@ -2,7 +2,7 @@
 
 namespace Artwork\Modules\AppApi\Services;
 
-use Artwork\Modules\Permission\Enums\PermissionEnum;
+use Artwork\Modules\AppApi\Support\WorkerContact;
 use Artwork\Modules\Project\Enum\ProjectTabComponentEnum;
 use Artwork\Modules\Project\Models\Component;
 use Artwork\Modules\Project\Models\ComponentInTab;
@@ -16,6 +16,7 @@ use Artwork\Modules\Project\Services\ProjectDocumentPlacementService;
 use Artwork\Modules\Project\Support\ComponentSelection;
 use Artwork\Modules\User\Models\User;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 
 class AppProjectService
 {
@@ -23,38 +24,6 @@ class AppProjectService
         private readonly AppSystemComponentService $systemComponentService,
         private readonly ComponentTreeProjector $componentTreeProjector,
     ) {
-    }
-
-    /**
-     * All projects the user may view (mirrors ProjectPolicy::view as a query):
-     * global `view projects` permission, project membership, or membership in
-     * one of the project's departments.
-     *
-     * @return array<int, array<string, mixed>>
-     */
-    public function getProjects(User $user): array
-    {
-        $query = Project::query()
-            ->with('status')
-            ->withCount('users')
-            ->orderBy('name');
-
-        if (!$user->can(PermissionEnum::PROJECT_VIEW->value)) {
-            $query->where(function (Builder $builder) use ($user): void {
-                $builder->whereHas('users', fn (Builder $q) => $q->where('users.id', $user->id))
-                    ->orWhereHas('departments.users', fn (Builder $q) => $q->where('users.id', $user->id));
-            });
-        }
-
-        return $query->get()
-            ->map(fn (Project $project): array => [
-                'id' => $project->id,
-                'name' => $project->name,
-                'is_group' => (bool) $project->is_group,
-                'state' => $this->serializeState($project->status),
-                'team_count' => $project->users_count,
-            ])
-            ->all();
     }
 
     /**
@@ -67,7 +36,7 @@ class AppProjectService
      */
     public function getProject(User $user, Project $project): array
     {
-        $project->loadMissing(['status', 'users']);
+        $project->loadMissing(['status', 'users', 'groups', 'projectsOfGroup']);
 
         $tabs = ProjectTab::query()
             ->without(['components', 'sidebarTabs'])
@@ -84,10 +53,13 @@ class AppProjectService
             'id' => $project->id,
             'name' => $project->name,
             'is_group' => (bool) $project->is_group,
+            // Like the web's "Belongs to" and "Projects in this group", limited to projects the user may open
+            'groups' => $this->viewableProjects($user, $project->groups),
+            'group_projects' => $this->viewableProjects($user, $project->projectsOfGroup),
             // Freitext plus verknüpfte CRM-Künstler*innen
             'artists' => ($artistText = $project->artistDisplayText()) !== '' ? $artistText : null,
             'state' => $this->serializeState($project->status),
-            'team' => $this->serializeTeam($project),
+            'team' => $this->serializeTeam($user, $project),
             'can_edit_team' => $user->can('update', $project),
             'project_roles' => ProjectRole::query()
                 ->orderBy('name')
@@ -101,6 +73,20 @@ class AppProjectService
                 ])
                 ->all(),
         ];
+    }
+
+    /**
+     * @param Collection<int, Project> $projects
+     * @return list<array{id: int, name: string}>
+     */
+    private function viewableProjects(User $user, Collection $projects): array
+    {
+        return $projects
+            ->filter(static fn (Project $project): bool => $user->can('view', $project))
+            ->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)
+            ->map(static fn (Project $project): array => ['id' => $project->id, 'name' => $project->name])
+            ->values()
+            ->all();
     }
 
     /**
@@ -187,7 +173,7 @@ class AppProjectService
             // events, edit shifts, add comments); custom components combine
             // type writability with the component permission settings.
             'is_writable' => $type?->isAppSystem()
-                ? $this->systemComponentService->isWritable($user, $project, $type)
+                ? $this->systemComponentService->isWritable($user, $project, $type, $component)
                 : (($type?->isAppWritable() ?? false)
                     && !$isMultipleSelection
                     && $user->can('writeComponent', [$project, $component])),
@@ -199,7 +185,7 @@ class AppProjectService
      *
      * @return array<int, array<string, mixed>>
      */
-    public function serializeTeam(Project $project): array
+    public function serializeTeam(User $viewer, Project $project): array
     {
         $roleNames = ProjectRole::query()->pluck('name', 'id');
 
@@ -207,6 +193,7 @@ class AppProjectService
             ->map(static fn (User $member): array => [
                 'id' => $member->id,
                 'name' => $member->full_name,
+                ...WorkerContact::for($member, $viewer),
                 'is_manager' => (bool) $member->pivot->is_manager,
                 'can_write' => (bool) $member->pivot->can_write,
                 'access_budget' => (bool) $member->pivot->access_budget,
@@ -238,7 +225,7 @@ class AppProjectService
     /**
      * @return array{id: int, name: string, color: string|null}|null
      */
-    private function serializeState(?ProjectState $state): ?array
+    public function serializeState(?ProjectState $state): ?array
     {
         if ($state === null) {
             return null;

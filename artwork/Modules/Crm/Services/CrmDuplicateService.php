@@ -2,6 +2,7 @@
 
 namespace Artwork\Modules\Crm\Services;
 
+use Artwork\Modules\Crm\Enums\CrmContactChannelEnum;
 use Artwork\Modules\Crm\Enums\CrmPropertyTypeEnum;
 use Artwork\Modules\Crm\Enums\CrmSystemContactTypeEnum;
 use Artwork\Modules\Crm\Models\CrmContact;
@@ -35,7 +36,7 @@ readonly class CrmDuplicateService
             return [];
         }
 
-        $emailPropertyIds = CrmProperty::query()->where('name', 'Email')->pluck('id')->all();
+        $emailPropertyIds = CrmProperty::query()->forChannel(CrmContactChannelEnum::EMAIL)->pluck('id')->all();
 
         $contacts = CrmContact::query()
             ->whereIn('crm_contact_type_id', $types->keys())

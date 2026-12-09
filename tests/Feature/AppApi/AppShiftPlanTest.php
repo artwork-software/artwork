@@ -88,7 +88,13 @@ final class AppShiftPlanTest extends TestCase
 
         // The requesting user never appears in their own colleague list.
         $this->assertSame(
-            [['id' => $colleague->id, 'type' => 'user', 'name' => $colleague->full_name]],
+            [[
+                'id' => $colleague->id,
+                'type' => 'user',
+                'name' => $colleague->full_name,
+                'email' => $colleague->email,
+                'phone' => $colleague->phone_number ?: null,
+            ]],
             $shiftPayload['colleagues'],
         );
 

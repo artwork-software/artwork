@@ -10753,5 +10753,8 @@
     "Follow-up events are only created after you confirm them.": "Follow-up events are only created after you confirm them.",
     "The events of a chain are independent: if you change or delete this event, the other events of the chain stay as they are. If you move it, you are asked whether the later events should follow.": "The events of a chain are independent: if you change or delete this event, the other events of the chain stay as they are. If you move it, you are asked whether the later events should follow.",
     "Follow-up events that already exist are deselected. Choose the missing ones you want. You can check each one in the event window or create all selected ones at once with the values shown.": "Follow-up events that already exist are deselected. Choose the missing ones you want. You can check each one in the event window or create all selected ones at once with the values shown.",
-    "This follow-up event has already been created and is shown as it is saved. Select it only if you want to create it a second time.": "This follow-up event has already been created and is shown as it is saved. Select it only if you want to create it a second time."
+    "This follow-up event has already been created and is shown as it is saved. Select it only if you want to create it a second time.": "This follow-up event has already been created and is shown as it is saved. Select it only if you want to create it a second time.",
+    "This function does not belong to the chosen craft.": "This function does not belong to the chosen craft.",
+    "The requested range must not exceed :days days.": "The requested range must not exceed :days days.",
+    "The total quantity has to match the sum of the quantities per status.": "The total quantity has to match the sum of the quantities per status."
 }

@@ -10397,5 +10397,8 @@
     "Follow-up events are only created after you confirm them.": "Vervolgafspraken worden pas aangemaakt nadat je ze hebt bevestigd.",
     "The events of a chain are independent: if you change or delete this event, the other events of the chain stay as they are. If you move it, you are asked whether the later events should follow.": "De afspraken van een keten zijn zelfstandig: als je deze afspraak wijzigt of verwijdert, blijven de andere afspraken van de keten ongewijzigd. Als je haar verplaatst, wordt gevraagd of de latere afspraken moeten meegaan.",
     "Follow-up events that already exist are deselected. Choose the missing ones you want. You can check each one in the event window or create all selected ones at once with the values shown.": "Vervolgafspraken die al bestaan zijn uitgevinkt. Kies de ontbrekende die je wilt. Je kunt ze één voor één in het afspraakvenster controleren of alle geselecteerde in één keer met de getoonde waarden aanmaken.",
-    "This follow-up event has already been created and is shown as it is saved. Select it only if you want to create it a second time.": "Deze vervolgafspraak bestaat al en wordt getoond zoals ze is opgeslagen. Selecteer haar alleen als je haar een tweede keer wilt aanmaken."
+    "This follow-up event has already been created and is shown as it is saved. Select it only if you want to create it a second time.": "Deze vervolgafspraak bestaat al en wordt getoond zoals ze is opgeslagen. Selecteer haar alleen als je haar een tweede keer wilt aanmaken.",
+    "This function does not belong to the chosen craft.": "Deze functie hoort niet bij het gekozen vakgebied.",
+    "The requested range must not exceed :days days.": "De periode mag niet langer zijn dan :days dagen.",
+    "The total quantity has to match the sum of the quantities per status.": "De totale hoeveelheid moet gelijk zijn aan de som van de hoeveelheden per status."
 }

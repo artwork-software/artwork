@@ -302,6 +302,11 @@ class HandleInertiaRequests extends Middleware
                     ->toFrontend(),
                 'event_time_length_minutes' => $generalSettings->event_time_length_minutes,
                 'event_start_time' => $generalSettings->event_start_time,
+                // Prozessbaukasten: nur wenn es aktive Terminketten gibt, fragt das Terminfenster nach passenden
+                // Ketten (Regeln liegen im Cache, hier läuft keine Datenbankabfrage)
+                'event_chains_active' => $user !== null && app(
+                    \Artwork\Modules\Process\Services\EventChainService::class
+                )->hasActiveChains(),
                 'event_all_day_default' => $generalSettings->event_all_day_default,
                 'warn_multiple_assignments' => $generalSettings->warn_multiple_assignments,
                 'page_title' => $generalSettings->page_title ?? config('app.name'),

@@ -303,6 +303,12 @@
     }
 
 
+    /* Terminkette: beim Überfahren eines Termins heben sich alle Termine derselben Kette hervor */
+    .event-chain-highlight {
+        outline: 2px solid var(--color-info, #2563eb);
+        outline-offset: 1px;
+    }
+
     .event-disabled {
         background-image: repeating-linear-gradient(
             -45deg,

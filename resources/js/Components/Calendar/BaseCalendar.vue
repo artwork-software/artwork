@@ -340,6 +340,7 @@
             :event-statuses="eventStatuses"
             :is-planning="isPlanning"
             :wanted-date="wantedDate"
+            :chain-start-event="chainStartEvent"
         />
 
         <ConfirmDeleteModal
@@ -579,6 +580,16 @@ provide('calendarTicketSales', ticketSales);
 // Serien-Löschungen senden kein Live-Update je Termin: Kacheln/Modals stoßen darüber das eigene Neuladen an
 // (das Sammel-Signal geht nur an die anderen offenen Kalender)
 provide('calendarRefetchLoadedMonths', () => refetchLoadedMonths());
+// Terminkette nachträglich starten (Kontextmenü eines gespeicherten Termins): per provide statt über
+// die Emit-Kette, damit die Zwischenkomponenten unverändert bleiben
+const chainStartEvent = ref(null);
+provide('calendarStartEventChain', (event) => {
+    chainStartEvent.value = { id: event.id, eventTypeId: event.eventTypeId ?? event.eventType?.id ?? null, roomId: event.roomId ?? null };
+    eventToEdit.value = false;
+    wantedRoom.value = null;
+    wantedDate.value = null;
+    showEventComponent.value = true;
+});
 const isFullscreen = ref(false);
 const showMultiEditModal = ref(false);
 const editEvents = ref([]);
@@ -587,6 +598,15 @@ const showEventsWithoutRoomComponent = ref(false);
 const showAddSubEventModal = ref(false);
 const showDeclineEventModal = ref(false);
 const showEventComponent = ref(false);
+// Terminfenster: aus der Kettenübersicht zu einem anderen Termin der Kette wechseln (Fenster neu öffnen)
+provide('calendarOpenChainEvent', (event) => {
+    showEventComponent.value = false;
+    nextTick(() => {
+        chainStartEvent.value = null;
+        eventToEdit.value = event;
+        showEventComponent.value = true;
+    });
+});
 const deleteComponentVisible = ref(false);
 const deleteTitle = ref("");
 const deleteDescription = ref("");
@@ -1604,12 +1624,13 @@ const openDeleteEventModal = (event, type) => {
     deleteComponentVisible.value = true;
 };
 const openNewEventModalWithBaseData = (day, roomId) => {
+    chainStartEvent.value = null;
     eventToEdit.value = false;
     wantedRoom.value = roomId;
     wantedDate.value = day;
     showEventComponent.value = true;
 };
-const showEditEventModel = (event) => { eventToEdit.value = event; showEventComponent.value = true; };
+const showEditEventModel = (event) => { chainStartEvent.value = null; eventToEdit.value = event; showEventComponent.value = true; };
 const openFullscreen = () => {
     const elem = document.getElementById("myCalendar");
     if (!elem) return;
@@ -1653,6 +1674,7 @@ const eventComponentClosed = (closedOnPurpose) => {
     eventToEdit.value = null;
     wantedRoom.value = null;
     wantedDate.value = null;
+    chainStartEvent.value = null;
 };
 const deleteEvent = () => {
     const event = eventToDelete.value;

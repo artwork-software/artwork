@@ -108,7 +108,7 @@
                     <!-- Spacer in Breite der Aktionsspalte der Zeilen: Header und Zeilen sind
                          getrennte Flex-Container — nur mit identischem Fixanteil verteilt
                          flex-grow den Restplatz in beiden gleich und die Spalten bleiben bündig. -->
-                    <div v-if="showActionsSpacer" :class="isInModal ? 'w-16' : 'w-56'" class="shrink-0" aria-hidden="true"></div>
+                    <div v-if="showActionsSpacer" :class="isInModal ? ($page.props.event_chains_active ? 'w-28' : 'w-16') : ($page.props.event_chains_active ? 'w-64' : 'w-56')" class="shrink-0" aria-hidden="true"></div>
                 </div>
             </div>
 

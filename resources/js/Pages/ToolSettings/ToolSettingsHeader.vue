@@ -108,6 +108,12 @@ export default defineComponent({
                     permission: this.$can('change tool settings') || this.hasAdminRole()
                 },
                 {
+                    name: this.$t('Processes'),
+                    href: route('tool.processes.index'),
+                    current: route().current('tool.processes.index'),
+                    permission: this.$can('change tool settings') || this.hasAdminRole()
+                },
+                {
                     name: this.$t('File settings'),
                     href: route('tool.file-settings.index'),
                     current: route().current('tool.file-settings.index'),

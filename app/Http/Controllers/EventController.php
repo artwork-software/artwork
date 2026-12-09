@@ -35,6 +35,7 @@ use Artwork\Modules\Event\Events\EventUpdated;
 use Artwork\Modules\Event\Events\RemoveEvent;
 use Artwork\Modules\Event\Http\Requests\EventBulkCreateRequest;
 use Artwork\Modules\Event\Http\Requests\EventStoreRequest;
+use Artwork\Modules\Process\Services\EventChainService;
 use Artwork\Modules\Event\Http\Requests\EventUpdateRequest;
 use Artwork\Modules\Event\Http\Resources\CalendarEventResource;
 use Artwork\Modules\Event\Models\Event;
@@ -1538,6 +1539,16 @@ class EventController extends Controller
             Cache::put($storeKey, (int) $firstEvent->id, now()->addMinutes(self::EVENT_STORE_KEY_MINUTES));
         }
         $firstEvent->eventProperties()->sync($request->input('event_properties', []));
+        // input() statt filled(): filled() liest über data(), das dieser Request überschreibt
+        if ($request->input('processRuleId') && $request->input('processChainId') && !$firstEvent->is_series) {
+            // Termin stammt aus einer Terminkette: Herkunft für den Hinweis im Terminfenster festhalten
+            app(EventChainService::class)->tag(
+                $firstEvent,
+                (int) $request->input('processRuleId'),
+                (string) $request->input('processChainId'),
+                (int) $request->input('processChainPosition', 0)
+            );
+        }
         $this->conflictCheck($request, $firstEvent);
         if ($request->get('projectName')) {
             $this->associateProject($request, $firstEvent, $this->budgetService);
@@ -1803,7 +1814,7 @@ class EventController extends Controller
     {
         $collisionsCount = $this->collisionService->getCollision($request, $event)->count();
         if ($collisionsCount > 0) {
-            $collisions = $this->collisionService->getConflictEvents($request);
+            $collisions = $this->collisionService->getConflictEvents($request, $event);
             if (!empty($collisions)) {
                 foreach ($collisions as $collision) {
                     $this->createConflictNotification($collision, $event);
@@ -4321,6 +4332,8 @@ class EventController extends Controller
                 $duplicatedEvent = $originalEvent->replicate();
                 $duplicatedEvent->series_id = null;
                 $duplicatedEvent->is_series = false;
+                // Eine Kopie gehört zu keiner Terminkette
+                $duplicatedEvent->forceFill(EventChainService::UNTAGGED);
                 if ($forcePlanning) {
                     $duplicatedEvent->is_planning = true;
                 }
@@ -4831,6 +4844,13 @@ class EventController extends Controller
             // Bestätigte Belegung eines fest gebuchten Termins: der Dialog sagt vorher, ob eine Änderung neu
             // angefragt werden muss (EventChangeApprovalService)
             'approved_booking' => $this->approvedBookingPayload($event),
+            // Herkunft aus einer Terminkette (Prozessbaukasten): Position 0 = Ausgangstermin, ab 1 = Folgetermin
+            'process_chain' => $event->getAttribute('process_chain_id') === null ? null : [
+                'rule_name' => $event->getAttribute('process_rule_name'),
+                'chain_id' => $event->getAttribute('process_chain_id'),
+                'position' => (int) $event->getAttribute('process_chain_position'),
+                'events' => app(EventChainService::class)->chainEvents($event),
+            ],
         ]);
     }
 
@@ -5111,6 +5131,8 @@ class EventController extends Controller
                     $duplicated = $original->replicate();
                     $duplicated->setAttribute('series_id', null);
                     $duplicated->setAttribute('is_series', false);
+                    // Eine Kopie gehört zu keiner Terminkette
+                    $duplicated->forceFill(EventChainService::UNTAGGED);
                     if ($forcePlanning) {
                         $duplicated->setAttribute('is_planning', true);
                     }
@@ -5247,6 +5269,75 @@ class EventController extends Controller
         }
 
         $this->broadcastCreatedEventsAfterResponse($movedEvents);
+    }
+
+    /**
+     * "Kette mitverschieben": versetzt die ausgewählten späteren Termine derselben Terminkette um denselben
+     * Abstand wie den gerade verschobenen Termin. Nur nach ausdrücklicher Bestätigung im Terminfenster.
+     */
+    public function shiftChainEvents(Request $request, Event $event): JsonResponse
+    {
+        $this->authorize('update', $event);
+        $validated = $request->validate([
+            'delta_minutes' => ['required', 'integer', 'between:-1051200,1051200', 'not_in:0'],
+            'event_ids' => ['required', 'array', 'min:1', 'max:60'],
+            'event_ids.*' => ['integer', 'distinct'],
+        ]);
+        $delta = (int) $validated['delta_minutes'];
+
+        // Nur Termine derselben Kette, die nach dem verschobenen Termin kommen
+        $events = app(EventChainService::class)->laterChainEvents($event)
+            ->whereIn('id', array_map('intval', $validated['event_ids']))
+            ->filter(fn (Event $entry): bool => app(EventChainService::class)->movesBy($entry, $delta))
+            ->values();
+        foreach ($events as $chainEvent) {
+            $this->authorize('update', $chainEvent);
+        }
+
+        $chainService = app(EventChainService::class);
+        $movedEvents = DB::transaction(function () use ($events, $delta, $chainService): array {
+            $moved = [];
+            foreach ($events as $chainEvent) {
+                $approvalBefore = $this->changeApprovalService->snapshot($chainEvent);
+                $allDay = (bool) $chainEvent->getAttribute('allDay');
+                $chainEvent->setAttribute(
+                    'start_time',
+                    $chainService->shifted($chainEvent->getAttribute('start_time'), $delta, $allDay)
+                );
+                $chainEvent->setAttribute(
+                    'end_time',
+                    $chainService->shifted($chainEvent->getAttribute('end_time'), $delta, $allDay)
+                );
+                $chainEvent->save();
+                // Ohne Direktbuchrecht verschoben: wird wie beim Einzeltermin zur Raumanfrage
+                $this->changeApprovalService->applyAfterChange(
+                    $this->authManager->user(),
+                    $chainEvent,
+                    $approvalBefore
+                );
+                $moved[] = $chainEvent;
+            }
+
+            return $moved;
+        }, attempts: 3);
+
+        foreach ($movedEvents as $movedEvent) {
+            if (!$movedEvent->getAttribute('occupancy_option') || $movedEvent->getAttribute('is_planning')) {
+                continue;
+            }
+            try {
+                $movedEvent->unsetRelation('room');
+                $this->roomRequestNotificationService->notifyRoomAdmins($movedEvent);
+            } catch (Throwable $exception) {
+                report($exception);
+            }
+        }
+        $this->broadcastCreatedEventsAfterResponse($movedEvents);
+
+        return response()->json([
+            'moved' => count($movedEvents),
+            'rooms' => collect($movedEvents)->pluck('room_id')->filter()->unique()->values(),
+        ]);
     }
 
     /**

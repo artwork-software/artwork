@@ -25,6 +25,7 @@ use Artwork\Modules\Event\Repositories\EventRepository;
 use Artwork\Modules\Event\Models\EventComment;
 use Artwork\Modules\Event\Services\EventCommentService;
 use Artwork\Modules\Event\Models\EventProperty;
+use Artwork\Modules\Process\Services\EventChainService;
 use Artwork\Modules\Event\Services\EventPropertyService;
 use Artwork\Modules\EventType\Http\Resources\EventTypeResource;
 use Artwork\Modules\EventType\Services\EventTypeService;
@@ -2245,6 +2246,22 @@ readonly class EventService
                         'event_status_id' => $defaultStatus->id
                     ]);
                 }
+            }
+        }
+
+        // Terminkette (Prozessbaukasten): Kennzeichnung und übernommene Termineigenschaften der Folgetermine
+        if (!empty($event['process_rule_id']) && !empty($event['process_chain_id'])) {
+            app(EventChainService::class)->tag(
+                $createdEvent,
+                (int) $event['process_rule_id'],
+                (string) $event['process_chain_id'],
+                max(0, min(50, (int) ($event['process_chain_position'] ?? 0)))
+            );
+            $propertyIds = array_filter(array_map('intval', (array) ($event['event_property_ids'] ?? [])));
+            if ($propertyIds !== []) {
+                $createdEvent->eventProperties()->sync(
+                    EventProperty::query()->whereKey($propertyIds)->pluck('id')->all()
+                );
             }
         }
 

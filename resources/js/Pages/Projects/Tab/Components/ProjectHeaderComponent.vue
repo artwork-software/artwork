@@ -552,7 +552,8 @@ const canWriteProject = computed(() => {
     const userId = page?.props?.auth?.user?.id;
     const mgr = props.headerObject?.projectManagerIds?.includes(userId);
     const wrt = props.headerObject?.projectWriteIds?.includes(userId);
-    return can("write projects") || is("artwork admin") || mgr || wrt;
+    // canWriteProject (ProjectPolicy::update) deckt auch Ersteller:in und zugewiesene Abteilungen ab
+    return can("write projects") || is("artwork admin") || mgr || wrt || props.headerObject?.canWriteProject === true;
 });
 
 const canDeleteProject = computed(() => {

@@ -10771,5 +10771,18 @@
     "Tax rate in percent": "Tax rate in percent",
     "Maximum number of positions that can be added in the project.": "Maximum number of positions that can be added in the project.",
     "Currency code shown in front of every amount, e.g. CHF or EUR. Leave empty to use the currency of this installation.": "Currency code shown in front of every amount, e.g. CHF or EUR. Leave empty to use the currency of this installation.",
-    "Value added tax in percent. It is added to the sum of all positions and shown as a separate row. With 0 there is no tax row.": "Value added tax in percent. It is added to the sum of all positions and shown as a separate row. With 0 there is no tax row."
+    "Value added tax in percent. It is added to the sum of all positions and shown as a separate row. With 0 there is no tax row.": "Value added tax in percent. It is added to the sum of all positions and shown as a separate row. With 0 there is no tax row.",
+    "Exports from the project overview": "Exports from the project overview",
+    "Can use the export button of the project overview": "Can use the export button of the project overview",
+    "Button \"Export project list\" in the project overview": "Button \"Export project list\" in the project overview",
+    "Exports \"Project contents (Excel)\" and \"Project contents (Word)\"": "Exports \"Project contents (Excel)\" and \"Project contents (Word)\"",
+    "Export contents of several projects into one Excel or Word file": "Export contents of several projects into one Excel or Word file",
+    "Only projects the person may open and components the person may see are exported": "Only projects the person may open and components the person may see are exported",
+    "The budget export by key date additionally requires \"Read all projects\" and \"Global budget access\", the project role matrix additionally requires \"Read all projects\".": "The budget export by key date additionally requires \"Read all projects\" and \"Global budget access\", the project role matrix additionally requires \"Read all projects\".",
+    "Everyone edits their own profile. These permissions concern the staff list, other people's data, invitations, external workers and teams.": "Everyone edits their own profile. These permissions concern the staff list, other people's data, invitations, external workers and teams.",
+    "View staff list": "View staff list",
+    "Can see the staff list and the profiles of other people": "Can see the staff list and the profiles of other people",
+    "Menu \"Users\"": "Menu \"Users\"",
+    "Profile pages of other people": "Profile pages of other people",
+    "Without this permission, people only open their own profile, e.g. for a shared screen login.": "Without this permission, people only open their own profile, e.g. for a shared screen login."
 }

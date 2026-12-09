@@ -10415,5 +10415,18 @@
     "Tax rate in percent": "Belastingtarief in procent",
     "Maximum number of positions that can be added in the project.": "Maximumaantal posities dat in het project kan worden toegevoegd.",
     "Currency code shown in front of every amount, e.g. CHF or EUR. Leave empty to use the currency of this installation.": "Valutacode die voor elk bedrag staat, bijv. CHF of EUR. Leeg laten om de valuta van deze installatie te gebruiken.",
-    "Value added tax in percent. It is added to the sum of all positions and shown as a separate row. With 0 there is no tax row.": "Btw in procent. Deze wordt over de som van alle posities berekend en als aparte regel getoond. Bij 0 is er geen belastingregel."
+    "Value added tax in percent. It is added to the sum of all positions and shown as a separate row. With 0 there is no tax row.": "Btw in procent. Deze wordt over de som van alle posities berekend en als aparte regel getoond. Bij 0 is er geen belastingregel.",
+    "Exports from the project overview": "Exports vanuit het projectoverzicht",
+    "Can use the export button of the project overview": "Kan de exportknop van het projectoverzicht gebruiken",
+    "Button \"Export project list\" in the project overview": "Knop 'Projectlijst exporteren' in het projectoverzicht",
+    "Exports \"Project contents (Excel)\" and \"Project contents (Word)\"": "Exports 'Projectinhoud (Excel)' en 'Projectinhoud (Word)'",
+    "Export contents of several projects into one Excel or Word file": "Inhoud van meerdere projecten naar één Excel- of Word-bestand exporteren",
+    "Only projects the person may open and components the person may see are exported": "Alleen projecten die de persoon mag openen en componenten die de persoon mag zien worden geëxporteerd",
+    "The budget export by key date additionally requires \"Read all projects\" and \"Global budget access\", the project role matrix additionally requires \"Read all projects\".": "Voor de begrotingsexport per peildatum zijn daarnaast 'Alle projecten bekijken' en 'Algemene begrotingstoegang' nodig, voor de projectrollenmatrix daarnaast 'Alle projecten bekijken'.",
+    "Everyone edits their own profile. These permissions concern the staff list, other people's data, invitations, external workers and teams.": "Iedereen bewerkt het eigen profiel. Deze rechten gaan over de medewerkerslijst, gegevens van anderen, uitnodigingen, externe medewerkers en teams.",
+    "View staff list": "Medewerkerslijst bekijken",
+    "Can see the staff list and the profiles of other people": "Kan de medewerkerslijst en de profielen van anderen bekijken",
+    "Menu \"Users\"": "Menu 'Gebruikers'",
+    "Profile pages of other people": "Profielpagina's van anderen",
+    "Without this permission, people only open their own profile, e.g. for a shared screen login.": "Zonder dit recht opent men alleen het eigen profiel, bijv. voor een gedeelde schermaccount."
 }

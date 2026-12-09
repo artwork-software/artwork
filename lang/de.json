@@ -10771,5 +10771,18 @@
     "Tax rate in percent": "Steuersatz in Prozent",
     "Maximum number of positions that can be added in the project.": "Höchstzahl der Positionen, die im Projekt angelegt werden können.",
     "Currency code shown in front of every amount, e.g. CHF or EUR. Leave empty to use the currency of this installation.": "Währungscode, der vor jedem Betrag steht, z. B. CHF oder EUR. Leer lassen, um die Währung dieser Installation zu verwenden.",
-    "Value added tax in percent. It is added to the sum of all positions and shown as a separate row. With 0 there is no tax row.": "Mehrwertsteuer in Prozent. Sie wird auf die Summe aller Positionen gerechnet und als eigene Zeile ausgewiesen. Bei 0 gibt es keine Steuerzeile."
+    "Value added tax in percent. It is added to the sum of all positions and shown as a separate row. With 0 there is no tax row.": "Mehrwertsteuer in Prozent. Sie wird auf die Summe aller Positionen gerechnet und als eigene Zeile ausgewiesen. Bei 0 gibt es keine Steuerzeile.",
+    "Exports from the project overview": "Exporte aus der Projektübersicht",
+    "Can use the export button of the project overview": "Kann den Export-Button der Projektübersicht nutzen",
+    "Button \"Export project list\" in the project overview": "Button „Projektliste exportieren“ in der Projektübersicht",
+    "Exports \"Project contents (Excel)\" and \"Project contents (Word)\"": "Exporte „Projektinhalte (Excel)“ und „Projektinhalte (Word)“",
+    "Export contents of several projects into one Excel or Word file": "Inhalte mehrerer Projekte in eine Excel- oder Word-Datei exportieren",
+    "Only projects the person may open and components the person may see are exported": "Exportiert werden nur Projekte, die die Person öffnen darf, und Komponenten, die sie sehen darf",
+    "The budget export by key date additionally requires \"Read all projects\" and \"Global budget access\", the project role matrix additionally requires \"Read all projects\".": "Der Budget-Export nach Stichtag braucht zusätzlich „Leserechte für alle Projekte“ und „Globaler Budgetzugriff“, die Projektrollen-Matrix zusätzlich „Leserechte für alle Projekte“.",
+    "Everyone edits their own profile. These permissions concern the staff list, other people's data, invitations, external workers and teams.": "Alle bearbeiten das eigene Profil. Diese Rechte betreffen die Personenliste, die Daten anderer Personen, Einladungen, Externe und Teams.",
+    "View staff list": "Nutzer*innen-Übersicht sehen",
+    "Can see the staff list and the profiles of other people": "Kann die Nutzer*innen-Übersicht und die Profile anderer Personen sehen",
+    "Menu \"Users\"": "Menü „Nutzer*innen“",
+    "Profile pages of other people": "Profilseiten anderer Personen",
+    "Without this permission, people only open their own profile, e.g. for a shared screen login.": "Ohne dieses Recht öffnet man nur das eigene Profil, z. B. für einen gemeinsamen Bildschirm-Zugang."
 }

@@ -357,12 +357,7 @@ class DocumentRequestController extends Controller
 
         $contact->load(['contactType.properties', 'propertyValues.property.group']);
 
-        $user = auth()->user();
-        $deptIds = $user->departments?->pluck('id')->toArray() ?? [];
-        $isCrmManager = $user->can(PermissionEnum::CRM_MANAGER->value);
-
-        $groups = $this->crmPropertyGroupService->getVisibleForUser($user->id, $deptIds, $isCrmManager);
-        $groups->loadMissing('properties');
+        $groups = $this->crmPropertyGroupService->visibleGroupsFor(auth()->user());
 
         // Werte vertraulicher Gruppen ohne Freigabe nicht ausliefern – vorher wurden nur die
         // Gruppen gefiltert, die Werte (Stundensatz, Geburtsdatum …) lagen trotzdem im JSON
@@ -374,7 +369,8 @@ class DocumentRequestController extends Controller
 
         return response()->json([
             'contact' => $contact,
-            'propertyGroups' => $groups,
+            // Nur Gruppen und Felder, nicht wer sie bearbeiten darf
+            'propertyGroups' => $groups->makeHidden(['permissions', 'can_edit']),
         ]);
     }
 

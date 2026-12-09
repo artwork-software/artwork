@@ -3,9 +3,11 @@
 namespace Artwork\Modules\Crm\Services;
 
 use Artwork\Modules\Crm\Exceptions\CrmSettingLockedException;
+use Artwork\Modules\Crm\Models\CrmProperty;
 use Artwork\Modules\Crm\Models\CrmPropertyGroup;
 use Artwork\Modules\Crm\Repositories\CrmPropertyGroupRepository;
 use Artwork\Modules\Department\Models\Department;
+use Artwork\Modules\Permission\Enums\PermissionEnum;
 use Artwork\Modules\User\Models\User;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
@@ -23,9 +25,65 @@ readonly class CrmPropertyGroupService
         return $this->repository->getAll();
     }
 
-    public function getVisibleForUser(int $userId, array $departmentIds = [], bool $isCrmManager = false): Collection
+    /**
+     * The property groups the user sees, with their properties and `can_edit` set: confidential groups only
+     * with a grant to the user or one of their departments, the CRM management sees and edits all.
+     *
+     * @return Collection<int, CrmPropertyGroup>
+     */
+    public function visibleGroupsFor(User $user): Collection
     {
-        return $this->repository->getVisibleForUser($userId, $departmentIds, $isCrmManager);
+        $departmentIds = $user->departments->pluck('id')->map(static fn (mixed $id): int => (int) $id)->all();
+        $isCrmManager = $user->can(PermissionEnum::CRM_MANAGER->value);
+
+        $groups = $this->repository->getVisibleForUser($user->id, $departmentIds, $isCrmManager);
+        $this->annotateEditPermissions($groups, $user->id, $departmentIds, $isCrmManager);
+
+        return $groups;
+    }
+
+    /**
+     * Without a user only the properties of groups that are not confidential.
+     *
+     * @return list<int>
+     */
+    public function visiblePropertyIdsFor(?User $user): array
+    {
+        return $this->propertyIdsOf(
+            $user === null ? $this->repository->getVisibleForUser(0, [], false) : $this->visibleGroupsFor($user)
+        );
+    }
+
+    /**
+     * @return list<int>
+     */
+    public function editablePropertyIdsFor(User $user): array
+    {
+        return $this->editablePropertyIdsOf($this->visibleGroupsFor($user));
+    }
+
+    /**
+     * @param Collection<int, CrmPropertyGroup> $visibleGroups the user's, from visibleGroupsFor()
+     * @return list<int>
+     */
+    public function editablePropertyIdsOf(Collection $visibleGroups): array
+    {
+        $editableGroups = $visibleGroups
+            ->filter(static fn (CrmPropertyGroup $group): bool => $group->getAttribute('can_edit') === true);
+
+        return $this->propertyIdsOf($editableGroups);
+    }
+
+    /**
+     * 403 unless the user may edit every one of these properties.
+     *
+     * @param Collection<int, CrmPropertyGroup> $visibleGroups the user's, from visibleGroupsFor()
+     * @param array<int, int|string> $propertyIds
+     */
+    public function authorizeEdits(Collection $visibleGroups, array $propertyIds): void
+    {
+        $forbidden = array_diff(array_map('intval', $propertyIds), $this->editablePropertyIdsOf($visibleGroups));
+        abort_if($forbidden !== [], 403, 'Keine Berechtigung zum Bearbeiten dieser Eigenschaften.');
     }
 
     public function store(array $data): CrmPropertyGroup
@@ -64,7 +122,23 @@ readonly class CrmPropertyGroupService
         });
     }
 
-    public function annotateEditPermissions(
+    public function updatePermissions(CrmPropertyGroup $group, array $permissions): void
+    {
+        DB::transaction(function () use ($group, $permissions): void {
+            $group->permissions()->delete();
+
+            foreach ($permissions as $permission) {
+                $group->permissions()->create([
+                    'permissionable_type' => $permission['permissionable_type'],
+                    'permissionable_id' => $permission['permissionable_id'],
+                    'can_view' => $permission['can_view'] ?? false,
+                    'can_edit' => $permission['can_edit'] ?? false,
+                ]);
+            }
+        });
+    }
+
+    private function annotateEditPermissions(
         Collection $groups,
         int $userId,
         array $departmentIds,
@@ -107,43 +181,16 @@ readonly class CrmPropertyGroupService
         }
     }
 
-    public function getEditablePropertyIds(int $userId, array $departmentIds, bool $isCrmManager): array
+    /**
+     * @param Collection<int, CrmPropertyGroup> $groups
+     * @return list<int>
+     */
+    public function propertyIdsOf(Collection $groups): array
     {
-        $groups = $this->getVisibleForUser($userId, $departmentIds, $isCrmManager);
-        $groups->loadMissing('properties');
-        $this->annotateEditPermissions($groups, $userId, $departmentIds, $isCrmManager);
-
         return $groups
-            ->where('can_edit', true)
-            ->flatMap(fn ($g) => $g->properties)
-            ->pluck('id')
-            ->toArray();
-    }
-
-    public function getVisiblePropertyIds(int $userId, array $departmentIds, bool $isCrmManager): array
-    {
-        $groups = $this->getVisibleForUser($userId, $departmentIds, $isCrmManager);
-        $groups->loadMissing('properties');
-
-        return $groups
-            ->flatMap(fn ($g) => $g->properties)
-            ->pluck('id')
-            ->toArray();
-    }
-
-    public function updatePermissions(CrmPropertyGroup $group, array $permissions): void
-    {
-        DB::transaction(function () use ($group, $permissions): void {
-            $group->permissions()->delete();
-
-            foreach ($permissions as $permission) {
-                $group->permissions()->create([
-                    'permissionable_type' => $permission['permissionable_type'],
-                    'permissionable_id' => $permission['permissionable_id'],
-                    'can_view' => $permission['can_view'] ?? false,
-                    'can_edit' => $permission['can_edit'] ?? false,
-                ]);
-            }
-        });
+            ->flatMap(static fn (CrmPropertyGroup $group) => $group->properties)
+            ->map(static fn (CrmProperty $property): int => (int) $property->id)
+            ->values()
+            ->all();
     }
 }

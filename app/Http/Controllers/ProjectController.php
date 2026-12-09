@@ -700,49 +700,17 @@ class ProjectController extends Controller
     }
 
     /**
-     * Batch-Ersatz für Project::getFirstAndLastEventDateAttribute(): zwei Aggregat-Queries
-     * für die ganze Seite statt bis zu vier Queries pro Projekt. Gleiche Semantik: Termine
-     * mit event_types.relevant_for_project_period, sonst Fallback auf alle Termine;
-     * Soft-Deletes sind über den Event-Global-Scope ausgeschlossen.
-     *
      * @return array<int, array{first_event_date: string, last_event_date: string}|null>
      */
     private function getProjectPeriods($projects): array
     {
-        $projectIds = $projects->pluck('id')->all();
-
-        if ($projectIds === []) {
-            return [];
-        }
-
-        $relevantPeriods = Event::query()
-            ->join('event_types', 'events.event_type_id', '=', 'event_types.id')
-            ->where('event_types.relevant_for_project_period', true)
-            ->whereIn('events.project_id', $projectIds)
-            ->groupBy('events.project_id')
-            ->selectRaw('events.project_id, MIN(events.start_time) as first_start, MAX(events.end_time) as last_end')
-            ->get()
-            ->keyBy('project_id');
-
-        $fallbackPeriods = Event::query()
-            ->whereIn('events.project_id', $projectIds)
-            ->groupBy('events.project_id')
-            ->selectRaw('events.project_id, MIN(events.start_time) as first_start, MAX(events.end_time) as last_end')
-            ->get()
-            ->keyBy('project_id');
-
-        $periods = [];
-        foreach ($projectIds as $projectId) {
-            $period = $relevantPeriods->get($projectId) ?? $fallbackPeriods->get($projectId);
-            $periods[$projectId] = $period && $period->first_start && $period->last_end
-                ? [
-                    'first_event_date' => Carbon::parse($period->first_start)->translatedFormat('d.m.Y'),
-                    'last_event_date' => Carbon::parse($period->last_end)->translatedFormat('d.m.Y'),
-                ]
-                : null;
-        }
-
-        return $periods;
+        return array_map(
+            static fn (?array $period): ?array => $period === null ? null : [
+                'first_event_date' => $period[0]->translatedFormat('d.m.Y'),
+                'last_event_date' => $period[1]->translatedFormat('d.m.Y'),
+            ],
+            Project::eventPeriodsFor($projects->pluck('id')->all()),
+        );
     }
 
 
@@ -4264,11 +4232,7 @@ class ProjectController extends Controller
 
     public function setPublicChangesNotification($projectId): void
     {
-        $project = Project::find($projectId);
-        $projectUsers = $project->users()->get();
-        foreach ($projectUsers as $projectUser) {
-            $this->schedulingService->create($projectUser->id, 'PUBLIC_CHANGES', 'PROJECTS', $project->id);
-        }
+        $this->schedulingService->schedulePublicChangesForTeam(Project::find($projectId));
     }
 
 

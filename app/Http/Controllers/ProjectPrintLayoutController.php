@@ -7,6 +7,7 @@ use Artwork\Modules\BusinessIntelligence\Services\BiProjectMetricsService;
 use Artwork\Modules\Checklist\Http\Resources\ChecklistIndexResource;
 use Artwork\Modules\Checklist\Services\ChecklistService;
 use Artwork\Modules\Contract\Models\Contract;
+use Artwork\Modules\Crm\Services\CrmPropertyGroupService;
 use Artwork\Modules\Event\Http\Resources\MinimalCalendarEventResource;
 use Artwork\Modules\Event\Models\Event;
 use Artwork\Modules\Event\Models\EventStatus;
@@ -459,7 +460,7 @@ class ProjectPrintLayoutController extends Controller
         /** @var \Artwork\Modules\User\Models\User $user */
         $user = auth()->user();
         $service = app(ProjectComponentCrmContactService::class);
-        $visiblePropertyIds = $service->visiblePropertyIdsFor($user);
+        $visiblePropertyIds = app(CrmPropertyGroupService::class)->visiblePropertyIdsFor($user);
 
         return $service->entries($project, $component)
             ->map(fn (ProjectComponentCrmContact $entry) => $service->serializeEntry(

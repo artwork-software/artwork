@@ -1195,19 +1195,7 @@ parameters:
 			path: artwork/Modules/Crm/Http/Controllers/CrmContactController.php
 
 		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$icon\.$#'
-			identifier: property.notFound
-			count: 1
-			path: artwork/Modules/Crm/Http/Controllers/CrmContactController.php
-
-		-
 			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$id\.$#'
-			identifier: property.notFound
-			count: 2
-			path: artwork/Modules/Crm/Http/Controllers/CrmContactController.php
-
-		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$name\.$#'
 			identifier: property.notFound
 			count: 1
 			path: artwork/Modules/Crm/Http/Controllers/CrmContactController.php
@@ -1216,12 +1204,6 @@ parameters:
 			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$profile_photo_url\.$#'
 			identifier: property.notFound
 			count: 1
-			path: artwork/Modules/Crm/Http/Controllers/CrmContactController.php
-
-		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$properties\.$#'
-			identifier: property.notFound
-			count: 3
 			path: artwork/Modules/Crm/Http/Controllers/CrmContactController.php
 
 		-
@@ -1239,7 +1221,7 @@ parameters:
 		-
 			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$properties\.$#'
 			identifier: property.notFound
-			count: 3
+			count: 2
 			path: artwork/Modules/Crm/Http/Controllers/CrmController.php
 
 		-
@@ -1288,12 +1270,6 @@ parameters:
 			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$permissions\.$#'
 			identifier: property.notFound
 			count: 1
-			path: artwork/Modules/Crm/Services/CrmPropertyGroupService.php
-
-		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$properties\.$#'
-			identifier: property.notFound
-			count: 2
 			path: artwork/Modules/Crm/Services/CrmPropertyGroupService.php
 
 		-
@@ -1741,18 +1717,6 @@ parameters:
 			path: artwork/Modules/Inventory/DTOs/InventoryArticleImageDTO.php
 
 		-
-			message: '#^Cannot call method toArray\(\) on array\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: artwork/Modules/Inventory/DTOs/InventoryCategoryDTO.php
-
-		-
-			message: '#^Cannot call method toArray\(\) on array\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: artwork/Modules/Inventory/DTOs/InventorySubCategoryDTO.php
-
-		-
 			message: '#^Call to an undefined method Illuminate\\Contracts\\Pagination\\LengthAwarePaginator\:\:getCollection\(\)\.$#'
 			identifier: method.notFound
 			count: 1
@@ -1828,46 +1792,10 @@ parameters:
 			path: artwork/Modules/Inventory/Models/InventoryArticleProperties.php
 
 		-
-			message: '#^PHPDoc tag @extends has invalid value \(\\Illuminate\\Database\\Eloquent\\Model\)\: Unexpected token "\\n ", expected ''\<'' at offset 370 on line 8$#'
-			identifier: phpDoc.parseError
-			count: 1
-			path: artwork/Modules/Inventory/Models/InventoryCategory.php
-
-		-
-			message: '#^PHPDoc tag @property has invalid value \(\\Illuminate\\Database\\Eloquent\\Collection\<InventorySubCategory\> subCategories\)\: Unexpected token "subCategories", expected variable at offset 194 on line 6$#'
-			identifier: phpDoc.parseError
-			count: 1
-			path: artwork/Modules/Inventory/Models/InventoryCategory.php
-
-		-
-			message: '#^PHPDoc tag @property has invalid value \(\\Illuminate\\Database\\Eloquent\\Collection\<\\Artwork\\Modules\\Inventory\\Models\\InventoryArticle\> articles\)\: Unexpected token "articles", expected variable at offset 314 on line 7$#'
-			identifier: phpDoc.parseError
-			count: 1
-			path: artwork/Modules/Inventory/Models/InventoryCategory.php
-
-		-
 			message: '#^Access to an undefined property Artwork\\Modules\\Inventory\\Models\\InventoryArticleProperties\:\:\$pivot\.$#'
 			identifier: property.notFound
 			count: 4
 			path: artwork/Modules/Inventory/Models/InventoryDetailedQuantityArticle.php
-
-		-
-			message: '#^PHPDoc tag @extends has invalid value \(\\Illuminate\\Database\\Eloquent\\Model\)\: Unexpected token "\\n \* ", expected ''\<'' at offset 395 on line 9$#'
-			identifier: phpDoc.parseError
-			count: 1
-			path: artwork/Modules/Inventory/Models/InventorySubCategory.php
-
-		-
-			message: '#^PHPDoc tag @property has invalid value \(\)\: Unexpected token "\\n ", expected type at offset 746 on line 16$#'
-			identifier: phpDoc.parseError
-			count: 1
-			path: artwork/Modules/Inventory/Models/InventorySubCategory.php
-
-		-
-			message: '#^PHPDoc tag @property has invalid value \(\\Illuminate\\Database\\Eloquent\\Collection\<\\Artwork\\Modules\\Inventory\\Models\\InventoryArticle\> articles\)\: Unexpected token "articles", expected variable at offset 339 on line 8$#'
-			identifier: phpDoc.parseError
-			count: 1
-			path: artwork/Modules/Inventory/Models/InventorySubCategory.php
 
 		-
 			message: '#^PHPDoc tag @return with type Illuminate\\Database\\Eloquent\\Builder\|Illuminate\\Database\\Eloquent\\Relations\\HasMany is not subtype of native type Illuminate\\Database\\Eloquent\\Builder\.$#'
@@ -1982,12 +1910,6 @@ parameters:
 			identifier: method.notFound
 			count: 1
 			path: artwork/Modules/Project/Services/ProjectTabBulkEditService.php
-
-		-
-			message: '#^Cannot call method toDateString\(\) on string\.$#'
-			identifier: method.nonObject
-			count: 4
-			path: artwork/Modules/Project/Services/ProjectTabMaterialIssueService.php
 
 		-
 			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$belegdatum\.$#'

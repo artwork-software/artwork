@@ -2,6 +2,7 @@
 
 namespace Artwork\Modules\Project\Services;
 
+use Artwork\Modules\Crm\Enums\CrmContactChannelEnum;
 use Artwork\Modules\Crm\Enums\CrmPropertyTypeEnum;
 use Artwork\Modules\Crm\Enums\CrmSystemContactTypeEnum;
 use Artwork\Modules\Crm\Models\CrmContact;
@@ -221,34 +222,6 @@ class ProjectComponentCrmContactService
             ->pluck('id')
             ->map(fn ($id) => (int) $id)
             ->all();
-    }
-
-    /**
-     * @return array<int, int>
-     */
-    public function visiblePropertyIdsFor(User $user): array
-    {
-        [$departmentIds, $isCrmManager] = $this->crmContextFor($user);
-
-        return array_map('intval', $this->propertyGroupService->getVisiblePropertyIds(
-            $user->id,
-            $departmentIds,
-            $isCrmManager,
-        ));
-    }
-
-    /**
-     * @return array<int, int>
-     */
-    public function editablePropertyIdsFor(User $user): array
-    {
-        [$departmentIds, $isCrmManager] = $this->crmContextFor($user);
-
-        return array_map('intval', $this->propertyGroupService->getEditablePropertyIds(
-            $user->id,
-            $departmentIds,
-            $isCrmManager,
-        ));
     }
 
     /**
@@ -562,8 +535,9 @@ class ProjectComponentCrmContactService
     }
 
     /**
-     * Verknüpfbare CRM-Kontakte der erlaubten Typen. Ohne Zielrolle ohne bereits verknüpfte. Mit Zielrolle (bzw. „Künstler*in“) bleiben bereits verknüpfte Kontakte
-     * auswählbar, solange sie diese Rolle noch nicht haben — eine Person kann mehrere Rollen haben.
+     * Verknüpfbare CRM-Kontakte der erlaubten Typen. Ohne Zielrolle ohne bereits verknüpfte. Mit Zielrolle
+     * (bzw. „Künstler*in“) bleiben bereits verknüpfte Kontakte auswählbar, solange sie diese Rolle noch nicht
+     * haben — eine Person kann mehrere Rollen haben.
      * Ist die Höchstzahl erreicht, sind nur noch bereits verknüpfte Kontakte auswählbar.
      *
      * @return Collection<int, CrmContact>
@@ -624,7 +598,7 @@ class ProjectComponentCrmContactService
     public function possibleDuplicates(CrmContact $contact): array
     {
         $name = mb_strtolower(trim((string) $contact->display_name));
-        $emailPropertyIds = CrmProperty::query()->where('name', 'Email')->pluck('id')->all();
+        $emailPropertyIds = CrmProperty::query()->forChannel(CrmContactChannelEnum::EMAIL)->pluck('id')->all();
         $email = $emailPropertyIds === []
             ? ''
             : mb_strtolower(trim((string) $contact->propertyValues
@@ -782,7 +756,7 @@ class ProjectComponentCrmContactService
     {
         return $actor instanceof ExternalAccess
             ? $this->externalPropertyIds()
-            : $this->editablePropertyIdsFor($actor);
+            : $this->propertyGroupService->editablePropertyIdsFor($actor);
     }
 
     private function assertCanEdit(ProjectComponentCrmContact $entry, User|ExternalAccess $actor): void
@@ -1014,16 +988,5 @@ class ProjectComponentCrmContactService
                 'translationKeyPlaceholderValues' => $placeholders,
             ]],
         ]);
-    }
-
-    /**
-     * @return array{0: array<int, int>, 1: bool}
-     */
-    private function crmContextFor(User $user): array
-    {
-        return [
-            $user->departments?->pluck('id')->map(fn ($id) => (int) $id)->all() ?? [],
-            $user->can(PermissionEnum::CRM_MANAGER->value),
-        ];
     }
 }

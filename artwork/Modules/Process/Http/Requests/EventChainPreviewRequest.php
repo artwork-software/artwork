@@ -2,14 +2,15 @@
 
 namespace Artwork\Modules\Process\Http\Requests;
 
-use Artwork\Modules\Event\Models\Event;
+use Artwork\Modules\Process\Services\EventChainService;
 use Illuminate\Foundation\Http\FormRequest;
 
 class EventChainPreviewRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user()?->can('create', Event::class) ?? false;
+        // Termine anlegen dürfen: allgemein oder im betroffenen Raum (Raumadmin, anfrageberechtigt)
+        return app(EventChainService::class)->userMayUseChains($this->user(), [$this->input('trigger.room_id')]);
     }
 
     /**
@@ -31,6 +32,8 @@ class EventChainPreviewRequest extends FormRequest
             'trigger.end' => ['required', 'date', 'after_or_equal:trigger.start'],
             'trigger.all_day' => ['sometimes', 'boolean'],
             'trigger.is_planning' => ['sometimes', 'boolean'],
+            'trigger.event_property_ids' => ['sometimes', 'array', 'max:100'],
+            'trigger.event_property_ids.*' => ['integer'],
         ];
     }
 }

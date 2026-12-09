@@ -8,6 +8,8 @@ use Artwork\Modules\GeneralSettings\Models\GeneralSettings;
 use Artwork\Modules\Process\Actions\OfferFollowUpEventAction as FollowUp;
 use Artwork\Modules\Process\Support\ReferenceEvent;
 use Artwork\Modules\Process\Triggers\EventCreatedTrigger;
+use Artwork\Modules\Room\Models\Room;
+use Artwork\Modules\User\Models\User;
 use Carbon\Carbon;
 
 /**
@@ -17,7 +19,17 @@ use Carbon\Carbon;
  */
 class EventChainService
 {
+    /** Attribute eines Termins ohne Terminkette, z. B. für Kopien */
+    public const UNTAGGED = [
+        'process_rule_id' => null,
+        'process_rule_name' => null,
+        'process_chain_id' => null,
+        'process_chain_position' => null,
+    ];
+
     private const FALLBACK_MINUTES = 60;
+
+    private const CHAIN_EVENTS_LIMIT = 60;
 
     public function __construct(
         private readonly ProcessRuleService $processRuleService,
@@ -183,6 +195,68 @@ class EventChainService
     }
 
     /**
+     * Terminketten darf nutzen, wer Termine anlegen darf: allgemein oder in einem der betroffenen Räume
+     * (Raumadmin, anfrageberechtigt).
+     *
+     * @param array<int, mixed> $roomIds
+     */
+    public function userMayUseChains(?User $user, array $roomIds): bool
+    {
+        if ($user === null) {
+            return false;
+        }
+        if ($user->can('create', Event::class)) {
+            return true;
+        }
+        $roomIds = array_values(array_unique(array_filter(
+            array_map(static fn (mixed $id): int => is_scalar($id) ? (int) $id : 0, $roomIds)
+        )));
+        foreach (Room::query()->whereKey($roomIds)->get() as $room) {
+            if ($user->can('create', [Event::class, $room])) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Alle Termine derselben Terminkette für die Übersicht im Terminfenster, Ausgangstermin zuerst. Termine
+     * im Papierkorb fehlen. Geplante Termine sieht nur, wer sie auch sonst sehen darf.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function chainEvents(Event $event): array
+    {
+        $chainId = $event->getAttribute('process_chain_id');
+        if ($chainId === null) {
+            return [];
+        }
+
+        return Event::query()
+            ->where('process_chain_id', $chainId)
+            ->with(['event_type:id,name', 'room:id,name'])
+            ->orderBy('process_chain_position')
+            ->orderBy('start_time')
+            ->limit(self::CHAIN_EVENTS_LIMIT)
+            ->get()
+            ->filter(fn (Event $entry): bool => $entry->is($event) || (auth()->user()?->can('view', $entry) ?? false))
+            ->map(fn (Event $entry): array => [
+                'id' => $entry->getKey(),
+                'position' => (int) $entry->getAttribute('process_chain_position'),
+                'current' => $entry->is($event),
+                'event_name' => $entry->getAttribute('eventName'),
+                'event_type_name' => $entry->getRelation('event_type')?->getAttribute('name'),
+                'room_name' => $entry->getRelation('room')?->getAttribute('name'),
+                'all_day' => (bool) $entry->getAttribute('allDay'),
+                'start_local' => Carbon::parse($entry->getAttribute('start_time'))->format('Y-m-d H:i'),
+                'end_local' => Carbon::parse($entry->getAttribute('end_time'))->format('Y-m-d H:i'),
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
      * @param array<string, mixed> $rule
      * @return array<int, array<string, mixed>> Parameter der Folgetermin-Aktionen in Reihenfolge
      */
@@ -229,6 +303,9 @@ class EventChainService
         $days = (int) ($params['day_offset'] ?? 0);
         $refStart = $reference->start->copy()->addDays($days);
         $refEnd = $reference->end->copy()->addDays($days);
+        // Ganztägiger Bezugstermin endet rechnerisch um Mitternacht, nicht um 23:59: "direkt danach" beginnt
+        // am Folgetag um 00:00
+        $offsetEnd = $reference->allDay ? $refEnd->copy()->startOfDay()->addDay() : $refEnd;
         $mode = $params['time_mode'] ?? FollowUp::MODE_NONE;
         $derivation = ['day_offset' => $days, 'time_mode' => $mode, 'adjusted' => false];
 
@@ -259,7 +336,7 @@ class EventChainService
         $start = match ($startMode) {
             FollowUp::AT_FIXED => $this->atTime($refStart, (string) $params['start_time']),
             FollowUp::AT_OFFSET_START => $refStart->copy()->addMinutes((int) ($params['start_offset'] ?? 0)),
-            default => $refEnd->copy()->addMinutes((int) ($params['start_offset'] ?? 0)),
+            default => $offsetEnd->copy()->addMinutes((int) ($params['start_offset'] ?? 0)),
         };
         $derivation['start'] = ['mode' => $startMode, 'minutes' => (int) ($params['start_offset'] ?? 0)];
 
@@ -267,7 +344,7 @@ class EventChainService
         $end = match ($endMode) {
             FollowUp::AT_FIXED => $this->atTime($start, (string) $params['end_time']),
             FollowUp::AT_OFFSET_START => $refStart->copy()->addMinutes((int) ($params['end_offset'] ?? 0)),
-            FollowUp::AT_OFFSET_END => $refEnd->copy()->addMinutes((int) ($params['end_offset'] ?? 0)),
+            FollowUp::AT_OFFSET_END => $offsetEnd->copy()->addMinutes((int) ($params['end_offset'] ?? 0)),
             default => $start->copy()->addMinutes(max(1, (int) ($params['duration'] ?? self::FALLBACK_MINUTES))),
         };
         $derivation['end'] = [
@@ -317,7 +394,8 @@ class EventChainService
         $existing = (clone $overlapping)
             ->where('event_type_id', $draft['eventTypeId'])
             ->where('start_time', $draft['start_local'])
-            ->where('end_time', $draft['end_local'])
+            // Ganztägige Termine enden je nach Weg um 23:59:00 oder 23:59:59
+            ->whereBetween('end_time', [$draft['end_local'] . ':00', $draft['end_local'] . ':59'])
             ->when(
                 $draft['project']['id'] ?? null,
                 fn ($query, $projectId) => $query->where('project_id', $projectId)

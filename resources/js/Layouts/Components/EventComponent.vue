@@ -78,11 +78,46 @@
             <!-- Top Meta + Tip -->
             <div class="flex flex-col gap-2">
                 <!-- Herkunft aus einer Terminkette (Prozessbaukasten) -->
-                <div v-if="processChain && event?.id" class="flex items-center gap-1.5 text-[12px] text-text-subtle">
-                    <IconLink class="size-3.5" stroke-width="1.5" />
-                    {{ processChain.position > 0
-                        ? $t('Created with event chain "{name}"', { name: processChain.rule_name })
-                        : $t('Initial event of event chain "{name}"', { name: processChain.rule_name }) }}
+                <div
+                    v-if="processChain && event?.id"
+                    class="rounded-lg border border-border-hairline px-3 py-2 text-[12px] text-text-subtle"
+                >
+                    <div class="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+                        <IconLink class="size-3.5 shrink-0" stroke-width="1.5" />
+                        <span class="font-medium text-text">
+                            {{ processChain.position > 0
+                                ? $t('Follow-up event {position} of event chain "{name}"', { position: processChain.position, name: processChain.rule_name })
+                                : $t('Initial event of event chain "{name}"', { name: processChain.rule_name }) }}
+                        </span>
+                        <button
+                            v-if="chainEvents.length > 1"
+                            type="button"
+                            class="ml-auto underline underline-offset-2 hover:text-text"
+                            :aria-expanded="showChainEvents"
+                            @click="showChainEvents = !showChainEvents"
+                        >
+                            {{ showChainEvents
+                                ? $t('Hide events of the chain')
+                                : $t('Show events of the chain ({count})', { count: chainEvents.length }) }}
+                        </button>
+                    </div>
+                    <p class="mt-1">
+                        {{ $t('The events of a chain are independent: if you change, move or delete this event, the other events of the chain stay as they are.') }}
+                    </p>
+                    <ul v-if="showChainEvents" class="mt-2 space-y-1 border-t border-border-hairline pt-2">
+                        <li
+                            v-for="entry in chainEvents"
+                            :key="entry.id"
+                            class="flex flex-wrap gap-x-2"
+                            :class="entry.current ? 'font-medium text-text' : ''"
+                        >
+                            <span class="w-28 shrink-0">
+                                {{ entry.position > 0 ? $t('Follow-up event {number}', { number: entry.position }) : $t('Initial event') }}
+                            </span>
+                            <span>{{ describeChainEvent(entry, $t) }}</span>
+                            <span v-if="entry.current">({{ $t('this event') }})</span>
+                        </li>
+                    </ul>
                 </div>
                 <!-- Created by -->
                 <div
@@ -759,7 +794,7 @@
 
                             <!-- Terminkette: speichert den Termin und öffnet danach den ersten Folgetermin -->
                             <template v-if="showChainButton">
-                                <div v-if="availableChains.length > 1" class="w-52">
+                                <div v-if="availableChains.length > 1" class="w-64" :title="selectedChain?.name">
                                     <ArtworkBaseListbox
                                         v-model="selectedChain"
                                         :items="availableChains"
@@ -1095,7 +1130,7 @@ import LastedProjects from "@/Artwork/LastedProjects.vue";
 import { defaultSeriesEndDate, followStartDate } from '@/Helper/seriesEndDateDefault.js'
 import { collisionDetailsKey, formatCollisionPeriod, unlistedCollisionCount } from '@/Helper/collisionDetails.js'
 import { fetchEventChainStep, matchEventChains, newChainId, startEventChain } from '@/Composeables/useEventChain.js'
-import { describeDraftDerivation } from '@/Helper/processChain.js'
+import { describeChainEvent, describeDraftDerivation } from '@/Helper/processChain.js'
 const { t } = useI18n(), $t = t;
 const props = defineProps({
     showHints: { type: Boolean, default: false },
@@ -1615,6 +1650,8 @@ const chainDraft = ref(null)
 const chainAffected = { rooms: new Set(), days: new Set() }
 // Herkunft eines bestehenden Termins aus einer Kette (aus events.description)
 const processChain = ref(null)
+const chainEvents = computed(() => processChain.value?.events ?? [])
+const showChainEvents = ref(false)
 // Nachträglicher Start über das Kontextmenü: 'loading' | 'choose' | 'none' | null
 const chainStartState = ref(props.chainStartEvent ? 'loading' : null)
 const chainStartMessage = ref('')
@@ -2324,7 +2361,10 @@ function payload() {
         usedInBulkComponent: props.usedInBulkComponent,
         showProjectPeriodInCalendar: props.calendarProjectPeriod,
         event_properties: (event_properties ?? []).filter(p => p.checked).map(p => p.id),
-        isPlanning: props.event ? props.event.isPlanning : props.isPlanning,
+        // Folgetermine übernehmen "geplant" vom Ausgangstermin, auch beim Start über das Kontextmenü
+        isPlanning: chain.value && chainDraft.value
+            ? !!chainDraft.value.isPlanning
+            : (props.event ? props.event.isPlanning : props.isPlanning),
         clientRequestId: props.event?.id ? undefined : clientRequestId.value,
         ...chainPayload(),
     }
@@ -2405,8 +2445,11 @@ async function loadChainStep(step) {
         chainDraft.value = draft
         applyChainDraft(draft)
     } catch (e) {
-        // Regel inzwischen geändert oder deaktiviert: die Kette endet, Gespeichertes bleibt
-        finishChain()
+        // Regel inzwischen geändert oder deaktiviert, oder Verbindungsfehler: nicht still schließen, sondern
+        // sagen, dass die Kette hier endet. Schließen meldet die schon angelegten Termine an den Kalender.
+        chainDraft.value = null
+        chainStartMessage.value = $t('The event chain could not be continued, for example because the rule was changed or deactivated in the meantime. Events already created are kept; no further follow-up events are offered.')
+        chainStartState.value = 'none'
     } finally {
         isLoading.value = false
     }

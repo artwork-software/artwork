@@ -77,7 +77,8 @@ class ReferenceEvent
     }
 
     /**
-     * @return array{event_name: string|null, event_type_name: string|null, start_local: string, end_local: string}
+     * @return array{event_name: string|null, event_type_name: string|null, start_local: string,
+     *     end_local: string, all_day: bool}
      */
     public function summary(): array
     {
@@ -86,6 +87,7 @@ class ReferenceEvent
             'event_type_name' => $this->eventTypeName,
             'start_local' => $this->start->format('Y-m-d H:i'),
             'end_local' => $this->end->format('Y-m-d H:i'),
+            'all_day' => $this->allDay,
         ];
     }
 }

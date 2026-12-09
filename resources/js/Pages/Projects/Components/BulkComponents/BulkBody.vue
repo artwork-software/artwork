@@ -453,6 +453,7 @@
             :chains="chainsForRow(chainRow)"
             :rooms="rooms"
             :project="project"
+            :rows="events"
             @close="chainRow = null"
             @confirm="onEventChainConfirmed"
         />

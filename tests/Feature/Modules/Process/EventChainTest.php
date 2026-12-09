@@ -473,11 +473,10 @@ final class EventChainTest extends FeatureTestCase
 
         // Der Hinweis bleibt, wenn die Regel gelöscht wird
         $this->deleteJson(route('tool.processes.destroy', $rule))->assertRedirect();
-        $this->getJson(route('events.description', $event))->assertOk()->assertJsonPath('process_chain', [
-            'rule_name' => 'Veranstaltung Saal',
-            'chain_id' => $chainId,
-            'position' => 1,
-        ]);
+        $this->getJson(route('events.description', $event))->assertOk()
+            ->assertJsonPath('process_chain.rule_name', 'Veranstaltung Saal')
+            ->assertJsonPath('process_chain.chain_id', $chainId)
+            ->assertJsonPath('process_chain.position', 1);
     }
 
     #[Test]
@@ -588,5 +587,152 @@ final class EventChainTest extends FeatureTestCase
         $event = Event::query()->findOrFail($eventId);
         $this->assertTrue((bool) $event->getAttribute('occupancy_option'));
         $this->assertSame(1, (int) $event->getAttribute('process_chain_position'));
+    }
+
+    // ---------- Grenzfälle aus der Prüfrunde 12/2026 ----------
+
+    #[Test]
+    public function follow_up_directly_after_an_all_day_event_starts_at_midnight_of_the_next_day(): void
+    {
+        $this->actingAsAdmin();
+        $rule = $this->createRule();
+
+        $steps = $this->postJson(route('event-chains.preview'), [
+            'rule_id' => $rule->id,
+            'trigger' => [
+                'event_type_id' => $this->showType->id,
+                'room_id' => $this->hall->id,
+                'start' => '2027-03-12 00:00',
+                'end' => '2027-03-13 23:59',
+                'all_day' => true,
+            ],
+        ])->assertOk()->json('steps');
+
+        $this->assertSame(['2027-03-14 00:00', '2027-03-14 02:00'], [$steps[0]['start_local'], $steps[0]['end_local']]);
+        $this->assertTrue($steps[0]['reference']['all_day']);
+    }
+
+    #[Test]
+    public function preview_recognises_an_existing_all_day_follow_up_that_ends_with_seconds(): void
+    {
+        $this->actingAsAdmin();
+        $rule = $this->createRule([$this->followUp(['day_offset' => 1, 'time_mode' => FollowUp::TIME_ALL_DAY])]);
+        $this->showEvent([
+            'event_type_id' => $this->setupType->id,
+            'start_time' => '2027-03-13 00:00:00',
+            'end_time' => '2027-03-13 23:59:59',
+            'allDay' => true,
+        ]);
+
+        $steps = $this->postJson(route('event-chains.preview'), [
+            'rule_id' => $rule->id,
+            'trigger' => [
+                'event_type_id' => $this->showType->id,
+                'room_id' => $this->hall->id,
+                'start' => '2027-03-12 19:30',
+                'end' => '2027-03-12 22:30',
+            ],
+        ])->assertOk()->json('steps');
+
+        $this->assertTrue($steps[0]['already_exists']);
+    }
+
+    #[Test]
+    public function a_chain_whose_conditions_do_not_match_cannot_be_started_for_an_event(): void
+    {
+        $this->actingAsAdmin();
+        $rule = $this->createRule();
+        $elsewhere = $this->showEvent(['event_type_id' => $this->setupType->id]);
+
+        $this->assertSame([], $this->chains($this->setupType->id, $this->hall->id));
+        $this->postJson(route('event-chains.start', $elsewhere), ['rule_id' => $rule->id])->assertStatus(422);
+        $this->assertNull($elsewhere->refresh()->getAttribute('process_chain_id'));
+    }
+
+    #[Test]
+    public function room_admins_without_a_general_event_permission_get_chains_for_their_room_only(): void
+    {
+        $this->actingAsAdmin();
+        $rule = $this->createRule();
+        $trigger = $this->showEvent();
+
+        $roomAdmin = User::factory()->create();
+        $this->hall->users()->attach($roomAdmin->id, ['is_admin' => true]);
+        $this->actingAs($roomAdmin);
+
+        $this->assertNotEmpty($this->chains($this->showType->id, $this->hall->id));
+        $this->postJson(route('event-chains.step'), [
+            'rule_id' => $rule->id,
+            'step' => 1,
+            'trigger_event_id' => $trigger->id,
+        ])->assertOk();
+        $this->postJson(route('event-chains.match'), [
+            'items' => [['key' => 'a', 'event_type_id' => $this->showType->id, 'room_id' => $this->studio->id]],
+        ])->assertForbidden();
+    }
+
+    #[Test]
+    public function the_event_window_lists_all_events_of_the_chain_without_trashed_ones(): void
+    {
+        $this->actingAsAdmin();
+        $chainId = (string) \Illuminate\Support\Str::uuid();
+        $tag = fn (int $position): array => [
+            'process_rule_name' => 'Veranstaltung Saal',
+            'process_chain_id' => $chainId,
+            'process_chain_position' => $position,
+        ];
+        $trigger = $this->showEvent();
+        $trigger->forceFill($tag(0))->save();
+        $second = $this->showEvent(['event_type_id' => $this->setupType->id, 'start_time' => '2027-03-13 00:00:00',
+            'end_time' => '2027-03-13 23:59:00', 'allDay' => true]);
+        $second->forceFill($tag(2))->save();
+        $first = $this->showEvent(['event_type_id' => $this->setupType->id, 'start_time' => '2027-03-12 22:30:00',
+            'end_time' => '2027-03-13 00:30:00']);
+        $first->forceFill($tag(1))->save();
+        $trashed = $this->showEvent();
+        $trashed->forceFill($tag(3))->save();
+        $trashed->delete();
+
+        $events = $this->getJson(route('events.description', $first))->assertOk()->json('process_chain.events');
+
+        $this->assertSame([$trigger->id, $first->id, $second->id], array_column($events, 'id'));
+        $this->assertSame([false, true, false], array_column($events, 'current'));
+        $this->assertSame('Abbau', $events[1]['event_type_name']);
+        $this->assertSame('Saal', $events[1]['room_name']);
+        $this->assertSame(['2027-03-12 22:30', '2027-03-13 00:30'], [$events[1]['start_local'], $events[1]['end_local']]);
+        $this->assertTrue($events[2]['all_day']);
+    }
+
+    #[Test]
+    public function copies_of_chain_events_do_not_belong_to_the_chain(): void
+    {
+        $this->actingAsAdmin();
+        $followUp = $this->showEvent();
+        $followUp->forceFill([
+            'process_rule_name' => 'Veranstaltung Saal',
+            'process_chain_id' => (string) \Illuminate\Support\Str::uuid(),
+            'process_chain_position' => 1,
+        ])->save();
+
+        $this->postJson(route('events.multi-cell.duplicate'), [
+            'events' => [$followUp->id],
+            'cells' => [['day' => '2027-03-20', 'room_id' => $this->studio->id]],
+        ])->assertSuccessful();
+
+        $copy = Event::query()->where('room_id', $this->studio->id)->latest('id')->firstOrFail();
+        $this->assertNull($copy->getAttribute('process_chain_id'));
+        $this->assertNull($copy->getAttribute('process_chain_position'));
+        $this->assertNull($copy->getAttribute('process_rule_name'));
+    }
+
+    #[Test]
+    public function a_rule_with_a_list_where_a_single_value_belongs_is_rejected_instead_of_crashing(): void
+    {
+        $this->actingAsAdmin();
+
+        $this->postJson(route('tool.processes.store'), $this->rulePayload([
+            $this->followUp(['time_mode' => ['times']]),
+        ]))->assertStatus(422);
+        $this->assertSame(0, ProcessRule::query()->count());
     }
 }

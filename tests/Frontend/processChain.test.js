@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+    describeChainEvent,
+    describeReferenceEvent,
+    draftMatchesBulkRow,
     describeDraftDerivation,
     formatLocalDate,
     formatLocalTime,
@@ -52,4 +55,40 @@ test('the derivation names the reference event and ends with exactly one full st
     assert.ok(text.endsWith('Std.'))
     assert.ok(!text.endsWith('..'))
     assert.equal(describeDraftDerivation({}, t), '')
+})
+
+test('an all-day reference event is described without clock times', () => {
+    assert.equal(
+        describeReferenceEvent({event_name: 'Sperrtag', event_type_name: 'Blocker', start_local: '2027-03-12 00:00', end_local: '2027-03-12 23:59', all_day: true}, t),
+        '„Sperrtag“ (Blocker, 12.03.2027, all day)'
+    )
+    assert.equal(
+        describeReferenceEvent({event_type_name: 'Blocker', start_local: '2027-03-12 00:00', end_local: '2027-03-13 23:59', all_day: true}, t),
+        'Blocker (12.03.2027 to 13.03.2027, all day)'
+    )
+})
+
+test('a chain event is listed with type, name, period and room', () => {
+    assert.equal(
+        describeChainEvent({event_type_name: 'Abbau', event_name: 'Hamlet', room_name: 'Saal', start_local: '2027-03-12 22:30', end_local: '2027-03-13 00:30', all_day: false}, t),
+        'Abbau · „Hamlet“ · 12.03.2027, 22:30 to 13.03.2027, 00:30 · Saal'
+    )
+    assert.equal(
+        describeChainEvent({event_type_name: 'Probe', event_name: null, room_name: null, start_local: '2027-03-12 10:00', end_local: '2027-03-12 13:00', all_day: false}, t),
+        'Probe · 12.03.2027, 10:00 to 13:00 · no room'
+    )
+})
+
+test('a calculated follow-up is recognised in unsaved bulk rows', () => {
+    const draft = {eventTypeId: 8, roomId: 5, allDay: false, start_local: '2027-03-12 22:30', end_local: '2027-03-13 00:30'}
+    const row = {type: {id: 8}, room: {id: 5}, day: '2027-03-12', end_day: '2027-03-13', start_time: '22:30', end_time: '00:30'}
+    assert.equal(draftMatchesBulkRow(draft, row), true)
+    assert.equal(draftMatchesBulkRow(draft, {...row, start_time: '22:00'}), false)
+    assert.equal(draftMatchesBulkRow(draft, {...row, room: {id: 6}}), false)
+    assert.equal(draftMatchesBulkRow(draft, {...row, start_time: '', end_time: ''}), false)
+    assert.equal(
+        draftMatchesBulkRow({eventTypeId: 1, roomId: 5, allDay: true, start_local: '2027-03-13 00:00', end_local: '2027-03-13 23:59'},
+            {type: {id: 1}, room: {id: 5}, day: '2027-03-13', end_day: '', start_time: '', end_time: ''}),
+        true
+    )
 })

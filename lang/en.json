@@ -10712,5 +10712,12 @@
     "Event chain": "Event chain",
     "This chain calculates each follow-up event from the previous one. The preview uses the default values; deselected follow-up events do not change the calculation of the following ones.": "This chain calculates each follow-up event from the previous one. The preview uses the default values; deselected follow-up events do not change the calculation of the following ones.",
     "Create {count} follow-up event(s)": "Create {count} follow-up event(s)",
-    "The event chain could not be calculated.": "The event chain could not be calculated."
+    "The event chain could not be calculated.": "The event chain could not be calculated.",
+    "Follow-up event {position} of event chain \"{name}\"": "Follow-up event {position} of event chain \"{name}\"",
+    "Hide events of the chain": "Hide events of the chain",
+    "Show events of the chain ({count})": "Show events of the chain ({count})",
+    "The events of a chain are independent: if you change, move or delete this event, the other events of the chain stay as they are.": "The events of a chain are independent: if you change, move or delete this event, the other events of the chain stay as they are.",
+    "this event": "this event",
+    "no room": "no room",
+    "The event chain could not be continued, for example because the rule was changed or deactivated in the meantime. Events already created are kept; no further follow-up events are offered.": "The event chain could not be continued, for example because the rule was changed or deactivated in the meantime. Events already created are kept; no further follow-up events are offered."
 }

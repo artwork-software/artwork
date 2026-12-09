@@ -32,7 +32,11 @@ class EventChainController extends Controller
      */
     public function match(Request $request): JsonResponse
     {
-        $this->authorize('create', Event::class);
+        $items = $request->input('items');
+        $this->authorizeChainUse(
+            $request,
+            is_array($items) ? array_column(array_filter($items, 'is_array'), 'room_id') : []
+        );
         $validated = $request->validate([
             'items' => ['required', 'array', 'max:500'],
             'items.*.key' => ['required', 'string', 'max:100'],
@@ -98,11 +102,17 @@ class EventChainController extends Controller
      */
     public function start(Request $request, Event $event): JsonResponse
     {
-        $this->authorize('create', Event::class);
         $this->authorize('view', $event);
+        $this->authorizeChainUse($request, [$event->getAttribute('room_id')]);
         $validated = $request->validate(['rule_id' => ['required', 'integer']]);
         $rule = $this->rule((int) $validated['rule_id']);
         abort_if($event->getAttribute('is_series') || $event->getAttribute('process_chain_position') > 0, 422);
+        // Nur Ketten, deren Bedingungen zu diesem Termin passen
+        $matching = array_column(
+            $this->eventChainService->chainsFor($event->getAttribute('event_type_id'), $event->getAttribute('room_id')),
+            'id'
+        );
+        abort_unless(in_array($rule['id'], $matching, true), 422);
 
         $chainId = $event->getAttribute('process_chain_id');
         if ($chainId === null) {
@@ -113,6 +123,17 @@ class EventChainController extends Controller
         }
 
         return response()->json(['chain_id' => $chainId, 'steps' => count($rule['actions'])]);
+    }
+
+    /**
+     * Terminketten darf nutzen, wer Termine anlegen darf: allgemein oder in einem der betroffenen Räume
+     * (Raumadmin, anfrageberechtigt).
+     *
+     * @param array<int, int|string|null> $roomIds
+     */
+    private function authorizeChainUse(Request $request, array $roomIds): void
+    {
+        abort_unless($this->eventChainService->userMayUseChains($request->user(), $roomIds), 403);
     }
 
     /**

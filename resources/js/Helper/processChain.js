@@ -116,13 +116,55 @@ export function describeReferenceEvent(reference, t) {
     const name = reference.event_name ? `„${reference.event_name}“` : (reference.event_type_name ?? t('Event'))
     const details = [
         reference.event_name ? reference.event_type_name : null,
-        formatLocalDate(reference.start_local),
-        t('{start} to {end}', {
-            start: formatLocalTime(reference.start_local),
-            end: formatLocalTime(reference.end_local),
-        }),
+        ...localPeriod(reference, t),
     ].filter(Boolean).join(', ')
     return `${name} (${details})`
+}
+
+/** Datum und Zeit eines Termins als Textteile; ganztägige Termine ohne Uhrzeit, mehrtägige mit Enddatum. */
+function localPeriod(event, t) {
+    const startDay = formatLocalDate(event.start_local)
+    const endDay = formatLocalDate(event.end_local)
+    if (event.all_day) {
+        return [startDay === endDay ? startDay : t('{start} to {end}', { start: startDay, end: endDay }), t('all day')]
+    }
+    if (startDay !== endDay) {
+        return [t('{start} to {end}', {
+            start: formatLocalDateTime(event.start_local),
+            end: formatLocalDateTime(event.end_local),
+        })]
+    }
+    return [startDay, t('{start} to {end}', {
+        start: formatLocalTime(event.start_local),
+        end: formatLocalTime(event.end_local),
+    })]
+}
+
+/** Zeile der Kettenübersicht im Terminfenster, z. B. "Aufbau · Hamlet · 11.03.2027, 09:00 bis 17:00 · Saal". */
+export function describeChainEvent(entry, t) {
+    return [
+        entry.event_type_name,
+        entry.event_name ? `„${entry.event_name}“` : null,
+        localPeriod(entry, t).join(', '),
+        entry.room_name ?? t('no room'),
+    ].filter(Boolean).join(' · ')
+}
+
+/**
+ * Entspricht ein berechneter Folgetermin einer Zeile der Massen-Termine (gleicher Typ, Raum und Zeitraum)?
+ * Damit erkennt die Vorschau auch noch nicht gespeicherte Zeilen als "gibt es schon".
+ */
+export function draftMatchesBulkRow(draft, row) {
+    if (!draft || !row) return false
+    const [startDay, startClock = ''] = String(draft.start_local ?? '').split(' ')
+    const [endDay, endClock = ''] = String(draft.end_local ?? '').split(' ')
+    const rowAllDay = !(row.start_time && row.end_time)
+    if (Number(row.type?.id) !== Number(draft.eventTypeId)) return false
+    if (Number(row.room?.id ?? 0) !== Number(draft.roomId ?? 0)) return false
+    if (row.day !== startDay || (row.end_day || row.day) !== endDay) return false
+    if (rowAllDay !== !!draft.allDay) return false
+    return rowAllDay || (String(row.start_time).slice(0, 5) === startClock.slice(0, 5)
+        && String(row.end_time).slice(0, 5) === endClock.slice(0, 5))
 }
 
 /**

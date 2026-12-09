@@ -1540,7 +1540,7 @@ class EventController extends Controller
         }
         $firstEvent->eventProperties()->sync($request->input('event_properties', []));
         // input() statt filled(): filled() liest über data(), das dieser Request überschreibt
-        if ($request->input('processRuleId') && $request->input('processChainId')) {
+        if ($request->input('processRuleId') && $request->input('processChainId') && !$firstEvent->is_series) {
             // Termin stammt aus einer Terminkette: Herkunft für den Hinweis im Terminfenster festhalten
             app(EventChainService::class)->tag(
                 $firstEvent,
@@ -4332,6 +4332,8 @@ class EventController extends Controller
                 $duplicatedEvent = $originalEvent->replicate();
                 $duplicatedEvent->series_id = null;
                 $duplicatedEvent->is_series = false;
+                // Eine Kopie gehört zu keiner Terminkette
+                $duplicatedEvent->forceFill(EventChainService::UNTAGGED);
                 if ($forcePlanning) {
                     $duplicatedEvent->is_planning = true;
                 }
@@ -4847,6 +4849,7 @@ class EventController extends Controller
                 'rule_name' => $event->getAttribute('process_rule_name'),
                 'chain_id' => $event->getAttribute('process_chain_id'),
                 'position' => (int) $event->getAttribute('process_chain_position'),
+                'events' => app(EventChainService::class)->chainEvents($event),
             ],
         ]);
     }
@@ -5128,6 +5131,8 @@ class EventController extends Controller
                     $duplicated = $original->replicate();
                     $duplicated->setAttribute('series_id', null);
                     $duplicated->setAttribute('is_series', false);
+                    // Eine Kopie gehört zu keiner Terminkette
+                    $duplicated->forceFill(EventChainService::UNTAGGED);
                     if ($forcePlanning) {
                         $duplicated->setAttribute('is_planning', true);
                     }

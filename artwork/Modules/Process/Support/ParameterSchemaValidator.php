@@ -57,6 +57,12 @@ class ParameterSchemaValidator
     //phpcs:ignore Generic.Metrics.CyclomaticComplexity.TooHigh
     private function normalize(array $field, mixed $raw, ?string &$error): mixed
     {
+        if ($field['type'] !== 'entity' && $raw !== null && !is_scalar($raw)) {
+            $error = __('Please choose one of the options.');
+
+            return $field['default'] ?? null;
+        }
+
         switch ($field['type']) {
             case 'text':
                 $text = trim((string) ($raw ?? ''));

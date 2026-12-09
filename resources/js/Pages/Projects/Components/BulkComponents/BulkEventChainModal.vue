@@ -55,6 +55,7 @@ import ArtworkBaseListbox from '@/Artwork/Listbox/ArtworkBaseListbox.vue'
 import BaseUIButton from '@/Artwork/Buttons/BaseUIButton.vue'
 import EventChainStepList from '@/Pages/ToolSettings/Processes/EventChainStepList.vue'
 import { previewEventChain } from '@/Composeables/useEventChain.js'
+import { draftMatchesBulkRow } from '@/Helper/processChain.js'
 
 /**
  * Terminkette in den Massen-Terminen: zeigt die berechneten Folgetermine einer Zeile mit Herleitung und
@@ -68,6 +69,8 @@ const props = defineProps({
     chains: { type: Array, required: true },
     rooms: { type: Array, default: () => [] },
     project: { type: Object, default: null },
+    // Alle Zeilen der Massen-Termine, auch noch nicht gespeicherte: für "gibt es schon"
+    rows: { type: Array, default: () => [] },
 })
 const emit = defineEmits(['close', 'confirm'])
 
@@ -96,6 +99,7 @@ function triggerPayload() {
         end: `${row.end_day || row.day} ${allDay ? '23:59' : row.end_time}`,
         all_day: allDay,
         is_planning: !!row.is_planning,
+        event_property_ids: (row.event_property_ids ?? []).map(Number).filter(Boolean),
     }
 }
 
@@ -103,7 +107,11 @@ async function load() {
     if (!selectedChain.value) return
     state.value = 'loading'
     try {
-        steps.value = await previewEventChain(selectedChain.value.id, triggerPayload())
+        steps.value = (await previewEventChain(selectedChain.value.id, triggerPayload())).map((step) => ({
+            ...step,
+            already_exists: step.already_exists
+                || props.rows.some((row) => row !== props.row && draftMatchesBulkRow(step, row)),
+        }))
         // Bereits vorhandene Folgetermine sind abgewählt, damit nichts doppelt entsteht
         selected.value = steps.value.map((step) => !step.already_exists)
         state.value = 'ready'

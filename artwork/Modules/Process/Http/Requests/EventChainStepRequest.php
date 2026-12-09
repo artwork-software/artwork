@@ -3,13 +3,17 @@
 namespace Artwork\Modules\Process\Http\Requests;
 
 use Artwork\Modules\Event\Models\Event;
+use Artwork\Modules\Process\Services\EventChainService;
 use Illuminate\Foundation\Http\FormRequest;
 
 class EventChainStepRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user()?->can('create', Event::class) ?? false;
+        // Termine anlegen dürfen: allgemein oder im betroffenen Raum (Raumadmin, anfrageberechtigt)
+        $roomId = Event::query()->whereKey((int) $this->input('trigger_event_id'))->value('room_id');
+
+        return app(EventChainService::class)->userMayUseChains($this->user(), [$roomId]);
     }
 
     /**

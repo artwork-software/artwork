@@ -589,6 +589,47 @@ final class EventChainTest extends FeatureTestCase
         $this->assertSame(1, (int) $event->getAttribute('process_chain_position'));
     }
 
+    /**
+     * Im Kalender mit Projektzeitraum antwortete das Anlegen auch auf axios mit einer Weiterleitung: der Kette
+     * fehlte dann der Ausgangstermin und sie brach mit einer Fehlermeldung ab.
+     */
+    #[Test]
+    public function storing_in_the_project_period_calendar_returns_the_event_unless_inertia_asks(): void
+    {
+        $this->actingAsAdmin();
+        $rule = $this->createRule();
+        $payload = [
+            'start' => '2027-03-12 18:00',
+            'end' => '2027-03-12 20:00',
+            'projectIdMandatory' => false,
+            'creatingProject' => false,
+            'eventNameMandatory' => false,
+            'eventTypeId' => $this->showType->id,
+            'roomId' => $this->hall->id,
+            'isOption' => false,
+            'allDay' => false,
+            'is_series' => false,
+            'isPlanning' => false,
+            'showProjectPeriodInCalendar' => true,
+            'processRuleId' => $rule->id,
+            'processChainId' => '0b9c3d6e-6f0e-4c0f-9a43-0d4a6f8f7a13',
+            'processChainPosition' => 0,
+        ];
+
+        $eventId = $this->postJson(route('events.store'), $payload)->assertSuccessful()->json('data.id');
+        $this->assertNotNull($eventId);
+        $this->postJson(route('event-chains.preview'), ['rule_id' => $rule->id, 'trigger_event_id' => $eventId])
+            ->assertOk()
+            ->assertJsonCount(1, 'steps');
+
+        // Der Kalender selbst speichert über Inertia und bekommt weiter die Weiterleitung
+        $this->from('/calendar/view')
+            ->post(route('events.store'), ['start' => '2027-03-13 18:00', 'end' => '2027-03-13 20:00'] + $payload, [
+                'X-Inertia' => 'true',
+            ])
+            ->assertRedirect('/calendar/view');
+    }
+
     // ---------- Grenzfälle aus der Prüfrunde 12/2026 ----------
 
     #[Test]

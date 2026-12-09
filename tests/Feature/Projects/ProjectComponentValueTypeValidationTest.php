@@ -186,4 +186,48 @@ final class ProjectComponentValueTypeValidationTest extends FeatureTestCase
         $this->patchValue($title, ['text' => 'egal'])->assertUnprocessable();
         $this->assertNull($this->storedData($title));
     }
+
+    #[Test]
+    public function position_table_stores_cleaned_rows_without_totals(): void
+    {
+        $table = $this->makeComponent('PositionTable', ['tax_rate' => 8.1, 'max_items' => 3]);
+
+        $this->patchValue($table, ['positions' => [
+            ['description' => ' Saalmiete ', 'quantity' => 2, 'unit' => 'Tage', 'unit_price' => 1200.456, 'total' => 9],
+            // ohne Menge zählt die Zeile einmal
+            ['description' => 'Endreinigung', 'quantity' => '', 'unit' => '', 'unit_price' => '380'],
+            // leere Zeile fällt weg
+            ['description' => '', 'quantity' => 4, 'unit' => 'Stk', 'unit_price' => 0],
+        ], 'text' => 'fremd'])->assertOk();
+
+        $this->assertEquals(['positions' => [
+            ['description' => 'Saalmiete', 'quantity' => 2.0, 'unit' => 'Tage', 'unit_price' => 1200.46],
+            ['description' => 'Endreinigung', 'quantity' => 1.0, 'unit' => '', 'unit_price' => 380.0],
+        ]], $this->storedData($table));
+    }
+
+    #[Test]
+    public function position_table_rejects_invalid_rows_and_too_many_positions(): void
+    {
+        $table = $this->makeComponent('PositionTable', ['max_items' => 1]);
+
+        $this->patchValue($table, ['positions' => 'keine Liste'])->assertUnprocessable();
+        $this->patchValue($table, ['positions' => ['keine Zeile']])->assertUnprocessable();
+        $this->patchValue($table, ['positions' => [
+            ['description' => 'Technik', 'quantity' => 'zwei', 'unit_price' => 10],
+        ]])->assertUnprocessable();
+        $this->patchValue($table, ['positions' => [
+            ['description' => 'Technik', 'quantity' => 1, 'unit_price' => '12,50'],
+        ]])->assertUnprocessable();
+        $this->patchValue($table, ['positions' => [
+            ['description' => 'A', 'unit_price' => 1],
+            ['description' => 'B', 'unit_price' => 2],
+        ]])->assertUnprocessable();
+        $this->assertNull($this->storedData($table));
+
+        // Rabatt als negative Zeile ist erlaubt; alle Zeilen entfernen leert die Tabelle
+        $this->patchValue($table, ['positions' => [['description' => 'Rabatt', 'unit_price' => -50]]])->assertOk();
+        $this->patchValue($table, ['positions' => []])->assertOk();
+        $this->assertSame(['positions' => []], $this->storedData($table));
+    }
 }

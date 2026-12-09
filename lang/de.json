@@ -10756,5 +10756,19 @@
     "This follow-up event has already been created and is shown as it is saved. Select it only if you want to create it a second time.": "Diesen Folgetermin gibt es schon; er wird so gezeigt, wie er gespeichert ist. Wähle ihn nur aus, wenn du ihn ein zweites Mal anlegen möchtest.",
     "This function does not belong to the chosen craft.": "Diese Funktion gehört nicht zum gewählten Gewerk.",
     "The requested range must not exceed :days days.": "Der Zeitraum darf höchstens :days Tage umfassen.",
-    "The total quantity has to match the sum of the quantities per status.": "Die Gesamtmenge muss der Summe der Mengen je Status entsprechen."
+    "The total quantity has to match the sum of the quantities per status.": "Die Gesamtmenge muss der Summe der Mengen je Status entsprechen.",
+    "PositionTable": "Positionstabelle (mit Summen)",
+    "Position description": "Bezeichnung",
+    "Unit price": "Einzelpreis",
+    "Pos.": "Pos.",
+    "Add position": "Position hinzufügen",
+    "Edit positions": "Positionen bearbeiten",
+    "Subtotal (net)": "Zwischensumme netto",
+    "VAT {0} %": "MwSt. {0} %",
+    "Total amount": "Gesamtbetrag",
+    "Max positions": "Max. Positionen",
+    "Tax rate in percent": "Steuersatz in Prozent",
+    "Maximum number of positions that can be added in the project.": "Höchstzahl der Positionen, die im Projekt angelegt werden können.",
+    "Currency code shown in front of every amount, e.g. CHF or EUR. Leave empty to use the currency of this installation.": "Währungscode, der vor jedem Betrag steht, z. B. CHF oder EUR. Leer lassen, um die Währung dieser Installation zu verwenden.",
+    "Value added tax in percent. It is added to the sum of all positions and shown as a separate row. With 0 there is no tax row.": "Mehrwertsteuer in Prozent. Sie wird auf die Summe aller Positionen gerechnet und als eigene Zeile ausgewiesen. Bei 0 gibt es keine Steuerzeile."
 }

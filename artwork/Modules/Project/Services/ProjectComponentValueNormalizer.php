@@ -23,6 +23,14 @@ class ProjectComponentValueNormalizer
 
     private const MAX_LINK_PART_LENGTH = 2048;
 
+    private const DEFAULT_POSITION_TABLE_MAX_ITEMS = 50;
+
+    private const MAX_POSITION_DESCRIPTION_LENGTH = 1000;
+
+    private const MAX_POSITION_UNIT_LENGTH = 50;
+
+    private const MAX_POSITION_NUMBER = 999999999;
+
     /**
      * @param array<string, mixed>|null $data
      * @param array<string, mixed>|null $previousData bisher gespeicherter Wert (für veraltete Auswahl-Einträge)
@@ -47,6 +55,7 @@ class ProjectComponentValueNormalizer
                 'selected' => $this->selectedList($component, $data, $previousData),
             ],
             ProjectTabComponentEnum::LINK_LIST => ['links' => $this->links($component, $data)],
+            ProjectTabComponentEnum::POSITION_TABLE => ['positions' => $this->positions($component, $data)],
             default => throw ValidationException::withMessages([
                 'data' => __('This component has no editable value.'),
             ]),
@@ -233,5 +242,100 @@ class ProjectComponentValueNormalizer
         }
 
         return $links;
+    }
+
+    /**
+     * Zeilen der Positionstabelle. Summen werden nie gespeichert, sondern aus Menge und Einzelpreis berechnet
+     * (resources/js/Helper/positionTable.js). Zeilen ohne Bezeichnung und ohne Preis fallen weg.
+     *
+     * @param array<string, mixed> $data
+     * @return list<array{description: string, quantity: float, unit: string, unit_price: float}>
+     */
+    private function positions(Component $component, array $data): array
+    {
+        $rows = $data['positions'] ?? [];
+        if (!is_array($rows)) {
+            throw ValidationException::withMessages([
+                'data.positions' => __('validation.array', ['attribute' => 'positions']),
+            ]);
+        }
+
+        $positions = [];
+        foreach (array_values($rows) as $index => $row) {
+            if (!is_array($row)) {
+                throw ValidationException::withMessages([
+                    "data.positions.$index" => __('validation.array', ['attribute' => 'position']),
+                ]);
+            }
+
+            $description = $this->positionText(
+                $row['description'] ?? '',
+                self::MAX_POSITION_DESCRIPTION_LENGTH,
+                $index
+            );
+            $unit = $this->positionText($row['unit'] ?? '', self::MAX_POSITION_UNIT_LENGTH, $index);
+            $unitPrice = round($this->positionNumber($row['unit_price'] ?? 0, "data.positions.$index.unit_price"), 2);
+            // Ohne Mengenangabe zählt die Zeile einmal (Pauschale)
+            $quantity = ($row['quantity'] ?? '') === '' || ($row['quantity'] ?? null) === null
+                ? 1.0
+                : round($this->positionNumber($row['quantity'], "data.positions.$index.quantity"), 3);
+
+            if ($description === '' && $unitPrice === 0.0) {
+                continue;
+            }
+
+            $positions[] = [
+                'description' => $description,
+                'quantity' => $quantity,
+                'unit' => $unit,
+                'unit_price' => $unitPrice,
+            ];
+        }
+
+        $maxItems = (int) ($component->data['max_items'] ?? self::DEFAULT_POSITION_TABLE_MAX_ITEMS);
+        if ($maxItems > 0 && count($positions) > $maxItems) {
+            throw ValidationException::withMessages([
+                'data.positions' => __('validation.max.array', ['attribute' => 'positions', 'max' => $maxItems]),
+            ]);
+        }
+
+        return $positions;
+    }
+
+    private function positionText(mixed $value, int $maxLength, int $index): string
+    {
+        if ($value !== null && !is_scalar($value)) {
+            throw ValidationException::withMessages([
+                "data.positions.$index" => __('validation.string', ['attribute' => 'position']),
+            ]);
+        }
+
+        $text = trim((string) $value);
+        if (mb_strlen($text) > $maxLength) {
+            throw ValidationException::withMessages([
+                "data.positions.$index" => __(
+                    'validation.max.string',
+                    ['attribute' => 'position', 'max' => $maxLength]
+                ),
+            ]);
+        }
+
+        return $text;
+    }
+
+    /**
+     * Zahlen kommen vom Editor bereits als Zahl; Text wie "12,5" wird nicht geraten, sondern abgelehnt.
+     */
+    private function positionNumber(mixed $value, string $errorKey): float
+    {
+        if ($value === null || $value === '') {
+            return 0.0;
+        }
+
+        if (!is_numeric($value) || abs((float) $value) > self::MAX_POSITION_NUMBER) {
+            throw ValidationException::withMessages([$errorKey => __('validation.numeric', ['attribute' => 'number'])]);
+        }
+
+        return (float) $value;
     }
 }

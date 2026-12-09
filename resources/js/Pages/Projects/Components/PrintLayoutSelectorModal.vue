@@ -14,8 +14,9 @@
             label="Select print layout"
         />
         <p v-if="selectedLayout?.description" class="ui-hint mt-2">{{ selectedLayout.description }}</p>
+        <!-- Eigene Bedingung: als v-else hinge der Leerzustand an der Beschreibung statt an der Liste -->
         <EmptyState
-            v-else
+            v-if="activePrintLayouts.length === 0"
             icon="IconPrinter"
             :title="$t('No print layouts available')"
         />

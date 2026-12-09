@@ -2248,4 +2248,95 @@ final class AppProjectTest extends TestCase
 
         $this->getJson(route('app.v1.projects'))->assertForbidden();
     }
+
+    #[Test]
+    public function projectCreatorsSeeTheEventsOfTheirProjectAsEditable(): void
+    {
+        $user = $this->actingAsApiUserWith();
+        $project = Project::factory()->create(['user_id' => $user->id]);
+        $project->users()->attach($user->id);
+        $event = EventModel::factory()->create([
+            'project_id' => $project->id,
+            'user_id' => User::factory()->create()->id,
+            'is_planning' => false,
+        ]);
+        $this->assertTrue($user->can('update', $event->fresh()));
+
+        $this->getJson(route('app.v1.projects.events.show', [$project, $event]))
+            ->assertOk()
+            ->assertJsonPath('event.can_edit', true);
+    }
+
+    #[Test]
+    public function teamCandidatesLeaveOutDeactivatedAccounts(): void
+    {
+        $project = Project::factory()->create();
+        $user = $this->actingAsApiUserWith(PermissionEnum::PROJECT_MANAGEMENT->value);
+        $project->users()->attach($user->id);
+        $active = User::factory()->create(['last_name' => 'Kandidatin-Aktiv']);
+        $deactivated = User::factory()->create(['last_name' => 'Kandidatin-Inaktiv', 'deactivated_at' => now()]);
+
+        $ids = collect($this->getJson(route('app.v1.projects.team.candidates', [$project, 'q' => 'Kandidatin']))
+            ->assertOk()
+            ->json('users'))->pluck('id');
+        $this->assertContains($active->id, $ids);
+        $this->assertNotContains($deactivated->id, $ids);
+
+        $this->postJson(route('app.v1.projects.team.store', $project), ['user_id' => $deactivated->id])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('user_id');
+        $this->assertFalse($project->users()->whereKey($deactivated->id)->exists());
+
+        // Ein Suchbegriff als Liste ist ein Eingabefehler, kein Serverfehler
+        $this->getJson(route('app.v1.projects.team.candidates', [$project, 'q' => ['x']]))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('q');
+    }
+
+    #[Test]
+    public function shiftCandidatesLeaveOutDeactivatedAccounts(): void
+    {
+        $project = Project::factory()->create();
+        $user = $this->actingAsApiUserWith(PermissionEnum::SHIFT_PLANNER->value);
+        $project->users()->attach($user->id);
+        $universal = Shift::factory()->create([
+            'project_id' => $project->id,
+            'craft_id' => Craft::factory()->create(['universally_applicable' => true])->id,
+        ]);
+        $craft = Craft::factory()->create(['universally_applicable' => false]);
+        $ofCraft = Shift::factory()->create(['project_id' => $project->id, 'craft_id' => $craft->id]);
+        $worker = User::factory()->create(['can_work_shifts' => true]);
+        $deactivated = User::factory()->create(['can_work_shifts' => true, 'deactivated_at' => now()]);
+        $craft->users()->attach([$worker->id, $deactivated->id]);
+
+        foreach ([$universal, $ofCraft] as $shift) {
+            $ids = collect($this->getJson(route('app.v1.projects.shifts.workers', [$project, $shift]))
+                ->assertOk()
+                ->json('workers'))->pluck('id');
+
+            $this->assertContains($worker->id, $ids);
+            $this->assertNotContains($deactivated->id, $ids);
+        }
+    }
+
+    #[Test]
+    public function aCraftSentAsListIsAValidationErrorForShifts(): void
+    {
+        $project = Project::factory()->create();
+        $user = $this->actingAsApiUserWith(PermissionEnum::SHIFT_PLANNER->value);
+        $project->users()->attach($user->id);
+        $craft = Craft::factory()->create();
+
+        $this->postJson(route('app.v1.projects.shifts.store', $project), [
+            'day' => now()->toDateString(),
+            'start' => '10:00',
+            'end' => '12:00',
+            'break_minutes' => 0,
+            'craft_id' => [$craft->id],
+            'room_id' => Room::factory()->create()->id,
+            'qualifications' => [
+                ['shift_qualification_id' => ShiftQualification::factory()->create()->id, 'value' => 1],
+            ],
+        ])->assertUnprocessable()->assertJsonValidationErrors('craft_id');
+    }
 }

@@ -11,6 +11,7 @@ use Artwork\Modules\Process\Triggers\EventCreatedTrigger;
 use Artwork\Modules\Room\Models\Room;
 use Artwork\Modules\User\Models\User;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
 
 /**
  * Terminketten: findet die Regeln, die zu einem neuen Termin passen, und berechnet die vorbelegten
@@ -303,7 +304,9 @@ class EventChainService
     }
 
     /**
-     * Termine derselben Kette, die nach diesem Termin kommen (höhere Position), ohne Papierkorb.
+     * Termine derselben Kette, die nach diesem Termin kommen (höhere Position), ohne Papierkorb. Ein
+     * Ausgangstermin kann Ketten aus mehreren Regeln tragen: nach einem Folgetermin kommen nur die
+     * Folgetermine seiner eigenen Regel, nach dem Ausgangstermin alle.
      *
      * @return \Illuminate\Database\Eloquent\Collection<int, Event>
      */
@@ -314,9 +317,16 @@ class EventChainService
             return Event::query()->whereRaw('1 = 0')->get();
         }
 
+        $position = (int) $event->getAttribute('process_chain_position');
+
         return Event::query()
             ->where('process_chain_id', $chainId)
-            ->where('process_chain_position', '>', (int) $event->getAttribute('process_chain_position'))
+            ->where('process_chain_position', '>', $position)
+            ->when(
+                $position > 0,
+                static fn (Builder $query): Builder => $query
+                    ->where('process_rule_id', $event->getAttribute('process_rule_id'))
+            )
             ->whereKeyNot($event->getKey())
             ->with(['event_type:id,name', 'room:id,name'])
             ->orderBy('process_chain_position')

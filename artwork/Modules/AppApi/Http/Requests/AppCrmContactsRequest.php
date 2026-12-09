@@ -45,6 +45,16 @@ class AppCrmContactsRequest extends FormRequest
     {
         $filters = json_decode((string) $this->input('filters', ''), true);
 
-        return is_array($filters) ? $filters : [];
+        if (!is_array($filters)) {
+            return [];
+        }
+
+        // Nur einfache Werte oder flache Listen davon: Verschachteltes ließe die Abfrage scheitern
+        return array_filter(array_map(
+            static fn (mixed $value): mixed => is_array($value)
+                ? array_values(array_filter($value, is_scalar(...)))
+                : (is_scalar($value) ? $value : null),
+            $filters
+        ), static fn (mixed $value): bool => $value !== null);
     }
 }

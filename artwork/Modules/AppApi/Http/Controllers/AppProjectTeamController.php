@@ -35,10 +35,15 @@ class AppProjectTeamController extends Controller
     {
         $this->authorizeTeamEditing($project);
 
+        $validated = $request->validate(['q' => ['nullable', 'string', 'max:100']]);
+
+        // Wie die Nutzersuche im Web: keine deaktivierten Accounts, kein Platzhalter gelöschter Nutzer
         $candidatesQuery = User::query()
+            ->active()
+            ->excludeDeletedPlaceholder()
             ->whereNotIn('id', $project->users()->select('users.id'));
 
-        $query = trim((string) $request->query('q', ''));
+        $query = trim((string) ($validated['q'] ?? ''));
         if ($query !== '') {
             $candidatesQuery->where(static function ($builder) use ($query): void {
                 $builder->where('first_name', 'like', "%{$query}%")

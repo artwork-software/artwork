@@ -56,7 +56,9 @@ class AppShiftRequest extends FormRequest
      */
     private function belongsToTheCraft(string $attribute, mixed $value, Closure $fail): void
     {
-        $craft = Craft::query()->find($this->input('craft_id'));
+        // craft_id als Liste scheitert schon an seiner eigenen Regel; find() gäbe dafür eine Collection zurück
+        $craftId = $this->input('craft_id');
+        $craft = is_numeric($craftId) ? Craft::query()->find((int) $craftId) : null;
         $allowed = $craft?->qualifications()->pluck('shift_qualifications.id')->all() ?? [];
         $shift = $this->route('shift');
         if ($shift instanceof Shift) {

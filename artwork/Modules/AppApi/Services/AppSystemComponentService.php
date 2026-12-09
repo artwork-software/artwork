@@ -44,7 +44,8 @@ class AppSystemComponentService
 {
     private const EVENT_RELATIONS = [
         'room:id,name',
-        'project:id,name',
+        // user_id: EventPolicy::update lässt Projektersteller:innen über ProjectPolicy::update zu
+        'project:id,name,user_id',
         'event_type:id,name,abbreviation,hex_code',
         'eventStatus:id,name,color',
         'creator:id',

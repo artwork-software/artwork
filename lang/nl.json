@@ -10402,6 +10402,7 @@
     "Click: group event chains.": "Klik: afsprakenketens groeperen.",
     "Click: stop grouping event chains.": "Klik: afsprakenketens niet meer groeperen.",
     "Group event chains: the events of a chain stay together. The selected sorting remains; a chain is placed where its initial event belongs.": "Afsprakenketens groeperen: de afspraken van een keten blijven bij elkaar. De gekozen sortering blijft bestaan; een keten staat waar de uitgangsafspraak thuishoort.",
+    "Not saved: not all required fields are filled in or some entries are invalid. Please check the marked fields.": "Niet opgeslagen: niet alle verplichte velden zijn ingevuld of gegevens zijn ongeldig. Controleer de gemarkeerde velden.",
     "Event chain created successfully": "Afsprakenketen succesvol aangemaakt",
     "These events were created and are independent of each other from now on.": "Deze afspraken zijn aangemaakt en zijn vanaf nu onafhankelijk van elkaar.",
     "Event chain \"{name}\": {count} event(s) created.": "Afsprakenketen „{name}”: {count} afspraak/afspraken aangemaakt.",

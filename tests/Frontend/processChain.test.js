@@ -320,3 +320,14 @@ test('Massen-Termine: Terminketten gruppieren ist ein eigener Schalter neben der
     assert.match(body, /groupAnchorOf\(event\)\.room\?\.id/);
     assert.match(body, /groupAnchorOf\(event\)\.day !== currentDay/);
 });
+
+test('Regel-Fenster: fehlgeschlagenes Speichern steht als Hinweis am Speichern-Button', async () => {
+    const { readFileSync } = await import('node:fs');
+    const modal = readFileSync(new URL('../../resources/js/Pages/Settings/ProcessBuilder/ProcessRuleModal.vue', import.meta.url), 'utf8');
+    // Hinweis steht im Fuß direkt vor den Buttons
+    assert.match(modal, /<template #footer>[\s\S]{0,400}v-if="saveFailed"[\s\S]{0,200}Not saved: not all required fields[\s\S]{0,400}label="Save"/);
+    // gesetzt bei Fehlern des Speicherns, beim nächsten Versuch zurückgesetzt; „Regel testen“ setzt ihn nicht
+    assert.match(modal, /saving\.value = true\s+saveFailed\.value = false/);
+    assert.match(modal, /onError: \(response\) => \{\s+errors\.value = response\s+saveFailed\.value = true/);
+    assert.equal(modal.split('saveFailed.value = true').length - 1, 1);
+});

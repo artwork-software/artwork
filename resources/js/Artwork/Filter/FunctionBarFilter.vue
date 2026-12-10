@@ -32,6 +32,7 @@
 import ToolTipComponent from "@/Components/ToolTips/ToolTipComponent.vue";
 import {computed, defineAsyncComponent, ref} from "vue";
 import {usePage} from "@inertiajs/vue3";
+import {hasActiveUserFilter} from "@/Helper/userFilterActive.js";
 
 const props = defineProps({
     filterOptions: {
@@ -63,29 +64,7 @@ const props = defineProps({
 
 const showCalendarFilterModal = ref(false);
 
-const checkIfAnyFilterIsActive = computed(() => {
-    const ignoredKeys = ['start_date', 'end_date', 'created_at', 'updated_at', 'id', 'user_id', 'filter_type'];
-
-    // Guard against undefined/null user_filters
-    const filters = props.user_filters ?? {};
-
-    return Object.entries(filters).some(([key, value]) => {
-        if (ignoredKeys.includes(key)) {
-            return false;
-        }
-
-        if (Array.isArray(value)) {
-            return value.length > 0;
-        }
-
-        // Boolesche Filter (z. B. show_only_users_with_open_violations): nur "an" zählt als aktiv
-        if (typeof value === 'boolean' || value === 0 || value === 1) {
-            return !!value;
-        }
-
-        return value !== null && value !== '';
-    });
-});
+const checkIfAnyFilterIsActive = computed(() => hasActiveUserFilter(props.user_filters));
 
 // Besetzungsfilter (Schichtplan-Setting, kein user_filters-Eintrag) soll den
 // Aktiv-Punkt am Filter-Icon ebenfalls anzeigen

@@ -258,6 +258,7 @@
                             :data-index="index"
                             :size-dependencies="[
                                 item.kind,
+                                item.chainFrame,
                                 multiEdit,
                                 timeArray,
                                 showEndDate,
@@ -270,25 +271,39 @@
                                  Abstände in allen Zeilentypen als Padding statt Margin: der
                                  DynamicScrollerItem misst offsetHeight, Kind-Margins zählen da
                                  nicht mit — mit Margins überlappen sich die virtuellen Zeilen. -->
+                            <!-- Kopf eines Kettenblocks: oberes Stück des gemeinsamen Rahmens um die Kette -->
+                            <div v-if="item.kind === 'divider' && item.chainFrame" class="mx-1">
+                                <div :class="chainFrameClass(item.chainFrame)">
+                                    <DividerChip class="pb-2" variant="brand" :label="item.group.label" align="start">
+                                        <!-- linksbündig mit Kettensymbol, damit die Überschrift auch in der
+                                             breiten, seitlich scrollenden Liste sofort zu sehen ist -->
+                                        <span class="inline-flex items-center gap-1.5">
+                                            <IconRoute class="size-3.5 shrink-0" stroke-width="2" />
+                                            {{ item.group.label }}
+                                        </span>
+                                    </DividerChip>
+                                </div>
+                            </div>
+
                             <DividerChip
-                                v-if="item.kind === 'divider'"
+                                v-else-if="item.kind === 'divider'"
                                 class="pb-6"
-                                :class="[usePage().props.auth.user.bulk_sort_id === 3 && !item.group.chain ? 'cursor-pointer' : '', item.group.chain ? '!pb-2' : '']"
+                                :class="usePage().props.auth.user.bulk_sort_id === 3 ? 'cursor-pointer' : ''"
                                 variant="brand"
                                 :label="item.group.label"
-                                :align="item.group.chain ? 'start' : 'center'"
-                                @click="usePage().props.auth.user.bulk_sort_id === 3 && !item.group.chain ? navigateToCalendarForDay(item.group.key, $event) : null"
-                            >
-                                <!-- Kettengruppe: linksbündig mit Kettensymbol, damit die Überschrift auch in der
-                                     breiten, seitlich scrollenden Liste sofort zu sehen ist -->
-                                <span v-if="item.group.chain" class="inline-flex items-center gap-1.5">
-                                    <IconRoute class="size-3.5 shrink-0" stroke-width="2" />
-                                    {{ item.group.label }}
-                                </span>
-                            </DividerChip>
+                                @click="usePage().props.auth.user.bulk_sort_id === 3 ? navigateToCalendarForDay(item.group.key, $event) : null"
+                            />
 
                             <!-- Single Event -->
-                            <div v-else-if="item.kind === 'event'" :id="item.eventIndex" class="mx-1 pb-2">
+                            <!-- Termine eines Kettenblocks tragen die Seiten des Rahmens, der letzte schließt ihn;
+                                 der Abstand zur nächsten Zeile liegt dann außerhalb des Rahmens -->
+                            <div
+                                v-else-if="item.kind === 'event'"
+                                :id="item.eventIndex"
+                                class="mx-1"
+                                :class="item.chainFrame === 'bottom' ? 'pb-4' : (item.chainFrame ? '' : 'pb-2')"
+                            >
+                              <div :class="chainFrameClass(item.chainFrame)">
                                 <BulkSingleEvent
                                     :can-edit-component="canEditComponent && canEditEventRow(item.event)"
                                     :reserve-actions-space="canEditComponent && hasCreateEventsPermission"
@@ -309,6 +324,7 @@
                                     :last-edit-event-ids="lastEditEventIds"
                                     :show-end-date="showEndDate"
                                 />
+                              </div>
                             </div>
 
                             <!-- Add Event Button for this group -->
@@ -544,7 +560,7 @@ import VueVirtualScroller, {DynamicScroller} from 'vue-virtual-scroller';
 import BulkScrollerItem from '@/Pages/Projects/Components/BulkComponents/BulkScrollerItem.vue';
 import BulkEventChainModal from '@/Pages/Projects/Components/BulkComponents/BulkEventChainModal.vue';
 import {matchEventChains, newChainId, startEventChain} from '@/Composeables/useEventChain.js';
-import {chainSortAnchors, compareKeepingChainsTogether} from '@/Helper/processChain.js';
+import {chainFrameClass, chainSortAnchors, compareKeepingChainsTogether, markChainFrames} from '@/Helper/processChain.js';
 import 'vue-virtual-scroller/dist/vue-virtual-scroller.css';
 import axios from 'axios';
 import {rekeyDescriptionEdit, resetDescriptionEdits} from '@/Pages/Projects/Components/BulkComponents/bulkDescriptionEdits.js';
@@ -998,7 +1014,7 @@ const flatRows = computed(() => {
                 });
             }
             currentChainId = chainId;
-            rows.push({id: `event-${event.id ?? event.localUid}`, kind: 'event', event, eventIndex, group});
+            rows.push({id: `event-${event.id ?? event.localUid}`, kind: 'event', event, eventIndex, group, inChainBlock: !!chainId});
         });
 
         if (showAddButtons) {
@@ -1006,7 +1022,8 @@ const flatRows = computed(() => {
         }
     });
 
-    return rows;
+    // Gruppierte Ketten bekommen einen gemeinsamen Rahmen: Anfang und Ende je Kettenblock markieren
+    return markChainFrames(rows);
 });
 
 // Vergleich der gewählten Sortierung. Jede Sortierung endet chronologisch (Tag, dann Uhrzeit).
@@ -1139,11 +1156,13 @@ const onEventChainConfirmed = async ({rule, steps}) => {
         }
     } else {
         chainId = origin.process_chain_id ?? newChainId();
-        origin.process_rule_id = rule.id;
-        origin.process_rule_name = rule.name;
-        origin.process_chain_id = chainId;
-        origin.process_chain_position = 0;
     }
+    // Auch die gespeicherte Zeile sofort kennzeichnen: sonst bekäme der Ausgangstermin sein Zeichen erst
+    // nach dem Neuladen (der Server hat ihn schon markiert, die Zeile in der Liste noch nicht)
+    origin.process_rule_id = origin.process_rule_id ?? rule.id;
+    origin.process_rule_name = origin.process_rule_name ?? rule.name;
+    origin.process_chain_id = chainId;
+    origin.process_chain_position = origin.process_chain_position ?? 0;
 
     events.value.forEach((e) => {
         e.isNew = false;

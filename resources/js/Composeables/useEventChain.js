@@ -72,10 +72,10 @@ export async function previewChainShift(eventId, deltaMinutes) {
     const { data } = await axios.post(route('event-chains.shift-preview', { event: eventId }), {
         delta_minutes: deltaMinutes,
     })
-    return data?.events ?? []
+    return { events: data?.events ?? [], movedEvent: data?.moved_event ?? null }
 }
 
-/** Verschiebt die ausgewählten späteren Termine der Kette um denselben Abstand. */
+/** Verschiebt die ausgewählten anderen Termine der Kette um denselben Abstand. */
 export async function shiftChainEvents(eventId, deltaMinutes, eventIds) {
     const { data } = await axios.post(route('event-chains.shift', { event: eventId }), {
         delta_minutes: deltaMinutes,

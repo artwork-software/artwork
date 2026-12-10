@@ -299,6 +299,14 @@ export function describeChainEvent(entry, t) {
 }
 
 /**
+ * Ein Termin im Fenster "Kette mitverschieben": die Bezeichnung des Folgetermins aus der Regel steht vorne,
+ * wenn eine vergeben ist (z. B. "Aufbau"), danach die Termindaten. Ohne Bezeichnung nur die Termindaten.
+ */
+export function describeChainMember(entry, t) {
+    return [entry.label || null, describeChainEvent(entry, t)].filter(Boolean).join(' · ')
+}
+
+/**
  * Abschlussübersicht einer Terminkette: nur die Termine, die in diesem Durchlauf angelegt wurden, in der
  * Reihenfolge der Kette (Ausgangstermin zuerst).
  */

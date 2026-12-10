@@ -151,7 +151,7 @@ class EventChainController extends Controller
     }
 
     /**
-     * "Kette mitverschieben": zeigt, wohin die späteren Termine der Kette rücken würden. Verschoben wird erst
+     * "Kette mitverschieben": zeigt, wohin die anderen Termine der Kette rücken würden. Verschoben wird erst
      * nach Bestätigung über event-chains.shift.
      */
     public function shiftPreview(Request $request, Event $event): JsonResponse
@@ -164,6 +164,8 @@ class EventChainController extends Controller
 
         return response()->json([
             'events' => $this->eventChainService->shiftPreview($event, (int) $validated['delta_minutes']),
+            // Der gerade verschobene Termin selbst: steht im Fenster gesondert, ohne Auswahl
+            'moved_event' => $this->eventChainService->describeChainMember($event),
         ]);
     }
 

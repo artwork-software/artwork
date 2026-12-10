@@ -243,19 +243,20 @@ class EventChainService
     }
 
     /**
-     * Vorschau für "Kette mitverschieben": die späteren Termine der Kette um denselben Abstand versetzt, mit
+     * Vorschau für "Kette mitverschieben": die anderen Termine der Kette um denselben Abstand versetzt, mit
      * Raumkonflikten am neuen Platz. Verschoben wird hier nichts.
      *
      * @return array<int, array<string, mixed>>
      */
     public function shiftPreview(Event $event, int $deltaMinutes): array
     {
-        $later = $this->laterChainEvents($event)
+        $others = $this->otherChainEvents($event)
             ->filter(fn (Event $entry): bool => $this->movesBy($entry, $deltaMinutes))
             ->values();
-        $movedIds = $later->modelKeys();
+        $movedIds = $others->modelKeys();
+        $position = (int) $event->getAttribute('process_chain_position');
 
-        return $later->map(function (Event $entry) use ($deltaMinutes, $movedIds): array {
+        return $others->map(function (Event $entry) use ($event, $deltaMinutes, $movedIds, $position): array {
             $allDay = (bool) $entry->getAttribute('allDay');
             $start = $this->shifted($entry->getAttribute('start_time'), $deltaMinutes, $allDay);
             $end = $this->shifted($entry->getAttribute('end_time'), $deltaMinutes, $allDay);
@@ -263,24 +264,59 @@ class EventChainService
                 ->where('room_id', $entry->getAttribute('room_id'))
                 ->where('start_time', '<', $end)
                 ->where('end_time', '>', $start)
-                ->whereKeyNot($movedIds)
+                ->whereKeyNot([...$movedIds, $event->getKey()])
                 ->count();
 
             return [
-                'id' => $entry->getKey(),
-                'position' => (int) $entry->getAttribute('process_chain_position'),
-                'event_name' => $entry->getAttribute('eventName'),
-                'event_type_name' => $entry->getRelation('event_type')?->getAttribute('name'),
-                'room_name' => $entry->getRelation('room')?->getAttribute('name'),
-                'all_day' => (bool) $entry->getAttribute('allDay'),
-                'start_local' => Carbon::parse($entry->getAttribute('start_time'))->format('Y-m-d H:i'),
-                'end_local' => Carbon::parse($entry->getAttribute('end_time'))->format('Y-m-d H:i'),
+                ...$this->describeChainMember($entry),
+                // Vorauswahl im Fenster: Termine, die in der Kette nach dem verschobenen kommen
+                'later' => (int) $entry->getAttribute('process_chain_position') > $position,
                 'new_start_local' => $start->format('Y-m-d H:i'),
                 'new_end_local' => $end->format('Y-m-d H:i'),
                 'conflicts' => $conflicts,
                 'can_update' => auth()->user()?->can('update', $entry) ?? false,
             ];
         })->values()->all();
+    }
+
+    /**
+     * Ein Termin der Kette für das Fenster "Kette mitverschieben": Bezeichnung des Folgetermins aus der Regel
+     * (sofern vergeben), Termindaten und ob es der Ausgangstermin ist.
+     *
+     * @return array<string, mixed>
+     */
+    public function describeChainMember(Event $event): array
+    {
+        $event->loadMissing(['event_type:id,name', 'room:id,name']);
+        $position = (int) $event->getAttribute('process_chain_position');
+
+        return [
+            'id' => $event->getKey(),
+            'position' => $position,
+            'is_initial' => $position === 0,
+            'label' => $this->followUpLabel($event->getAttribute('process_rule_id'), $position),
+            'event_name' => $event->getAttribute('eventName'),
+            'event_type_name' => $event->getRelation('event_type')?->getAttribute('name'),
+            'room_name' => $event->getRelation('room')?->getAttribute('name'),
+            'all_day' => (bool) $event->getAttribute('allDay'),
+            'start_local' => Carbon::parse($event->getAttribute('start_time'))->format('Y-m-d H:i'),
+            'end_local' => Carbon::parse($event->getAttribute('end_time'))->format('Y-m-d H:i'),
+        ];
+    }
+
+    /**
+     * Bezeichnung eines Folgetermins laut Regel, z. B. "Aufbau". Null beim Ausgangstermin, ohne vergebene
+     * Bezeichnung oder wenn es die Regel nicht mehr gibt.
+     */
+    private function followUpLabel(mixed $ruleId, int $position): ?string
+    {
+        if ($ruleId === null || $position < 1) {
+            return null;
+        }
+        $rule = $this->processRuleService->activeRule(EventCreatedTrigger::KEY, (int) $ruleId);
+        $label = $rule === null ? null : ($this->followUpActions($rule)[$position - 1]['label'] ?? null);
+
+        return is_string($label) && trim($label) !== '' ? trim($label) : null;
     }
 
     /**
@@ -304,13 +340,13 @@ class EventChainService
     }
 
     /**
-     * Termine derselben Kette, die nach diesem Termin kommen (höhere Position), ohne Papierkorb. Ein
-     * Ausgangstermin kann Ketten aus mehreren Regeln tragen: nach einem Folgetermin kommen nur die
-     * Folgetermine seiner eigenen Regel, nach dem Ausgangstermin alle.
+     * Die anderen Termine derselben Kette (ohne Papierkorb), in Kettenreihenfolge. Ein Ausgangstermin kann
+     * Ketten aus mehreren Regeln tragen: zu einem Folgetermin gehören der Ausgangstermin und die Folgetermine
+     * seiner eigenen Regel, zum Ausgangstermin alle Folgetermine.
      *
      * @return \Illuminate\Database\Eloquent\Collection<int, Event>
      */
-    public function laterChainEvents(Event $event): \Illuminate\Database\Eloquent\Collection
+    public function otherChainEvents(Event $event): \Illuminate\Database\Eloquent\Collection
     {
         $chainId = $event->getAttribute('process_chain_id');
         if ($chainId === null) {
@@ -321,11 +357,13 @@ class EventChainService
 
         return Event::query()
             ->where('process_chain_id', $chainId)
-            ->where('process_chain_position', '>', $position)
             ->when(
                 $position > 0,
-                static fn (Builder $query): Builder => $query
-                    ->where('process_rule_id', $event->getAttribute('process_rule_id'))
+                static fn (Builder $query): Builder => $query->where(
+                    static fn (Builder $inner): Builder => $inner
+                        ->where('process_chain_position', 0)
+                        ->orWhere('process_rule_id', $event->getAttribute('process_rule_id'))
+                )
             )
             ->whereKeyNot($event->getKey())
             ->with(['event_type:id,name', 'room:id,name'])

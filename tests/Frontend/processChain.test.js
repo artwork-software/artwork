@@ -15,6 +15,7 @@ import {
     nextPlannedStep,
     groupEventsByChain,
     chainSortAnchors,
+    describeChainMember,
     compareKeepingChainsTogether,
 } from '../../resources/js/Helper/processChain.js'
 
@@ -330,4 +331,25 @@ test('Regel-Fenster: fehlgeschlagenes Speichern steht als Hinweis am Speichern-B
     assert.match(modal, /saving\.value = true\s+saveFailed\.value = false/);
     assert.match(modal, /onError: \(response\) => \{\s+errors\.value = response\s+saveFailed\.value = true/);
     assert.equal(modal.split('saveFailed.value = true').length - 1, 1);
+});
+
+test('Kette mitverschieben: Bezeichnung des Folgetermins steht vorne, sonst nur die Termindaten', () => {
+    const t = (key, params = {}) => key.replace(/\{(\w+)\}/g, (_, name) => params[name])
+    const entry = { event_type_name: 'Aufbau', event_name: 'Hamlet', room_name: 'Saal', start_local: '2027-03-11 09:00', end_local: '2027-03-11 17:00' }
+    const plain = describeChainMember(entry, t)
+    assert.ok(plain.startsWith('Aufbau · „Hamlet“'))
+    assert.doesNotMatch(plain, /Follow-up event/)
+    assert.ok(describeChainMember({ ...entry, label: 'Technik' }, t).startsWith('Technik · Aufbau · „Hamlet“'))
+})
+
+test('Kette mitverschieben: alle Kettentermine wählbar, der verschobene steht gesondert ohne Auswahl', async () => {
+    const { readFileSync } = await import('node:fs');
+    const component = readFileSync(new URL('../../resources/js/Layouts/Components/EventComponent.vue', import.meta.url), 'utf8');
+    // gesonderter Block ohne Checkbox, mit Kennzeichnung des Ausgangstermins
+    assert.match(component, /v-if="!chainShift\.loading && chainShift\.movedEvent"[\s\S]{0,400}describeChainMember\(chainShift\.movedEvent, \$t\)[\s\S]{0,400}Already moved: this is the event you just saved\./);
+    // kein "Folgetermin X" mehr vor den Zeilen der Auswahl
+    assert.doesNotMatch(component, /number: entry\.position \}\) \}\} · \{\{ describeChainEvent/);
+    // angeboten bei jedem weiteren Kettentermin; vorausgewählt nur die späteren
+    assert.match(component, /if \(!chainEvents\.value\.some\(\(entry\) => !entry\.current\)\) return 0/);
+    assert.match(component, /selected = events\.map\(\(entry\) => !!entry\.can_update && !!entry\.later\)/);
 });

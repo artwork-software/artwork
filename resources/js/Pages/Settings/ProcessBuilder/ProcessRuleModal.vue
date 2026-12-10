@@ -176,6 +176,10 @@
         </div>
 
         <template #footer>
+            <!-- Die Fehler stehen an den Feldern weiter oben; ohne diesen Hinweis sieht man am Button nicht, warum nichts passiert -->
+            <p v-if="saveFailed" class="mr-auto text-sm text-danger" role="alert">
+                {{ $t('Not saved: not all required fields are filled in or some entries are invalid. Please check the marked fields.') }}
+            </p>
             <BaseUIButton label="Cancel" is-cancel-button hide-icon @click="$emit('close')" />
             <BaseUIButton label="Save" variant="primary" hide-icon :processing="saving" :disabled="saving" @click="save" />
         </template>
@@ -256,6 +260,7 @@ function initialForm() {
 
 const form = reactive(initialForm())
 const errors = ref({})
+const saveFailed = ref(false)
 const saving = ref(false)
 // Aufgeklappte Aktionen: neue Regel zeigt die erste Aktion offen
 const openActions = reactive(new Set(props.rule?.id ? [] : form.actions.slice(0, 1)))
@@ -334,11 +339,13 @@ function openActionsWithErrors() {
 
 function save() {
     saving.value = true
+    saveFailed.value = false
     const options = {
         preserveScroll: true,
         onSuccess: () => emit('close'),
         onError: (response) => {
             errors.value = response
+            saveFailed.value = true
             openActionsWithErrors()
         },
         onFinish: () => (saving.value = false),

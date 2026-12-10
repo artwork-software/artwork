@@ -10758,6 +10758,7 @@
     "Click: group event chains.": "Click: group event chains.",
     "Click: stop grouping event chains.": "Click: stop grouping event chains.",
     "Group event chains: the events of a chain stay together. The selected sorting remains; a chain is placed where its initial event belongs.": "Group event chains: the events of a chain stay together. The selected sorting remains; a chain is placed where its initial event belongs.",
+    "Not saved: not all required fields are filled in or some entries are invalid. Please check the marked fields.": "Not saved: not all required fields are filled in or some entries are invalid. Please check the marked fields.",
     "Event chain created successfully": "Event chain created successfully",
     "These events were created and are independent of each other from now on.": "These events were created and are independent of each other from now on.",
     "Event chain \"{name}\": {count} event(s) created.": "Event chain \"{name}\": {count} event(s) created.",

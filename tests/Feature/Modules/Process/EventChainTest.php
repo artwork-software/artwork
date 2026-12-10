@@ -1061,9 +1061,17 @@ final class EventChainTest extends FeatureTestCase
     {
         $this->actingAsAdmin();
 
-        $this->patchJson(route('user.update_bulk_sort_id', ['user' => auth()->id()]), ['bulk_sort_id' => 4])
+        // Gruppieren ist ein eigener Schalter und lässt die gewählte Sortierung stehen
+        $this->patchJson(route('user.update_bulk_sort_id', ['user' => auth()->id()]), ['bulk_sort_id' => 1])
             ->assertSuccessful();
-        $this->assertSame(4, (int) auth()->user()->fresh()->bulk_sort_id);
+        $this->patchJson(
+            route('user.update.group_event_chains_in_bulk', ['user' => auth()->id()]),
+            ['group_event_chains_in_bulk' => true]
+        )->assertSuccessful();
+
+        $user = auth()->user()->fresh();
+        $this->assertTrue($user->group_event_chains_in_bulk);
+        $this->assertSame(1, (int) $user->bulk_sort_id);
     }
 
     #[Test]

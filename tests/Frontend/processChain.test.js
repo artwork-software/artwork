@@ -14,6 +14,8 @@ import {
     describeShift,
     nextPlannedStep,
     groupEventsByChain,
+    chainSortAnchors,
+    compareKeepingChainsTogether,
 } from '../../resources/js/Helper/processChain.js'
 
 // Übersetzung wie vue-i18n: Platzhalter {name} werden ersetzt, der Schlüssel bleibt der Text
@@ -257,11 +259,64 @@ test('Massen-Termine: Kettensymbol steht als reines Icon am Zeilenanfang und sor
     assert.ok(iconAt > -1 && iconAt < row.indexOf('<!-- Status -->'));
     assert.equal(row.split('bulkEventChains.toggleGrouping()').length - 1, 1);
     // kein sichtbarer Button, der Hover-Text nennt die Wirkung des Klicks
-    assert.match(row, /toggleGrouping\(\)"\s+classes-button="text-info hover:text-info\/70 cursor-pointer"/);
-    assert.match(row, /Click: undo sorting by event chains\.[\s\S]{0,80}Click: sort the overview by event chains\./);
+    assert.match(row, /toggleGrouping\(\)"\s+:classes-button="isChainInitialEvent/);
+    assert.match(row, /: 'text-info hover:text-info\/70 cursor-pointer'"/);
+    // der Ausgangstermin hebt sich als gefülltes Symbol von den Folgeterminen ab
+    assert.match(row, /\? 'flex size-5 items-center justify-center rounded-full bg-info text-white/);
+    assert.match(row, /isChainInitialEvent = computed\(\(\) => !!props\.event\.process_chain_id && !\(Number\(props\.event\.process_chain_position\) > 0\)\)/);
+    assert.match(row, /Click: stop grouping event chains\.[\s\S]{0,80}Click: group event chains\./);
     // Kopfzeile und Zeilen halten dieselbe Breite frei, sonst verrutschen die Spalten
     assert.match(row, /bulkEventChains\?\.showColumn\.value" class="flex w-5 shrink-0/);
     assert.match(header, /v-if="showChainColumn" class="w-5 shrink-0/);
     assert.match(body, /:show-chain-column="hasEventChains"/);
-    assert.match(body, /isGrouped: computed\(\(\) => usePage\(\)\.props\.auth\.user\.bulk_sort_id === 4\)/);
+    assert.match(body, /isGrouped: groupEventChains,/);
+});
+
+test('Terminketten gruppieren behält die Sortierung: Kette steht als Block am Platz ihres Ankers', () => {
+    const t = (key, params = {}) => key.replace(/\{(\w+)\}/g, (_, name) => params[name])
+    const row = (id, day, time, room, chain = null, position = null) => ({
+        id, day, start_time: time, room: { id: room, name: room }, type: { id: 1, name: 'Probe' },
+        process_chain_id: chain, process_chain_position: position, process_rule_name: chain ? 'Regel' : null,
+    })
+    const rows = [
+        row(1, '2027-03-12', '10:00', 'Saal'),
+        // Kette B: Ausgangstermin im Saal, Folgetermin davor im Foyer und danach in der Werkstatt
+        row(2, '2027-03-11', '19:00', 'Saal', 'B', 0),
+        row(3, '2027-03-11', '09:00', 'Foyer', 'B', 1),
+        row(4, '2027-03-13', '09:00', 'Werkstatt', 'B', 2),
+        row(5, '2027-03-10', '08:00', 'Werkstatt'),
+        // Kette A beginnt früher als Kette B
+        row(6, '2027-03-09', '12:00', 'Foyer', 'A', 0),
+        row(7, '2027-03-14', '12:00', 'Foyer', 'A', 1),
+    ]
+    const anchors = chainSortAnchors(rows, t)
+    assert.deepEqual([...anchors.keys()].sort(), ['A', 'B'])
+    // Raum vom Ausgangstermin, Zeitpunkt vom frühesten Termin der Kette
+    assert.equal(anchors.get('B').room.name, 'Saal')
+    assert.equal(`${anchors.get('B').day} ${anchors.get('B').start_time}`, '2027-03-11 09:00')
+    assert.match(anchors.get('B').label, /Regel/)
+
+    const byTime = (a, b) => `${a.day} ${a.start_time}`.localeCompare(`${b.day} ${b.start_time}`)
+    const ids = (compare) => [...rows].sort(compareKeepingChainsTogether(compare, anchors)).map((entry) => entry.id)
+
+    // chronologisch: die früheste Kette steht oben, Ketten bleiben lückenlos und in Kettenreihenfolge
+    assert.deepEqual(ids(byTime), [6, 7, 5, 2, 3, 4, 1])
+    // nach Raum: Kette B steht komplett beim Raum des Ausgangstermins, obwohl ihre Termine in drei Räumen liegen
+    const byRoom = (a, b) => a.room.name.localeCompare(b.room.name) || byTime(a, b)
+    assert.deepEqual(ids(byRoom), [6, 7, 2, 3, 4, 1, 5])
+    // ohne Ketten bleibt die Sortierung unverändert
+    assert.deepEqual([...rows].sort(compareKeepingChainsTogether(byTime, new Map())).map((entry) => entry.id), [6, 5, 3, 2, 1, 4, 7])
+})
+
+test('Massen-Termine: Terminketten gruppieren ist ein eigener Schalter neben der Sortierung', async () => {
+    const { readFileSync } = await import('node:fs');
+    const body = readFileSync(new URL('../../resources/js/Pages/Projects/Components/BulkComponents/BulkBody.vue', import.meta.url), 'utf8');
+    assert.match(body, /v-model="groupEventChains"[\s\S]{0,400}:icon="IconRoute"[\s\S]{0,120}@change="onToggleGroupEventChains"/);
+    assert.match(body, /route\('user\.update\.group_event_chains_in_bulk'/);
+    // keine eigene Sortierung "4" mehr, die die gewählte Sortierung verdrängt
+    assert.doesNotMatch(body, /updateUserSortId\(4\)|bulk_sort_id === 4|sortId === 4/);
+    assert.match(body, /groupEventChains\.value \? compareKeepingChainsTogether\(compare, chainAnchors\.value\) : compare/);
+    // Gruppen (Raum, Typ, Tag) richten sich nach dem Anker der Kette
+    assert.match(body, /groupAnchorOf\(event\)\.room\?\.id/);
+    assert.match(body, /groupAnchorOf\(event\)\.day !== currentDay/);
 });

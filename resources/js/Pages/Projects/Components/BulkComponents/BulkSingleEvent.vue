@@ -52,11 +52,14 @@
                 <ToolTipComponent
                     v-if="event.process_chain_id && !event.copy"
                     :icon="IconRoute"
-                    :tooltip-text="chainMemberText + ' ' + (bulkEventChains.isGrouped.value ? $t('Click: undo sorting by event chains.') : $t('Click: sort the overview by event chains.'))"
-                    icon-size="size-5"
-                    stroke="1.5"
+                    :tooltip-text="chainMemberText + ' ' + (bulkEventChains.isGrouped.value ? $t('Click: stop grouping event chains.') : $t('Click: group event chains.'))"
+                    :icon-size="isChainInitialEvent ? 'size-3.5' : 'size-5'"
+                    :stroke="isChainInitialEvent ? '2' : '1.5'"
+                    :icon-color="isChainInitialEvent ? 'text-white' : 'text-info'"
                     @click="bulkEventChains.toggleGrouping()"
-                    classes-button="text-info hover:text-info/70 cursor-pointer"
+                    :classes-button="isChainInitialEvent
+                        ? 'flex size-5 items-center justify-center rounded-full bg-info text-white hover:bg-info/80 cursor-pointer'
+                        : 'text-info hover:text-info/70 cursor-pointer'"
                 />
             </div>
 
@@ -507,9 +510,11 @@ const injectedMultiEdit = inject('bulkMultiEdit', null);
 const bulkEventChains = inject('bulkEventChains', null);
 const eventChainsActive = !!bulkEventChains && !!usePage().props.event_chains_active;
 const rowChains = computed(() => bulkEventChains?.chainsForRow(props.event) ?? []);
+// Ausgangstermin der Kette: gefülltes Symbol, denn nach ihm richtet sich der Platz der Kette in der Sortierung
+const isChainInitialEvent = computed(() => !!props.event.process_chain_id && !(Number(props.event.process_chain_position) > 0));
 const chainMemberText = computed(() => {
     const name = props.event.process_rule_name ?? '';
-    return Number(props.event.process_chain_position) > 0
+    return !isChainInitialEvent.value
         ? $t('Follow-up event {position} of event chain "{name}"', { position: props.event.process_chain_position, name }) + '.'
         : $t('Initial event of event chain "{name}"', { name }) + '.';
 });

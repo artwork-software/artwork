@@ -1986,6 +1986,11 @@ Route::group(['middleware' => ['auth']], function (): void {
         ->name('user.update.show_description_in_bulk');
 
     Route::patch(
+        '/user/{user}/update/bulk/group-event-chains',
+        [UserController::class, 'updateGroupEventChainsInBulk']
+    )->name('user.update.group_event_chains_in_bulk');
+
+    Route::patch(
         '/user/{user}/update/shift-period-on-start-date-change',
         [UserController::class, 'updateShiftPeriodOnStartDateChange']
     )->name('user.update.shift_period_on_start_date_change');

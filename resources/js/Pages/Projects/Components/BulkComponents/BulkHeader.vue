@@ -15,6 +15,9 @@
 
                 <!-- columns -->
                 <div class="flex items-center gap-3 sm:gap-4 w-full overflow-x-auto">
+                    <!-- Platz für das Terminketten-Symbol am Zeilenanfang (Spiegel: BulkSingleEvent) -->
+                    <div v-if="showChainColumn" class="w-5 shrink-0 print:hidden" aria-hidden="true"></div>
+
                     <!-- Status -->
                     <div
                         v-if="usePage().props.event_status_module"
@@ -147,6 +150,11 @@ const props = defineProps({
         default: false
     },
     multiEdit: {
+        type: Boolean,
+        required: false,
+        default: false
+    },
+    showChainColumn: {
         type: Boolean,
         required: false,
         default: false

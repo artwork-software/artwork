@@ -60,6 +60,18 @@
                     @toggle="toggleChainPlan"
                 />
                 <div class="flex flex-wrap justify-end gap-2">
+                    <!-- Nur nach "Speichern und Terminkette": das Formular hält dann noch die Werte des Ausgangstermins -->
+                    <BaseUIButton
+                        v-if="chainTriggerInForm"
+                        type="button"
+                        hide-icon
+                        class="mr-auto"
+                        :disabled="chainPlanLoading"
+                        :title="$t('Opens the initial event again so you can correct it. Afterwards you return to this overview.')"
+                        @click="editChainTrigger"
+                    >
+                        {{ $t('Back') }}
+                    </BaseUIButton>
                     <BaseUIButton type="button" hide-icon @click="closeModal(false)">{{ $t('Create no follow-up events') }}</BaseUIButton>
                     <BaseUIButton type="button" hide-icon :disabled="!chainPlanCount || chainPlanLoading" @click="runChainPlan('steps')">
                         {{ $t('Check one by one') }}
@@ -68,6 +80,42 @@
                         {{ $t('Create {count} follow-up event(s)', { count: chainPlanCount }) }}
                     </BaseUIButton>
                 </div>
+            </template>
+            <!-- Kette fertig: statt des Terminformulars die angelegten Termine, jeder öffnet sein Terminfenster -->
+            <template v-else-if="chainStartState === 'done'">
+                <p v-if="chainSummary.loading" class="text-sm text-text-muted" role="status">{{ $t('Loading event chain …') }}</p>
+                <template v-else>
+                    <div class="rounded-lg border border-success-border bg-success-surface p-4" role="status">
+                        <p class="text-sm font-medium text-success">
+                            {{ $t('Event chain "{name}": {count} event(s) created.', { name: chainSummary.ruleName, count: chainSummary.events.length }) }}
+                        </p>
+                        <p class="mt-1 text-sm text-success">{{ $t('The new events appear in the calendar without reloading.') }}</p>
+                    </div>
+                    <div>
+                        <h3 class="text-sm font-semibold text-text">{{ $t('Created events') }}</h3>
+                        <p v-if="openChainEvent" class="mt-0.5 text-xs text-text-muted">{{ $t('Click an event to open it for editing.') }}</p>
+                        <ul class="mt-2 space-y-2">
+                            <li v-for="entry in chainSummary.events" :key="entry.id">
+                                <component
+                                    :is="openChainEvent ? 'button' : 'div'"
+                                    :type="openChainEvent ? 'button' : undefined"
+                                    class="flex w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-border-subtle bg-surface px-3 py-2 text-left text-sm"
+                                    :class="openChainEvent ? 'hover:bg-surface-hover' : ''"
+                                    :title="openChainEvent ? $t('Open this event') : undefined"
+                                    @click="openChainEvent ? jumpToChainEvent(entry) : null"
+                                >
+                                    <span class="w-28 shrink-0 text-xs text-text-muted">
+                                        {{ entry.position > 0 ? $t('Follow-up event {number}', { number: entry.position }) : $t('Initial event') }}
+                                    </span>
+                                    <span class="min-w-0 flex-1 font-medium text-text">{{ describeChainEvent(entry, $t) }}</span>
+                                </component>
+                            </li>
+                        </ul>
+                    </div>
+                    <div class="flex justify-end">
+                        <BaseUIButton type="button" variant="primary" hide-icon @click="closeChainSummary()">{{ $t('Close') }}</BaseUIButton>
+                    </div>
+                </template>
             </template>
             <p v-else-if="chainStartState === 'creating'" class="text-sm text-text-muted" role="status">
                 {{ $t('Creating follow-up event {step} of {total} …', { step: chain?.step, total: chain?.total }) }}
@@ -137,6 +185,16 @@
         </div>
 
         <div v-else class="space-y-4">
+
+            <!-- Zurück aus der Kettenübersicht: der Ausgangstermin ist schon gespeichert und wird hier nur korrigiert -->
+            <div v-if="chainEditingTrigger" class="rounded-lg border border-info-border bg-info-surface/70 px-3 py-2" role="status">
+                <div class="text-sm font-semibold text-text">
+                    {{ $t('Event chain "{name}": correct initial event', { name: chain?.rule?.name }) }}
+                </div>
+                <p class="mt-0.5 text-xs text-text-muted">
+                    {{ $t('This event is already saved. Save your changes to return to the event chain; the follow-up events are then recalculated.') }}
+                </p>
+            </div>
 
             <!-- Terminkette: dieser Folgetermin ist noch nicht angelegt, erst die Bestätigung legt ihn an -->
             <div v-if="chain && chainDraft" class="rounded-lg border border-info-border bg-info-surface/70 px-3 py-2" role="status">
@@ -701,7 +759,7 @@
                                 :label="$t('New project name')"
                                 v-model="projectName"
                                 class="ui-input"
-                                :placeholder="$t('e.g. Kitchen Miller – Renovation')"
+                                :placeholder="$t('e.g. The Nutcracker')"
                             />
 
                             <LastedProjects
@@ -712,7 +770,7 @@
                         </div>
 
                         <!-- Hinweise/Fehler -->
-                        <p class="ui-hint" v-if="creatingProject">
+                        <p class="ui-hint mt-2" v-if="creatingProject">
                             {{ $t('The project will be created when saving the event.') }}
                         </p>
                         <p class="ui-error" v-if="errorMsg('projectName')" v-html="errorMsg('projectName')" />
@@ -892,11 +950,26 @@
                                 {{ $t('Ticket details') }}
                             </BaseUIButton>
 
-                            <BaseUIButton type="button" hide-icon @click="closeModal(false)">
+                            <!-- Kette mit nur einem Folgetermin: ohne Übersicht führt "Zurück" direkt vom Folgetermin zum Ausgangstermin -->
+                            <BaseUIButton
+                                v-if="canReturnFromDraft"
+                                type="button"
+                                hide-icon
+                                class="mr-auto"
+                                :disabled="isLoading"
+                                :title="$t('Opens the initial event again so you can correct it. Afterwards you return to this follow-up event.')"
+                                @click="editChainTriggerFromDraft"
+                            >
+                                {{ $t('Back') }}
+                            </BaseUIButton>
+                            <BaseUIButton v-if="chainEditingTrigger" type="button" hide-icon :disabled="isLoading" @click="returnToChainOverview">
+                                {{ $t('Back to event chain without saving') }}
+                            </BaseUIButton>
+                            <BaseUIButton v-else type="button" hide-icon @click="closeModal(false)">
                                 {{ chain ? $t('Decline') : $t('Cancel') }}
                             </BaseUIButton>
                             <BaseUIButton
-                                v-if="chain"
+                                v-if="chain && !chainEditingTrigger"
                                 type="button"
                                 hide-icon
                                 :disabled="isLoading"
@@ -908,13 +981,15 @@
 
                             <!-- Terminkette: speichert den Termin und öffnet danach den ersten Folgetermin -->
                             <template v-if="showChainButton">
-                                <div v-if="availableChains.length > 1" class="w-64" :title="selectedChain?.name">
+                                <!-- Breit genug für lange Regelnamen; in der Liste brechen sie um, statt abgeschnitten zu werden -->
+                                <div v-if="availableChains.length > 1" class="w-96 max-w-full" :title="selectedChain?.name">
                                     <ArtworkBaseListbox
                                         v-model="selectedChain"
                                         :items="availableChains"
                                         by="id"
                                         option-label="name"
                                         :enable-search="false"
+                                        wrap-option-labels
                                     />
                                 </div>
                                 <BaseUIButton
@@ -1253,9 +1328,9 @@ import {
     shiftChainEvents,
     startEventChainWithExisting,
 } from '@/Composeables/useEventChain.js'
-import EventChainStepList from '@/Pages/ToolSettings/Processes/EventChainStepList.vue'
+import EventChainStepList from '@/Pages/Settings/ProcessBuilder/EventChainStepList.vue'
 import BaseCheckbox from '@/Artwork/Inputs/BaseCheckbox.vue'
-import { describeChainEvent, describeChainPeriod, describeDraftDerivation, describeShift, nextPlannedStep, wallClockMinutes } from '@/Helper/processChain.js'
+import { createdChainEntries, describeChainEvent, describeChainPeriod, describeDraftDerivation, describeShift, nextPlannedStep, wallClockMinutes } from '@/Helper/processChain.js'
 const { t } = useI18n(), $t = t;
 const props = defineProps({
     showHints: { type: Boolean, default: false },
@@ -1773,6 +1848,17 @@ let pendingChain = null
 const chain = ref(null)
 const chainDraft = ref(null)
 const chainAffected = { rooms: new Set(), days: new Set() }
+// In dieser Kette gerade angelegte Termine (Ausgangstermin eingeschlossen) für die Abschlussübersicht
+let chainCreatedIds = []
+let chainSummaryClose = null
+// Nach "Speichern und Terminkette" hält das Formular noch den Ausgangstermin: die Übersicht bietet "Zurück" an
+const chainTriggerInForm = ref(false)
+// "Zurück" gewählt: das Formular korrigiert den schon gespeicherten Ausgangstermin
+const chainEditingTrigger = ref(false)
+// Formularstand des Ausgangstermins, bevor der Entwurf des einzigen Folgetermins ihn überschreibt
+const chainTriggerSnapshot = ref(null)
+const canReturnFromDraft = computed(() => !!chain.value && !!chainDraft.value && !!chainTriggerSnapshot.value && !chainEditingTrigger.value)
+const chainSummary = ref({ loading: false, ruleName: '', events: [] })
 // Herkunft eines bestehenden Termins aus einer Kette (aus events.description)
 const processChain = ref(null)
 const chainEvents = computed(() => processChain.value?.events ?? [])
@@ -1833,7 +1919,9 @@ const declinedRoomName = computed(() => {
 
 const modalTitle = computed(() => {
     if (chainStartState.value === 'shift') return $t('Move event chain along')
+    if (chainStartState.value === 'done') return $t('Event chain created successfully')
     if (chainStartState.value) return $t('Create event chain')
+    if (chainEditingTrigger.value) return $t('Event')
     if (chain.value) return $t('Follow-up event')
     if (props.event?.id) {
         if (props.event?.occupancy_option) return $t('Change & confirm occupancy')
@@ -1845,7 +1933,9 @@ const modalTitle = computed(() => {
 
 const modalDescription = computed(() => {
     if (chainStartState.value === 'shift') return $t('Your change is saved. Here you decide whether the later events of the chain follow.')
+    if (chainStartState.value === 'done') return $t('These events were created and are independent of each other from now on.')
     if (chainStartState.value) return $t('Follow-up events are only created after you confirm them.')
+    if (chainEditingTrigger.value) return $t('Here you can view and edit the details of the event. Make sure to save any changes you make.')
     if (props.event?.id) {
         if (props.event?.occupancy_option) return $t('Please review the event details and confirm the booking by selecting "Commitments" or "Optional commitment". You can also send a message to the inquirer if needed.')
         if (props.event?.isPlanning) return $t('Here you can view and edit the details of the planned event. Planned events are never room requests; saving keeps the event firmly planned.')
@@ -1897,6 +1987,7 @@ const isPrimaryDisabled = computed(() => {
     return missingRoom || missingSubmit || invalidSeries || needDecision || isLoading.value
 })
 const primaryButtonText = computed(() => {
+    if (chainEditingTrigger.value) return $t('Save and back to event chain')
     if (chain.value) return $t('Confirm')
     if (!props.event?.occupancy_option) return $t('Save')
     if (accept.value) return $t('Commitments')
@@ -2138,6 +2229,10 @@ function closeModal(closedOnPurpose = false) {
         finishChain()
         return
     }
+    if (chainStartState.value === 'done') {
+        closeChainSummary()
+        return
+    }
     pendingChain = null
     if (closedOnPurpose) {
         emit(
@@ -2202,6 +2297,13 @@ function handleCloseAttempt() {
     // Headless-UI-Falle: Schließt ein innerer Dialog (Warnung, Lösch-/Lösen-Rückfrage) per Klick,
     // wertet der äußere Dialog denselben Klick als „außerhalb“ und würde das Termin-Modal mitschließen.
     if (innerDialogOpen.value || Date.now() < suppressOuterCloseUntil) return
+    // "Alle anlegen" läuft: nicht mitten im Anlegen schließen
+    if (chainStartState.value === 'creating') return
+    // Übersicht, Auswahl und Abschluss einer Terminkette enthalten keine Eingaben: ohne "Daten verwerfen?" schließen
+    if (chainStartState.value && chainStartState.value !== 'shift') {
+        closeModal(false)
+        return
+    }
     // Raumanfrage ist schon gespeichert (Erfolgsanzeige): Schließen wie über „Schließen“, damit der Kalender neu lädt
     if (requestSubmitted.value || skippedSeriesEvents.value > 0) {
         closeModal(true)
@@ -2283,7 +2385,7 @@ async function loadCollisionDetails() {
     collisionDetailsLoading.value = true
     try {
         const { data } = await axios.get(route('collisions.room.events', { room: roomId }), {
-            params: { start: period.start, end: period.end, currentEventId: props.event?.id ?? null },
+            params: { start: period.start, end: period.end, currentEventId: collisionEventId() },
             signal: controller.signal,
             skipErrorToast: true, // Lesezugriff im Hintergrund, der Zähler bleibt auch ohne Details sichtbar
         })
@@ -2305,6 +2407,12 @@ onBeforeUnmount(() => {
     clearTimeout(collisionDetailsTimer)
     collisionDetailsAbort?.abort()
 })
+/** Der Termin, der gerade bearbeitet wird, zählt nicht als Konflikt: auch der Ausgangstermin einer Kette bei "Zurück". */
+function collisionEventId() {
+    if (props.event?.id) return props.event.id
+    return chainEditingTrigger.value ? (chain.value?.triggerEventId ?? null) : null
+}
+
 async function checkCollisions() {
     if ((startTime.value && startDate.value && endTime.value && endDate.value) || (allDayEvent.value && startDate.value && endDate.value)) {
         const startFull = formatDate(startDate.value, startTime.value ?? '00:00')
@@ -2313,7 +2421,7 @@ async function checkCollisions() {
         if (!startFull || !endFull) return
         const requestId = ++collisionCountRequestId
         try {
-            const { data } = await axios.post('/collision/room', { params: { start: startFull, end: endFull, currentEventId: props.event?.id ?? null } }, { skipErrorToast: true }) // Lesezugriff im Hintergrund
+            const { data } = await axios.post('/collision/room', { params: { start: startFull, end: endFull, currentEventId: collisionEventId() } }, { skipErrorToast: true }) // Lesezugriff im Hintergrund
             if (requestId !== collisionCountRequestId) return
             roomCollisionArray.value = data
             scheduleCollisionDetails()
@@ -2549,6 +2657,7 @@ function saveWithChain() {
 
 /** Nach dem Speichern des Ausgangstermins bzw. eines Folgetermins: nächsten Folgetermin vorbelegen. */
 async function advanceChain(createdEvent) {
+    if (createdEvent?.id) chainCreatedIds.push(createdEvent.id)
     if (selectedRoom.value?.id) chainAffected.rooms.add(selectedRoom.value.id)
     getDaysOfEvent(...affectedDayRange()).forEach((day) => chainAffected.days.add(day))
 
@@ -2567,6 +2676,7 @@ async function advanceChain(createdEvent) {
             mode: 'steps',
         }
         pendingChain = null
+        chainTriggerInForm.value = true
         await beginChain()
         return
     }
@@ -2581,8 +2691,53 @@ async function beginChain() {
         await openChainOverview()
         return
     }
+    // Der Entwurf überschreibt gleich das Formular: Stand des Ausgangstermins für "Zurück" festhalten
+    chainTriggerSnapshot.value = chainTriggerInForm.value ? snapshotEventForm() : null
     await loadChainStep(1)
     if (chain.value && chainDraft.value) chainStartState.value = null
+}
+
+/** Eingaben des Terminformulars festhalten, damit "Zurück" den Ausgangstermin wieder zeigen kann. */
+function snapshotEventForm() {
+    return {
+        allDay: allDayEvent.value,
+        startDate: startDate.value,
+        startTime: startTime.value,
+        endDate: endDate.value,
+        endTime: endTime.value,
+        admissionTime: admissionTime.value,
+        eventType: selectedEventType.value,
+        eventStatus: selectedEventStatus.value,
+        room: selectedRoom.value,
+        eventName: eventName.value,
+        description: description.value,
+        project: selectedProject.value,
+        showProjectInfo: showProjectInfo.value,
+        propertyIds: (event_properties ?? []).filter((property) => property.checked).map((property) => property.id),
+    }
+}
+
+function restoreEventForm(snapshot) {
+    resetState()
+    allDayEvent.value = snapshot.allDay
+    // Das Ende stammt aus den Eingaben: die Automatik "Ende = Start + Standarddauer" darf es nicht überschreiben
+    endAutoFilled.value = false
+    startDate.value = snapshot.startDate
+    startTime.value = snapshot.startTime
+    endDate.value = snapshot.endDate
+    endTime.value = snapshot.endTime
+    admissionTime.value = snapshot.admissionTime
+    selectedEventType.value = snapshot.eventType
+    selectedEventStatus.value = snapshot.eventStatus
+    selectedRoom.value = snapshot.room
+    eventName.value = snapshot.eventName
+    description.value = snapshot.description
+    selectedProject.value = snapshot.project
+    showProjectInfo.value = snapshot.showProjectInfo
+    ;(event_properties ?? []).forEach((property) => {
+        property.checked = snapshot.propertyIds.includes(property.id)
+    })
+    checkCollisions()
 }
 
 function skippedPlanSteps() {
@@ -2626,6 +2781,40 @@ async function openChainOverview() {
     }
 }
 
+/** "Zurück" in der Übersicht: Formular mit dem schon gespeicherten Ausgangstermin wieder zeigen. */
+function editChainTrigger() {
+    if (!chain.value || !chainTriggerInForm.value) return
+    error.value = null
+    chainEditingTrigger.value = true
+    chainStartState.value = null
+    checkCollisions()
+}
+
+/** "Zurück" im einzigen Folgetermin einer Kette: der Entwurf weicht dem schon gespeicherten Ausgangstermin. */
+function editChainTriggerFromDraft() {
+    if (!canReturnFromDraft.value || isLoading.value) return
+    // Zuerst umschalten: die Konfliktprüfung beim Wiederherstellen soll den Ausgangstermin schon ausnehmen
+    chainEditingTrigger.value = true
+    chainDraft.value = null
+    chain.value.step = 0
+    restoreEventForm(chainTriggerSnapshot.value)
+}
+
+/** Zurück in die Kette: Übersicht bzw. der eine Folgetermin, neu berechnet aus dem gespeicherten Ausgangstermin. */
+async function returnToChainOverview() {
+    chainEditingTrigger.value = false
+    await beginChain()
+}
+
+/** Korrektur des Ausgangstermins speichern (er existiert schon, also Update) und zurück in die Übersicht. */
+async function saveChainTriggerCorrection(data) {
+    await axios.put(`/events/${chain.value.triggerEventId}`, data)
+    if (selectedRoom.value?.id) chainAffected.rooms.add(selectedRoom.value.id)
+    getDaysOfEvent(...affectedDayRange()).forEach((day) => chainAffected.days.add(day))
+    isLoading.value = false
+    await returnToChainOverview()
+}
+
 /** Auswahl geändert: neu rechnen, weil abgewählte Folgetermine kein "vorheriger Termin" sind. */
 async function toggleChainPlan(index, value) {
     chainPlanSelected.value[index] = value
@@ -2640,6 +2829,8 @@ async function toggleChainPlan(index, value) {
 async function runChainPlan(mode) {
     chain.value.plan = [...chainPlanSelected.value]
     chain.value.mode = mode
+    // Ab hier belegen die Folgetermine das Formular: der Ausgangstermin steht nicht mehr darin
+    chainTriggerInForm.value = false
     chainStartState.value = mode === 'auto' ? 'creating' : null
     await continueChain(0)
 }
@@ -2737,18 +2928,68 @@ function applyChainDraft(draft) {
 
 /** Kette beenden (letzter Folgetermin bestätigt, abgelehnt oder Fenster geschlossen). */
 function finishChain() {
-    const reloadPage = chain.value?.reloadPage
-    const rooms = Array.from(chainAffected.rooms)
-    const days = Array.from(chainAffected.days)
+    const finished = {
+        reloadPage: chain.value?.reloadPage,
+        rooms: Array.from(chainAffected.rooms),
+        days: Array.from(chainAffected.days),
+    }
+    const triggerEventId = chain.value?.triggerEventId
+    const ruleName = chain.value?.rule?.name ?? ''
+    const createdIds = chainCreatedIds
+    // Folgetermine sind entstanden, wenn mehr angelegt wurde als nur der Ausgangstermin
+    const createdFollowUps = createdIds.filter((id) => id !== triggerEventId).length > 0
     chain.value = null
     chainDraft.value = null
+    chainTriggerInForm.value = false
+    chainEditingTrigger.value = false
+    chainTriggerSnapshot.value = null
     chainPlan.value = []
     chainPlanSelected.value = []
     pendingChain = null
+    chainCreatedIds = []
     chainAffected.rooms.clear()
     chainAffected.days.clear()
+    if (createdFollowUps && triggerEventId) {
+        void showChainSummary(finished, triggerEventId, ruleName, createdIds)
+        return
+    }
     chainStartState.value = null
-    emit('closed', true, rooms, days, days)
+    leaveFinishedChain(finished)
+}
+
+/**
+ * Abschluss einer Kette: zeigt die gerade angelegten Termine statt des leeren Terminformulars. Der Kalender
+ * bekommt sie per Live-Update, deshalb lädt hier nichts neu.
+ */
+async function showChainSummary(finished, triggerEventId, ruleName, createdIds) {
+    chainSummaryClose = finished
+    chainSummary.value = { loading: true, ruleName, events: [] }
+    chainStartState.value = 'done'
+    try {
+        const { data } = await axios.get(route('events.description', { event: triggerEventId }))
+        chainSummary.value = {
+            loading: false,
+            ruleName,
+            events: createdChainEntries(data?.process_chain?.events, createdIds),
+        }
+    } catch (e) {
+        chainSummary.value = { loading: false, ruleName, events: [] }
+    }
+    // Ohne Liste gibt es nichts zu zeigen: wie bisher schließen
+    if (chainStartState.value === 'done' && chainSummary.value.events.length === 0) closeChainSummary()
+}
+
+function closeChainSummary() {
+    const finished = chainSummaryClose
+    chainSummaryClose = null
+    chainSummary.value = { loading: false, ruleName: '', events: [] }
+    chainStartState.value = null
+    if (finished) leaveFinishedChain(finished)
+}
+
+function leaveFinishedChain({ reloadPage, rooms, days }) {
+    // liveUpdated: die Termine kamen einzeln per Live-Update an, der Kalender muss dafür nicht neu laden
+    emit('closed', true, rooms, days, days, { liveUpdated: true })
     resetState()
     // Kontexte, die sonst über Inertia speichern, bekommen die neuen Termine nur durch Neuladen
     if (reloadPage) router.reload({ preserveScroll: true })
@@ -2958,6 +3199,10 @@ async function doSaveEvent() {
 
     const definitionChangedOnSave = seriesDefinitionChanged()
     try {
+        if (chainEditingTrigger.value && chain.value?.triggerEventId) {
+            await saveChainTriggerCorrection(data)
+            return
+        }
         if (!props.event?.id) {
             const { data: created } = await axios.post('/events', data)
             const createdEvent = created?.data ?? created

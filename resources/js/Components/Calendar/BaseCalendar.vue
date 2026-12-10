@@ -1658,8 +1658,9 @@ const closeMultiDuplicateModal = (closedOnPurpose) => {
 };
 const closeAddSubEventModal = () => { showAddSubEventModal.value = false; eventToEdit.value = null; subEventToEdit.value = null; };
 
-const eventComponentClosed = (closedOnPurpose) => {
-    if (closedOnPurpose) {
+const eventComponentClosed = (closedOnPurpose, _rooms = null, _days = null, _oldDays = null, options = null) => {
+    // Terminketten: die neuen Termine sind schon per Live-Update da, ein Neuladen ließe den Kalender springen
+    if (closedOnPurpose && !options?.liveUpdated) {
         const cs = settings.value;
         if (cs.use_project_time_period) {
             router.patch(route("user.calendar_settings.toggle_calendar_settings_use_project_period"), {

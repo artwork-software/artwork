@@ -672,38 +672,6 @@ Route::group(['middleware' => ['auth']], function (): void {
             Route::patch('/ai-assistant', [AiAssistantSettingsController::class, 'update'])
                 ->name('tool.ai-assistant.update');
         });
-        // PROZESSE (Prozessbaukasten: Regeln aus WENN und DANN, Version 1.0 Terminketten)
-        Route::group([
-            'prefix' => 'processes',
-            'middleware' => 'can:change tool settings',
-        ], function (): void {
-            Route::get('/', [\Artwork\Modules\Process\Http\Controllers\ProcessRuleController::class, 'index'])
-                ->name('tool.processes.index');
-            Route::post('/', [\Artwork\Modules\Process\Http\Controllers\ProcessRuleController::class, 'store'])
-                ->name('tool.processes.store');
-            Route::post('/test', [\Artwork\Modules\Process\Http\Controllers\ProcessRuleController::class, 'test'])
-                ->name('tool.processes.test');
-            Route::post(
-                '/reorder',
-                [\Artwork\Modules\Process\Http\Controllers\ProcessRuleController::class, 'reorder']
-            )->name('tool.processes.reorder');
-            Route::put(
-                '/{processRule}',
-                [\Artwork\Modules\Process\Http\Controllers\ProcessRuleController::class, 'update']
-            )->name('tool.processes.update');
-            Route::post(
-                '/{processRule}/duplicate',
-                [\Artwork\Modules\Process\Http\Controllers\ProcessRuleController::class, 'duplicate']
-            )->name('tool.processes.duplicate');
-            Route::patch(
-                '/{processRule}/toggle',
-                [\Artwork\Modules\Process\Http\Controllers\ProcessRuleController::class, 'toggle']
-            )->name('tool.processes.toggle');
-            Route::delete(
-                '/{processRule}',
-                [\Artwork\Modules\Process\Http\Controllers\ProcessRuleController::class, 'destroy']
-            )->name('tool.processes.destroy');
-        });
         Route::group([
             'namespace' => 'System',
             'prefix' => 'system',
@@ -3273,6 +3241,39 @@ Route::group(['middleware' => ['auth']], function (): void {
             Route::post('/reorder', [ProjectTabSidebarTabController::class,
                 'reorder'])
                 ->name('sidebar.tab.reorder');
+        });
+
+        // PROZESSBAUKASTEN (Regeln aus WENN und DANN, Version 1.0 Terminketten): eigene Seite im Menü "System"
+        Route::group([
+            'prefix' => 'process-builder',
+            'middleware' => 'can:' . PermissionEnum::PROCESS_RULES_MANAGE->value,
+        ], function (): void {
+            Route::get('/', [\Artwork\Modules\Process\Http\Controllers\ProcessRuleController::class, 'index'])
+                ->name('process-builder.index');
+            Route::post('/', [\Artwork\Modules\Process\Http\Controllers\ProcessRuleController::class, 'store'])
+                ->name('process-builder.store');
+            Route::post('/test', [\Artwork\Modules\Process\Http\Controllers\ProcessRuleController::class, 'test'])
+                ->name('process-builder.test');
+            Route::post(
+                '/reorder',
+                [\Artwork\Modules\Process\Http\Controllers\ProcessRuleController::class, 'reorder']
+            )->name('process-builder.reorder');
+            Route::put(
+                '/{processRule}',
+                [\Artwork\Modules\Process\Http\Controllers\ProcessRuleController::class, 'update']
+            )->name('process-builder.update');
+            Route::post(
+                '/{processRule}/duplicate',
+                [\Artwork\Modules\Process\Http\Controllers\ProcessRuleController::class, 'duplicate']
+            )->name('process-builder.duplicate');
+            Route::patch(
+                '/{processRule}/toggle',
+                [\Artwork\Modules\Process\Http\Controllers\ProcessRuleController::class, 'toggle']
+            )->name('process-builder.toggle');
+            Route::delete(
+                '/{processRule}',
+                [\Artwork\Modules\Process\Http\Controllers\ProcessRuleController::class, 'destroy']
+            )->name('process-builder.destroy');
         });
 
         Route::group(['prefix' => 'calendar'], function (): void {

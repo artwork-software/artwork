@@ -889,7 +889,7 @@ const navigation = ref([
         isMenu: true,
         showToolTipForItem: false,
         prefetch: false,
-        has_permission: can('change tool settings | manage webhooks | create, delete and update rooms | change project settings | change event settings | change calendar settings | change money source settings | change budget settings | admin checklistTemplates | set.create_edit | set.delete | shift.settings_view_edit | crm manager | manage ticketing | inventory.settings') || is('artwork admin'),
+        has_permission: can('change tool settings | manage webhooks | create, delete and update rooms | change project settings | change event settings | change calendar settings | manage processes | change money source settings | change budget settings | admin checklistTemplates | set.create_edit | set.delete | shift.settings_view_edit | crm manager | manage ticketing | inventory.settings') || is('artwork admin'),
         subMenus: [
             {
                 name: 'Tool Settings',
@@ -961,6 +961,14 @@ const navigation = ref([
                 icon: 'IconCalendarMonth',
                 current: route().current('calendar.settings'),
                 has_permission: can('change calendar settings') || is('artwork admin')
+            },
+            {
+                // Eigene Seite statt Reiter der Tool-Einstellungen: Regeln und Terminketten
+                name: 'Process builder',
+                href: route('process-builder.index'),
+                icon: 'IconRoute',
+                current: route().current('process-builder.index'),
+                has_permission: can('manage processes') || is('artwork admin')
             },
             {
                 name: 'Events',

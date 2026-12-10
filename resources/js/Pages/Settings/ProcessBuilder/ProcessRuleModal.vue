@@ -16,6 +16,7 @@
             <!-- WENN -->
             <section class="rounded-lg border border-border-subtle p-4">
                 <h3 class="text-sm font-semibold text-text">{{ $t('IF') }}</h3>
+                <p class="mt-0.5 text-xs text-text-muted">{{ $t('When does the rule apply? It is checked whenever a new event is saved.') }}</p>
                 <div class="mt-3">
                     <ArtworkBaseListbox
                         :model-value="triggerOptions.find((option) => option.key === form.trigger) ?? null"
@@ -47,6 +48,7 @@
             <!-- DANN -->
             <section class="rounded-lg border border-border-subtle p-4">
                 <h3 class="text-sm font-semibold text-text">{{ $t('THEN') }}</h3>
+                <p class="mt-0.5 text-xs text-text-muted">{{ $t('Which follow-up events are offered? Each entry is one follow-up event; they are offered in this order. Click an entry to open it, drag it to change the order.') }}</p>
 
                 <div v-if="ruleOptionsSchema.length" class="mt-3">
                     <ProcessParameterFields
@@ -96,6 +98,7 @@
                                 :error-prefix="`actions.${index}.params.`"
                                 :id-prefix="`process-action-${index}`"
                                 :reference="form.options?.reference ?? 'trigger'"
+                                :group-notes="{ timing: actionSummary(item) }"
                                 @update:model-value="(params) => (item.params = params)"
                             />
                         </div>
@@ -190,8 +193,8 @@ import ArtworkBaseListbox from '@/Artwork/Listbox/ArtworkBaseListbox.vue'
 import BaseInput from '@/Artwork/Inputs/BaseInput.vue'
 import BaseSortableList from '@/Artwork/Inputs/BaseSortableList.vue'
 import BaseUIButton from '@/Artwork/Buttons/BaseUIButton.vue'
-import ProcessParameterFields from '@/Pages/ToolSettings/Processes/ProcessParameterFields.vue'
-import EventChainStepList from '@/Pages/ToolSettings/Processes/EventChainStepList.vue'
+import ProcessParameterFields from '@/Pages/Settings/ProcessBuilder/ProcessParameterFields.vue'
+import EventChainStepList from '@/Pages/Settings/ProcessBuilder/EventChainStepList.vue'
 import { describeFollowUpTiming, followUpTitle, withDefaults } from '@/Helper/processChain.js'
 
 defineOptions({ name: 'ProcessRuleModal' })
@@ -341,9 +344,9 @@ function save() {
         onFinish: () => (saving.value = false),
     }
     if (props.rule?.id) {
-        router.put(route('tool.processes.update', { processRule: props.rule.id }), payload(), options)
+        router.put(route('process-builder.update', { processRule: props.rule.id }), payload(), options)
     } else {
-        router.post(route('tool.processes.store'), payload(), options)
+        router.post(route('process-builder.store'), payload(), options)
     }
 }
 
@@ -366,7 +369,7 @@ async function runTest() {
     testResult.value = null
     errors.value = {}
     try {
-        const { data } = await axios.post(route('tool.processes.test'), {
+        const { data } = await axios.post(route('process-builder.test'), {
             ...payload(),
             sample: {
                 event_type_id: sample.eventType.id,

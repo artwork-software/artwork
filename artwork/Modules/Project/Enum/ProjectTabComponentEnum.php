@@ -15,6 +15,8 @@ enum ProjectTabComponentEnum: string
     case LINK_LIST = 'LinkList';
     // Mehrfachauswahl als Checkboxen (Wert: selected = Liste von Optionen)
     case CHECKBOX_LIST = 'CheckboxList';
+    // Positionen mit Menge und Einzelpreis, Summen werden berechnet (Wert: positions = Liste von Zeilen)
+    case POSITION_TABLE = 'PositionTable';
 
 
     // default tab component types
@@ -127,6 +129,7 @@ enum ProjectTabComponentEnum: string
         self::TITLE,
         self::LINK,
         self::LINK_LIST,
+        self::POSITION_TABLE,
         self::SEPARATOR,
         // Special / system components with a dedicated print renderer
         self::PROJECT_TITLE,
@@ -153,6 +156,23 @@ enum ProjectTabComponentEnum: string
         self::PROJECT_COST_CENTER_DISPLAY,
         self::PROJECT_MATERIAL_ISSUE_COMPONENT,
         self::PROJECT_CONTRACTS_DOCUMENTS,
+        self::CRM_CONTACT_LIST,
+    ];
+
+    /**
+     * Komponenten, deren Projektwerte „Projekt duplizieren mit Komponenteninhalten“ mitkopiert. Nur selbst gebaute
+     * Werte-Komponenten und die CRM-Kontaktliste; Spezialkomponenten (Team, Budget, Schichten, Termine, Dokumente,
+     * Kommentare, Checklisten …) und Dateiuploads bleiben draußen, ihre Daten hängen nicht an der Komponente.
+     */
+    private const CONTENT_COPYABLE = [
+        self::CHECKBOX,
+        self::TEXT_FIELD,
+        self::DROPDOWN,
+        self::CHECKBOX_LIST,
+        self::TEXT_AREA,
+        self::LINK,
+        self::LINK_LIST,
+        self::POSITION_TABLE,
         self::CRM_CONTACT_LIST,
     ];
 
@@ -204,6 +224,14 @@ enum ProjectTabComponentEnum: string
     public static function scopedValues(): array
     {
         return array_map(static fn (self $case): string => $case->value, self::SCOPED);
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    public static function contentCopyableValues(): array
+    {
+        return array_map(static fn (self $case): string => $case->value, self::CONTENT_COPYABLE);
     }
 
     public function isPrintable(): bool
@@ -261,6 +289,7 @@ enum ProjectTabComponentEnum: string
         self::COMMENT_ALL_TAB,
         self::PROJECT_DOCUMENTS,
         self::PROJECT_ALL_DOCUMENTS,
+        self::PROJECT_MATERIAL_ISSUE_COMPONENT,
     ];
 
     /**
@@ -310,6 +339,7 @@ enum ProjectTabComponentEnum: string
         self::COMMENT_ALL_TAB->value => 'comments-all',
         self::PROJECT_DOCUMENTS->value => 'documents',
         self::PROJECT_ALL_DOCUMENTS->value => 'documents-all',
+        self::PROJECT_MATERIAL_ISSUE_COMPONENT->value => 'material-issues',
     ];
 
     public function appWireType(): string
@@ -451,6 +481,17 @@ enum ProjectTabComponentEnum: string
                     'placeholder_label' => 'Anzeige',
                     'placeholder_url' => 'https://…',
                     'max_items' => 20,
+                ],
+            ],
+            self::POSITION_TABLE->value => [
+                'name' => self::POSITION_TABLE->value,
+                'availableFields' => [
+                    'label' => '',
+                    // ISO-Code; leer = Währung der Instanz
+                    'currency' => '',
+                    // Steuersatz in Prozent; 0 = keine Steuerzeile, die Summe ist dann der Endbetrag
+                    'tax_rate' => 0,
+                    'max_items' => 50,
                 ],
             ],
             self::CRM_CONTACT_LIST->value => [

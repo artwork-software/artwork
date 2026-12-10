@@ -1,0 +1,547 @@
+/*
+ * Druck-Design der Drucklayouts. Gemeinsam genutzt vom Druckfenster (ProjectPrintLayoutWindow.vue)
+ * und der Vorschau in den Einstellungen. Alle Regeln hängen an .pl-doc; Werte kommen als
+ * CSS-Variablen und data-Attribute aus resources/js/Helper/printLayoutAppearance.js.
+ */
+
+.pl-doc {
+    --pl-accent: #27406b;
+    --pl-accent-soft: #e9ecf0;
+    --pl-accent-line: #bec6d3;
+    --pl-text: #1f2937;
+    --pl-muted: #6b7280;
+    --pl-line: #e5e7eb;
+    --pl-surface: #f8f9fb;
+    --pl-font: Inter, 'Helvetica Neue', Arial, sans-serif;
+    --pl-heading-font: Lexend, Inter, Arial, sans-serif;
+    --pl-base: 9.5pt;
+    --pl-gap: 4.5mm;
+
+    font-family: var(--pl-font);
+    font-size: var(--pl-base);
+    line-height: 1.45;
+    color: var(--pl-text);
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+}
+
+.pl-doc *,
+.pl-doc *::before,
+.pl-doc *::after {
+    box-sizing: border-box;
+}
+
+/* ---------- Seitengerüst: thead/tfoot wiederholen Kopf und Fuß auf jeder gedruckten Seite ---------- */
+
+.pl-page {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.pl-page > thead > tr > td,
+.pl-page > tbody > tr > td,
+.pl-page > tfoot > tr > td {
+    padding: 0;
+    vertical-align: top;
+}
+
+.pl-page > thead > tr > td {
+    padding-bottom: var(--pl-gap);
+}
+
+.pl-page > tfoot > tr > td {
+    padding-top: var(--pl-gap);
+}
+
+/* ---------- Kopf- und Fußbereich ---------- */
+
+.pl-section-grid {
+    display: grid;
+    gap: 3mm 6mm;
+    align-items: start;
+}
+
+.pl-section-grid .pl-label {
+    margin-bottom: 0.15em;
+}
+
+.pl-header,
+.pl-footer {
+    font-size: 0.92em;
+}
+
+.pl-doc[data-header-style='line'] .pl-header {
+    padding-bottom: 2.5mm;
+    border-bottom: 1.5px solid var(--pl-accent);
+}
+
+.pl-doc[data-header-style='line'] .pl-footer {
+    padding-top: 2.5mm;
+    border-top: 1px solid var(--pl-accent-line);
+}
+
+.pl-doc[data-header-style='band'] .pl-header,
+.pl-doc[data-header-style='band'] .pl-footer {
+    padding: 3mm 4mm;
+    border-radius: 1.5mm;
+    background: var(--pl-accent);
+    color: #fff;
+}
+
+.pl-doc[data-header-style='band'] .pl-footer {
+    background: var(--pl-accent-soft);
+    color: var(--pl-text);
+}
+
+.pl-doc[data-header-style='band'] .pl-header :is(.pl-label, .pl-muted, .pl-empty) {
+    color: rgba(255, 255, 255, 0.78);
+}
+
+.pl-doc[data-header-style='band'] .pl-header :is(.pl-value, .pl-strong, .pl-link, .pl-title-text) {
+    color: #fff;
+}
+
+.pl-doc[data-header-style='band'] .pl-header .pl-chip {
+    border-color: rgba(255, 255, 255, 0.4);
+    background: rgba(255, 255, 255, 0.12);
+    color: #fff;
+}
+
+.pl-note {
+    white-space: pre-line;
+    font-weight: 600;
+}
+
+/* ---------- Titelblock ---------- */
+
+.pl-title-block {
+    display: flex;
+    align-items: center;
+    gap: 5mm;
+    margin-bottom: calc(var(--pl-gap) * 1.4);
+    break-inside: avoid;
+}
+
+.pl-title-block__text {
+    min-width: 0;
+    flex: 1;
+}
+
+.pl-title-block__eyebrow {
+    font-size: 0.75em;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--pl-accent);
+}
+
+.pl-title-block__name {
+    margin: 0.5mm 0 0;
+    font-family: var(--pl-heading-font);
+    font-size: 1.9em;
+    font-weight: 700;
+    line-height: 1.15;
+    color: var(--pl-text);
+}
+
+.pl-title-block__meta {
+    margin-top: 1mm;
+    font-size: 0.85em;
+    color: var(--pl-muted);
+}
+
+.pl-title-block__visual {
+    flex: none;
+    width: 22mm;
+    height: 22mm;
+    border-radius: 2mm;
+    object-fit: cover;
+}
+
+.pl-title-block__logo {
+    flex: none;
+    max-width: 38mm;
+    max-height: 14mm;
+    object-fit: contain;
+}
+
+.pl-doc[data-title-block='large'] .pl-title-block {
+    padding-bottom: 5mm;
+    border-bottom: 2px solid var(--pl-accent);
+}
+
+.pl-doc[data-title-block='large'] .pl-title-block__name {
+    font-size: 2.6em;
+}
+
+.pl-doc[data-title-block='large'] .pl-title-block__visual {
+    width: 34mm;
+    height: 34mm;
+}
+
+/* ---------- Hauptteil: Zeilen und Blöcke ---------- */
+
+.pl-body {
+    display: grid;
+    gap: var(--pl-gap);
+}
+
+.pl-row {
+    display: grid;
+    gap: var(--pl-gap) 6mm;
+    align-items: start;
+    break-inside: avoid;
+}
+
+.pl-block {
+    min-width: 0;
+    break-inside: avoid;
+}
+
+.pl-doc[data-block-style='divider'] .pl-row + .pl-row:not(.pl-row--heading):not(.pl-row--bare) {
+    padding-top: var(--pl-gap);
+    border-top: 1px solid var(--pl-line);
+}
+
+.pl-doc[data-block-style='divider'] :is(.pl-row--heading, .pl-row--bare) + .pl-row {
+    padding-top: 0;
+    border-top: 0;
+}
+
+.pl-doc[data-block-style='card'] .pl-block:not(.pl-block--bare) {
+    padding: 3mm 3.5mm;
+    border: 1px solid var(--pl-line);
+    border-radius: 2mm;
+    background: var(--pl-surface);
+}
+
+.pl-doc[data-block-style='accent'] .pl-block:not(.pl-block--bare) {
+    padding-left: 3mm;
+    border-left: 2.5px solid var(--pl-accent);
+}
+
+/* Überschrift-Zeilen (Komponente „Titel“) bekommen Luft nach oben */
+.pl-row--heading {
+    margin-top: calc(var(--pl-gap) * 0.6);
+}
+
+/* ---------- Typografie der Komponenten ---------- */
+
+.pl-label {
+    display: block;
+    margin-bottom: 0.35em;
+}
+
+.pl-doc[data-label-style='caps'] .pl-label,
+.pl-doc[data-label-style='side'] .pl-label {
+    font-size: 0.72em;
+    font-weight: 600;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--pl-accent);
+}
+
+.pl-doc[data-label-style='bold'] .pl-label {
+    font-size: 1em;
+    font-weight: 700;
+    color: var(--pl-text);
+}
+
+/* „Daneben“: Bezeichnung links, Wert rechts – nur für einfache Felder */
+.pl-doc[data-label-style='side'] .pl-field {
+    display: grid;
+    grid-template-columns: minmax(28mm, 32%) 1fr;
+    gap: 4mm;
+    align-items: baseline;
+}
+
+.pl-doc[data-label-style='side'] .pl-field > .pl-label {
+    margin-bottom: 0;
+}
+
+.pl-value {
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+
+.pl-strong {
+    font-weight: 600;
+}
+
+.pl-muted {
+    font-size: 0.9em;
+    color: var(--pl-muted);
+}
+
+.pl-empty {
+    font-style: italic;
+    color: var(--pl-muted);
+}
+
+.pl-link {
+    color: var(--pl-accent);
+    text-decoration: underline;
+    text-decoration-color: var(--pl-accent-line);
+    text-underline-offset: 2px;
+    overflow-wrap: anywhere;
+}
+
+.pl-stack > * + * {
+    margin-top: 0.3em;
+}
+
+/* Abschnittsüberschrift (Komponente „Titel“) */
+.pl-section-title {
+    break-after: avoid;
+}
+
+.pl-section-title .pl-title-text {
+    margin: 0;
+    font-family: var(--pl-heading-font);
+    font-size: 1.35em;
+    font-weight: 600;
+    line-height: 1.25;
+    color: var(--pl-accent);
+    white-space: pre-line;
+}
+
+.pl-section-title--bar {
+    padding: 2mm 3.5mm;
+    border-radius: 1.5mm;
+}
+
+.pl-section-title--bar .pl-title-text {
+    color: inherit;
+}
+
+.pl-section-title .pl-muted {
+    margin-top: 0.5mm;
+}
+
+/* Komponente „Projekttitel“ */
+.pl-project-title {
+    display: flex;
+    align-items: center;
+    gap: 2.5mm;
+}
+
+.pl-project-title .pl-title-text {
+    font-family: var(--pl-heading-font);
+    font-size: 1.3em;
+    font-weight: 700;
+    line-height: 1.2;
+}
+
+.pl-project-title__visual {
+    flex: none;
+    width: 9mm;
+    height: 9mm;
+    border-radius: 1.5mm;
+    object-fit: cover;
+}
+
+/* ---------- Chips, Personen, Listen ---------- */
+
+.pl-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1.5mm;
+}
+
+.pl-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 1.5mm;
+    padding: 0.4mm 2.2mm;
+    border: 1px solid var(--pl-line);
+    border-radius: 999px;
+    background: #fff;
+    font-size: 0.88em;
+    line-height: 1.5;
+}
+
+.pl-chip__dot {
+    flex: none;
+    width: 2.2mm;
+    height: 2.2mm;
+    border-radius: 999px;
+}
+
+.pl-people {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(45mm, 1fr));
+    gap: 1.5mm 4mm;
+}
+
+.pl-person {
+    display: flex;
+    align-items: center;
+    gap: 2mm;
+    min-width: 0;
+}
+
+.pl-person__avatar {
+    flex: none;
+    width: 6mm;
+    height: 6mm;
+    border-radius: 999px;
+    object-fit: cover;
+}
+
+.pl-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.pl-list > li {
+    padding: 0.9mm 0;
+    border-bottom: 1px solid var(--pl-line);
+    break-inside: avoid;
+}
+
+.pl-list > li:last-child {
+    border-bottom: 0;
+}
+
+.pl-subheading {
+    margin: 2mm 0 1mm;
+    font-weight: 600;
+}
+
+.pl-kv {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(38mm, 1fr));
+    gap: 1.5mm 4mm;
+}
+
+.pl-kv dt {
+    font-size: 0.78em;
+    color: var(--pl-muted);
+}
+
+.pl-kv dd {
+    margin: 0;
+    font-weight: 600;
+}
+
+/* ---------- Tabellen ---------- */
+
+.pl-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.92em;
+}
+
+.pl-table th {
+    padding: 1.4mm 2mm;
+    border-bottom: 1.5px solid var(--pl-accent);
+    font-size: 0.85em;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    text-align: left;
+    text-transform: uppercase;
+    color: var(--pl-accent);
+}
+
+.pl-table td {
+    padding: 1.3mm 2mm;
+    vertical-align: top;
+    border-bottom: 1px solid var(--pl-line);
+}
+
+.pl-table tr {
+    break-inside: avoid;
+}
+
+.pl-table thead {
+    display: table-header-group;
+}
+
+.pl-doc[data-table-style='striped'] .pl-table tbody tr:nth-child(even) td {
+    background: var(--pl-accent-soft);
+}
+
+.pl-doc[data-table-style='striped'] .pl-table td {
+    border-bottom: 0;
+}
+
+.pl-doc[data-table-style='grid'] .pl-table :is(th, td) {
+    border: 1px solid var(--pl-line);
+}
+
+.pl-doc[data-table-style='grid'] .pl-table th {
+    background: var(--pl-accent-soft);
+}
+
+/* Positionstabelle: Zahlen rechtsbündig, Summen rechts unter der Tabelle */
+.pl-position-table .pl-position-table__number {
+    width: 9mm;
+    color: var(--pl-muted);
+}
+
+.pl-position-table :is(th, td).pl-position-table__amount {
+    text-align: right;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.pl-position-totals {
+    width: 50%;
+    min-width: 62mm;
+    margin: 2mm 0 0 auto;
+    font-size: 0.92em;
+    break-inside: avoid;
+}
+
+.pl-position-totals > div {
+    display: flex;
+    justify-content: space-between;
+    gap: 6mm;
+    padding: 1mm 2mm;
+}
+
+.pl-position-totals dd {
+    margin: 0;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.pl-position-totals__total {
+    margin-top: 1mm;
+    border-top: 1.5px solid var(--pl-accent);
+    font-size: 1.1em;
+    font-weight: 700;
+}
+
+.pl-nowrap {
+    white-space: nowrap;
+}
+
+/* ---------- Bildschirmansicht: Blatt Papier vor dem Druckdialog ---------- */
+
+@media screen {
+    .pl-screen {
+        min-height: 100vh;
+        padding: 10mm 0;
+        background: #e5e7eb;
+    }
+
+    .pl-screen .pl-sheet {
+        width: 210mm;
+        min-height: 297mm;
+        margin: 0 auto;
+        background: #fff;
+        box-shadow: 0 2px 12px rgba(15, 23, 42, 0.15);
+    }
+}
+
+@media print {
+    .pl-screen,
+    .pl-screen .pl-sheet {
+        padding: 0 !important;
+        margin: 0;
+        background: #fff;
+        box-shadow: none;
+    }
+}

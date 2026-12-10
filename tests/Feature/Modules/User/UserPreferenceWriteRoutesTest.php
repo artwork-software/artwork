@@ -36,6 +36,9 @@ final class UserPreferenceWriteRoutesTest extends FeatureTestCase
             'Beschreibung im Bulk' => [
                 'patch', 'user.update.show_description_in_bulk', 'show_description_in_bulk', true, true,
             ],
+            'Terminketten im Bulk' => [
+                'patch', 'user.update.group_event_chains_in_bulk', 'group_event_chains_in_bulk', true, true,
+            ],
             'Bulk-Sortierung' => ['patch', 'user.update_bulk_sort_id', 'bulk_sort_id', 2, 2],
             'Qualifikationen' => [
                 'patch', 'user.update.show_shift-qualifications', 'show_qualifications', [3, 5], [3, 5],
@@ -77,6 +80,11 @@ final class UserPreferenceWriteRoutesTest extends FeatureTestCase
             ],
             'Bulk-Sortierung Text' => ['patch', 'user.update_bulk_sort_id', 'bulk_sort_id', 'abc'],
             'Bulk-Sortierung unbekannt' => ['patch', 'user.update_bulk_sort_id', 'bulk_sort_id', 9],
+            // 4 war früher „nach Terminkette gruppiert“, das ist jetzt ein eigener Schalter
+            'Bulk-Sortierung alte Ketten-Sortierung' => ['patch', 'user.update_bulk_sort_id', 'bulk_sort_id', 4],
+            'Terminketten im Bulk leer' => [
+                'patch', 'user.update.group_event_chains_in_bulk', 'group_event_chains_in_bulk', null,
+            ],
             'Qualifikationen kein Array' => [
                 'patch', 'user.update.show_shift-qualifications', 'show_qualifications', 'abc',
             ],

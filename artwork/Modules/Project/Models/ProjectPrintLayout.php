@@ -13,6 +13,9 @@ class ProjectPrintLayout extends Model
 {
     use HasFactory;
 
+    /** Höchste Einrückung vom linken Seitenrand (mm); mehr lässt auf A4 kaum Platz für Inhalt. */
+    public const MAX_PAGE_MARGIN_LEFT_MM = 60;
+
     protected $fillable = [
         'name',
         'description',
@@ -20,6 +23,8 @@ class ProjectPrintLayout extends Model
         'columns_header',
         'columns_footer',
         'columns_body',
+        'page_margin_left_mm',
+        'appearance',
         'order',
         'is_active',
         'user_id',
@@ -30,6 +35,8 @@ class ProjectPrintLayout extends Model
     protected $casts = [
         'is_default' => 'boolean',
         'is_active' => 'boolean',
+        'page_margin_left_mm' => 'integer',
+        'appearance' => 'array',
         'notes' => 'array'
     ];
 

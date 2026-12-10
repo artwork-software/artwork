@@ -35,10 +35,15 @@ class AppProjectTeamController extends Controller
     {
         $this->authorizeTeamEditing($project);
 
+        $validated = $request->validate(['q' => ['nullable', 'string', 'max:100']]);
+
+        // Wie die Nutzersuche im Web: keine deaktivierten Accounts, kein Platzhalter gelöschter Nutzer
         $candidatesQuery = User::query()
+            ->active()
+            ->excludeDeletedPlaceholder()
             ->whereNotIn('id', $project->users()->select('users.id'));
 
-        $query = trim((string) $request->query('q', ''));
+        $query = trim((string) ($validated['q'] ?? ''));
         if ($query !== '') {
             $candidatesQuery->where(static function ($builder) use ($query): void {
                 $builder->where('first_name', 'like', "%{$query}%")
@@ -83,7 +88,7 @@ class AppProjectTeamController extends Controller
             static fn (Project $project) => $project->users()->attach($userId, $pivot),
         );
 
-        return response()->json(['team' => $this->projectService->serializeTeam($project)], 201);
+        return response()->json(['team' => $this->projectService->serializeTeam($request->user(), $project)], 201);
     }
 
     public function update(AppTeamRightsRequest $request, Project $project, User $user): JsonResponse
@@ -104,7 +109,7 @@ class AppProjectTeamController extends Controller
             static fn (Project $project) => $project->users()->updateExistingPivot($user->id, $pivot),
         );
 
-        return response()->json(['team' => $this->projectService->serializeTeam($project)]);
+        return response()->json(['team' => $this->projectService->serializeTeam($request->user(), $project)]);
     }
 
     public function destroy(Request $request, Project $project, User $user): JsonResponse
@@ -123,7 +128,7 @@ class AppProjectTeamController extends Controller
             static fn (Project $project) => $project->users()->detach($user->id),
         );
 
-        return response()->json(['team' => $this->projectService->serializeTeam($project)]);
+        return response()->json(['team' => $this->projectService->serializeTeam($request->user(), $project)]);
     }
 
     private function authorizeTeamEditing(Project $project): void

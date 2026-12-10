@@ -47,6 +47,10 @@ class EventDTO extends Data
         public ?bool $hasVerification = false,
         public ?bool $hasTimelines = false,
         public ?string $admission_time = null,
+        // Herkunft aus einer Terminkette (Prozessbaukasten): Position 0 = Ausgangstermin
+        public ?string $processRuleName = null,
+        public ?string $processChainId = null,
+        public ?int $processChainPosition = null,
     ) {
     }
 
@@ -116,6 +120,9 @@ class EventDTO extends Data
             hasTimelines: $event->timelines_exists ?? $event->hasTimelines(),
             // TIME-Spalte ("HH:mm:ss") → "HH:mm"
             admission_time: $event->admission_time ? substr($event->admission_time, 0, 5) : null,
+            processRuleName: $event->getAttribute('process_rule_name'),
+            processChainId: $event->getAttribute('process_chain_id'),
+            processChainPosition: $event->getAttribute('process_chain_position'),
         );
     }
 }

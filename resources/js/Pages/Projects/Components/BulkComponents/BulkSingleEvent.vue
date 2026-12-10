@@ -1,5 +1,11 @@
 <template>
-    <div ref="rowRootEl" class="print:w-full group w-full">
+    <div
+        ref="rowRootEl"
+        class="print:w-full group w-full rounded-lg"
+        :data-chain-id="event.process_chain_id || null"
+        @mouseenter="highlightChain(true)"
+        @mouseleave="highlightChain(false)"
+    >
         <!-- Row-Wrapper mit modernem Card-Look + kontextabhängiger Markierung.
              Markierung liegt komplett INNERHALB der Karte (Tönung + Innenkontur via
              negativem outline-offset): die Kartenkanten aller Zeilen bleiben auf der
@@ -38,6 +44,23 @@
                         </div>
                     </div>
                 </div>
+            </div>
+
+            <!-- Terminkette: Symbol ganz vorne zeigt die Zugehörigkeit, Klick sortiert die Übersicht nach Ketten.
+                 Die Breite bleibt in jeder Zeile frei (Spiegel: BulkHeader), damit die Spalten bündig bleiben. -->
+            <div v-if="bulkEventChains?.showColumn.value" class="flex w-5 shrink-0 items-center justify-center print:hidden">
+                <ToolTipComponent
+                    v-if="event.process_chain_id && !event.copy"
+                    :icon="IconRoute"
+                    :tooltip-text="chainMemberText + ' ' + (bulkEventChains.isGrouped.value ? $t('Click: stop grouping event chains.') : $t('Click: group event chains.'))"
+                    :icon-size="isChainInitialEvent ? 'size-3.5' : 'size-5'"
+                    :stroke="isChainInitialEvent ? '2' : '1.5'"
+                    :icon-color="isChainInitialEvent ? 'text-white' : 'text-info'"
+                    @click="bulkEventChains.toggleGrouping()"
+                    :classes-button="isChainInitialEvent
+                        ? 'flex size-5 items-center justify-center rounded-full bg-info text-white hover:bg-info/80 cursor-pointer'
+                        : 'text-info hover:text-info/70 cursor-pointer'"
+                />
             </div>
 
             <!-- Status -->
@@ -242,7 +265,7 @@
             <div
                 v-if="canEditComponent && hasPermission"
                 class="flex items-center col-span-1 print:hidden shrink-0"
-                :class="isInModal ? 'w-16' : 'w-56'"
+                :class="isInModal ? (eventChainsActive ? 'w-28' : 'w-16') : (eventChainsActive ? 'w-64' : 'w-56')"
             >
                 <div class="flex items-center gap-x-3">
                     <ToolTipComponent
@@ -261,6 +284,16 @@
                         icon-size="size-5"
                         stroke="1.5"
                         @click="removeTime"
+                        classes-button="ui-button"
+                    />
+
+                    <ToolTipComponent
+                        v-if="rowChains.length && !event.copy"
+                        :icon="IconRoute"
+                        :tooltip-text="event.process_chain_id ? $t('Create missing follow-up events') : $t('Create event chain')"
+                        icon-size="size-5"
+                        stroke="1.5"
+                        @click="bulkEventChains.open(event)"
                         classes-button="ui-button"
                     />
 
@@ -353,7 +386,7 @@
             <div
                 v-else-if="reserveActionsSpace"
                 class="col-span-1 print:hidden shrink-0"
-                :class="isInModal ? 'w-16' : 'w-56'"
+                :class="isInModal ? (eventChainsActive ? 'w-28' : 'w-16') : (eventChainsActive ? 'w-64' : 'w-56')"
                 aria-hidden="true"
             ></div>
         </div>
@@ -433,7 +466,7 @@ import {
     IconCheck,
     IconChevronDown,
     IconCircleCheckFilled, IconCopy, IconEdit, IconNote,
-    IconCirclePlus, IconHourglassEmpty, IconRepeat, IconTrash, IconX,
+    IconCirclePlus, IconHourglassEmpty, IconRepeat, IconRoute, IconTrash, IconX,
 } from "@tabler/icons-vue";
 import {
     Listbox,
@@ -473,6 +506,26 @@ const storeFocus     = inject('storeFocusGlobal');
 // B: Multi-Edit-Status zentral injizieren (siehe BulkBody provide('bulkMultiEdit', ...)).
 // Fallback auf die Prop, falls die Komponente ohne Provider verwendet wird.
 const injectedMultiEdit = inject('bulkMultiEdit', null);
+// Terminketten: passende Regeln der Zeile kommen aus BulkBody (gesammelte Abfrage)
+const bulkEventChains = inject('bulkEventChains', null);
+const eventChainsActive = !!bulkEventChains && !!usePage().props.event_chains_active;
+const rowChains = computed(() => bulkEventChains?.chainsForRow(props.event) ?? []);
+// Ausgangstermin der Kette: gefülltes Symbol, denn nach ihm richtet sich der Platz der Kette in der Sortierung
+const isChainInitialEvent = computed(() => !!props.event.process_chain_id && !(Number(props.event.process_chain_position) > 0));
+const chainMemberText = computed(() => {
+    const name = props.event.process_rule_name ?? '';
+    return !isChainInitialEvent.value
+        ? $t('Follow-up event {position} of event chain "{name}"', { position: props.event.process_chain_position, name }) + '.'
+        : $t('Initial event of event chain "{name}"', { name }) + '.';
+});
+// Beim Überfahren heben sich alle Zeilen derselben Kette hervor (über das DOM, ohne Neuberechnung der Zeilen)
+const highlightChain = (on) => {
+    const chainId = props.event.process_chain_id;
+    if (!chainId) return;
+    document.querySelectorAll(`[data-chain-id="${chainId}"]`).forEach((element) => {
+        element.classList.toggle('event-chain-highlight', on);
+    });
+};
 const {hasAdminRole, can} = usePermission(usePage().props);
 const $t = useTranslation();
 

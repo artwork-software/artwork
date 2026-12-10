@@ -5,6 +5,7 @@ namespace Tests\Feature\AppApi;
 use Artwork\Modules\GeneralSettings\Models\GeneralSettings;
 use Artwork\Modules\ModuleSettings\Models\ModuleSettings;
 use Artwork\Modules\Permission\Enums\PermissionEnum;
+use Artwork\Modules\Room\Models\Room;
 use Artwork\Modules\User\Models\User;
 use Laravel\Passport\ClientRepository;
 use Laravel\Passport\Passport;
@@ -161,6 +162,59 @@ final class AppAuthTest extends TestCase
         $modules->save();
         Passport::actingAs($roster, ['app']);
         $this->getJson(route('app.v1.me'))->assertOk()->assertJsonPath('user.permissions.can_view_shift_plan', false);
+    }
+
+    #[Test]
+    public function meSaysWhetherTheUserCanCreateDatesTheWayTheAppBooksThem(): void
+    {
+        $this->actingAsApiUserWith();
+        $this->getJson(route('app.v1.me'))->assertJsonPath('user.permissions.can_create_events', false);
+
+        $this->actingAsApiUserWith(PermissionEnum::CREATE_EVENTS_WITHOUT_REQUEST->value);
+        $this->getJson(route('app.v1.me'))->assertJsonPath('user.permissions.can_create_events', true);
+
+        // Only room requests: the app never files one
+        $requester = $this->actingAsApiUserWith(PermissionEnum::EVENT_REQUEST->value);
+        $room = Room::factory()->create(['everyone_can_book' => false]);
+        $this->getJson(route('app.v1.me'))->assertJsonPath('user.permissions.can_create_events', false);
+
+        // A room everyone may book, or one the user administers, is booked directly
+        $room->update(['everyone_can_book' => true]);
+        $this->getJson(route('app.v1.me'))->assertJsonPath('user.permissions.can_create_events', true);
+        $room->update(['everyone_can_book' => false]);
+        $room->users()->attach($requester->id, ['is_admin' => true]);
+        $this->getJson(route('app.v1.me'))->assertJsonPath('user.permissions.can_create_events', true);
+    }
+
+    #[Test]
+    public function meNamesTheInstanceTimeZone(): void
+    {
+        $this->actingAsApiUserWith();
+
+        $this->getJson(route('app.v1.me'))->assertJsonPath('instance.timezone', config('app.timezone'));
+    }
+
+    #[Test]
+    public function theDateEditorOptionsComeWithoutAProject(): void
+    {
+        $this->actingAsApiUserWith();
+        $room = Room::factory()->create(['name' => 'Saal']);
+
+        $this->getJson(route('app.v1.events.editor-options'))
+            ->assertOk()
+            ->assertJsonPath('rooms', [['id' => $room->id, 'name' => 'Saal']])
+            ->assertJsonStructure([
+                'event_types',
+                'status_enabled',
+                'admission_enabled',
+                'event_statuses',
+                'event_properties',
+            ]);
+
+        $modules = app(ModuleSettings::class);
+        $modules->projects = false;
+        $modules->save();
+        $this->getJson(route('app.v1.events.editor-options'))->assertForbidden();
     }
 
     #[Test]

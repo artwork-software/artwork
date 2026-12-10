@@ -230,6 +230,7 @@
                         "first_name": ".",
                         "full_name": ".",
                         "goto_mode": ".",
+                        "group_event_chains_in_bulk": ".",
                         "id": ".",
                         "inventory_grid_layout": ".",
                         "inventory_hide_images": ".",

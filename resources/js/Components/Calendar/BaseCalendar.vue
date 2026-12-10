@@ -144,7 +144,14 @@
                 <div class="flex gap-0.5">
                     <div v-for="room in newCalendarData" :key="room.roomId ?? room.id" class="flex flex-col" :style="{ minWidth: columnWidth + 'px', maxWidth: columnWidth + 'px', width: columnWidth + 'px' }">
                         <template v-for="day in days" :key="day.fullDay">
-                            <div v-for="item in itemsInCell(day, room)" :key="`${item.type}-${item.data.id}`" class="mb-0.5" :id="'scroll_container-' + day.withoutFormat">
+                            <!-- Konfliktgruppe: sich überschneidende Termine mit gemeinsamem roten Rahmen -->
+                            <div
+                                v-for="segment in groupCellItemsByConflicts(itemsInCell(day, room), highlightEventConflicts)"
+                                :key="segment.key"
+                                :class="segment.conflict ? 'event-conflict-group mb-0.5' : 'contents'"
+                                :title="segment.conflict ? $t('Event conflict: {0} events overlap in this room', [segment.items.length]) : undefined"
+                            >
+                            <div v-for="item in segment.items" :key="`${item.type}-${item.data.id}`" class="mb-0.5" :id="'scroll_container-' + day.withoutFormat">
                                 <div v-if="item.type === 'shift'" class="py-0.5">
                                     <ShiftInCalendarCell
                                         :shift="item.data"
@@ -175,6 +182,7 @@
                                         :cell-day="day.withoutFormat"
                                     />
                                 </div>
+                            </div>
                             </div>
                         </template>
                     </div>
@@ -332,6 +340,7 @@
             :event-statuses="eventStatuses"
             :is-planning="isPlanning"
             :wanted-date="wantedDate"
+            :chain-start-event="chainStartEvent"
         />
 
         <ConfirmDeleteModal
@@ -458,6 +467,8 @@ import ToolTipWithTextComponent from "@/Components/ToolTips/ToolTipWithTextCompo
 // stehen, sonst springt die Scroll-Höhe beim Nachladen der Zeilen-Chunks.
 import CalendarDayRow from "@/Components/Calendar/Elements/CalendarDayRow.vue";
 import {cellKey, dayKey, deKeyToIso, itemsInCell} from "@/Components/Calendar/calendarCellItems.js";
+import { groupCellItemsByConflicts } from "@/Components/Calendar/calendarConflicts.js";
+import { useEventConflictHighlighting } from "@/Composeables/useEventConflictHighlighting.js";
 import CalendarEmptyState from "@/Components/Calendar/Elements/CalendarEmptyState.vue";
 import {hasActiveCalendarFilters} from "@/Components/Calendar/calendarEmptyState.js";
 
@@ -569,6 +580,16 @@ provide('calendarTicketSales', ticketSales);
 // Serien-Löschungen senden kein Live-Update je Termin: Kacheln/Modals stoßen darüber das eigene Neuladen an
 // (das Sammel-Signal geht nur an die anderen offenen Kalender)
 provide('calendarRefetchLoadedMonths', () => refetchLoadedMonths());
+// Terminkette nachträglich starten (Kontextmenü eines gespeicherten Termins): per provide statt über
+// die Emit-Kette, damit die Zwischenkomponenten unverändert bleiben
+const chainStartEvent = ref(null);
+provide('calendarStartEventChain', (event) => {
+    chainStartEvent.value = { id: event.id, eventTypeId: event.eventTypeId ?? event.eventType?.id ?? null, roomId: event.roomId ?? null };
+    eventToEdit.value = false;
+    wantedRoom.value = null;
+    wantedDate.value = null;
+    showEventComponent.value = true;
+});
 const isFullscreen = ref(false);
 const showMultiEditModal = ref(false);
 const editEvents = ref([]);
@@ -577,6 +598,15 @@ const showEventsWithoutRoomComponent = ref(false);
 const showAddSubEventModal = ref(false);
 const showDeclineEventModal = ref(false);
 const showEventComponent = ref(false);
+// Terminfenster: aus der Kettenübersicht zu einem anderen Termin der Kette wechseln (Fenster neu öffnen)
+provide('calendarOpenChainEvent', (event) => {
+    showEventComponent.value = false;
+    nextTick(() => {
+        chainStartEvent.value = null;
+        eventToEdit.value = event;
+        showEventComponent.value = true;
+    });
+});
 const deleteComponentVisible = ref(false);
 const deleteTitle = ref("");
 const deleteDescription = ref("");
@@ -587,6 +617,8 @@ const declineEvent = ref(null);
 const eventToDelete = ref(null);
 const wantedRoom = ref(null);
 const roomCollisions = ref([]);
+// Kalender-Einstellung „Terminkonflikte im Kalender highlighten“ (Übersicht-Ansicht)
+const highlightEventConflicts = useEventConflictHighlighting();
 const showMultiDuplicateModal = ref(false);
 const newCalendarData = ref(props.calendarData);
 const wantedDate = ref(null);
@@ -1592,12 +1624,13 @@ const openDeleteEventModal = (event, type) => {
     deleteComponentVisible.value = true;
 };
 const openNewEventModalWithBaseData = (day, roomId) => {
+    chainStartEvent.value = null;
     eventToEdit.value = false;
     wantedRoom.value = roomId;
     wantedDate.value = day;
     showEventComponent.value = true;
 };
-const showEditEventModel = (event) => { eventToEdit.value = event; showEventComponent.value = true; };
+const showEditEventModel = (event) => { chainStartEvent.value = null; eventToEdit.value = event; showEventComponent.value = true; };
 const openFullscreen = () => {
     const elem = document.getElementById("myCalendar");
     if (!elem) return;
@@ -1625,8 +1658,9 @@ const closeMultiDuplicateModal = (closedOnPurpose) => {
 };
 const closeAddSubEventModal = () => { showAddSubEventModal.value = false; eventToEdit.value = null; subEventToEdit.value = null; };
 
-const eventComponentClosed = (closedOnPurpose) => {
-    if (closedOnPurpose) {
+const eventComponentClosed = (closedOnPurpose, _rooms = null, _days = null, _oldDays = null, options = null) => {
+    // Terminketten: die neuen Termine sind schon per Live-Update da, ein Neuladen ließe den Kalender springen
+    if (closedOnPurpose && !options?.liveUpdated) {
         const cs = settings.value;
         if (cs.use_project_time_period) {
             router.patch(route("user.calendar_settings.toggle_calendar_settings_use_project_period"), {
@@ -1641,6 +1675,7 @@ const eventComponentClosed = (closedOnPurpose) => {
     eventToEdit.value = null;
     wantedRoom.value = null;
     wantedDate.value = null;
+    chainStartEvent.value = null;
 };
 const deleteEvent = () => {
     const event = eventToDelete.value;
@@ -1762,6 +1797,7 @@ const closeShowRejectEventVerificationModal = () => {
     cancelMultiEditDuplicateSelection();
 };
 
+// Untertermine sind Altbestand: Anlegen ist aus dem Terminmenü entfernt (12/2026), 'edit' bedient bestehende
 const openAddSubEventModal = (mainEvent, mode, desiredEvent) => {
     if (mode === 'create') {
         //only set eventToEdit as base for new sub event

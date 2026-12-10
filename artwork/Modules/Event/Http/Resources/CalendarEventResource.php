@@ -59,6 +59,10 @@ class CalendarEventResource extends JsonResource
             'occupancy_option' => $this->getAttribute('occupancy_option'),
             'isPlanning'       => (bool) $this->getAttribute('is_planning'),
             'declinedRoomId'   => $this->getAttribute('declined_room_id'),
+            // Herkunft aus einer Terminkette (Prozessbaukasten): Position 0 = Ausgangstermin
+            'processRuleName'  => $this->getAttribute('process_rule_name'),
+            'processChainId'   => $this->getAttribute('process_chain_id'),
+            'processChainPosition' => $this->getAttribute('process_chain_position'),
             'alwaysEventName'  => $eventName,
             'eventName'        => $eventName,
             'title'            => $projectName ?: $eventName ?: $eventType->getAttribute('name'),

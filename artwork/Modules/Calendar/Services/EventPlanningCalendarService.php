@@ -54,7 +54,10 @@ class EventPlanningCalendarService
                 'declined_room_id',
                 'is_series',
                 'series_id',
-                'is_planning'
+                'is_planning',
+                'process_rule_name',
+                'process_chain_id',
+                'process_chain_position',
             ])
             ->with([
                 // project/creator/eventStatus/event_type liest EventDTOWithVerifications

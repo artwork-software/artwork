@@ -145,6 +145,13 @@ class ExternalIssueService
         return $issue->fresh(['files', 'articles']);
     }
 
+    public function markSpecialItemsDone(ExternalIssue $issue): ExternalIssue
+    {
+        $issue->update(['special_items_done' => true]);
+
+        return $issue;
+    }
+
     public function delete(ExternalIssue $issue): void
     {
         $issueName = $issue->name;

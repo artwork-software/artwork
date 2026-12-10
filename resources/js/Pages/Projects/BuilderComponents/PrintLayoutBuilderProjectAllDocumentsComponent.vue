@@ -1,19 +1,13 @@
 <template>
     <div>
-        <h3 class="text-[11px] font-semibold uppercase tracking-wide text-text-subtle mb-2">{{ $t('Documents') }}</h3>
-        <div v-if="project.project_files_all?.length > 0" class="space-y-1">
-            <div v-for="file in project.project_files_all" :key="file.id" class="flex items-center gap-2 text-sm text-text-muted border-b border-border-subtle pb-1">
-                <component :is="IconFile" class="h-4 w-4 text-text-subtle shrink-0" />
-                <span>{{ file.name || '-' }}</span>
-            </div>
-        </div>
-        <div v-else class="text-sm text-text-subtle">
-            {{ $t('No entries') }}
-        </div>
+        <div class="pl-label">{{ $t('Documents') }}</div>
+        <ul v-if="project.project_files_all?.length > 0" class="pl-list">
+            <li v-for="file in project.project_files_all" :key="file.id">{{ file.name || '–' }}</li>
+        </ul>
+        <div v-else class="pl-empty">{{ $t('No entries') }}</div>
     </div>
 </template>
 <script setup>
-import { IconFile } from "@tabler/icons-vue";
 const props = defineProps({
     project: {
         type: Object,

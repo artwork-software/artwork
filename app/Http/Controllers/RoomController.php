@@ -502,10 +502,15 @@ class RoomController extends Controller
      */
     public function collisionsCount(Request $request): array
     {
+        // Ohne Start/Ende würde Carbon::parse(null) „jetzt“ liefern und alle Termine bis zum Ende als Konflikt zählen
+        $request->validate([
+            'params.start' => ['required', 'date'],
+            'params.end' => ['required', 'date'],
+        ]);
         $params = $request->get('params');
         try {
-            $startDate = Carbon::parse($params['start'] ?? null)->setTimezone(config('app.timezone'));
-            $endDate = Carbon::parse($params['end'] ?? null)->setTimezone(config('app.timezone'));
+            $startDate = Carbon::parse($params['start'])->setTimezone(config('app.timezone'));
+            $endDate = Carbon::parse($params['end'])->setTimezone(config('app.timezone'));
         } catch (\Throwable $e) {
             abort(422, 'Invalid date parameters.');
         }
@@ -516,6 +521,30 @@ class RoomController extends Controller
             ->all();
 
         return $this->collisionService->findCollisionCountsForRooms($roomIds, $startDate, $endDate, $currentEventId);
+    }
+
+    /**
+     * Konflikt-Details für den Termin-Dialog: die überschneidenden Termine im gewählten Raum. Der Dialog lädt das erst,
+     * wenn {@see collisionsCount()} für den Raum einen Konflikt meldet.
+     */
+    public function collisionEvents(Room $room, Request $request): \Illuminate\Http\JsonResponse
+    {
+        $validated = $request->validate([
+            'start' => ['required', 'date'],
+            'end' => ['required', 'date', 'after:start'],
+            'currentEventId' => ['nullable', 'integer'],
+        ]);
+
+        $startDate = Carbon::parse($validated['start'])->setTimezone(config('app.timezone'));
+        $endDate = Carbon::parse($validated['end'])->setTimezone(config('app.timezone'));
+
+        return response()->json($this->collisionService->findCollidingEventsForRoom(
+            (int) $room->id,
+            $startDate,
+            $endDate,
+            isset($validated['currentEventId']) ? (int) $validated['currentEventId'] : null,
+            $request->user(),
+        ));
     }
 
     public function search(Request $request): \Illuminate\Http\JsonResponse

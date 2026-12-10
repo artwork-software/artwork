@@ -17,9 +17,9 @@ use Artwork\Modules\Crm\Models\CrmProperty;
 use Artwork\Modules\Crm\Services\CrmContactService;
 use Artwork\Modules\Crm\Services\CrmPropertyGroupService;
 use Artwork\Modules\Crm\Support\CrmPropertyValueValidator;
-use Artwork\Modules\Permission\Enums\PermissionEnum;
 use Artwork\Modules\GeneralSettings\Models\GeneralSettings;
 use Artwork\Modules\Project\Models\Project;
+use Artwork\Modules\User\Models\User;
 use Barryvdh\Snappy\PdfWrapper;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Auth\AuthManager;
@@ -255,15 +255,11 @@ readonly class ArtistResidencyService
     private function onlyEditableCrmPropertyValues(array $propertyValues): array
     {
         $user = $this->authManager->user();
-        if ($user === null || $propertyValues === []) {
+        if (!$user instanceof User || $propertyValues === []) {
             return [];
         }
 
-        $editableIds = array_map('intval', $this->crmPropertyGroupService->getEditablePropertyIds(
-            $user->id,
-            $user->departments?->pluck('id')->toArray() ?? [],
-            $user->can(PermissionEnum::CRM_MANAGER->value)
-        ));
+        $editableIds = $this->crmPropertyGroupService->editablePropertyIdsFor($user);
         $uploadIds = CrmProperty::query()
             ->whereKey(array_keys($propertyValues))
             ->where('type', CrmPropertyTypeEnum::UPLOAD)

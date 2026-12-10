@@ -54,6 +54,10 @@ class EventStoreOrUpdateRequest extends FormRequest
             'seriesWeekdays.*' => ['integer', 'between:1,7'],
             'seriesOccurrenceCount' => ['sometimes', 'nullable', 'integer', 'between:1,500'],
             'seriesScope' => ['sometimes', 'nullable', 'in:single,following,all'],
+            // Terminkette (Prozessbaukasten): Herkunft des Termins, nur beim Anlegen ausgewertet
+            'processRuleId' => ['sometimes', 'nullable', 'integer'],
+            'processChainId' => ['sometimes', 'nullable', 'uuid'],
+            'processChainPosition' => ['sometimes', 'nullable', 'integer', 'between:0,50'],
         ];
     }
 

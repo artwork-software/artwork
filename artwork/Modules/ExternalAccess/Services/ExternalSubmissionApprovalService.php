@@ -448,14 +448,8 @@ class ExternalSubmissionApprovalService
     private function editablePropertyIdsFor(User $reviewer): array
     {
         if (!isset($this->editablePropertyIdsByReviewer[$reviewer->id])) {
-            $departmentIds = $reviewer->departments?->pluck('id')->toArray() ?? [];
-            $editableIds = $this->propertyGroupService->getEditablePropertyIds(
-                $reviewer->id,
-                $departmentIds,
-                $reviewer->can(PermissionEnum::CRM_MANAGER->value)
-            );
             $this->editablePropertyIdsByReviewer[$reviewer->id] = array_fill_keys(
-                array_map('intval', $editableIds),
+                $this->propertyGroupService->editablePropertyIdsFor($reviewer),
                 true
             );
         }

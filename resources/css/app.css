@@ -303,6 +303,12 @@
     }
 
 
+    /* Terminkette: beim Überfahren eines Termins heben sich alle Termine derselben Kette hervor */
+    .event-chain-highlight {
+        outline: 2px solid var(--color-info, #2563eb);
+        outline-offset: 1px;
+    }
+
     .event-disabled {
         background-image: repeating-linear-gradient(
             -45deg,
@@ -699,6 +705,23 @@
     @apply inline-flex items-center gap-1.5 rounded-full bg-white px-2.5 py-0.5 text-[11px] text-zinc-700 ring-1 ring-zinc-200;
 }
 
+
+/* === Kalender: Terminkonflikte ===
+   Gemeinsamer roter Rahmen um Termine eines Raums, die sich überschneiden
+   (Kalender-Einstellung „Terminkonflikte im Kalender highlighten“). */
+.event-conflict-group {
+    border: 2px solid var(--color-danger);
+    border-radius: 0.5rem;
+    padding: 0 2px;
+    margin: 2px 0;
+}
+/* Tagesansicht: Rahmen liegt über den Kacheln, ohne Klicks abzufangen */
+.event-conflict-frame {
+    border: 2px solid var(--color-danger);
+    border-radius: 0.5rem;
+    pointer-events: none;
+    box-sizing: border-box;
+}
 
 /* === PrimeVue Tooltip: global width/word-wrap + visuals (aw-tooltip) ===
    Ensures tooltips don't collapse to 1-char width after horizontal scroll.

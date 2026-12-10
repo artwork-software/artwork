@@ -2371,9 +2371,18 @@ class UserController extends Controller
     {
         $this->authorize('updateOwnPreferences', $user);
 
-        // Sortierungen 0 bis 3 der Bulk-Ansicht
+        // Sortierungen 0 bis 3 der Bulk-Ansicht; Terminketten gruppieren ist ein eigener Schalter
         $user->update($request->validate([
             'bulk_sort_id' => ['required', 'integer', 'between:0,3'],
+        ]));
+    }
+
+    public function updateGroupEventChainsInBulk(User $user, Request $request): void
+    {
+        $this->authorize('updateOwnPreferences', $user);
+
+        $user->update($request->validate([
+            'group_event_chains_in_bulk' => ['required', 'boolean'],
         ]));
     }
 

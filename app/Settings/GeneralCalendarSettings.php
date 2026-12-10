@@ -19,6 +19,9 @@ class GeneralCalendarSettings extends Settings
     // false = im Termin-Dialog kann kein neues Projekt angelegt werden, nur bestehende verknüpft werden
     public bool $project_creation_from_events_enabled;
 
+    // true = Termine eines Raums, die sich mindestens eine Minute überschneiden, rahmt der Kalender rot ein
+    public bool $highlight_event_conflicts;
+
     public static function group(): string
     {
         return 'calendar';

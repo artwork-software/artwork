@@ -202,11 +202,46 @@
                         </div>
                     </div>
 
+                    <!-- Währung (Positionstabelle) -->
+                    <div v-if="'currency' in textData" class="flex items-end gap-x-2">
+                        <BaseInput class="grow" :label="$t('Currency')" v-model="textData.currency" id="currency" placeholder="CHF" />
+                        <div class="mb-2">
+                            <ToolTipComponent
+                                direction="left"
+                                :tooltip-text="$t(fieldTooltips.currency)"
+                                icon="IconInfoCircle"
+                                icon-size="h-4 w-4"
+                            />
+                        </div>
+                    </div>
+
+                    <!-- Steuersatz (Positionstabelle) -->
+                    <div v-if="'tax_rate' in textData" class="flex items-end gap-x-2">
+                        <BaseInput
+                            class="grow"
+                            type="number"
+                            :label="$t('Tax rate in percent')"
+                            v-model="textData.tax_rate"
+                            id="tax_rate"
+                            :min="0"
+                            :max="100"
+                            :step="0.1"
+                        />
+                        <div class="mb-2">
+                            <ToolTipComponent
+                                direction="left"
+                                :tooltip-text="$t(fieldTooltips.tax_rate)"
+                                icon="IconInfoCircle"
+                                icon-size="h-4 w-4"
+                            />
+                        </div>
+                    </div>
+
                     <!-- Max Items -->
                     <div v-if="'max_items' in textData">
                         <div class="flex items-center gap-x-1.5">
                             <label for="max_items" class="text-xs text-text-subtle">
-                                {{ $t('Max links') }}
+                                {{ $t(currentTypeName === 'PositionTable' ? 'Max positions' : 'Max links') }}
                             </label>
                             <ToolTipComponent
                                 direction="right"
@@ -869,7 +904,11 @@ const fieldTooltips = computed(() => {
         placeholder: 'The placeholder is displayed as long as the field is empty, as a hint what to enter (optional).',
         placeholder_label: 'Hint text for the display name field of a link as long as it is empty.',
         placeholder_url: 'Hint text for the URL field of a link as long as it is empty.',
-        max_items: 'Maximum number of links that can be added in the project.',
+        max_items: type === 'PositionTable'
+            ? 'Maximum number of positions that can be added in the project.'
+            : 'Maximum number of links that can be added in the project.',
+        currency: 'Currency code shown in front of every amount, e.g. CHF or EUR. Leave empty to use the currency of this installation.',
+        tax_rate: 'Value added tax in percent. It is added to the sum of all positions and shown as a separate row. With 0 there is no tax row.',
         height: 'Height of the spacing in pixels that the component occupies in the project.',
         title_size: 'Font size of the heading in the project.',
         showLine: 'Shows a horizontal separator line within the spacing.',

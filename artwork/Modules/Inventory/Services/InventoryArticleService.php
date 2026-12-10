@@ -61,7 +61,8 @@ class InventoryArticleService
         ?int $searchPropertyId = null,
         ?int $perPage = null,
         ?string $sort = null,
-        ?string $direction = null
+        ?string $direction = null,
+        ?int $roomId = null
     ): LengthAwarePaginator {
         $query = $this->filteredListQuery(
             $category,
@@ -72,7 +73,8 @@ class InventoryArticleService
             $statusId,
             $searchPropertyId,
             $sort,
-            $direction
+            $direction,
+            $roomId
         );
 
         $query->with([
@@ -131,7 +133,8 @@ class InventoryArticleService
         ?int $statusId,
         ?int $searchPropertyId,
         ?string $sort = null,
-        ?string $direction = null
+        ?string $direction = null,
+        ?int $roomId = null
     ): Builder {
         $query = $this->buildArticleQuery($category, $subCategory, $search, $searchPropertyId);
 
@@ -148,6 +151,7 @@ class InventoryArticleService
 
         // Status-Filter: nur Artikel mit mindestens Menge 1 bei diesem Status
         $this->applyStatusFilter($query, $statusId);
+        $this->applyRoomFilter($query, $roomId);
 
         if ($sort !== null && array_key_exists($sort, self::SORTABLE_COLUMNS)) {
             // Gewählte Sortierung gilt über alle Kategorien hinweg; unbekannte Werte fallen auf die
@@ -222,6 +226,27 @@ class InventoryArticleService
                 $sq->where('inventory_article_status_id', $statusId)
                    ->where('quantity', '>=', 1);
             });
+        });
+    }
+
+    /**
+     * Raum-Filter: Artikel, deren Raum-Eigenschaft (am Artikel oder an einer Einzelposition) auf diesen
+     * Raum zeigt.
+     */
+    protected function applyRoomFilter(Builder $query, ?int $roomId): void
+    {
+        if ($roomId === null) {
+            return;
+        }
+
+        $inRoom = static function ($properties) use ($roomId): void {
+            $properties->where('inventory_article_properties.type', 'room')
+                ->where('inventory_property_values.value', (string) $roomId);
+        };
+
+        $query->where(static function (Builder $q) use ($inRoom): void {
+            $q->whereHas('properties', $inRoom)
+                ->orWhereHas('detailedArticleQuantities.properties', $inRoom);
         });
     }
 

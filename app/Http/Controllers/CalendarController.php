@@ -48,6 +48,7 @@ class CalendarController extends Controller
             'day_remarks_enabled' => ['sometimes', 'boolean'],
             'day_remarks_mandatory' => ['sometimes', 'boolean'],
             'project_creation_from_events_enabled' => ['sometimes', 'boolean'],
+            'highlight_event_conflicts' => ['sometimes', 'boolean'],
         ]);
 
         $calendarSettings = app(GeneralCalendarSettings::class);
@@ -59,6 +60,7 @@ class CalendarController extends Controller
             'project_creation_from_events_enabled',
             true
         );
+        $calendarSettings->highlight_event_conflicts = $request->boolean('highlight_event_conflicts', true);
         $calendarSettings->save();
 
         return redirect()->back();

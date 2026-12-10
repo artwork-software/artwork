@@ -15,7 +15,6 @@ use Artwork\Modules\InternalIssue\Models\InternalIssueFile;
 use Artwork\Modules\Inventory\Models\InventoryArticle;
 use Artwork\Modules\Inventory\Services\InventoryUserFilterShareService;
 use Artwork\Modules\MaterialSet\Models\MaterialSet;
-use Artwork\Modules\Permission\Enums\PermissionEnum;
 use Artwork\Modules\Project\Services\ProjectTabService;
 use Artwork\Modules\User\Models\User;
 use Barryvdh\Snappy\Facades\SnappyPdf;
@@ -302,7 +301,7 @@ class ExternalIssueController extends Controller
      */
     public function returnExternal(ExternalIssue $externalIssue, Request $request): \Illuminate\Http\RedirectResponse
     {
-        $this->authorizeReturnHandling($externalIssue);
+        $this->authorize('handleReturn', $externalIssue);
 
         $validated = $request->validate([
             'return_remarks' => ['nullable', 'string'],
@@ -319,35 +318,18 @@ class ExternalIssueController extends Controller
 
     public function declineReturn(ExternalIssue $externalIssue): \Illuminate\Http\RedirectResponse
     {
-        $this->authorizeReturnHandling($externalIssue);
+        $this->authorize('handleReturn', $externalIssue);
 
         $this->externalIssueService->declineReturn($externalIssue);
 
         return redirect()->back();
     }
 
-    /**
-     * Rückmeldungen dürfen nur Disponent*innen oder die verantwortliche Person
-     * der Ausgabe geben — sonst kann jede*r Angemeldete fremde Rückgabestatus
-     * umstellen und die Benachrichtigungen anderer manipulieren.
-     */
-    protected function authorizeReturnHandling(ExternalIssue $externalIssue): void
-    {
-        $user = $this->auth->user();
-
-        abort_unless(
-            $user !== null
-            && ($user->can(PermissionEnum::INVENTORY_DISPOSITION->value)
-                || $externalIssue->issued_by_id === $user->id),
-            403
-        );
-    }
-
     public function setSpecialItemsDone(ExternalIssue $externalIssue): \Illuminate\Http\RedirectResponse
     {
         $this->authorize('update', $externalIssue);
 
-        $externalIssue->update(['special_items_done' => true]);
+        $this->externalIssueService->markSpecialItemsDone($externalIssue);
 
         // zurück zur aufrufenden Seite: aus dem Projekt-Reiter heraus fehlt oft das Recht für die Listenseite
         return redirect()->back();

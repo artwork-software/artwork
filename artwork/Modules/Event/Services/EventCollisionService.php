@@ -8,54 +8,21 @@ use Illuminate\Database\Eloquent\Builder;
 
 class EventCollisionService
 {
+    /**
+     * Termine im selben Raum, die sich mit dem angefragten Zeitraum überschneiden. Wie die Konfliktmarkierung
+     * im Kalender zählt nur echte Überschneidung: ein Termin, der genau am Ende des anderen beginnt, ist kein
+     * Konflikt.
+     */
     public function getCollision($request, ?Event $event = null): Builder
     {
         $startDate = Carbon::parse($request->start)->setTimezone(config('app.timezone'));
         $endDate = Carbon::parse($request->end)->setTimezone(config('app.timezone'));
 
-        $return = [];
-        if (empty($event)) {
-            $return = Event::query()
-                ->whereBetween('start_time', [$startDate, $endDate])
-                ->where('room_id', $request->roomId)
-                ->orWhere(function ($query) use ($request, $endDate, $startDate): void {
-                    $query->whereBetween('end_time', [$startDate, $endDate])
-                        ->where('room_id', $request->roomId);
-                })
-                ->orWhere(function ($query) use ($request, $endDate, $startDate): void {
-                    $query->where('start_time', '>=', $startDate)
-                        ->where('end_time', '<=', $endDate)
-                        ->where('room_id', $request->roomId);
-                })
-                ->orWhere(function ($query) use ($request, $endDate, $startDate): void {
-                    $query->where('start_time', '<=', $startDate)
-                        ->where('end_time', '>=', $endDate)
-                        ->where('room_id', $request->roomId);
-                });
-        } else {
-            $return =  Event::query()
-                ->whereNotIn('id', [$event->id])
-                ->whereBetween('start_time', [$startDate, $endDate])
-                ->where('room_id', $request->roomId)
-                ->orWhere(function ($query) use ($event, $request, $endDate, $startDate): void {
-                    $query->whereBetween('end_time', [$startDate, $endDate])
-                        ->where('room_id', $request->roomId)
-                        ->whereNotIn('id', [$event->id]);
-                })
-                ->orWhere(function ($query) use ($event, $request, $endDate, $startDate): void {
-                    $query->where('start_time', '>=', $startDate)
-                        ->where('end_time', '<=', $endDate)
-                        ->where('room_id', $request->roomId)
-                        ->whereNotIn('id', [$event->id]);
-                })
-                ->orWhere(function ($query) use ($event, $request, $endDate, $startDate): void {
-                    $query->where('start_time', '<=', $startDate)
-                        ->where('end_time', '>=', $endDate)
-                        ->where('room_id', $request->roomId)
-                        ->whereNotIn('id', [$event->id]);
-                });
-        }
-        return $return;
+        return Event::query()
+            ->where('room_id', $request->roomId)
+            ->where('start_time', '<', $endDate)
+            ->where('end_time', '>', $startDate)
+            ->when($event !== null, static fn (Builder $query) => $query->whereKeyNot($event->id));
     }
 
     public function getCollisionCount($request): int
@@ -66,9 +33,9 @@ class EventCollisionService
     /**
      * @return array<int, array<string, mixed>>
      */
-    public function getConflictEvents($request): array
+    public function getConflictEvents($request, ?Event $event = null): array
     {
-        $conflictEvents = self::getCollision($request)->get();
+        $conflictEvents = $this->getCollision($request, $event)->get();
         $conflictObj = [];
         foreach ($conflictEvents as $event) {
             $conflictObj[] = [

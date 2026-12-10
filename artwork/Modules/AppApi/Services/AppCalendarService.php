@@ -8,6 +8,7 @@ use Artwork\Modules\EventType\Models\EventType;
 use Artwork\Modules\Holidays\Services\HolidayService;
 use Artwork\Modules\Project\Models\Project;
 use Artwork\Modules\Room\Models\Room;
+use Artwork\Modules\User\Models\User;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -15,7 +16,40 @@ class AppCalendarService
 {
     public function __construct(
         private readonly HolidayService $holidayService,
+        private readonly AppShiftListService $shiftListService,
+        private readonly AppEventDetailsService $eventDetailsService,
     ) {
+    }
+
+    /**
+     * One date with its status, the details of the web event dialog and its
+     * shifts; shifts only for viewers of the Dienstplan. can_edit says whether
+     * the project's date editor will take it.
+     *
+     * @return array<string, mixed>
+     */
+    public function eventDetail(User $viewer, Event $event): array
+    {
+        $event->load([
+            'room:id,name',
+            'event_type:id,name,abbreviation,hex_code',
+            'project:id,name,user_id',
+            'eventStatus:id,name,color',
+        ]);
+
+        return [
+            'event' => $this->mapEvent($event),
+            'status' => $event->eventStatus !== null
+                ? ['name' => $event->eventStatus->name, 'color' => $event->eventStatus->color]
+                : null,
+            'details' => $this->eventDetailsService->details($viewer, $event),
+            'shifts' => $this->shiftListService->canViewShiftList($viewer)
+                ? $this->shiftListService->shiftsOfEvent($viewer, $event)
+                : [],
+            'can_edit' => $event->project instanceof Project
+                && $viewer->can('view', $event->project)
+                && $viewer->can('update', $event),
+        ];
     }
 
     /**
@@ -84,7 +118,7 @@ class AppCalendarService
                 'room:id,name',
                 'event_type:id,name,abbreviation,hex_code',
                 'project:id,name',
-                'eventStatus:id,color',
+                'eventStatus:id,name,color',
             ])
             ->where('is_planning', false)
             ->whereHas('room', static function (Builder $query): void {

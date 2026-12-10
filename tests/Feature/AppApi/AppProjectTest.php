@@ -4,7 +4,13 @@ namespace Tests\Feature\AppApi;
 
 use Artwork\Modules\Checklist\Models\Checklist;
 use Artwork\Modules\Craft\Models\Craft;
+use App\Settings\EventSettings;
 use Artwork\Modules\Event\Models\Event as EventModel;
+use Artwork\Modules\Event\Models\EventProperty;
+use Artwork\Modules\Event\Models\EventStatus;
+use Artwork\Modules\Event\Models\SeriesEvents;
+use Artwork\Modules\EventType\Models\EventType;
+use Artwork\Modules\Freelancer\Models\Freelancer;
 use Artwork\Modules\Permission\Enums\PermissionEnum;
 use Artwork\Modules\Project\Events\UpdateProjectComponentData;
 use Artwork\Modules\Project\Models\Comment;
@@ -25,11 +31,15 @@ use Artwork\Modules\Shift\Models\ShiftQualification;
 use Artwork\Modules\Shift\Models\ShiftsQualifications;
 use Artwork\Modules\Shift\Notifications\ShiftNotification;
 use Artwork\Modules\User\Models\User;
+use Artwork\Modules\Vacation\Models\Vacation;
+use Carbon\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Laravel\Passport\Passport;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -76,6 +86,35 @@ final class AppProjectTest extends TestCase
             route('app.v1.projects.component.update', [$project, $tab, $component]),
             ['data' => ['text' => 'x']],
         )->assertUnauthorized();
+    }
+
+    #[Test]
+    public function aProjectNamesItsGroupAndAGroupItsProjectsTheUserMayOpen(): void
+    {
+        $user = User::factory()->create();
+        $group = Project::factory()->create(['name' => 'Festival', 'is_group' => true]);
+        $opening = Project::factory()->create(['name' => 'Eröffnung']);
+        $dance = Project::factory()->create(['name' => 'Tanz']);
+        $hidden = Project::factory()->create(['name' => 'Intern']);
+        foreach ([$opening, $dance, $hidden] as $project) {
+            $project->groups()->attach($group->id);
+        }
+        foreach ([$group, $opening, $dance] as $project) {
+            $project->users()->attach($user->id);
+        }
+        Passport::actingAs($user, ['app']);
+
+        $this->getJson(route('app.v1.projects.show', $group))
+            ->assertOk()
+            ->assertJsonPath('project.groups', [])
+            ->assertJsonPath('project.group_projects', [
+                ['id' => $opening->id, 'name' => 'Eröffnung'],
+                ['id' => $dance->id, 'name' => 'Tanz'],
+            ]);
+        $this->getJson(route('app.v1.projects.show', $dance))
+            ->assertOk()
+            ->assertJsonPath('project.groups', [['id' => $group->id, 'name' => 'Festival']])
+            ->assertJsonPath('project.group_projects', []);
     }
 
     #[Test]
@@ -781,6 +820,250 @@ final class AppProjectTest extends TestCase
     }
 
     #[Test]
+    public function anUpdateWithoutRoomKeepsTheRoom(): void
+    {
+        $user = User::factory()->create();
+        $project = Project::factory()->create();
+        $project->users()->attach($user->id);
+        $room = Room::factory()->create();
+        $event = EventModel::factory()->create([
+            'project_id' => $project->id,
+            'user_id' => $user->id,
+            'room_id' => $room->id,
+        ]);
+
+        Passport::actingAs($user, ['app']);
+
+        $this->patchJson(route('app.v1.projects.events.update', [$project, $event]), [
+            'name' => 'Umbenannt',
+            'start' => $event->start_time->toIso8601String(),
+            'end' => $event->end_time->toIso8601String(),
+            'all_day' => (bool) $event->allDay,
+            'event_type_id' => $event->event_type_id,
+        ])->assertOk()->assertJsonPath('event.room.id', $room->id);
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function utcTimesAcrossDaylightSaving(): array
+    {
+        return [
+            'winter time' => ['2026-12-07T18:30:00Z', '2026-12-07 19:30:00'],
+            'summer time' => ['2026-07-07T18:30:00Z', '2026-07-07 20:30:00'],
+        ];
+    }
+
+    #[Test]
+    #[DataProvider('utcTimesAcrossDaylightSaving')]
+    public function eventTimesSentInUtcAreStoredOnTheVenueClock(string $utc, string $venueClock): void
+    {
+        $this->assertSame('Europe/Berlin', config('app.timezone'));
+        $project = Project::factory()->create();
+        $user = $this->actingAsApiUserWith(PermissionEnum::CREATE_EVENTS_WITHOUT_REQUEST->value);
+        $project->users()->attach($user->id);
+        $event = EventModel::factory()->create(['project_id' => $project->id, 'user_id' => $user->id]);
+        $end = Carbon::parse($utc)->addHours(2)->toIso8601ZuluString();
+        $body = [
+            'name' => 'Vorstellung',
+            'start' => $utc,
+            'end' => $end,
+            'all_day' => false,
+            'room_id' => null,
+            'event_type_id' => $event->event_type_id,
+        ];
+
+        $created = $this->postJson(route('app.v1.projects.events.store', $project), $body)->assertCreated();
+        $this->patchJson(route('app.v1.projects.events.update', [$project, $event]), $body)->assertOk();
+
+        foreach ([$created->json('event.id'), $event->id] as $id) {
+            $this->assertSame(
+                $venueClock,
+                DB::table('events')->where('id', $id)->value('start_time'),
+            );
+        }
+    }
+
+    #[Test]
+    public function eventEditorShowsAndEditsTheFieldsOfTheWebDialog(): void
+    {
+        app(EventSettings::class)->enable_status = true;
+        app(EventSettings::class)->enable_admission = true;
+        $project = Project::factory()->create();
+        $user = $this->actingAsApiUserWith(PermissionEnum::CREATE_EVENTS_WITHOUT_REQUEST->value);
+        $project->users()->attach($user->id);
+        $confirmed = EventStatus::factory()->create(['name' => 'Bestätigt']);
+        $premiere = EventProperty::factory()->create(['name' => 'Premiere']);
+        $broadcast = EventProperty::factory()->create(['name' => 'Übertragung']);
+        $series = SeriesEvents::factory()->create([
+            'frequency_id' => SeriesEvents::FREQUENCY_WEEKLY,
+            'weekdays' => [1, 4],
+            'end_date' => now()->addMonths(2)->toDateString(),
+        ]);
+        $event = EventModel::factory()->create([
+            'project_id' => $project->id,
+            'user_id' => $user->id,
+            'is_series' => true,
+            'series_id' => $series->id,
+            'description' => 'Pause ca. 20:45',
+        ]);
+
+        $shown = $this->getJson(route('app.v1.projects.events.show', [$project, $event]))
+            ->assertOk()
+            ->assertJsonPath('event.project', ['id' => $project->id, 'name' => $project->name])
+            ->assertJsonPath('details.description', 'Pause ca. 20:45')
+            ->assertJsonPath('details.series.frequency', 'weekly')
+            ->assertJsonPath('details.series.weekdays', [1, 4])
+            ->assertJsonPath('details.ticket_sales', null)
+            ->assertJsonPath('status_enabled', true)
+            ->assertJsonPath('admission_enabled', true);
+        $this->assertContains($confirmed->id, array_column($shown->json('event_statuses'), 'id'));
+        $this->assertContains($premiere->id, array_column($shown->json('event_properties'), 'id'));
+
+        $body = [
+            'name' => 'Premiere',
+            'start' => $event->start_time->toIso8601String(),
+            'end' => $event->end_time->toIso8601String(),
+            'all_day' => false,
+            'room_id' => $event->room_id,
+            'event_type_id' => $event->event_type_id,
+        ];
+        $this->patchJson(route('app.v1.projects.events.update', [$project, $event]), [
+            ...$body,
+            'admission_time' => '19:00',
+            'event_status_id' => $confirmed->id,
+            'event_property_ids' => [$premiere->id, $broadcast->id],
+        ])
+            ->assertOk()
+            ->assertJsonPath('details.admission_time', '19:00')
+            ->assertJsonPath('details.status.id', $confirmed->id)
+            ->assertJsonCount(2, 'details.properties')
+            // Not sent, so kept — like the web's partial update
+            ->assertJsonPath('details.description', 'Pause ca. 20:45');
+
+        $this->patchJson(route('app.v1.projects.events.update', [$project, $event]), [
+            ...$body,
+            'description' => null,
+            'event_property_ids' => [$broadcast->id],
+        ])->assertOk();
+
+        $event->refresh();
+        $this->assertNull($event->description);
+        $this->assertSame('19:00:00', $event->admission_time);
+        $this->assertSame([$broadcast->id], $event->eventProperties()->pluck('event_properties.id')->all());
+        // Untouched time and room: still a regular date of its series
+        $this->assertFalse($event->is_series_exception);
+    }
+
+    #[Test]
+    public function statusAndAdmissionAreOnlyEditableWhereTheInstanceShowsThem(): void
+    {
+        app(EventSettings::class)->enable_status = false;
+        app(EventSettings::class)->enable_admission = false;
+        $project = Project::factory()->create();
+        $user = $this->actingAsApiUserWith(PermissionEnum::CREATE_EVENTS_WITHOUT_REQUEST->value);
+        $project->users()->attach($user->id);
+        $event = EventModel::factory()->create([
+            'project_id' => $project->id,
+            'user_id' => $user->id,
+            'admission_time' => '18:30',
+        ]);
+
+        $this->getJson(route('app.v1.projects.events.show', [$project, $event]))
+            ->assertOk()
+            ->assertJsonPath('details.admission_time', null);
+
+        $this->patchJson(route('app.v1.projects.events.update', [$project, $event]), [
+            'name' => 'X',
+            'start' => now()->toIso8601String(),
+            'end' => now()->addHour()->toIso8601String(),
+            'all_day' => false,
+            'event_type_id' => $event->event_type_id,
+            'admission_time' => '19:00',
+            'event_status_id' => EventStatus::factory()->create()->id,
+        ])->assertUnprocessable()->assertJsonValidationErrors(['admission_time', 'event_status_id']);
+    }
+
+    #[Test]
+    public function eventTypesWithAnIndividualNameRequireOne(): void
+    {
+        $project = Project::factory()->create();
+        $user = $this->actingAsApiUserWith(PermissionEnum::CREATE_EVENTS_WITHOUT_REQUEST->value);
+        $project->users()->attach($user->id);
+        $type = EventType::factory()->create(['individual_name' => true]);
+
+        $this->postJson(route('app.v1.projects.events.store', $project), [
+            'name' => null,
+            'start' => now()->toIso8601String(),
+            'end' => now()->addHour()->toIso8601String(),
+            'all_day' => false,
+            'room_id' => null,
+            'event_type_id' => $type->id,
+        ])->assertUnprocessable()->assertJsonValidationErrors('name');
+    }
+
+    #[Test]
+    public function eventsCanBeMovedToAnotherProjectTheUserCanView(): void
+    {
+        $project = Project::factory()->create();
+        $target = Project::factory()->create();
+        $hidden = Project::factory()->create();
+        $user = $this->actingAsApiUserWith(PermissionEnum::CREATE_EVENTS_WITHOUT_REQUEST->value);
+        $project->users()->attach($user->id);
+        $target->users()->attach($user->id);
+        $event = EventModel::factory()->create(['project_id' => $project->id, 'user_id' => $user->id]);
+        $body = [
+            'name' => 'Probe',
+            'start' => now()->toIso8601String(),
+            'end' => now()->addHour()->toIso8601String(),
+            'all_day' => false,
+            'room_id' => null,
+            'event_type_id' => $event->event_type_id,
+        ];
+
+        $this->patchJson(route('app.v1.projects.events.update', [$project, $event]), [
+            ...$body,
+            'project_id' => $hidden->id,
+        ])->assertForbidden();
+        $this->assertSame($project->id, $event->fresh()->project_id);
+
+        $this->patchJson(route('app.v1.projects.events.update', [$project, $event]), [
+            ...$body,
+            'project_id' => $target->id,
+        ])->assertOk()->assertJsonPath('event.project.id', $target->id);
+        $this->assertSame($target->id, $event->fresh()->project_id);
+
+        $this->postJson(route('app.v1.projects.events.store', $target), [...$body, 'project_id' => $project->id])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('project_id');
+    }
+
+    #[Test]
+    public function aSeriesDateMovedOnItsOwnBecomesASeriesException(): void
+    {
+        $project = Project::factory()->create();
+        $user = $this->actingAsApiUserWith(PermissionEnum::CREATE_EVENTS_WITHOUT_REQUEST->value);
+        $project->users()->attach($user->id);
+        $event = EventModel::factory()->create([
+            'project_id' => $project->id,
+            'user_id' => $user->id,
+            'is_series' => true,
+            'series_id' => SeriesEvents::factory()->create()->id,
+        ]);
+
+        $this->patchJson(route('app.v1.projects.events.update', [$project, $event]), [
+            'name' => 'Probe',
+            'start' => $event->start_time->copy()->addHour()->toIso8601String(),
+            'end' => $event->end_time->copy()->addHour()->toIso8601String(),
+            'all_day' => false,
+            'room_id' => $event->room_id,
+            'event_type_id' => $event->event_type_id,
+        ])->assertOk();
+
+        $this->assertTrue($event->fresh()->is_series_exception);
+    }
+
+    #[Test]
     public function eventCreatorsCanUpdateTheirEvent(): void
     {
         $user = User::factory()->create();
@@ -858,6 +1141,7 @@ final class AppProjectTest extends TestCase
         $project->users()->attach($user->id);
         $craft = Craft::factory()->create();
         $qualification = ShiftQualification::factory()->create();
+        $craft->qualifications()->attach($qualification->id);
 
         $response = $this->postJson(route('app.v1.projects.shifts.store', $project), [
             'day' => now()->toDateString(),
@@ -1299,6 +1583,33 @@ final class AppProjectTest extends TestCase
     }
 
     #[Test]
+    public function teamMembersShowContactDataBehindTheirPrivacySettings(): void
+    {
+        $project = Project::factory()->create();
+        $viewer = $this->actingAsApiUserWith();
+        $open = User::factory()->create([
+            'email' => 'open@example.org',
+            'phone_number' => '+49 30 1234',
+            'email_private' => false,
+            'phone_private' => false,
+        ]);
+        $private = User::factory()->create([
+            'email' => 'private@example.org',
+            'phone_number' => '+49 30 5678',
+            'email_private' => true,
+            'phone_private' => true,
+        ]);
+        $project->users()->attach([$viewer->id, $open->id, $private->id]);
+
+        $team = collect($this->getJson(route('app.v1.projects.show', $project))->assertOk()->json('project.team'));
+
+        $this->assertSame('open@example.org', $team->firstWhere('id', $open->id)['email']);
+        $this->assertSame('+49 30 1234', $team->firstWhere('id', $open->id)['phone']);
+        $this->assertNull($team->firstWhere('id', $private->id)['email']);
+        $this->assertNull($team->firstWhere('id', $private->id)['phone']);
+    }
+
+    #[Test]
     public function teamMembersCarryRolesAndRightsAndCanBeEdited(): void
     {
         $project = Project::factory()->create();
@@ -1388,6 +1699,337 @@ final class AppProjectTest extends TestCase
         $this->postJson(route('app.v1.projects.team.store', $project), [
             'user_id' => User::factory()->create()->id,
         ])->assertForbidden();
+    }
+
+    #[Test]
+    public function shiftEditorOffersThePlannableCraftsWithTheirOwnFunctions(): void
+    {
+        $project = Project::factory()->create();
+        $user = $this->actingAsApiUserWith(PermissionEnum::SHIFT_PLANNER->value);
+        $project->users()->attach($user->id);
+        $shift = $this->createShiftForUser($user, now(), ['project_id' => $project->id]);
+        $light = Craft::factory()->create(['assignable_by_all' => true]);
+        $sound = Craft::factory()->create(['assignable_by_all' => true]);
+        $foreign = Craft::factory()->create(['assignable_by_all' => false]);
+        $master = ShiftQualification::factory()->create(['available' => true]);
+        $operator = ShiftQualification::factory()->create(['available' => true]);
+        $retired = ShiftQualification::factory()->create(['available' => false]);
+        $light->qualifications()->attach([$master->id, $retired->id]);
+        $sound->qualifications()->attach($operator->id);
+
+        $crafts = collect(
+            $this->getJson(route('app.v1.projects.shifts.show', [$project, $shift]))->assertOk()->json('crafts'),
+        )->keyBy('id');
+
+        $this->assertSame([$master->id], $crafts[$light->id]['qualification_ids']);
+        $this->assertSame([$operator->id], $crafts[$sound->id]['qualification_ids']);
+        $this->assertFalse($crafts->has($foreign->id));
+    }
+
+    #[Test]
+    public function requirementsMustBeFunctionsOfTheCraftOrSlotsTheShiftAlreadyHas(): void
+    {
+        $project = Project::factory()->create();
+        $user = $this->actingAsApiUserWith(PermissionEnum::SHIFT_PLANNER->value);
+        $project->users()->attach($user->id);
+        $craft = Craft::factory()->create();
+        $own = ShiftQualification::factory()->create();
+        $foreign = ShiftQualification::factory()->create();
+        $craft->qualifications()->attach($own->id);
+        $payload = [
+            'day' => now()->toDateString(),
+            'start' => '10:00',
+            'end' => '16:00',
+            'break_minutes' => 30,
+            'craft_id' => $craft->id,
+            'room_id' => Room::factory()->create()->id,
+            'qualifications' => [['shift_qualification_id' => $foreign->id, 'value' => 1]],
+        ];
+
+        $this->postJson(route('app.v1.projects.shifts.store', $project), $payload)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('qualifications.0.shift_qualification_id');
+
+        $shiftId = $this->postJson(route('app.v1.projects.shifts.store', $project), [
+            ...$payload,
+            'qualifications' => [['shift_qualification_id' => $own->id, 'value' => 1]],
+        ])->assertCreated()->json('shift.id');
+
+        // A slot the shift already has stays editable after its function left the craft, like in the web dialog.
+        $craft->qualifications()->detach($own->id);
+        $this->patchJson(route('app.v1.projects.shifts.update', [$project, $shiftId]), [
+            ...$payload,
+            'qualifications' => [['shift_qualification_id' => $own->id, 'value' => 2]],
+        ])->assertOk()->assertJsonPath('shift.qualifications.0.required', 2);
+    }
+
+    #[Test]
+    public function shiftEditorTeamCarriesContactsBehindTheirPrivacySettings(): void
+    {
+        $project = Project::factory()->create();
+        $user = $this->actingAsApiUserWith(PermissionEnum::SHIFT_PLANNER->value);
+        $project->users()->attach($user->id);
+        $open = User::factory()->create(['phone_number' => '0151 123456']);
+        $private = User::factory()->create(['email_private' => true, 'phone_private' => true]);
+        $shift = $this->createShiftForUser($open, now(), ['project_id' => $project->id]);
+        $shift->users()->attach(
+            $private->id,
+            ['shift_qualification_id' => ShiftQualification::factory()->create()->id],
+        );
+
+        $workers = collect(
+            $this->getJson(route('app.v1.projects.shifts.show', [$project, $shift]))->assertOk()->json('shift.workers'),
+        )->keyBy('id');
+
+        $this->assertSame($open->email, $workers[$open->id]['email']);
+        $this->assertSame('0151 123456', $workers[$open->id]['phone']);
+        $this->assertNull($workers[$private->id]['email']);
+        $this->assertNull($workers[$private->id]['phone']);
+    }
+
+    #[Test]
+    public function shiftsCanBeMovedToAnotherProjectTheUserCanView(): void
+    {
+        $project = Project::factory()->create();
+        $target = Project::factory()->create();
+        $hidden = Project::factory()->create();
+        $user = $this->actingAsApiUserWith(PermissionEnum::SHIFT_PLANNER->value);
+        $project->users()->attach($user->id);
+        $target->users()->attach($user->id);
+        $shift = $this->createShiftForUser($user, now(), ['project_id' => $project->id]);
+        $payload = [
+            'day' => now()->toDateString(),
+            'start' => '18:00',
+            'end' => '23:00',
+            'break_minutes' => 30,
+            'craft_id' => $shift->craft_id,
+            'qualifications' => [],
+        ];
+
+        $this->getJson(route('app.v1.projects.shifts.show', [$project, $shift]))
+            ->assertOk()
+            ->assertJsonPath('shift.project', ['id' => $project->id, 'name' => $project->name]);
+
+        $this->patchJson(route('app.v1.projects.shifts.update', [$project, $shift]), [
+            ...$payload,
+            'project_id' => $hidden->id,
+        ])->assertForbidden();
+        $this->assertSame($project->id, $shift->fresh()->project_id);
+
+        $this->patchJson(route('app.v1.projects.shifts.update', [$project, $shift]), [
+            ...$payload,
+            'project_id' => $target->id,
+        ])->assertOk()->assertJsonPath('shift.project.id', $target->id);
+        $this->assertSame($target->id, $shift->fresh()->project_id);
+
+        $this->postJson(route('app.v1.projects.shifts.store', $target), [
+            ...$payload,
+            'room_id' => Room::factory()->create()->id,
+            'project_id' => $project->id,
+        ])->assertUnprocessable()->assertJsonValidationErrors('project_id');
+    }
+
+    #[Test]
+    public function candidatesCanBeFilteredByFunctionLikeTheWebPlanner(): void
+    {
+        $project = Project::factory()->create();
+        $user = $this->actingAsApiUserWith(PermissionEnum::SHIFT_PLANNER->value);
+        $project->users()->attach($user->id);
+        $craft = Craft::factory()->create(['universally_applicable' => false]);
+        $universal = Craft::factory()->create(['universally_applicable' => true]);
+        $other = Craft::factory()->create(['universally_applicable' => false]);
+        $function = ShiftQualification::factory()->create();
+        $shift = Shift::factory()->create([
+            'project_id' => $project->id,
+            'craft_id' => $craft->id,
+            'start_date' => now()->toDateString(),
+            'end_date' => now()->toDateString(),
+            'start' => '18:00',
+            'end' => '23:00',
+        ]);
+        $inCraft = $this->worker($craft, $function, $craft);
+        $viaUniversal = $this->worker($craft, $function, $universal);
+        $anyCraft = $this->worker($craft, $function, null);
+        $otherCraftOnly = $this->worker($craft, $function, $other);
+        $withoutFunction = User::factory()->create(['can_work_shifts' => true]);
+        $withoutFunction->assignedCrafts()->attach($craft->id);
+        $freelancer = Freelancer::factory()->create(['can_work_shifts' => true]);
+        $freelancer->assignedCrafts()->attach($craft->id);
+        $freelancer->shiftQualifications()->attach($function->id, ['craft_id' => $craft->id]);
+
+        $all = $this->getJson(route('app.v1.projects.shifts.workers', [$project, $shift]))
+            ->assertOk()
+            ->json('workers');
+        $this->assertCount(6, $all);
+
+        $filtered = collect($this->getJson(route('app.v1.projects.shifts.workers', [
+            $project,
+            $shift,
+            'shift_qualification_id' => $function->id,
+        ]))->assertOk()->json('workers'))
+            ->map(static fn (array $worker): string => $worker['type'] . '#' . $worker['id'])
+            ->sort()
+            ->values()
+            ->all();
+
+        $this->assertSame(
+            collect([
+                'user#' . $inCraft->id,
+                'user#' . $viaUniversal->id,
+                'user#' . $anyCraft->id,
+                'freelancer#' . $freelancer->id,
+            ])
+                ->sort()
+                ->values()
+                ->all(),
+            $filtered,
+        );
+        $this->assertNotContains('user#' . $otherCraftOnly->id, $filtered);
+    }
+
+    #[Test]
+    public function candidatesIncludeTheUniversallyApplicableCraftsNamedByAbbreviation(): void
+    {
+        $project = Project::factory()->create();
+        $user = $this->actingAsApiUserWith(PermissionEnum::SHIFT_PLANNER->value);
+        $project->users()->attach($user->id);
+        $craft = Craft::factory()->create(['universally_applicable' => false]);
+        $trainees = Craft::factory()->create(['universally_applicable' => true, 'abbreviation' => 'AZ']);
+        $other = Craft::factory()->create(['universally_applicable' => false]);
+        $function = ShiftQualification::factory()->create();
+        $shift = Shift::factory()->create([
+            'project_id' => $project->id,
+            'craft_id' => $craft->id,
+            'start_date' => now()->toDateString(),
+            'end_date' => now()->toDateString(),
+        ]);
+        $own = $this->worker($craft, $function, $craft);
+        $trainee = $this->worker($trainees, $function, $trainees);
+        $both = $this->worker($craft, $function, $craft);
+        $both->assignedCrafts()->attach($trainees->id);
+        $outsider = $this->worker($other, $function, $other);
+
+        $response = $this->getJson(route('app.v1.projects.shifts.workers', [$project, $shift]))->assertOk();
+        $workers = collect($response->json('workers'))
+            ->mapWithKeys(static fn (array $worker): array => [$worker['id'] => $worker['craft_abbreviation']]);
+        $crafts = collect($response->json('crafts'))->pluck('id');
+
+        $this->assertSame($craft->id, $crafts->first());
+        $this->assertContains($trainees->id, $crafts);
+        $this->assertNotContains($other->id, $crafts);
+        $this->assertNull($workers[$own->id]);
+        $this->assertNull($workers[$both->id]);
+        $this->assertSame('AZ', $workers[$trainee->id]);
+        $this->assertArrayNotHasKey($outsider->id, $workers->all());
+    }
+
+    #[Test]
+    public function candidatesOfAUniversalCraftAreOnlyWhoMayWorkShifts(): void
+    {
+        $project = Project::factory()->create();
+        $user = $this->actingAsApiUserWith(PermissionEnum::SHIFT_PLANNER->value);
+        $project->users()->attach($user->id);
+        $shift = Shift::factory()->create([
+            'project_id' => $project->id,
+            'craft_id' => Craft::factory()->create(['universally_applicable' => true])->id,
+        ]);
+        $worker = User::factory()->create(['can_work_shifts' => true]);
+        $office = User::factory()->create(['can_work_shifts' => false]);
+
+        $ids = collect($this->getJson(route('app.v1.projects.shifts.workers', [$project, $shift]))
+            ->assertOk()
+            ->json('workers'))->pluck('id');
+
+        $this->assertContains($worker->id, $ids);
+        $this->assertNotContains($office->id, $ids);
+    }
+
+    #[Test]
+    public function candidatesCarryTheirOtherShiftsOfTheDayAndWhetherTheyAreFree(): void
+    {
+        $project = Project::factory()->create();
+        $user = $this->actingAsApiUserWith(PermissionEnum::SHIFT_PLANNER->value);
+        $project->users()->attach($user->id);
+        $craft = Craft::factory()->create(['universally_applicable' => false]);
+        $function = ShiftQualification::factory()->create();
+        $room = Room::factory()->create();
+        $day = now()->addDays(3)->toDateString();
+        $shift = Shift::factory()->create([
+            'project_id' => $project->id,
+            'craft_id' => $craft->id,
+            'start_date' => $day,
+            'end_date' => $day,
+            'start' => '18:00',
+            'end' => '23:00',
+        ]);
+        $free = $this->worker($craft, $function, $craft);
+        $bookedEarlier = $this->worker($craft, $function, $craft);
+        $bookedAtTheSameTime = $this->worker($craft, $function, $craft);
+        $absent = $this->worker($craft, $function, $craft);
+        $this->bookOn($bookedEarlier, $day, '14:00', '17:00', $project, $room);
+        $this->bookOn($bookedAtTheSameTime, $day, '20:00', '23:30', null, $room);
+        // Yesterday's overnight shift ending 02:00 does not block an evening shift
+        $this->bookOn($free, now()->addDays(2)->toDateString(), '22:00', '02:00', $project, $room);
+        Vacation::query()->create([
+            'vacationer_type' => User::class,
+            'vacationer_id' => $absent->id,
+            'date' => $day,
+            'full_day' => true,
+            'type' => 'NOT_AVAILABLE',
+        ]);
+
+        $workers = collect($this->getJson(route('app.v1.projects.shifts.workers', [$project, $shift]))
+            ->assertOk()
+            ->json('workers'))->keyBy('id');
+
+        $this->assertTrue($workers[$free->id]['is_free']);
+        $this->assertSame('22:00', $workers[$free->id]['bookings'][0]['start']);
+        $this->assertFalse($workers[$free->id]['bookings'][0]['overlaps']);
+        $this->assertTrue($workers[$bookedEarlier->id]['is_free']);
+        $this->assertSame(
+            [
+                'start' => '14:00',
+                'end' => '17:00',
+                'overlaps' => false,
+                'room' => ['id' => $room->id, 'name' => $room->name],
+                'project' => ['id' => $project->id, 'name' => $project->name],
+            ],
+            collect($workers[$bookedEarlier->id]['bookings'][0])->except('shift_id')->all(),
+        );
+        $this->assertFalse($workers[$bookedAtTheSameTime->id]['is_free']);
+        $this->assertTrue($workers[$bookedAtTheSameTime->id]['bookings'][0]['overlaps']);
+        $this->assertTrue($workers[$absent->id]['is_unavailable']);
+        $this->assertFalse($workers[$absent->id]['is_free']);
+        $this->assertSame([$function->id], $workers[$absent->id]['qualification_ids']);
+
+        $freeOnly = collect($this->getJson(route('app.v1.projects.shifts.workers', [
+            $project,
+            $shift,
+            'free_only' => 1,
+        ]))->assertOk()->json('workers'))->pluck('id')->sort()->values()->all();
+        $this->assertSame(collect([$free->id, $bookedEarlier->id])->sort()->values()->all(), $freeOnly);
+    }
+
+    private function worker(Craft $craft, ShiftQualification $function, ?Craft $functionCraft): User
+    {
+        $worker = User::factory()->create(['can_work_shifts' => true]);
+        $worker->assignedCrafts()->attach($craft->id);
+        $worker->shiftQualifications()->attach($function->id, ['craft_id' => $functionCraft?->id]);
+
+        return $worker;
+    }
+
+    private function bookOn(User $worker, string $day, string $start, string $end, ?Project $project, Room $room): void
+    {
+        $function = ShiftQualification::factory()->create();
+        Shift::factory()->create([
+            'project_id' => $project?->id,
+            'room_id' => $room->id,
+            'start_date' => $day,
+            'end_date' => $end < $start ? Carbon::parse($day)->addDay()->toDateString() : $day,
+            'start' => $start,
+            'end' => $end,
+        ])->users()->attach($worker->id, ['shift_qualification_id' => $function->id, 'shift_count' => 1]);
     }
 
     #[Test]
@@ -1605,5 +2247,96 @@ final class AppProjectTest extends TestCase
         Passport::actingAs(User::factory()->create());
 
         $this->getJson(route('app.v1.projects'))->assertForbidden();
+    }
+
+    #[Test]
+    public function projectCreatorsSeeTheEventsOfTheirProjectAsEditable(): void
+    {
+        $user = $this->actingAsApiUserWith();
+        $project = Project::factory()->create(['user_id' => $user->id]);
+        $project->users()->attach($user->id);
+        $event = EventModel::factory()->create([
+            'project_id' => $project->id,
+            'user_id' => User::factory()->create()->id,
+            'is_planning' => false,
+        ]);
+        $this->assertTrue($user->can('update', $event->fresh()));
+
+        $this->getJson(route('app.v1.projects.events.show', [$project, $event]))
+            ->assertOk()
+            ->assertJsonPath('event.can_edit', true);
+    }
+
+    #[Test]
+    public function teamCandidatesLeaveOutDeactivatedAccounts(): void
+    {
+        $project = Project::factory()->create();
+        $user = $this->actingAsApiUserWith(PermissionEnum::PROJECT_MANAGEMENT->value);
+        $project->users()->attach($user->id);
+        $active = User::factory()->create(['last_name' => 'Kandidatin-Aktiv']);
+        $deactivated = User::factory()->create(['last_name' => 'Kandidatin-Inaktiv', 'deactivated_at' => now()]);
+
+        $ids = collect($this->getJson(route('app.v1.projects.team.candidates', [$project, 'q' => 'Kandidatin']))
+            ->assertOk()
+            ->json('users'))->pluck('id');
+        $this->assertContains($active->id, $ids);
+        $this->assertNotContains($deactivated->id, $ids);
+
+        $this->postJson(route('app.v1.projects.team.store', $project), ['user_id' => $deactivated->id])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('user_id');
+        $this->assertFalse($project->users()->whereKey($deactivated->id)->exists());
+
+        // Ein Suchbegriff als Liste ist ein Eingabefehler, kein Serverfehler
+        $this->getJson(route('app.v1.projects.team.candidates', [$project, 'q' => ['x']]))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('q');
+    }
+
+    #[Test]
+    public function shiftCandidatesLeaveOutDeactivatedAccounts(): void
+    {
+        $project = Project::factory()->create();
+        $user = $this->actingAsApiUserWith(PermissionEnum::SHIFT_PLANNER->value);
+        $project->users()->attach($user->id);
+        $universal = Shift::factory()->create([
+            'project_id' => $project->id,
+            'craft_id' => Craft::factory()->create(['universally_applicable' => true])->id,
+        ]);
+        $craft = Craft::factory()->create(['universally_applicable' => false]);
+        $ofCraft = Shift::factory()->create(['project_id' => $project->id, 'craft_id' => $craft->id]);
+        $worker = User::factory()->create(['can_work_shifts' => true]);
+        $deactivated = User::factory()->create(['can_work_shifts' => true, 'deactivated_at' => now()]);
+        $craft->users()->attach([$worker->id, $deactivated->id]);
+
+        foreach ([$universal, $ofCraft] as $shift) {
+            $ids = collect($this->getJson(route('app.v1.projects.shifts.workers', [$project, $shift]))
+                ->assertOk()
+                ->json('workers'))->pluck('id');
+
+            $this->assertContains($worker->id, $ids);
+            $this->assertNotContains($deactivated->id, $ids);
+        }
+    }
+
+    #[Test]
+    public function aCraftSentAsListIsAValidationErrorForShifts(): void
+    {
+        $project = Project::factory()->create();
+        $user = $this->actingAsApiUserWith(PermissionEnum::SHIFT_PLANNER->value);
+        $project->users()->attach($user->id);
+        $craft = Craft::factory()->create();
+
+        $this->postJson(route('app.v1.projects.shifts.store', $project), [
+            'day' => now()->toDateString(),
+            'start' => '10:00',
+            'end' => '12:00',
+            'break_minutes' => 0,
+            'craft_id' => [$craft->id],
+            'room_id' => Room::factory()->create()->id,
+            'qualifications' => [
+                ['shift_qualification_id' => ShiftQualification::factory()->create()->id, 'value' => 1],
+            ],
+        ])->assertUnprocessable()->assertJsonValidationErrors('craft_id');
     }
 }

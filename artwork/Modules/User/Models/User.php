@@ -180,6 +180,7 @@ use Illuminate\Database\Eloquent\Relations\MorphMany;
  * @property int $last_project_id
  * @property array $bulk_column_size
  * @property boolean $show_description_in_bulk
+ * @property boolean $group_event_chains_in_bulk
  * @property boolean $shift_period_on_start_date_change
  * @property boolean $use_chat
  * @property string $work_name
@@ -301,6 +302,7 @@ class User extends Model implements
         'last_project_id',
         'bulk_column_size',
         'show_description_in_bulk',
+        'group_event_chains_in_bulk',
         'shift_period_on_start_date_change',
         'show_project_team_names',
         'use_chat',
@@ -358,6 +360,7 @@ class User extends Model implements
         // zuletzt im Künstlerplan gewählte Terminarten (Vorauswahl beim nächsten Export)
         'artist_plan_event_type_ids' => 'array',
         'show_description_in_bulk' => 'boolean',
+        'group_event_chains_in_bulk' => 'boolean',
         'shift_period_on_start_date_change' => 'boolean',
         'show_project_team_names' => 'boolean',
         'use_chat' => 'boolean',

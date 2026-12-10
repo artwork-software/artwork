@@ -130,6 +130,13 @@ class InternalIssueService
         return $issue->fresh(['files', 'articles', 'specialItems', 'room', 'project', 'responsibleUsers']);
     }
 
+    public function markSpecialItemsDone(InternalIssue $issue): InternalIssue
+    {
+        $issue->update(['special_items_done' => true]);
+
+        return $issue;
+    }
+
     public function delete(InternalIssue $issue): void
     {
         $issue->load(['project']);

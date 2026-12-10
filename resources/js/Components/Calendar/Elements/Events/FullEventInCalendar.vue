@@ -26,6 +26,9 @@
       isInDailyView ? '[container:event/size] overflow-x-hidden' : (adaptToTileWidth ? '@container/tile overflow-x-hidden' : ''),
       multiEdit ? 'relative' : 'cursor-pointer'
     ]"
+        :data-chain-id="event.processChainId || null"
+        @mouseenter="highlightChain(event.processChainId, true)"
+        @mouseleave="highlightChain(event.processChainId, false)"
         @click="onTileClick"
     >
         <!-- Multi-Edit Overlay -->
@@ -327,6 +330,9 @@
                                 stroke-width="2"
                                 :style="{ color: eventTextColor }"
                             />
+                            <span v-if="event.processChainId" class="inline-flex shrink-0" :title="chainTitle">
+                                <IconRoute class="size-3.5" stroke-width="2" :style="{ color: eventTextColor }" />
+                            </span>
                             <component
                                 :is="IconClock"
                                 v-if="!event.allDay && isSameDay"
@@ -491,13 +497,9 @@
 
                         <BaseMenuItem white-menu-background v-if="event.occupancy_option && !event.isPlanning && (isRoomAdmin || hasAdminRole)" @click="$emit('acceptRoomRequest', event)" :icon="IconChecks" title="Accept room request" />
                         <BaseMenuItem white-menu-background @click="$emit('editEvent', event)" :icon="IconEdit" title="edit" />
-                        <BaseMenuItem
-                            white-menu-background
-                            v-if="(isRoomAdmin || isCreator || hasAdminRole) && event?.eventType?.id === 1"
-                            @click="$emit('openAddSubEventModal', event, 'create', null)"
-                            :icon="IconCirclePlus"
-                            title="Add Sub-Event"
-                        />
+                        <BaseMenuItem white-menu-background v-if="canStartEventChain" @click="calendarStartEventChain(event)" :icon="IconRoute" title="Create event chain" />
+                        <!-- „Untertermin anlegen“ entfernt (12/2026): Untertermine sind Altbestand, bestehende werden nur noch
+                             angezeigt und bearbeitet. Offener Punkt: Untertermine ganz ablösen (siehe SubEvent-Model). -->
                         <BaseMenuItem white-menu-background v-if="isRoomAdmin || isCreator || hasAdminRole || can('create events without request') || (event.isPlanning && can('can edit planning calendar'))" @click="$emit('showDeclineEventModal', event)" :icon="IconX" title="Decline event" />
                         <BaseMenuItem white-menu-background v-if="(isRoomAdmin || isCreator || hasAdminRole || can('create events without request') || (event.isPlanning && can('can edit planning calendar'))) && (event.is_series || event.series_id)" @click="deleteSeriesEvents" :icon="IconTrash" title="Delete all series events" />
                         <BaseMenuItem white-menu-background v-if="(isRoomAdmin || isCreator || hasAdminRole || can('create events without request') || (event.isPlanning && can('can edit planning calendar'))) && (event.is_series || event.series_id)" @click="showEditSeriesModal = true" :icon="IconEdit" title="Edit all series events" />
@@ -724,6 +726,9 @@
                                                 class="size-3.5 shrink-0"
                                                 stroke-width="2"
                                             />
+                                            <span v-if="event.processChainId" class="inline-flex shrink-0" :title="chainTitle">
+                                                <IconRoute class="size-3.5" stroke-width="2" />
+                                            </span>
                                             <component
                                                 :is="IconClock"
                                                 v-if="!event.allDay && isSameDay"
@@ -931,6 +936,8 @@
         <!-- Convert to Planning Modal -->
         <ConvertToPlanningModal
             v-if="showConvertToPlanningModal"
+            :is-series="!!(event.is_series || event.series_id)"
+            :processing="convertingToPlanning"
             @close="showConvertToPlanningModal = false"
             @convert="convertToPlanning"
         />
@@ -992,12 +999,12 @@ import axios from "axios";
 import {
     IconCalendarPlus,
     IconChecks,
-    IconCirclePlus,
     IconCircleX,
     IconClock,
     IconDeviceFloppy,
     IconDoorEnter,
     IconEdit,
+    IconRoute,
     IconFileImport,
     IconInfoCircle,
     IconLock,
@@ -1137,6 +1144,22 @@ const showDetailRows = computed(() => props.isInDailyView || zoom_factor.value >
 // und Klicks, die eine Textauswahl abschließen.
 const TILE_CLICK_IGNORE_SELECTOR = 'a, button, input, select, textarea, label, [role="button"], [id^="headlessui-"], [data-no-edit-click]';
 
+// Terminkette: Symbol mit Herkunft; beim Überfahren heben sich die anderen Termine der Kette hervor.
+// Bewusst über das DOM statt über reaktiven Zustand, damit nicht jede Terminkarte neu rechnet.
+const chainTitle = computed(() => {
+    if (!props.event.processChainId) return '';
+    const name = props.event.processRuleName ?? '';
+    return Number(props.event.processChainPosition) > 0
+        ? t('Follow-up event {position} of event chain "{name}"', { position: props.event.processChainPosition, name })
+        : t('Initial event of event chain "{name}"', { name });
+});
+const highlightChain = (chainId, on) => {
+    if (!chainId) return;
+    document.querySelectorAll(`[data-chain-id="${chainId}"]`).forEach((element) => {
+        element.classList.toggle('event-chain-highlight', on);
+    });
+};
+
 const onTileClick = (e) => {
     if (props.multiEdit) return;
     if (e.target instanceof Element && e.target.closest(TILE_CLICK_IGNORE_SELECTOR)) return;
@@ -1201,6 +1224,14 @@ const showAdmissionTime = computed(() =>
 // Verkauft/Plätze aus Artwork-Tickets; BaseCalendar stellt sie bereit, andere Kalender nicht.
 const calendarTicketSales = inject('calendarTicketSales', null);
 const calendarRefetchLoadedMonths = inject('calendarRefetchLoadedMonths', null);
+// Terminkette nachträglich starten: nur im Kalender (provide in BaseCalendar), nicht für Folgetermine
+// einer Kette und nicht für Serientermine
+const calendarStartEventChain = inject('calendarStartEventChain', null);
+const canStartEventChain = computed(() => !!calendarStartEventChain
+    && !!usePage().props.event_chains_active
+    && !props.event.processChainPosition
+    && !props.event.is_series
+    && !props.event.series_id);
 const ticketSales = computed(() =>
     isStartDayCell.value ? calendarTicketSales?.get(props.event.id) ?? null : null
 );
@@ -1411,6 +1442,7 @@ watch(showSmallZoomTooltip, (open) => {
     }
 });
 onBeforeUnmount(() => {
+    highlightChain(props.event.processChainId, false);
     document.removeEventListener('click', handleClickOutside);
 });
 
@@ -1568,12 +1600,19 @@ const approveRequest = () => {
     router.post(route("event-verifications.approved-by-event", props.event.id), {}, { preserveScroll: true, preserveState: true });
 };
 
-const convertToPlanning = () => {
-    router.post(route("events.convertToPlanning", props.event.id), {}, {
+const convertingToPlanning = ref(false);
+// scope: single | following | all – bei Serienterminen im Dialog gewählt
+const convertToPlanning = (scope = 'single') => {
+    if (convertingToPlanning.value) return;
+    convertingToPlanning.value = true;
+    router.post(route("events.convertToPlanning", props.event.id), { scope }, {
         preserveScroll: true,
         preserveState: true,
         onSuccess: () => {
             showConvertToPlanningModal.value = false;
+        },
+        onFinish: () => {
+            convertingToPlanning.value = false;
         },
     });
 };

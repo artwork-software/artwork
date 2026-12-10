@@ -178,10 +178,11 @@
                             />
                         </div>
                     </div>
-                    <!-- Timeline Icon -->
+                    <!-- Timeline Icon: oben auf Höhe der Namenszeile statt mittig, sonst liegen beim
+                         Hovern die beiden „+“-Buttons der Zelle (ShiftPlan.vue, unten rechts) darüber -->
                     <div
                         v-if="shiftPlanSettings.show_timeline"
-                        class="ml-auto cursor-pointer self-center"
+                        class="ml-auto cursor-pointer self-start"
                         @click.stop="openTimelineModal"
                     >
                         <IconTimeline

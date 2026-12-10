@@ -4,12 +4,11 @@ namespace Artwork\Modules\Project\Services\Plans;
 
 use Artwork\Modules\Accommodation\Models\Accommodation;
 use Artwork\Modules\ArtistResidency\Models\ArtistResidency;
+use Artwork\Modules\Crm\Enums\CrmContactChannelEnum;
 use Artwork\Modules\Crm\Models\CrmContact;
-use Artwork\Modules\Crm\Models\CrmPropertyGroup;
 use Artwork\Modules\Crm\Services\CrmPropertyGroupService;
 use Artwork\Modules\Event\Models\Event;
 use Artwork\Modules\EventType\Models\EventType;
-use Artwork\Modules\Permission\Enums\PermissionEnum;
 use Artwork\Modules\Project\Enum\ProjectTabComponentEnum;
 use Artwork\Modules\Project\Models\Project;
 use Artwork\Modules\Project\Models\ProjectCreateSettings;
@@ -337,7 +336,7 @@ class ProjectPlanService
 
         $contacts = collect();
         if (app(ProjectCreateSettings::class)->crm_contacts_in_team) {
-            $visiblePropertyIds = $this->visibleCrmPropertyIds($viewer);
+            $visiblePropertyIds = $this->crmPropertyGroupService->visiblePropertyIdsFor($viewer);
             $contacts = $project->teamCrmContacts()
                 ->with('propertyValues.property')
                 ->get()
@@ -345,8 +344,16 @@ class ProjectPlanService
                 ->map(fn (CrmContact $contact): array => [
                     'name' => (string) $contact->display_name,
                     'function' => $this->filled($this->roleNames((array) $this->pivotValue($contact, 'roles'))),
-                    'phone' => $this->crmValue($contact, 'Telefon', $visiblePropertyIds),
-                    'email' => $this->crmValue($contact, 'Email', $visiblePropertyIds),
+                    'phone' => $this->crmValue(
+                        $contact,
+                        CrmContactChannelEnum::PHONE->propertyName(),
+                        $visiblePropertyIds,
+                    ),
+                    'email' => $this->crmValue(
+                        $contact,
+                        CrmContactChannelEnum::EMAIL->propertyName(),
+                        $visiblePropertyIds,
+                    ),
                 ]);
         }
 
@@ -403,14 +410,14 @@ class ProjectPlanService
             $address = $this->joinAddress($accommodation->street, $accommodation->zip_code, $accommodation->location);
             $phone = $this->filled($accommodation->phone_number);
         } elseif ($contact !== null) {
-            $visiblePropertyIds = $this->visibleCrmPropertyIds($viewer);
+            $visiblePropertyIds = $this->crmPropertyGroupService->visiblePropertyIdsFor($viewer);
             $name = $this->filled($contact->display_name);
             $address = $this->joinAddress(
                 $this->crmValue($contact, 'Straße, Hausnummer', $visiblePropertyIds),
                 $this->crmValue($contact, 'PLZ', $visiblePropertyIds),
                 $this->crmValue($contact, 'Stadt', $visiblePropertyIds),
             );
-            $phone = $this->crmValue($contact, 'Telefon', $visiblePropertyIds);
+            $phone = $this->crmValue($contact, CrmContactChannelEnum::PHONE->propertyName(), $visiblePropertyIds);
         }
 
         $arrivalDate = $this->asDate($residency->arrival_date);
@@ -499,24 +506,6 @@ class ProjectPlanService
             ->map(fn (mixed $roleId): ?string => $this->projectRoleNames[(int) $roleId] ?? null)
             ->filter()
             ->implode(', ');
-    }
-
-    /**
-     * @return array<int, int>
-     */
-    private function visibleCrmPropertyIds(User $viewer): array
-    {
-        $departmentIds = $viewer->departments?->pluck('id')->all() ?? [];
-        $groups = $this->crmPropertyGroupService->getVisibleForUser(
-            $viewer->id,
-            $departmentIds,
-            $viewer->can(PermissionEnum::CRM_MANAGER->value)
-        );
-        $groups->loadMissing('properties');
-
-        return $groups->flatMap(fn (CrmPropertyGroup $group) => $group->properties)->pluck('id')->map(
-            fn (mixed $id): int => (int) $id
-        )->all();
     }
 
     /**

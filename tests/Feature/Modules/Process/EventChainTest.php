@@ -968,11 +968,19 @@ final class EventChainTest extends FeatureTestCase
         // Die Vorschau ändert nichts
         $this->assertSame('2027-03-12 22:30:00', $first->fresh()->getRawOriginal('start_time'));
 
-        // Vom mittleren Termin aus zählen nur die späteren
-        $this->assertSame(
-            [$second->id],
-            array_column($this->postJson(route('event-chains.shift-preview', $first), ['delta_minutes' => 60])->json('events'), 'id')
-        );
+        // Der verschobene Termin selbst steht gesondert, ohne Auswahl
+        $moved = $this->postJson(route('event-chains.shift-preview', $trigger), ['delta_minutes' => $week])
+            ->json('moved_event');
+        $this->assertSame([$trigger->id, true], [$moved['id'], $moved['is_initial']]);
+        $this->assertSame([true, true], array_column($preview, 'later'));
+
+        // Vom mittleren Termin aus werden alle anderen angeboten, auch der Ausgangstermin; vorausgewählt
+        // ("later") sind nur die Termine, die in der Kette danach kommen
+        $fromMiddle = $this->postJson(route('event-chains.shift-preview', $first), ['delta_minutes' => 60])->json();
+        $this->assertSame([$trigger->id, $second->id], array_column($fromMiddle['events'], 'id'));
+        $this->assertSame([true, false], array_column($fromMiddle['events'], 'is_initial'));
+        $this->assertSame([false, true], array_column($fromMiddle['events'], 'later'));
+        $this->assertSame([$first->id, false], [$fromMiddle['moved_event']['id'], $fromMiddle['moved_event']['is_initial']]);
 
         // Bestätigt wird nur Folgetermin 1; der Ausgangstermin selbst und fremde Termine werden nie verschoben
         $this->postJson(route('event-chains.shift', $trigger), [
@@ -984,6 +992,44 @@ final class EventChainTest extends FeatureTestCase
         $this->assertSame('2027-03-20 00:30:00', $first->fresh()->getRawOriginal('end_time'));
         $this->assertSame('2027-03-13 08:00:00', $second->fresh()->getRawOriginal('start_time'));
         $this->assertSame('2027-03-12 19:30:00', $trigger->fresh()->getRawOriginal('start_time'));
+    }
+
+    #[Test]
+    public function moving_a_follow_up_can_take_the_initial_event_and_earlier_events_along(): void
+    {
+        $this->actingAsAdmin();
+        [$trigger, $first, $second] = $this->savedChain();
+
+        // Folgetermin 2 wurde verschoben: Ausgangstermin und Folgetermin 1 wandern auf Wunsch mit
+        $this->postJson(route('event-chains.shift', $second), [
+            'delta_minutes' => 60,
+            'event_ids' => [$trigger->id, $first->id, $second->id],
+        ])->assertOk()->assertJsonPath('moved', 2);
+
+        $this->assertSame('2027-03-12 20:30:00', $trigger->fresh()->getRawOriginal('start_time'));
+        $this->assertSame('2027-03-12 23:30:00', $first->fresh()->getRawOriginal('start_time'));
+        // Der verschobene Termin selbst wird nie ein zweites Mal versetzt
+        $this->assertSame('2027-03-13 08:00:00', $second->fresh()->getRawOriginal('start_time'));
+    }
+
+    #[Test]
+    public function the_move_window_shows_the_label_of_a_follow_up_from_the_rule(): void
+    {
+        $this->actingAsAdmin();
+        $rule = $this->createRule([
+            $this->followUp(['label' => 'Technik']),
+            $this->followUp(['label' => '']),
+        ]);
+        [$trigger, $first, $second] = $this->savedChain();
+        $first->forceFill(['process_rule_id' => $rule->id])->save();
+        $second->forceFill(['process_rule_id' => $rule->id])->save();
+
+        $events = $this->postJson(route('event-chains.shift-preview', $trigger), ['delta_minutes' => 60])
+            ->assertOk()->json('events');
+
+        // Bezeichnung aus der Regel; ohne vergebene Bezeichnung bleibt sie leer und das Fenster zeigt die Termindaten
+        $this->assertSame(['Technik', null], array_column($events, 'label'));
+        $this->assertSame([false, false], array_column($events, 'is_initial'));
     }
 
     #[Test]
@@ -1131,7 +1177,7 @@ final class EventChainTest extends FeatureTestCase
     }
 
     #[Test]
-    public function moving_a_follow_up_only_offers_later_events_of_the_same_rule(): void
+    public function moving_a_follow_up_only_offers_events_of_the_same_rule_and_the_initial_event(): void
     {
         $this->actingAsAdmin();
         $ruleA = $this->createRule();
@@ -1148,7 +1194,7 @@ final class EventChainTest extends FeatureTestCase
 
         $fromFollowUp = $this->postJson(route('event-chains.shift-preview', $firstA), ['delta_minutes' => 60])
             ->assertOk()->json('events');
-        $this->assertSame([$secondA->id], array_column($fromFollowUp, 'id'));
+        $this->assertSame([$trigger->id, $secondA->id], array_column($fromFollowUp, 'id'));
 
         // Der Ausgangstermin nimmt weiterhin die Folgetermine aller Regeln mit
         $fromTrigger = $this->postJson(route('event-chains.shift-preview', $trigger), ['delta_minutes' => 60])

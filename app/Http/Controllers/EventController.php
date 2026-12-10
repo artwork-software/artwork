@@ -5289,7 +5289,7 @@ class EventController extends Controller
     }
 
     /**
-     * "Kette mitverschieben": versetzt die ausgewählten späteren Termine derselben Terminkette um denselben
+     * "Kette mitverschieben": versetzt die ausgewählten anderen Termine derselben Terminkette um denselben
      * Abstand wie den gerade verschobenen Termin. Nur nach ausdrücklicher Bestätigung im Terminfenster.
      */
     public function shiftChainEvents(Request $request, Event $event): JsonResponse
@@ -5302,8 +5302,8 @@ class EventController extends Controller
         ]);
         $delta = (int) $validated['delta_minutes'];
 
-        // Nur Termine derselben Kette, die nach dem verschobenen Termin kommen
-        $events = app(EventChainService::class)->laterChainEvents($event)
+        // Nur andere Termine derselben Kette; der verschobene Termin selbst ist schon gespeichert
+        $events = app(EventChainService::class)->otherChainEvents($event)
             ->whereIn('id', array_map('intval', $validated['event_ids']))
             ->filter(fn (Event $entry): bool => app(EventChainService::class)->movesBy($entry, $delta))
             ->values();

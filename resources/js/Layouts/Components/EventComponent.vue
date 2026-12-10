@@ -124,14 +124,22 @@
             <template v-else-if="chainStartState === 'shift'">
                 <div>
                     <p class="text-sm font-medium text-text">
-                        {{ $t('The event was saved {shift}. Move the later events of the chain along?', { shift: describeShift(chainShift.delta, $t) }) }}
+                        {{ $t('The event was saved {shift}. Move other events of the chain along?', { shift: describeShift(chainShift.delta, $t) }) }}
                     </p>
                     <p class="mt-1 text-sm text-text-muted">
                         {{ $t('The selected events are moved by the same distance. Without your confirmation they stay where they are.') }}
                     </p>
                 </div>
                 <p v-if="chainShift.loading" class="text-sm text-text-muted">{{ $t('Loading event chain …') }}</p>
-                <ul v-else class="space-y-2">
+                <!-- Der gerade verschobene Termin: gesondert und ohne Auswahl, er ist schon gespeichert -->
+                <div v-if="!chainShift.loading && chainShift.movedEvent" class="rounded-lg border border-info/40 bg-info/5 p-3 text-sm">
+                    <div class="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium text-text">
+                        <span>{{ describeChainMember(chainShift.movedEvent, $t) }}</span>
+                        <span v-if="chainShift.movedEvent.is_initial" class="rounded-full bg-info px-2 py-0.5 text-xs font-normal text-white">{{ $t('Initial event') }}</span>
+                    </div>
+                    <p class="mt-0.5 text-xs text-text-muted">{{ $t('Already moved: this is the event you just saved.') }}</p>
+                </div>
+                <ul v-if="!chainShift.loading" class="space-y-2">
                     <li
                         v-for="(entry, index) in chainShift.events"
                         :key="entry.id"
@@ -146,7 +154,8 @@
                         />
                         <div class="min-w-0 flex-1 text-sm">
                             <div class="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium text-text">
-                                <span>{{ $t('Follow-up event {number}', { number: entry.position }) }} · {{ describeChainEvent({ ...entry, start_local: entry.new_start_local, end_local: entry.new_end_local }, $t) }}</span>
+                                <span>{{ describeChainMember({ ...entry, start_local: entry.new_start_local, end_local: entry.new_end_local }, $t) }}</span>
+                                <span v-if="entry.is_initial" class="rounded-full bg-info px-2 py-0.5 text-xs font-normal text-white">{{ $t('Initial event') }}</span>
                                 <span v-if="entry.conflicts > 0" class="rounded-full bg-warning-surface px-2 py-0.5 text-xs font-normal text-warning">
                                     {{ $t('{count} room conflict(s)', { count: entry.conflicts }) }}
                                 </span>
@@ -241,7 +250,7 @@
                         </button>
                     </div>
                     <p class="mt-1">
-                        {{ $t('The events of a chain are independent: if you change or delete this event, the other events of the chain stay as they are. If you move it, you are asked whether the later events should follow.') }}
+                        {{ $t('The events of a chain are independent: if you change or delete this event, the other events of the chain stay as they are. If you move it, you are asked which other events should follow.') }}
                     </p>
                     <ul v-if="showChainEvents" class="mt-2 space-y-1 border-t border-border-hairline pt-2">
                         <li
@@ -1330,7 +1339,7 @@ import {
 } from '@/Composeables/useEventChain.js'
 import EventChainStepList from '@/Pages/Settings/ProcessBuilder/EventChainStepList.vue'
 import BaseCheckbox from '@/Artwork/Inputs/BaseCheckbox.vue'
-import { createdChainEntries, describeChainEvent, describeChainPeriod, describeDraftDerivation, describeShift, nextPlannedStep, wallClockMinutes } from '@/Helper/processChain.js'
+import { createdChainEntries, describeChainEvent, describeChainMember, describeChainPeriod, describeDraftDerivation, describeShift, nextPlannedStep, wallClockMinutes } from '@/Helper/processChain.js'
 const { t } = useI18n(), $t = t;
 const props = defineProps({
     showHints: { type: Boolean, default: false },
@@ -1873,7 +1882,7 @@ const chainPlanSelected = ref([])
 const chainPlanLoading = ref(false)
 const chainPlanCount = computed(() => chainPlanSelected.value.filter(Boolean).length)
 // Kette mitverschieben (nach dem Speichern eines verschobenen Kettentermins)
-const chainShift = ref({ delta: 0, events: [], selected: [], loading: false, saving: false, error: '' })
+const chainShift = ref({ delta: 0, events: [], movedEvent: null, selected: [], loading: false, saving: false, error: '' })
 const chainShiftCount = computed(() => chainShift.value.selected.filter(Boolean).length)
 let initialWallStart = null
 let pendingShiftDelta = 0
@@ -1932,7 +1941,7 @@ const modalTitle = computed(() => {
 })
 
 const modalDescription = computed(() => {
-    if (chainStartState.value === 'shift') return $t('Your change is saved. Here you decide whether the later events of the chain follow.')
+    if (chainStartState.value === 'shift') return $t('Your change is saved. Here you decide which other events of the chain follow.')
     if (chainStartState.value === 'done') return $t('These events were created and are independent of each other from now on.')
     if (chainStartState.value) return $t('Follow-up events are only created after you confirm them.')
     if (chainEditingTrigger.value) return $t('Here you can view and edit the details of the event. Make sure to save any changes you make.')
@@ -3267,24 +3276,27 @@ function handleSuccessfulSave({ serverState = null, createdAsRequest = null, pre
 /** Um wie viele Minuten (nach Uhrzeit) wurde der Beginn dieses Kettentermins verschoben? 0 = kein Angebot. */
 function chainShiftDelta() {
     if (!props.event?.id || !processChain.value || initialWallStart === null) return 0
-    const position = processChain.value.position
-    if (!chainEvents.value.some((entry) => !entry.current && entry.position > position)) return 0
+    // Angeboten wird, sobald es weitere Termine der Kette gibt, frühere wie spätere
+    if (!chainEvents.value.some((entry) => !entry.current)) return 0
     const now = wallClockMinutes(startDate.value, allDayEvent.value ? '00:00' : startTime.value)
     return now === null ? 0 : now - initialWallStart
 }
 
 async function openChainShiftOffer(delta) {
     pendingShiftDelta = 0
-    chainShift.value = { delta, events: [], selected: [], loading: true, saving: false, error: '' }
+    chainShift.value = { delta, events: [], movedEvent: null, selected: [], loading: true, saving: false, error: '' }
     chainStartState.value = 'shift'
     try {
-        const events = await previewChainShift(props.event.id, delta)
+        const { events, movedEvent } = await previewChainShift(props.event.id, delta)
         if (!events.length) {
             closeModal(true)
             return
         }
         chainShift.value.events = events
-        chainShift.value.selected = events.map((entry) => !!entry.can_update)
+        chainShift.value.movedEvent = movedEvent
+        // Vorausgewählt sind die Termine, die in der Kette nach dem verschobenen kommen; frühere Termine
+        // (auch der Ausgangstermin) lassen sich dazuwählen
+        chainShift.value.selected = events.map((entry) => !!entry.can_update && !!entry.later)
     } catch (e) {
         closeModal(true)
         return

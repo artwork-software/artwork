@@ -842,6 +842,7 @@
     "PATCH user/{user}/shift/calendar/filter/update": "forbidden",
     "PATCH user/{user}/update/at_a_glance": "forbidden",
     "PATCH user/{user}/update/bulk-column-size": "forbidden",
+    "PATCH user/{user}/update/bulk/group-event-chains": "forbidden",
     "PATCH user/{user}/update/bulk/show-description": "forbidden",
     "PATCH user/{user}/update/bulk/sort_id": "forbidden",
     "PATCH user/{user}/update/checklist/filter": "forbidden",

@@ -241,6 +241,53 @@ export function groupEventsByChain(rows, t) {
     return groups
 }
 
+/**
+ * Terminketten gruppieren, ohne die gewählte Sortierung aufzugeben: jede Kette wird als ein Block einsortiert.
+ * Der Anker einer Kette sagt, wo der Block steht: Raum und Termintyp kommen vom Ausgangstermin, Tag und Uhrzeit
+ * vom frühesten Termin der Kette. So bleibt eine Kette auch dann zusammen, wenn ihre Termine in verschiedenen
+ * Räumen oder an verschiedenen Tagen liegen.
+ *
+ * @param {Array<Object>} rows Zeilen mit process_chain_id, process_chain_position, room, type, day, start_time
+ * @returns {Map<string, {room: Object, type: Object, day: string, start_time: string, label: string}>}
+ */
+export function chainSortAnchors(rows, t) {
+    const anchors = new Map()
+    for (const group of groupEventsByChain(rows, t)) {
+        if (!group.chain) continue
+        const initial = group.events[0]
+        const earliest = [...group.events].sort((a, b) =>
+            `${a.day || ''} ${a.start_time || ''}`.localeCompare(`${b.day || ''} ${b.start_time || ''}`))[0]
+        anchors.set(initial.process_chain_id, {
+            room: initial.room,
+            type: initial.type,
+            day: earliest.day,
+            start_time: earliest.start_time,
+            label: group.label,
+        })
+    }
+    return anchors
+}
+
+/**
+ * Vergleich für die Zeilenliste mit gruppierten Ketten: sortiert wird nach dem Anker (siehe chainSortAnchors),
+ * Termine derselben Kette bleiben lückenlos beieinander und stehen in der Reihenfolge der Kette.
+ *
+ * @param {(a: Object, b: Object) => number} compare Vergleich der gewählten Sortierung
+ * @param {Map<string, Object>} anchors Ergebnis von chainSortAnchors
+ */
+export function compareKeepingChainsTogether(compare, anchors) {
+    const anchorOf = (row) => anchors.get(row.process_chain_id) ?? row
+    const blockOf = (row) => (anchors.has(row.process_chain_id) ? `chain_${row.process_chain_id}` : `row_${row.id ?? row.localUid ?? ''}`)
+    const moment = (row) => `${row.day || ''} ${row.start_time || ''}`
+    return (a, b) => {
+        if (blockOf(a) === blockOf(b)) {
+            return (Number(a.process_chain_position) || 0) - (Number(b.process_chain_position) || 0)
+                || moment(a).localeCompare(moment(b))
+        }
+        return compare(anchorOf(a), anchorOf(b)) || blockOf(a).localeCompare(blockOf(b))
+    }
+}
+
 /** Zeile der Kettenübersicht im Terminfenster, z. B. "Aufbau · Hamlet · 11.03.2027, 09:00 bis 17:00 · Saal". */
 export function describeChainEvent(entry, t) {
     return [

@@ -1170,4 +1170,50 @@ final class EventChainTest extends FeatureTestCase
 
         $this->assertSame($before, Event::query()->count());
     }
+
+    #[Test]
+    public function follow_up_fields_are_grouped_and_every_text_is_translated(): void
+    {
+        $schema = (new FollowUp())->parameterSchema();
+        $groups = [];
+        $texts = [];
+        foreach ($schema as $field) {
+            $groups[$field['key']] = $field['group']['key'] ?? null;
+            $texts[] = $field['label'];
+            foreach (['help', 'hint'] as $key) {
+                if (isset($field[$key])) {
+                    $texts[] = $field[$key];
+                }
+            }
+            if (isset($field['group'])) {
+                $texts[] = $field['group']['label'];
+                $texts[] = $field['group']['help'];
+            }
+            foreach ($field['options'] ?? [] as $option) {
+                $texts[] = $option['label'];
+            }
+        }
+
+        // Jede Angabe steht in ihrer Themen-Karte: die Namensübernahme nicht mehr zwischen den Zeitangaben
+        $this->assertNull($groups['label']);
+        $this->assertSame('target', $groups['room_mode']);
+        $this->assertSame('timing', $groups['day_offset']);
+        $this->assertSame('timing', $groups['end_offset']);
+        $this->assertSame('content', $groups['copy_name']);
+        $this->assertSame('content', $groups['name_pattern']);
+        $this->assertNotContains(null, array_diff_key($groups, ['label' => null]));
+
+        // Auswahlfelder mit erklärungsbedürftigen Begriffen tragen einen Tooltip
+        $hints = array_column(array_filter($schema, static fn (array $field): bool => isset($field['hint'])), 'key');
+        foreach (['time_mode', 'start_mode', 'end_mode', 'start_offset', 'room_mode', 'copy_name'] as $key) {
+            $this->assertContains($key, $hints);
+        }
+
+        foreach (['de', 'nl'] as $locale) {
+            $translations = json_decode((string) file_get_contents(base_path("lang/{$locale}.json")), true);
+            foreach (array_unique($texts) as $text) {
+                $this->assertArrayHasKey($text, $translations, "Übersetzung ({$locale}) fehlt: {$text}");
+            }
+        }
+    }
 }

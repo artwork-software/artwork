@@ -152,3 +152,79 @@ test('groupEventsByChain stellt Ketten zusammen: Ausgangstermin zuerst, Ketten n
     assert.deepEqual(plain.map((group) => [group.key, group.label]), [['no_chain', null]])
     assert.deepEqual(groupEventsByChain([], t), [])
 })
+
+test('Abschlussübersicht zeigt nur die gerade angelegten Termine in Kettenreihenfolge', async () => {
+    const { createdChainEntries } = await import('../../resources/js/Helper/processChain.js');
+    const chainEvents = [
+        { id: 12, position: 2, start_local: '2027-01-07 15:12' },
+        { id: 10, position: 0, start_local: '2027-01-08 11:12' },
+        { id: 9, position: 1, start_local: '2027-01-05 10:00' },
+        { id: 11, position: 1, start_local: '2027-01-06 13:12' },
+    ];
+
+    // Termin 9 gab es in der Kette schon (Nachholen): er gehört nicht zu den angelegten
+    assert.deepEqual(createdChainEntries(chainEvents, [10, '11', 12]).map((entry) => entry.id), [10, 11, 12]);
+    assert.deepEqual(createdChainEntries(chainEvents, [12, 11]).map((entry) => entry.id), [11, 12]);
+    assert.deepEqual(createdChainEntries(null, [1]), []);
+    assert.deepEqual(createdChainEntries(chainEvents, null), []);
+});
+
+test('Kalender lädt nach einer Terminkette nicht neu, das Terminfenster zeigt die angelegten Termine', async () => {
+    const { readFileSync } = await import('node:fs');
+    const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+
+    // Im Projektzeitraum-Modus lud der Kalender nach jeder Kette komplett neu und sprang an den Anfang
+    const calendar = read('resources/js/Components/Calendar/BaseCalendar.vue');
+    assert.match(calendar, /if \(closedOnPurpose && !options\?\.liveUpdated\)/);
+
+    const eventWindow = read('resources/js/Layouts/Components/EventComponent.vue');
+    assert.match(eventWindow, /emit\('closed', true, rooms, days, days, \{ liveUpdated: true \}\)/);
+    assert.match(eventWindow, /chainStartState === 'done'/);
+    assert.match(eventWindow, /createdChainEntries\(data\?\.process_chain\?\.events, createdIds\)/);
+});
+
+test('Kettenübersicht führt zurück zum Ausgangstermin, der dann aktualisiert statt neu angelegt wird', async () => {
+    const { readFileSync } = await import('node:fs');
+    const eventWindow = readFileSync(new URL('../../resources/js/Layouts/Components/EventComponent.vue', import.meta.url), 'utf8');
+
+    // "Zurück" gibt es nur, solange das Formular noch den Ausgangstermin hält (nach "Speichern und Terminkette")
+    assert.match(eventWindow, /v-if="chainTriggerInForm"[\s\S]{0,400}@click="editChainTrigger"/);
+    // Die Korrektur darf keinen zweiten Termin anlegen: Update auf den Ausgangstermin, vor dem Anlegen-Zweig
+    const update = eventWindow.indexOf('await saveChainTriggerCorrection(data)');
+    const create = eventWindow.indexOf("await axios.post('/events', data)");
+    assert.ok(update > -1 && update < create);
+    assert.match(eventWindow, /axios\.put\(`\/events\/\$\{chain\.value\.triggerEventId\}`, data\)/);
+    // Sobald Folgetermine das Formular belegen oder die Kette endet, gibt es kein Zurück mehr
+    assert.match(eventWindow, /chain\.value\.mode = mode\n[^\n]*\n\s*chainTriggerInForm\.value = false/);
+});
+
+test('Felder einer Gruppe stehen zusammen in einer Karte, Felder ohne Gruppe frei', async () => {
+    const { fieldSections } = await import('../../resources/js/Helper/processChain.js');
+    const target = { key: 'target', label: 'What kind of event?' };
+    const timing = { key: 'timing', label: 'When does it take place?' };
+    const sections = fieldSections([
+        { key: 'label' },
+        { key: 'event_type_mode', group: target },
+        { key: 'room_mode', group: target },
+        { key: 'day_offset', group: timing },
+        { key: 'note' },
+    ]);
+
+    assert.deepEqual(sections.map((section) => section.key), [null, 'target', 'timing', null]);
+    assert.deepEqual(sections[1].fields.map((field) => field.key), ['event_type_mode', 'room_mode']);
+    assert.equal(sections[2].group.label, 'When does it take place?');
+    assert.deepEqual(fieldSections(null), []);
+});
+
+test('Kettenauswahl im Terminfenster zeigt lange Regelnamen ganz', async () => {
+    const { readFileSync } = await import('node:fs');
+    const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+
+    const eventWindow = read('resources/js/Layouts/Components/EventComponent.vue');
+    assert.match(eventWindow, /v-if="availableChains\.length > 1" class="w-96 max-w-full"[\s\S]{0,600}wrap-option-labels/);
+
+    // Jede Listbox zeigt den vollen Namen beim Überfahren; mit wrapOptionLabels bricht er um statt abzuschneiden
+    const listbox = read('resources/js/Artwork/Listbox/ArtworkBaseListbox.vue');
+    assert.match(listbox, /wrapOptionLabels \? 'block whitespace-normal break-words' : 'block truncate'/);
+    assert.match(listbox, /:title="useTranslations \? \$t\(getLabel\(item\)\) : getLabel\(item\)"/);
+});

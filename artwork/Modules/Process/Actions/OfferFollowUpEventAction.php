@@ -75,98 +75,148 @@ class OfferFollowUpEventAction implements ProcessAction
         ];
         $offsetModes = [self::AT_OFFSET_START, self::AT_OFFSET_END];
 
+        $entityHint = 'Same: taken over from the reference event. A certain one: always the value chosen here. '
+            . 'No default: nothing is pre-filled, you choose when confirming the follow-up event.';
+        $offsetHint = '0 hours and 0 minutes means exactly at that moment. "before" moves the time earlier, '
+            . '"after" moves it later.';
+
         return [
             ParameterSchema::help(
                 ParameterSchema::text('label', 'Label', 60),
                 'Optional, e.g. "Dismantling". Shown in the chain overview.'
             ),
-            ParameterSchema::select(
-                'event_type_mode',
-                'Event type',
-                $entityModes('Same event type', 'A certain event type'),
-                self::MODE_SAME
+            ...ParameterSchema::group(
+                'target',
+                'What kind of event?',
+                'Event type, status and room of the follow-up event.',
+                [
+                    ParameterSchema::hint(ParameterSchema::select(
+                        'event_type_mode',
+                        'Event type',
+                        $entityModes('Same event type', 'A certain event type'),
+                        self::MODE_SAME
+                    ), $entityHint),
+                    ParameterSchema::showIf(
+                        ParameterSchema::entity('event_type_id', 'Event type', ParameterSchema::ENTITY_EVENT_TYPE),
+                        'event_type_mode',
+                        [self::MODE_SPECIFIC]
+                    ),
+                    ParameterSchema::hint(ParameterSchema::select(
+                        'status_mode',
+                        'Event status',
+                        $entityModes('Same status', 'A certain status'),
+                        self::MODE_NONE
+                    ), $entityHint),
+                    ParameterSchema::showIf(
+                        ParameterSchema::entity(
+                            'event_status_id',
+                            'Event status',
+                            ParameterSchema::ENTITY_EVENT_STATUS
+                        ),
+                        'status_mode',
+                        [self::MODE_SPECIFIC]
+                    ),
+                    ParameterSchema::hint(ParameterSchema::select(
+                        'room_mode',
+                        'Room',
+                        $entityModes('Same room', 'A certain room'),
+                        self::MODE_SAME
+                    ), $entityHint),
+                    ParameterSchema::showIf(
+                        ParameterSchema::entity('room_id', 'Room', ParameterSchema::ENTITY_ROOM),
+                        'room_mode',
+                        [self::MODE_SPECIFIC]
+                    ),
+                ]
             ),
-            ParameterSchema::showIf(
-                ParameterSchema::entity('event_type_id', 'Event type', ParameterSchema::ENTITY_EVENT_TYPE),
-                'event_type_mode',
-                [self::MODE_SPECIFIC]
+            ...ParameterSchema::group(
+                'timing',
+                'When does it take place?',
+                'Day, start and length are calculated from the reference event chosen above.',
+                [
+                    ParameterSchema::help(
+                        ParameterSchema::integer('day_offset', 'Day shift', 0, -365, 365),
+                        '0 = same day, 1 = the day after, -1 = the day before.'
+                    ),
+                    ParameterSchema::hint(ParameterSchema::select('time_mode', 'Time of the follow-up event', [
+                        self::TIME_TIMES => 'Set time of day',
+                        self::TIME_ALL_DAY => 'All day',
+                        self::MODE_NONE => 'No default',
+                    ], self::TIME_TIMES), 'Set time of day: below you define when the follow-up event starts and how '
+                        . 'long it lasts. All day: it is created as an all-day event. No default: the times stay '
+                        . 'empty and are entered when confirming.'),
+                    ParameterSchema::showIf(ParameterSchema::hint(
+                        ParameterSchema::select('start_mode', 'Start of the follow-up event', [
+                            self::AT_FIXED => 'Fixed time',
+                            self::AT_OFFSET_START => 'Distance to the start {reference}',
+                            self::AT_OFFSET_END => 'Distance to the end {reference}',
+                        ], self::AT_OFFSET_END),
+                        'Fixed time: always starts at the same time, e.g. 09:00. Distance: calculated from the start '
+                        . 'or end of the reference event, e.g. 30 minutes after its end.'
+                    ), 'time_mode', [self::TIME_TIMES]),
+                    ParameterSchema::showIf(
+                        ParameterSchema::time('start_time', 'Start time', '09:00'),
+                        'start_mode',
+                        [self::AT_FIXED]
+                    ),
+                    ParameterSchema::showIf(
+                        ParameterSchema::hint(
+                            ParameterSchema::duration('start_offset', 'Distance', 0, true, self::MAX_OFFSET_MINUTES),
+                            $offsetHint
+                        ),
+                        'start_mode',
+                        $offsetModes
+                    ),
+                    ParameterSchema::showIf(ParameterSchema::hint(
+                        ParameterSchema::select('end_mode', 'End of the follow-up event', [
+                            self::AT_DURATION => 'Fixed event length',
+                            self::AT_FIXED => 'Fixed time',
+                            self::AT_OFFSET_START => 'Distance to the start {reference}',
+                            self::AT_OFFSET_END => 'Distance to the end {reference}',
+                        ], self::AT_DURATION),
+                        'Fixed event length: the follow-up event ends a set time after its own start, e.g. after 2 '
+                        . 'hours. Fixed time: always ends at the same time. Distance: calculated from the start or '
+                        . 'end of the reference event.'
+                    ), 'time_mode', [self::TIME_TIMES]),
+                    ParameterSchema::showIf(
+                        ParameterSchema::duration('duration', 'Event length', 120, false, self::MAX_OFFSET_MINUTES),
+                        'end_mode',
+                        [self::AT_DURATION]
+                    ),
+                    ParameterSchema::showIf(
+                        ParameterSchema::time('end_time', 'End time', '17:00'),
+                        'end_mode',
+                        [self::AT_FIXED]
+                    ),
+                    ParameterSchema::showIf(
+                        ParameterSchema::hint(
+                            ParameterSchema::duration('end_offset', 'Distance', 0, true, self::MAX_OFFSET_MINUTES),
+                            $offsetHint
+                        ),
+                        'end_mode',
+                        $offsetModes
+                    ),
+                ]
             ),
-            ParameterSchema::select(
-                'status_mode',
-                'Event status',
-                $entityModes('Same status', 'A certain status'),
-                self::MODE_NONE
+            ...ParameterSchema::group(
+                'content',
+                'What is taken over?',
+                'Name, project and further details that the follow-up event takes over.',
+                [
+                    ParameterSchema::hint(
+                        ParameterSchema::boolean('copy_name', 'Take over event name', true),
+                        'The follow-up event gets the name of the initial event. An own event name below replaces it.'
+                    ),
+                    ParameterSchema::boolean('copy_project', 'Take over project', true),
+                    ParameterSchema::boolean('copy_description', 'Take over description', false),
+                    ParameterSchema::boolean('copy_properties', 'Take over event properties', false),
+                    ParameterSchema::help(
+                        ParameterSchema::text('name_pattern', 'Own event name', 120),
+                        'Optional, replaces the taken-over name. {name} stands for the name of the initial event, '
+                        . 'e.g. "Setup: {name}".'
+                    ),
+                ]
             ),
-            ParameterSchema::showIf(
-                ParameterSchema::entity('event_status_id', 'Event status', ParameterSchema::ENTITY_EVENT_STATUS),
-                'status_mode',
-                [self::MODE_SPECIFIC]
-            ),
-            ParameterSchema::select(
-                'room_mode',
-                'Room',
-                $entityModes('Same room', 'A certain room'),
-                self::MODE_SAME
-            ),
-            ParameterSchema::showIf(
-                ParameterSchema::entity('room_id', 'Room', ParameterSchema::ENTITY_ROOM),
-                'room_mode',
-                [self::MODE_SPECIFIC]
-            ),
-            ParameterSchema::help(
-                ParameterSchema::integer('day_offset', 'Day shift', 0, -365, 365),
-                '0 = same day, 1 = the day after, -1 = the day before.'
-            ),
-            ParameterSchema::select('time_mode', 'Time', [
-                self::TIME_TIMES => 'Start and end',
-                self::TIME_ALL_DAY => 'All day',
-                self::MODE_NONE => 'No default',
-            ], self::TIME_TIMES),
-            ParameterSchema::showIf(ParameterSchema::select('start_mode', 'Start', [
-                self::AT_FIXED => 'Fixed time',
-                self::AT_OFFSET_START => 'Distance to the start {reference}',
-                self::AT_OFFSET_END => 'Distance to the end {reference}',
-            ], self::AT_OFFSET_END), 'time_mode', [self::TIME_TIMES]),
-            ParameterSchema::showIf(
-                ParameterSchema::time('start_time', 'Start time', '09:00'),
-                'start_mode',
-                [self::AT_FIXED]
-            ),
-            ParameterSchema::showIf(
-                ParameterSchema::duration('start_offset', 'Distance', 0, true, self::MAX_OFFSET_MINUTES),
-                'start_mode',
-                $offsetModes
-            ),
-            ParameterSchema::showIf(ParameterSchema::select('end_mode', 'End', [
-                self::AT_DURATION => 'Fixed duration',
-                self::AT_FIXED => 'Fixed time',
-                self::AT_OFFSET_START => 'Distance to the start {reference}',
-                self::AT_OFFSET_END => 'Distance to the end {reference}',
-            ], self::AT_DURATION), 'time_mode', [self::TIME_TIMES]),
-            ParameterSchema::showIf(
-                ParameterSchema::duration('duration', 'Duration', 120, false, self::MAX_OFFSET_MINUTES),
-                'end_mode',
-                [self::AT_DURATION]
-            ),
-            ParameterSchema::showIf(
-                ParameterSchema::time('end_time', 'End time', '17:00'),
-                'end_mode',
-                [self::AT_FIXED]
-            ),
-            ParameterSchema::showIf(
-                ParameterSchema::duration('end_offset', 'Distance', 0, true, self::MAX_OFFSET_MINUTES),
-                'end_mode',
-                $offsetModes
-            ),
-            ParameterSchema::boolean('copy_name', 'Take over event name', true),
-            ParameterSchema::help(
-                ParameterSchema::text('name_pattern', 'Own event name', 120),
-                'Optional, replaces the taken-over name. {name} stands for the name of the initial event, '
-                . 'e.g. "Setup: {name}".'
-            ),
-            ParameterSchema::boolean('copy_project', 'Take over project', true),
-            ParameterSchema::boolean('copy_description', 'Take over description', false),
-            ParameterSchema::boolean('copy_properties', 'Take over event properties', false),
         ];
     }
 

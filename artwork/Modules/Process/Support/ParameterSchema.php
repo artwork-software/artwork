@@ -7,7 +7,8 @@ namespace Artwork\Modules\Process\Support;
  *
  * Feldtypen: text, select, entity (Raum, Termintyp, Status; einzeln oder mehrfach), boolean, integer,
  * time (HH:MM), duration (Minuten; mit signed auch negativ). Mit showIf hängt ein Feld an einem anderen:
- * es gilt nur, wenn das andere Feld sichtbar ist und einen der genannten Werte hat.
+ * es gilt nur, wenn das andere Feld sichtbar ist und einen der genannten Werte hat. help steht als Text unter dem
+ * Feld, hint als Tooltip am Label. group fasst aufeinanderfolgende Felder in der Oberfläche zu einer Karte zusammen.
  */
 class ParameterSchema
 {
@@ -121,5 +122,33 @@ class ParameterSchema
         $field['help'] = $help;
 
         return $field;
+    }
+
+    /**
+     * Erklärung als Tooltip am Label (help steht dagegen dauerhaft unter dem Feld).
+     *
+     * @param array<string, mixed> $field
+     * @return array<string, mixed>
+     */
+    public static function hint(array $field, string $hint): array
+    {
+        $field['hint'] = $hint;
+
+        return $field;
+    }
+
+    /**
+     * Fasst Felder zu einer Karte mit Überschrift zusammen; die Felder bleiben in der flachen Liste.
+     *
+     * @param array<int, array<string, mixed>> $fields
+     * @return array<int, array<string, mixed>>
+     */
+    public static function group(string $key, string $label, string $help, array $fields): array
+    {
+        return array_map(static function (array $field) use ($key, $label, $help): array {
+            $field['group'] = ['key' => $key, 'label' => $label, 'help' => $help];
+
+            return $field;
+        }, $fields);
     }
 }

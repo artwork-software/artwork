@@ -59,6 +59,24 @@ export function formatLocalDateTime(local) {
 }
 
 /** Bezugstermin im Genitiv mit Artikel, passend zu "Abstand zum Beginn {reference}". */
+/**
+ * Sichtbare Felder in Abschnitte teilen: aufeinanderfolgende Felder derselben Gruppe bilden eine Karte,
+ * Felder ohne Gruppe stehen frei davor, dazwischen oder danach.
+ */
+export function fieldSections(fields) {
+    const sections = []
+    for (const field of fields ?? []) {
+        const key = field.group?.key ?? null
+        const last = sections[sections.length - 1]
+        if (last && last.key === key) {
+            last.fields.push(field)
+        } else {
+            sections.push({ key, group: field.group ?? null, fields: [field] })
+        }
+    }
+    return sections
+}
+
 export function referencePhrase(reference, t) {
     return reference === 'previous' ? t('of the previous event') : t('of the initial event')
 }
@@ -231,6 +249,17 @@ export function describeChainEvent(entry, t) {
         localPeriod(entry, t).join(', '),
         entry.room_name ?? t('no room'),
     ].filter(Boolean).join(' · ')
+}
+
+/**
+ * Abschlussübersicht einer Terminkette: nur die Termine, die in diesem Durchlauf angelegt wurden, in der
+ * Reihenfolge der Kette (Ausgangstermin zuerst).
+ */
+export function createdChainEntries(chainEvents, createdIds) {
+    const created = new Set((createdIds ?? []).map(Number))
+    return (chainEvents ?? [])
+        .filter((entry) => created.has(Number(entry.id)))
+        .sort((a, b) => (a.position - b.position) || String(a.start_local).localeCompare(String(b.start_local)))
 }
 
 /**

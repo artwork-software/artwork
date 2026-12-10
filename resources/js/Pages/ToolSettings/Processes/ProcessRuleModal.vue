@@ -16,6 +16,7 @@
             <!-- WENN -->
             <section class="rounded-lg border border-border-subtle p-4">
                 <h3 class="text-sm font-semibold text-text">{{ $t('IF') }}</h3>
+                <p class="mt-0.5 text-xs text-text-muted">{{ $t('When does the rule apply? It is checked whenever a new event is saved.') }}</p>
                 <div class="mt-3">
                     <ArtworkBaseListbox
                         :model-value="triggerOptions.find((option) => option.key === form.trigger) ?? null"
@@ -47,6 +48,7 @@
             <!-- DANN -->
             <section class="rounded-lg border border-border-subtle p-4">
                 <h3 class="text-sm font-semibold text-text">{{ $t('THEN') }}</h3>
+                <p class="mt-0.5 text-xs text-text-muted">{{ $t('Which follow-up events are offered? Each entry is one follow-up event; they are offered in this order. Click an entry to open it, drag it to change the order.') }}</p>
 
                 <div v-if="ruleOptionsSchema.length" class="mt-3">
                     <ProcessParameterFields
@@ -96,6 +98,7 @@
                                 :error-prefix="`actions.${index}.params.`"
                                 :id-prefix="`process-action-${index}`"
                                 :reference="form.options?.reference ?? 'trigger'"
+                                :group-notes="{ timing: actionSummary(item) }"
                                 @update:model-value="(params) => (item.params = params)"
                             />
                         </div>

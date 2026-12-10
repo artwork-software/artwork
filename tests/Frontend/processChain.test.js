@@ -14,7 +14,9 @@ import {
     describeShift,
     nextPlannedStep,
     groupEventsByChain,
+    chainFrameClass,
     chainSortAnchors,
+    markChainFrames,
     describeChainMember,
     compareKeepingChainsTogether,
 } from '../../resources/js/Helper/processChain.js'
@@ -352,4 +354,35 @@ test('Kette mitverschieben: alle Kettentermine wählbar, der verschobene steht g
     // angeboten bei jedem weiteren Kettentermin; vorausgewählt nur die späteren
     assert.match(component, /if \(!chainEvents\.value\.some\(\(entry\) => !entry\.current\)\) return 0/);
     assert.match(component, /selected = events\.map\(\(entry\) => !!entry\.can_update && !!entry\.later\)/);
+});
+
+test('Massen-Termine: gruppierte Ketten bekommen je Kette einen eigenen, geschlossenen Rahmen', () => {
+    const rows = markChainFrames([
+        { kind: 'event', inChainBlock: false },
+        { kind: 'divider', group: { chain: true } },
+        { kind: 'event', inChainBlock: true },
+        { kind: 'event', inChainBlock: true },
+        { kind: 'divider', group: { chain: true } },
+        { kind: 'event', inChainBlock: true },
+        { kind: 'divider', group: { label: 'Raum' } },
+        { kind: 'event', inChainBlock: false },
+        { kind: 'add' },
+    ]);
+    assert.deepEqual(
+        rows.map((row) => row.chainFrame ?? null),
+        [null, 'top', 'middle', 'bottom', 'top', 'bottom', null, null, null],
+    );
+    // zwei Ketten direkt hintereinander: jede schließt unten ab, die nächste beginnt oben neu
+    assert.match(chainFrameClass('top'), /border-t rounded-t-xl/);
+    assert.match(chainFrameClass('bottom'), /border-b rounded-b-xl/);
+    assert.match(chainFrameClass('middle'), /border-x/);
+    assert.equal(chainFrameClass(undefined), '');
+});
+
+test('Massen-Termine: der Ausgangstermin wird nach dem Anlegen der Kette sofort gekennzeichnet', async () => {
+    const { readFileSync } = await import('node:fs');
+    const body = readFileSync(new URL('../../resources/js/Pages/Projects/Components/BulkComponents/BulkBody.vue', import.meta.url), 'utf8');
+    // die Kennzeichnung steht nicht mehr nur im Zweig für ungespeicherte Zeilen
+    assert.match(body, /chainId = origin\.process_chain_id \?\? newChainId\(\);\n    \}\n[\s\S]{0,400}origin\.process_chain_id = chainId;\n    origin\.process_chain_position = origin\.process_chain_position \?\? 0;/);
+    assert.match(body, /return markChainFrames\(rows\);/);
 });

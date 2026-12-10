@@ -299,6 +299,42 @@ export function describeChainEvent(entry, t) {
 }
 
 /**
+ * Markiert in den Zeilen der Massen-Termine, wo ein Kettenblock beginnt und endet (nur bei aktiver
+ * Gruppierung gibt es Kettenüberschriften). Die Überschrift ist der Kopf des Rahmens ('top'), die Termine
+ * darunter sind 'middle', der letzte Termin des Blocks ist 'bottom'. Die Liste ist virtualisiert, deshalb
+ * trägt jede Zeile ihr eigenes Rahmenstück; zusammen ergeben sie einen durchgehenden Rahmen je Kette.
+ */
+export function markChainFrames(rows) {
+    let open = null
+    const close = () => {
+        if (open) open.chainFrame = 'bottom'
+        open = null
+    }
+    rows.forEach((row) => {
+        if (row.kind === 'divider' && row.group?.chain) {
+            close()
+            row.chainFrame = 'top'
+        } else if (row.kind === 'event' && row.inChainBlock) {
+            row.chainFrame = 'middle'
+            open = row
+        } else {
+            close()
+        }
+    })
+    close()
+    return rows
+}
+
+/** Rahmenstück einer Zeile; der Inhalt bleibt auf der gemeinsamen Ankerlinie (Rand + Innenabstand = Außenabstand). */
+export function chainFrameClass(frame) {
+    if (!frame) return ''
+    const sides = '-mx-1 px-[3px] border-x border-info/50 bg-info/5'
+    if (frame === 'top') return `${sides} border-t rounded-t-xl pt-2`
+    if (frame === 'bottom') return `${sides} border-b rounded-b-xl pb-2`
+    return `${sides} pb-2`
+}
+
+/**
  * Ein Termin im Fenster "Kette mitverschieben": die Bezeichnung des Folgetermins aus der Regel steht vorne,
  * wenn eine vergeben ist (z. B. "Aufbau"), danach die Termindaten. Ohne Bezeichnung nur die Termindaten.
  */

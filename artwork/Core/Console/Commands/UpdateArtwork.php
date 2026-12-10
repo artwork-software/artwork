@@ -73,6 +73,7 @@ class UpdateArtwork extends Command
         $this->backfillShiftPlanRequestShifts();
         $this->backfillShiftWorkerAssignedBy();
         $this->generateInventoryArticleThumbnails();
+        $this->optimizeInventoryArticleImages();
         $this->syncInventoryCategoryProperties();
         $this->movePublicFilesToPrivateDisk();
         $this->warnAboutSynchronousQueue();
@@ -136,6 +137,13 @@ class UpdateArtwork extends Command
         $this->section('Inventory Article Image Thumbnails');
         // Der Altbestand wird pro Umgebung nur einmal verarbeitet; neue Uploads nutzen Queue-Jobs.
         $this->call('artwork:generate-inventory-article-thumbnails', ['--once' => true]);
+    }
+
+    private function optimizeInventoryArticleImages(): void
+    {
+        $this->section('Inventory Article Image Optimization');
+        // Startet den Hintergrundlauf für noch nicht optimierte Bilder; ohne offene Bilder passiert nichts.
+        $this->call('artwork:inventory:optimize-article-images');
     }
 
     private function backfillShiftPlanRequestShifts(): void

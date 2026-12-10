@@ -1,0 +1,39 @@
+<?php
+
+namespace Artwork\Modules\Inventory\Console\Commands;
+
+use Artwork\Modules\Inventory\Services\InventoryImageOptimizationService;
+use Illuminate\Console\Command;
+
+/**
+ * Startet den Hintergrundlauf, der alle noch nicht geprüften Artikelbilder optimiert. Läuft bei jedem
+ * `artwork:update`: Ohne offene Bilder oder bei laufendem Lauf passiert nichts, ein stehen gebliebener
+ * Lauf wird fortgesetzt.
+ */
+class OptimizeInventoryArticleImagesCommand extends Command
+{
+    protected $signature = 'artwork:inventory:optimize-article-images';
+
+    protected $description = 'Optimize all inventory article images that have not been checked yet (queued run)';
+
+    public function handle(InventoryImageOptimizationService $optimizationService): int
+    {
+        $remaining = $optimizationService->status()['remaining'];
+
+        if ($remaining === 0) {
+            $this->info('All article images are optimized; nothing to do.');
+
+            return self::SUCCESS;
+        }
+
+        if (!$optimizationService->start()) {
+            $this->info('The article image optimization is already running.');
+
+            return self::SUCCESS;
+        }
+
+        $this->info("Article image optimization started for {$remaining} images.");
+
+        return self::SUCCESS;
+    }
+}

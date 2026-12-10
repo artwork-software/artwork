@@ -222,6 +222,8 @@ ddev_version_constraint: '>=v1.23.0'
 # wkhtmltox .deb in .ddev/web-build/Dockerfile instead.
 # webimage_extra_packages: [wkhtmltopdf]
 # Extra Debian packages that are needed in the webimage can be added here
+# Bildoptimierung der Inventar-Artikelbilder (spatie/image-optimizer).
+webimage_extra_packages: [jpegoptim, pngquant, optipng]
 
 # dbimage_extra_packages: [telnet,netcat]
 # Extra Debian packages that are needed in the dbimage can be added here

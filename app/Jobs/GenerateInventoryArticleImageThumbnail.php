@@ -2,7 +2,6 @@
 
 namespace App\Jobs;
 
-use Artwork\Modules\GeneralSettings\Models\GeneralSettings;
 use Artwork\Modules\Inventory\Models\InventoryArticleImage;
 use Artwork\Modules\Inventory\Services\InventoryArticleImageService;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -39,7 +38,7 @@ class GenerateInventoryArticleImageThumbnail implements ShouldQueue
             }
         }
 
-        $this->downscaleUnlessOriginalsAreKept($imageService);
+        $this->optimizeImage($imageService);
 
         if ($this->articleImage->thumbnail !== null) {
             return;
@@ -53,21 +52,17 @@ class GenerateInventoryArticleImageThumbnail implements ShouldQueue
     }
 
     /**
-     * Neue Bilder werden verkleinert gespeichert, wenn die Inventar-Einstellung das vorsieht.
+     * Jedes neue Bild wird optimiert; das Original wird am selben Pfad ersetzt und nicht aufbewahrt.
      */
-    private function downscaleUnlessOriginalsAreKept(InventoryArticleImageService $imageService): void
+    private function optimizeImage(InventoryArticleImageService $imageService): void
     {
-        if (
-            !$this->articleImage->image
-            || $this->articleImage->optimized_at !== null
-            || app(GeneralSettings::class)->inventory_article_image_keep_original
-        ) {
+        if (!$this->articleImage->image || $this->articleImage->optimized_at !== null) {
             return;
         }
 
-        $outcome = $imageService->downscale($this->articleImage->image);
+        $outcome = $imageService->optimize($this->articleImage->image);
 
-        if ($outcome['status'] !== InventoryArticleImageService::DOWNSCALE_FAILED) {
+        if ($outcome['status'] !== InventoryArticleImageService::OPTIMIZE_FAILED) {
             $this->articleImage->update(['optimized_at' => now()]);
         }
     }

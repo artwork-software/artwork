@@ -5,6 +5,7 @@ namespace Tests\Feature\Modules\Process;
 use Artwork\Modules\Event\Models\Event;
 use Artwork\Modules\Event\Models\EventStatus;
 use Artwork\Modules\EventType\Models\EventType;
+use Artwork\Modules\Permission\Enums\PermissionEnum;
 use Artwork\Modules\Process\Actions\OfferFollowUpEventAction as FollowUp;
 use Artwork\Modules\Process\Conditions\EventTypeCondition;
 use Artwork\Modules\Process\Conditions\RoomCondition;
@@ -90,7 +91,7 @@ final class EventChainTest extends FeatureTestCase
      */
     private function createRule(?array $actions = null, array $overrides = []): ProcessRule
     {
-        $this->postJson(route('tool.processes.store'), $this->rulePayload($actions, $overrides))->assertRedirect();
+        $this->postJson(route('process-builder.store'), $this->rulePayload($actions, $overrides))->assertRedirect();
 
         return ProcessRule::query()->latest('id')->firstOrFail();
     }
@@ -146,30 +147,61 @@ final class EventChainTest extends FeatureTestCase
     {
         $this->actingAsAdmin();
 
-        $this->postJson(route('tool.processes.store'), $this->rulePayload([]))
+        $this->postJson(route('process-builder.store'), $this->rulePayload([]))
             ->assertStatus(422)->assertJsonValidationErrors(['actions']);
 
-        $this->postJson(route('tool.processes.store'), $this->rulePayload([
+        $this->postJson(route('process-builder.store'), $this->rulePayload([
             $this->followUp(['start_mode' => FollowUp::AT_FIXED, 'start_time' => '25:00']),
         ]))->assertStatus(422)->assertJsonValidationErrors(['actions.0.params.start_time']);
 
-        $this->postJson(route('tool.processes.store'), $this->rulePayload([
+        $this->postJson(route('process-builder.store'), $this->rulePayload([
             $this->followUp(['event_type_id' => 999999]),
         ]))->assertStatus(422)->assertJsonValidationErrors(['references']);
 
-        $this->postJson(route('tool.processes.store'), $this->rulePayload(null, ['trigger' => 'nope']))
+        $this->postJson(route('process-builder.store'), $this->rulePayload(null, ['trigger' => 'nope']))
             ->assertStatus(422)->assertJsonValidationErrors(['trigger']);
 
         $this->assertSame(0, ProcessRule::query()->count());
     }
 
     #[Test]
-    public function user_without_tool_settings_right_cannot_manage_rules(): void
+    public function user_without_process_right_cannot_manage_rules(): void
     {
         $this->actingAs(User::factory()->create());
 
-        $this->get(route('tool.processes.index'))->assertForbidden();
-        $this->postJson(route('tool.processes.store'), $this->rulePayload())->assertForbidden();
+        $this->get(route('process-builder.index'))->assertForbidden();
+        $this->postJson(route('process-builder.store'), $this->rulePayload())->assertForbidden();
+    }
+
+    #[Test]
+    public function process_builder_is_its_own_page_behind_its_own_permission(): void
+    {
+        $this->assertSame('/settings/process-builder', route('process-builder.index', [], false));
+
+        // Das Recht für die Tool-Einstellungen öffnet den Prozessbaukasten nicht mehr
+        $toolAdmin = User::factory()->create();
+        $toolAdmin->givePermissionTo(PermissionEnum::SETTINGS_UPDATE->value);
+        $this->actingAs($toolAdmin);
+        $this->get(route('process-builder.index'))->assertForbidden();
+        $this->postJson(route('process-builder.store'), $this->rulePayload())->assertForbidden();
+
+        $processManager = User::factory()->create();
+        $processManager->givePermissionTo(PermissionEnum::PROCESS_RULES_MANAGE->value);
+        $this->actingAs($processManager);
+        $this->get(route('process-builder.index'))->assertOk();
+        $this->postJson(route('process-builder.store'), $this->rulePayload())->assertRedirect();
+        $this->assertSame(1, ProcessRule::query()->count());
+
+        // Im Rechte-Katalog steht das Recht mit Titel und Erklärung, auf Deutsch übersetzt
+        $translations = json_decode(
+            (string) file_get_contents(base_path('artwork/Modules/Permission/Catalog/translations/system.de.json')),
+            true
+        );
+        $this->assertSame(
+            'Prozesse erstellen, bearbeiten, löschen können',
+            $translations['Create, edit and delete processes']
+        );
+        $this->assertArrayHasKey('Menu "System → Process builder"', $translations);
     }
 
     #[Test]
@@ -179,18 +211,18 @@ final class EventChainTest extends FeatureTestCase
         $first = $this->createRule();
         $second = $this->createRule(null, ['name' => 'Zweite']);
 
-        $this->patchJson(route('tool.processes.toggle', $first), ['is_active' => false])->assertRedirect();
+        $this->patchJson(route('process-builder.toggle', $first), ['is_active' => false])->assertRedirect();
         $this->assertFalse($first->refresh()->is_active);
         $this->assertCount(1, $this->chains($this->showType->id, $this->hall->id));
 
-        $this->postJson(route('tool.processes.reorder'), ['ids' => [$second->id, $first->id]])->assertRedirect();
+        $this->postJson(route('process-builder.reorder'), ['ids' => [$second->id, $first->id]])->assertRedirect();
         $this->assertSame([$second->id, $first->id], ProcessRule::query()->orderBy('position')->pluck('id')->all());
 
-        $this->putJson(route('tool.processes.update', $second), $this->rulePayload(null, ['name' => 'Neu']))
+        $this->putJson(route('process-builder.update', $second), $this->rulePayload(null, ['name' => 'Neu']))
             ->assertRedirect();
         $this->assertSame('Neu', $this->chains($this->showType->id, $this->hall->id)[0]['name']);
 
-        $this->deleteJson(route('tool.processes.destroy', $second))->assertRedirect();
+        $this->deleteJson(route('process-builder.destroy', $second))->assertRedirect();
         $this->assertSame([], $this->chains($this->showType->id, $this->hall->id));
     }
 
@@ -237,7 +269,7 @@ final class EventChainTest extends FeatureTestCase
         $this->studio->delete();
 
         $this->assertSame([], $this->chains($this->showType->id, $this->hall->id));
-        $this->get(route('tool.processes.index'))
+        $this->get(route('process-builder.index'))
             ->assertInertia(fn ($page) => $page->where('rules.0.incomplete', true));
     }
 
@@ -371,7 +403,7 @@ final class EventChainTest extends FeatureTestCase
         $this->assertSame(['2027-03-13 01:15', '2027-03-13 02:15'], [$draft['start_local'], $draft['end_local']]);
 
         // Bezug Ausgangstermin: derselbe Schritt rechnet weiter ab dem Ausgangstermin
-        $this->putJson(route('tool.processes.update', $rule), $this->rulePayload(
+        $this->putJson(route('process-builder.update', $rule), $this->rulePayload(
             [$this->followUp(), $this->followUp(['duration' => 60])]
         ))->assertRedirect();
         $draft = $this->postJson(route('event-chains.step'), [
@@ -428,7 +460,7 @@ final class EventChainTest extends FeatureTestCase
     {
         $this->actingAsAdmin();
 
-        $response = $this->postJson(route('tool.processes.test'), $this->rulePayload(null, ['name' => null]) + [
+        $response = $this->postJson(route('process-builder.test'), $this->rulePayload(null, ['name' => null]) + [
             'sample' => [
                 'event_type_id' => $this->setupType->id,
                 'room_id' => $this->hall->id,
@@ -472,7 +504,7 @@ final class EventChainTest extends FeatureTestCase
         $this->assertSame('Veranstaltung Saal', $event->getAttribute('process_rule_name'));
 
         // Der Hinweis bleibt, wenn die Regel gelöscht wird
-        $this->deleteJson(route('tool.processes.destroy', $rule))->assertRedirect();
+        $this->deleteJson(route('process-builder.destroy', $rule))->assertRedirect();
         $this->getJson(route('events.description', $event))->assertOk()
             ->assertJsonPath('process_chain.rule_name', 'Veranstaltung Saal')
             ->assertJsonPath('process_chain.chain_id', $chainId)
@@ -771,7 +803,7 @@ final class EventChainTest extends FeatureTestCase
     {
         $this->actingAsAdmin();
 
-        $this->postJson(route('tool.processes.store'), $this->rulePayload([
+        $this->postJson(route('process-builder.store'), $this->rulePayload([
             $this->followUp(['time_mode' => ['times']]),
         ]))->assertStatus(422);
         $this->assertSame(0, ProcessRule::query()->count());
@@ -1007,7 +1039,7 @@ final class EventChainTest extends FeatureTestCase
         $this->actingAsAdmin();
         $rule = $this->createRule([$this->followUp(['name_pattern' => 'Abbau: {name}'])]);
 
-        $this->postJson(route('tool.processes.duplicate', $rule))->assertRedirect();
+        $this->postJson(route('process-builder.duplicate', $rule))->assertRedirect();
 
         $copy = ProcessRule::query()->latest('id')->firstOrFail();
         $this->assertNotSame($rule->id, $copy->id);
@@ -1021,7 +1053,7 @@ final class EventChainTest extends FeatureTestCase
         $this->assertCount(1, $this->chains($this->showType->id, $this->hall->id));
 
         $this->actingAs(User::factory()->create());
-        $this->postJson(route('tool.processes.duplicate', $rule))->assertForbidden();
+        $this->postJson(route('process-builder.duplicate', $rule))->assertForbidden();
     }
 
     #[Test]

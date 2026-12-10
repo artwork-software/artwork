@@ -54,7 +54,7 @@ import { useI18n } from 'vue-i18n'
 import ArtworkBaseModal from '@/Artwork/Modals/ArtworkBaseModal.vue'
 import ArtworkBaseListbox from '@/Artwork/Listbox/ArtworkBaseListbox.vue'
 import BaseUIButton from '@/Artwork/Buttons/BaseUIButton.vue'
-import EventChainStepList from '@/Pages/ToolSettings/Processes/EventChainStepList.vue'
+import EventChainStepList from '@/Pages/Settings/ProcessBuilder/EventChainStepList.vue'
 import { previewEventChain, previewEventChainForEvent } from '@/Composeables/useEventChain.js'
 import { draftMatchesBulkRow } from '@/Helper/processChain.js'
 

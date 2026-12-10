@@ -950,6 +950,18 @@
                                 {{ $t('Ticket details') }}
                             </BaseUIButton>
 
+                            <!-- Kette mit nur einem Folgetermin: ohne Übersicht führt "Zurück" direkt vom Folgetermin zum Ausgangstermin -->
+                            <BaseUIButton
+                                v-if="canReturnFromDraft"
+                                type="button"
+                                hide-icon
+                                class="mr-auto"
+                                :disabled="isLoading"
+                                :title="$t('Opens the initial event again so you can correct it. Afterwards you return to this follow-up event.')"
+                                @click="editChainTriggerFromDraft"
+                            >
+                                {{ $t('Back') }}
+                            </BaseUIButton>
                             <BaseUIButton v-if="chainEditingTrigger" type="button" hide-icon :disabled="isLoading" @click="returnToChainOverview">
                                 {{ $t('Back to event chain without saving') }}
                             </BaseUIButton>
@@ -1316,7 +1328,7 @@ import {
     shiftChainEvents,
     startEventChainWithExisting,
 } from '@/Composeables/useEventChain.js'
-import EventChainStepList from '@/Pages/ToolSettings/Processes/EventChainStepList.vue'
+import EventChainStepList from '@/Pages/Settings/ProcessBuilder/EventChainStepList.vue'
 import BaseCheckbox from '@/Artwork/Inputs/BaseCheckbox.vue'
 import { createdChainEntries, describeChainEvent, describeChainPeriod, describeDraftDerivation, describeShift, nextPlannedStep, wallClockMinutes } from '@/Helper/processChain.js'
 const { t } = useI18n(), $t = t;
@@ -1843,6 +1855,9 @@ let chainSummaryClose = null
 const chainTriggerInForm = ref(false)
 // "Zurück" gewählt: das Formular korrigiert den schon gespeicherten Ausgangstermin
 const chainEditingTrigger = ref(false)
+// Formularstand des Ausgangstermins, bevor der Entwurf des einzigen Folgetermins ihn überschreibt
+const chainTriggerSnapshot = ref(null)
+const canReturnFromDraft = computed(() => !!chain.value && !!chainDraft.value && !!chainTriggerSnapshot.value && !chainEditingTrigger.value)
 const chainSummary = ref({ loading: false, ruleName: '', events: [] })
 // Herkunft eines bestehenden Termins aus einer Kette (aus events.description)
 const processChain = ref(null)
@@ -2370,7 +2385,7 @@ async function loadCollisionDetails() {
     collisionDetailsLoading.value = true
     try {
         const { data } = await axios.get(route('collisions.room.events', { room: roomId }), {
-            params: { start: period.start, end: period.end, currentEventId: props.event?.id ?? null },
+            params: { start: period.start, end: period.end, currentEventId: collisionEventId() },
             signal: controller.signal,
             skipErrorToast: true, // Lesezugriff im Hintergrund, der Zähler bleibt auch ohne Details sichtbar
         })
@@ -2392,6 +2407,12 @@ onBeforeUnmount(() => {
     clearTimeout(collisionDetailsTimer)
     collisionDetailsAbort?.abort()
 })
+/** Der Termin, der gerade bearbeitet wird, zählt nicht als Konflikt: auch der Ausgangstermin einer Kette bei "Zurück". */
+function collisionEventId() {
+    if (props.event?.id) return props.event.id
+    return chainEditingTrigger.value ? (chain.value?.triggerEventId ?? null) : null
+}
+
 async function checkCollisions() {
     if ((startTime.value && startDate.value && endTime.value && endDate.value) || (allDayEvent.value && startDate.value && endDate.value)) {
         const startFull = formatDate(startDate.value, startTime.value ?? '00:00')
@@ -2400,7 +2421,7 @@ async function checkCollisions() {
         if (!startFull || !endFull) return
         const requestId = ++collisionCountRequestId
         try {
-            const { data } = await axios.post('/collision/room', { params: { start: startFull, end: endFull, currentEventId: props.event?.id ?? null } }, { skipErrorToast: true }) // Lesezugriff im Hintergrund
+            const { data } = await axios.post('/collision/room', { params: { start: startFull, end: endFull, currentEventId: collisionEventId() } }, { skipErrorToast: true }) // Lesezugriff im Hintergrund
             if (requestId !== collisionCountRequestId) return
             roomCollisionArray.value = data
             scheduleCollisionDetails()
@@ -2670,8 +2691,53 @@ async function beginChain() {
         await openChainOverview()
         return
     }
+    // Der Entwurf überschreibt gleich das Formular: Stand des Ausgangstermins für "Zurück" festhalten
+    chainTriggerSnapshot.value = chainTriggerInForm.value ? snapshotEventForm() : null
     await loadChainStep(1)
     if (chain.value && chainDraft.value) chainStartState.value = null
+}
+
+/** Eingaben des Terminformulars festhalten, damit "Zurück" den Ausgangstermin wieder zeigen kann. */
+function snapshotEventForm() {
+    return {
+        allDay: allDayEvent.value,
+        startDate: startDate.value,
+        startTime: startTime.value,
+        endDate: endDate.value,
+        endTime: endTime.value,
+        admissionTime: admissionTime.value,
+        eventType: selectedEventType.value,
+        eventStatus: selectedEventStatus.value,
+        room: selectedRoom.value,
+        eventName: eventName.value,
+        description: description.value,
+        project: selectedProject.value,
+        showProjectInfo: showProjectInfo.value,
+        propertyIds: (event_properties ?? []).filter((property) => property.checked).map((property) => property.id),
+    }
+}
+
+function restoreEventForm(snapshot) {
+    resetState()
+    allDayEvent.value = snapshot.allDay
+    // Das Ende stammt aus den Eingaben: die Automatik "Ende = Start + Standarddauer" darf es nicht überschreiben
+    endAutoFilled.value = false
+    startDate.value = snapshot.startDate
+    startTime.value = snapshot.startTime
+    endDate.value = snapshot.endDate
+    endTime.value = snapshot.endTime
+    admissionTime.value = snapshot.admissionTime
+    selectedEventType.value = snapshot.eventType
+    selectedEventStatus.value = snapshot.eventStatus
+    selectedRoom.value = snapshot.room
+    eventName.value = snapshot.eventName
+    description.value = snapshot.description
+    selectedProject.value = snapshot.project
+    showProjectInfo.value = snapshot.showProjectInfo
+    ;(event_properties ?? []).forEach((property) => {
+        property.checked = snapshot.propertyIds.includes(property.id)
+    })
+    checkCollisions()
 }
 
 function skippedPlanSteps() {
@@ -2721,12 +2787,23 @@ function editChainTrigger() {
     error.value = null
     chainEditingTrigger.value = true
     chainStartState.value = null
+    checkCollisions()
 }
 
-/** Zurück in die Übersicht; sie rechnet die Folgetermine aus dem gespeicherten Ausgangstermin neu. */
+/** "Zurück" im einzigen Folgetermin einer Kette: der Entwurf weicht dem schon gespeicherten Ausgangstermin. */
+function editChainTriggerFromDraft() {
+    if (!canReturnFromDraft.value || isLoading.value) return
+    // Zuerst umschalten: die Konfliktprüfung beim Wiederherstellen soll den Ausgangstermin schon ausnehmen
+    chainEditingTrigger.value = true
+    chainDraft.value = null
+    chain.value.step = 0
+    restoreEventForm(chainTriggerSnapshot.value)
+}
+
+/** Zurück in die Kette: Übersicht bzw. der eine Folgetermin, neu berechnet aus dem gespeicherten Ausgangstermin. */
 async function returnToChainOverview() {
     chainEditingTrigger.value = false
-    await openChainOverview()
+    await beginChain()
 }
 
 /** Korrektur des Ausgangstermins speichern (er existiert schon, also Update) und zurück in die Übersicht. */
@@ -2865,6 +2942,7 @@ function finishChain() {
     chainDraft.value = null
     chainTriggerInForm.value = false
     chainEditingTrigger.value = false
+    chainTriggerSnapshot.value = null
     chainPlan.value = []
     chainPlanSelected.value = []
     pendingChain = null

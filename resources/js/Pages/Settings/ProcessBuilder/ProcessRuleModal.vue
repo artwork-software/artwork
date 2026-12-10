@@ -193,8 +193,8 @@ import ArtworkBaseListbox from '@/Artwork/Listbox/ArtworkBaseListbox.vue'
 import BaseInput from '@/Artwork/Inputs/BaseInput.vue'
 import BaseSortableList from '@/Artwork/Inputs/BaseSortableList.vue'
 import BaseUIButton from '@/Artwork/Buttons/BaseUIButton.vue'
-import ProcessParameterFields from '@/Pages/ToolSettings/Processes/ProcessParameterFields.vue'
-import EventChainStepList from '@/Pages/ToolSettings/Processes/EventChainStepList.vue'
+import ProcessParameterFields from '@/Pages/Settings/ProcessBuilder/ProcessParameterFields.vue'
+import EventChainStepList from '@/Pages/Settings/ProcessBuilder/EventChainStepList.vue'
 import { describeFollowUpTiming, followUpTitle, withDefaults } from '@/Helper/processChain.js'
 
 defineOptions({ name: 'ProcessRuleModal' })
@@ -344,9 +344,9 @@ function save() {
         onFinish: () => (saving.value = false),
     }
     if (props.rule?.id) {
-        router.put(route('tool.processes.update', { processRule: props.rule.id }), payload(), options)
+        router.put(route('process-builder.update', { processRule: props.rule.id }), payload(), options)
     } else {
-        router.post(route('tool.processes.store'), payload(), options)
+        router.post(route('process-builder.store'), payload(), options)
     }
 }
 
@@ -369,7 +369,7 @@ async function runTest() {
     testResult.value = null
     errors.value = {}
     try {
-        const { data } = await axios.post(route('tool.processes.test'), {
+        const { data } = await axios.post(route('process-builder.test'), {
             ...payload(),
             sample: {
                 event_type_id: sample.eventType.id,

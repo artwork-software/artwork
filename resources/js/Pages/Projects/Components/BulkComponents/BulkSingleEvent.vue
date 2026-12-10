@@ -46,6 +46,20 @@
                 </div>
             </div>
 
+            <!-- Terminkette: Symbol ganz vorne zeigt die Zugehörigkeit, Klick sortiert die Übersicht nach Ketten.
+                 Die Breite bleibt in jeder Zeile frei (Spiegel: BulkHeader), damit die Spalten bündig bleiben. -->
+            <div v-if="bulkEventChains?.showColumn.value" class="flex w-5 shrink-0 items-center justify-center print:hidden">
+                <ToolTipComponent
+                    v-if="event.process_chain_id && !event.copy"
+                    :icon="IconRoute"
+                    :tooltip-text="chainMemberText + ' ' + (bulkEventChains.isGrouped.value ? $t('Click: undo sorting by event chains.') : $t('Click: sort the overview by event chains.'))"
+                    icon-size="size-5"
+                    stroke="1.5"
+                    @click="bulkEventChains.toggleGrouping()"
+                    classes-button="text-info hover:text-info/70 cursor-pointer"
+                />
+            </div>
+
             <!-- Status -->
             <div :style="getColumnSize(1)" v-if="usePage().props.event_status_module">
                 <ArtworkBaseListbox
@@ -273,21 +287,11 @@
                     <ToolTipComponent
                         v-if="rowChains.length && !event.copy"
                         :icon="IconRoute"
-                        :tooltip-text="event.process_chain_id ? chainMemberText + ' ' + $t('Click: create missing follow-up events.') : $t('Create event chain')"
+                        :tooltip-text="event.process_chain_id ? $t('Create missing follow-up events') : $t('Create event chain')"
                         icon-size="size-5"
                         stroke="1.5"
                         @click="bulkEventChains.open(event)"
-                        :classes-button="event.process_chain_id ? 'ui-button !border-info border-2' : 'ui-button'"
-                    />
-                    <!-- Folgetermin einer Kette: Symbol zeigt die Zugehörigkeit, Klick gruppiert nach Ketten -->
-                    <ToolTipComponent
-                        v-else-if="bulkEventChains && event.process_chain_id && !event.copy"
-                        :icon="IconRoute"
-                        :tooltip-text="chainMemberText + ' ' + $t('Click: show event chains together.')"
-                        icon-size="size-5"
-                        stroke="1.5"
-                        @click="bulkEventChains.toggleGrouping()"
-                        classes-button="ui-button !border-info border-2"
+                        classes-button="ui-button"
                     />
 
                     <!-- Copy Menu -->

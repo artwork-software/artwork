@@ -30,7 +30,7 @@ class ProcessRuleController extends Controller
 
     public function index(): Response
     {
-        return Inertia::render('ToolSettings/Processes/Index', [
+        return Inertia::render('Settings/ProcessBuilder/Index', [
             'rules' => $this->processRuleService->all()
                 ->map(fn (ProcessRule $rule): array => $this->processRuleService->toArray($rule) + [
                     'incomplete' => $this->processRuleService->isIncomplete($rule),

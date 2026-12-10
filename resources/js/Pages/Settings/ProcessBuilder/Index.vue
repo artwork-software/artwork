@@ -1,6 +1,14 @@
 <template>
-    <ToolSettingsHeader :title="$t('Processes')">
-        <div>
+    <AppLayout :title="$t('Process builder')">
+        <div class="artwork-container">
+            <ToolbarHeader
+                :icon="IconRoute"
+                :title="$t('Process builder')"
+                icon-bg-class="bg-accent-50 text-accent-700"
+                :description="$t('Define rules for recurring processes, for example event chains.')"
+                :search-enabled="false"
+            />
+            <div class="mt-6">
             <SettingsGuideBanner
                 storage-key="settings-guide.tool.processes"
                 title="How does this area work?"
@@ -81,22 +89,24 @@
                 @close="ruleToDelete = null"
                 @delete="destroy"
             />
+            </div>
         </div>
-    </ToolSettingsHeader>
+    </AppLayout>
 </template>
 
 <script setup>
 import { ref, watch } from 'vue'
 import { router } from '@inertiajs/vue3'
 import { useI18n } from 'vue-i18n'
-import { IconCopy, IconEdit, IconTrash } from '@tabler/icons-vue'
-import ToolSettingsHeader from '@/Pages/ToolSettings/ToolSettingsHeader.vue'
+import { IconCopy, IconEdit, IconRoute, IconTrash } from '@tabler/icons-vue'
+import AppLayout from '@/Layouts/AppLayout.vue'
+import ToolbarHeader from '@/Artwork/Toolbar/ToolbarHeader.vue'
 import SettingsGuideBanner from '@/Artwork/Guide/SettingsGuideBanner.vue'
 import BaseUIButton from '@/Artwork/Buttons/BaseUIButton.vue'
 import BaseSortableList from '@/Artwork/Inputs/BaseSortableList.vue'
 import ArtworkBaseToggle from '@/Artwork/Toggles/ArtworkBaseToggle.vue'
 import ArtworkBaseDeleteModal from '@/Artwork/Modals/ArtworkBaseDeleteModal.vue'
-import ProcessRuleModal from '@/Pages/ToolSettings/Processes/ProcessRuleModal.vue'
+import ProcessRuleModal from '@/Pages/Settings/ProcessBuilder/ProcessRuleModal.vue'
 import { describeCondition, followUpTitle } from '@/Helper/processChain.js'
 
 const props = defineProps({
@@ -147,21 +157,21 @@ function actionSummary(rule) {
 }
 
 function toggle(rule, value) {
-    router.patch(route('tool.processes.toggle', { processRule: rule.id }), { is_active: value }, { preserveScroll: true })
+    router.patch(route('process-builder.toggle', { processRule: rule.id }), { is_active: value }, { preserveScroll: true })
 }
 
 function duplicate(rule) {
-    router.post(route('tool.processes.duplicate', { processRule: rule.id }), {}, { preserveScroll: true })
+    router.post(route('process-builder.duplicate', { processRule: rule.id }), {}, { preserveScroll: true })
 }
 
 function reorder(rules) {
     localRules.value = rules
-    router.post(route('tool.processes.reorder'), { ids: rules.map((rule) => rule.id) }, { preserveScroll: true })
+    router.post(route('process-builder.reorder'), { ids: rules.map((rule) => rule.id) }, { preserveScroll: true })
 }
 
 function destroy() {
     const rule = ruleToDelete.value
     ruleToDelete.value = null
-    router.delete(route('tool.processes.destroy', { processRule: rule.id }), { preserveScroll: true })
+    router.delete(route('process-builder.destroy', { processRule: rule.id }), { preserveScroll: true })
 }
 </script>

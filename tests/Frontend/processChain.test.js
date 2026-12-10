@@ -228,3 +228,40 @@ test('Kettenauswahl im Terminfenster zeigt lange Regelnamen ganz', async () => {
     assert.match(listbox, /wrapOptionLabels \? 'block whitespace-normal break-words' : 'block truncate'/);
     assert.match(listbox, /:title="useTranslations \? \$t\(getLabel\(item\)\) : getLabel\(item\)"/);
 });
+
+test('Kette mit nur einem Folgetermin führt vom Folgetermin zurück zum Ausgangstermin', async () => {
+    const { readFileSync } = await import('node:fs');
+    const eventWindow = readFileSync(new URL('../../resources/js/Layouts/Components/EventComponent.vue', import.meta.url), 'utf8');
+
+    // Ohne Übersicht überschreibt der Entwurf das Formular: vorher wird der Ausgangstermin festgehalten
+    assert.match(eventWindow, /chainTriggerSnapshot\.value = chainTriggerInForm\.value \? snapshotEventForm\(\) : null\n\s*await loadChainStep\(1\)/);
+    assert.match(eventWindow, /v-if="canReturnFromDraft"[\s\S]{0,500}@click="editChainTriggerFromDraft"/);
+    // Zurück stellt den Ausgangstermin wieder her und speichert danach als Korrektur, nicht als Folgetermin
+    assert.match(eventWindow, /chainEditingTrigger\.value = true\n\s*chainDraft\.value = null\n\s*chain\.value\.step = 0\n\s*restoreEventForm\(chainTriggerSnapshot\.value\)/);
+    // Der korrigierte Ausgangstermin darf nicht als Konflikt mit sich selbst erscheinen
+    assert.match(eventWindow, /return chainEditingTrigger\.value \? \(chain\.value\?\.triggerEventId \?\? null\) : null/);
+    assert.equal(eventWindow.match(/currentEventId: collisionEventId\(\)/g)?.length, 2);
+    // Nach der Korrektur entscheidet beginChain wieder: Übersicht oder der eine Folgetermin
+    assert.match(eventWindow, /async function returnToChainOverview\(\) \{\n\s*chainEditingTrigger\.value = false\n\s*await beginChain\(\)/);
+});
+
+test('Massen-Termine: Kettensymbol steht als reines Icon am Zeilenanfang und sortiert nach Ketten', async () => {
+    const { readFileSync } = await import('node:fs');
+    const dir = '../../resources/js/Pages/Projects/Components/BulkComponents/';
+    const row = readFileSync(new URL(dir + 'BulkSingleEvent.vue', import.meta.url), 'utf8');
+    const header = readFileSync(new URL(dir + 'BulkHeader.vue', import.meta.url), 'utf8');
+    const body = readFileSync(new URL(dir + 'BulkBody.vue', import.meta.url), 'utf8');
+
+    // Symbol steht vor der ersten Spalte (Status), nicht mehr in der Aktionsspalte
+    const iconAt = row.indexOf('@click="bulkEventChains.toggleGrouping()"');
+    assert.ok(iconAt > -1 && iconAt < row.indexOf('<!-- Status -->'));
+    assert.equal(row.split('bulkEventChains.toggleGrouping()').length - 1, 1);
+    // kein sichtbarer Button, der Hover-Text nennt die Wirkung des Klicks
+    assert.match(row, /toggleGrouping\(\)"\s+classes-button="text-info hover:text-info\/70 cursor-pointer"/);
+    assert.match(row, /Click: undo sorting by event chains\.[\s\S]{0,80}Click: sort the overview by event chains\./);
+    // Kopfzeile und Zeilen halten dieselbe Breite frei, sonst verrutschen die Spalten
+    assert.match(row, /bulkEventChains\?\.showColumn\.value" class="flex w-5 shrink-0/);
+    assert.match(header, /v-if="showChainColumn" class="w-5 shrink-0/);
+    assert.match(body, /:show-chain-column="hasEventChains"/);
+    assert.match(body, /isGrouped: computed\(\(\) => usePage\(\)\.props\.auth\.user\.bulk_sort_id === 4\)/);
+});

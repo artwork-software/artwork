@@ -168,6 +168,7 @@
                      Kopf um genau diesen Betrag nach unten, damit er sichtbar bleibt. -->
                 <BulkHeader v-model="timeArray" v-model:showEndDate="showEndDate" :is-in-modal="isInModal"
                             :multi-edit="multiEdit"
+                            :show-chain-column="hasEventChains"
                             :style="!isInModal ? { top: 'var(--bulk-header-sticky-top, 0px)' } : undefined"
                             :show-actions-spacer="canEditComponent && hasCreateEventsPermission"/>
                 <!-- Legend row-->
@@ -1137,6 +1138,9 @@ provide('bulkEventChains', {
     open: (event) => { chainRow.value = event; },
     // Kettensymbol einer Zeile: Liste nach Terminketten gruppieren bzw. zurück zur vorigen Ansicht
     toggleGrouping: () => updateUserSortId(usePage().props.auth.user.bulk_sort_id === 4 ? 0 : 4),
+    // Symbolspalte am Zeilenanfang: nur wenn es Ketten gibt; der Hover-Text nennt die Wirkung des Klicks
+    showColumn: computed(() => hasEventChains.value),
+    isGrouped: computed(() => usePage().props.auth.user.bulk_sort_id === 4),
 });
 
 // Bestätigte Folgetermine als neue Zeilen anlegen. Der Ausgangstermin wird gekennzeichnet: gespeicherte

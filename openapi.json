@@ -342,6 +342,13 @@
                             ],
                             "minimum": 1
                         }
+                    },
+                    {
+                        "name": "with_details",
+                        "in": "query",
+                        "schema": {
+                            "type": "boolean"
+                        }
                     }
                 ],
                 "responses": {
@@ -1647,6 +1654,47 @@
                         "$ref": "#/components/responses/ValidationException"
                     }
                 }
+            },
+            "post": {
+                "operationId": "v1.ai.projects.store",
+                "tags": [
+                    "AiProjectWriteApi"
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/StoreAiProjectRequest"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "`AiWriteResultData`\n\n`AiWritePreviewData`",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "anyOf": [
+                                        {
+                                            "$ref": "#/components/schemas/AiWriteResultData"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/AiWritePreviewData"
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    }
+                }
             }
         },
         "/api/v1/ai/projects/budget-ranking": {
@@ -1861,6 +1909,13 @@
                         "schema": {
                             "type": "integer"
                         }
+                    },
+                    {
+                        "name": "with_sub_positions",
+                        "in": "query",
+                        "schema": {
+                            "type": "boolean"
+                        }
                     }
                 ],
                 "responses": {
@@ -1898,6 +1953,9 @@
                     },
                     "401": {
                         "$ref": "#/components/responses/AuthenticationException"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
                     }
                 }
             }
@@ -2230,6 +2288,13 @@
                                 "null"
                             ],
                             "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+                        }
+                    },
+                    {
+                        "name": "with_days",
+                        "in": "query",
+                        "schema": {
+                            "type": "boolean"
                         }
                     }
                 ],
@@ -4300,6 +4365,15 @@
                     },
                     "sum": {
                         "type": "string"
+                    },
+                    "sub_positions": {
+                        "type": [
+                            "array",
+                            "null"
+                        ],
+                        "items": {
+                            "$ref": "#/components/schemas/AiBudgetSubPositionData"
+                        }
                     }
                 },
                 "required": [
@@ -4477,6 +4551,24 @@
                     "columns"
                 ],
                 "title": "AiBudgetRankingMissingColumnData"
+            },
+            "AiBudgetSubPositionData": {
+                "type": "object",
+                "properties": {
+                    "name": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "sum": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "sum"
+                ],
+                "title": "AiBudgetSubPositionData"
             },
             "AiBudgetSummaryData": {
                 "type": "object",
@@ -5519,6 +5611,24 @@
                     "status": {
                         "type": [
                             "string",
+                            "null"
+                        ]
+                    },
+                    "description": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "audience": {
+                        "type": [
+                            "boolean",
+                            "null"
+                        ]
+                    },
+                    "is_loud": {
+                        "type": [
+                            "boolean",
                             "null"
                         ]
                     }
@@ -8390,6 +8500,15 @@
                             "integer",
                             "null"
                         ]
+                    },
+                    "days": {
+                        "type": [
+                            "array",
+                            "null"
+                        ],
+                        "items": {
+                            "$ref": "#/components/schemas/AiWorkTimeDayData"
+                        }
                     }
                 },
                 "required": [
@@ -8400,6 +8519,62 @@
                     "open_minutes"
                 ],
                 "title": "AiWorkTimeData"
+            },
+            "AiWorkTimeDayData": {
+                "type": "object",
+                "properties": {
+                    "date": {
+                        "type": "string"
+                    },
+                    "target_minutes": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ]
+                    },
+                    "actual_minutes": {
+                        "type": "integer"
+                    },
+                    "balance_minutes": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ]
+                    },
+                    "shift_minutes": {
+                        "type": "integer"
+                    },
+                    "individual_minutes": {
+                        "type": "integer"
+                    },
+                    "nightly_minutes": {
+                        "type": "integer"
+                    },
+                    "is_booked": {
+                        "type": "boolean"
+                    },
+                    "absence": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "special_day": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    }
+                },
+                "required": [
+                    "date",
+                    "actual_minutes",
+                    "shift_minutes",
+                    "individual_minutes",
+                    "nightly_minutes",
+                    "is_booked"
+                ],
+                "title": "AiWorkTimeDayData"
             },
             "AiWorkTimeOverviewData": {
                 "type": "object",
@@ -9517,7 +9692,8 @@
                                     "create_task",
                                     "update_events",
                                     "create_shifts",
-                                    "copy_shifts"
+                                    "copy_shifts",
+                                    "create_project"
                                 ]
                             },
                             "args": {
@@ -9743,6 +9919,54 @@
                     "rows"
                 ],
                 "title": "StoreAiExportRequest"
+            },
+            "StoreAiProjectRequest": {
+                "type": "object",
+                "description": "POST /api/v1/ai/projects (ai-project-create; Werkzeug `create_project`).\n\nName Pflicht; optional Projektstatus (`state_id`), Budget-Deadline (`budget_deadline`, `Y-m-d`) und\nweitere Projektleitungen (`manager_ids`). Alles Weitere (Kategorien, Gruppen, Kostenstelle) bleibt der\nOberflaeche ueberlassen.",
+                "properties": {
+                    "dry_run": {
+                        "type": "boolean"
+                    },
+                    "action_id": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "format": "uuid"
+                    },
+                    "name": {
+                        "type": "string",
+                        "maxLength": 255
+                    },
+                    "state_id": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ]
+                    },
+                    "budget_deadline": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "format": "date"
+                    },
+                    "manager_ids": {
+                        "type": [
+                            "array",
+                            "null"
+                        ],
+                        "items": {
+                            "type": "integer"
+                        },
+                        "maxItems": 10,
+                        "uniqueItems": true
+                    }
+                },
+                "required": [
+                    "name"
+                ],
+                "title": "StoreAiProjectRequest"
             },
             "StoreAiSessionRequest": {
                 "type": "object",

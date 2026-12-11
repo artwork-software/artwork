@@ -18,6 +18,7 @@ class IndexAiEventsRequest extends AiTimeRangeRequest
             'project_id' => ['nullable', 'integer'],
             'type_id' => ['nullable', 'integer'],
             'limit' => ['nullable', 'integer', 'min:1'],
+            'with_details' => ['sometimes', 'boolean'],
         ]);
     }
 }

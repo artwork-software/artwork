@@ -54,6 +54,12 @@ class EnsureAiHouseSwitches
         '#^/api/v1/ai/absences$#',
     ];
 
+    /**
+     * Projekt anlegen (ai-project-create) gehört zum Modul „Projekte“ wie `/projects` in der Oberfläche; die
+     * lesenden Projekt-Routen bleiben wie bisher ohne Modulbindung.
+     */
+    private const PROJECT_WRITE_PATTERN = '#^/api/v1/ai/projects$#';
+
     /** Chat-Historie: läuft auch ohne Stufe B. */
     private const CONVERSATION_PATTERN = '#^/api/v1/ai/conversations(/|$)#';
 
@@ -81,7 +87,11 @@ class EnsureAiHouseSwitches
 
         foreach (self::WORK_TIME_PATTERNS as $pattern) {
             if (preg_match($pattern, $path) === 1) {
-                abort_unless(WorkTimeAccounting::isEnabled(), Response::HTTP_FORBIDDEN, 'Die Arbeitszeitberechnung ist abgeschaltet.');
+                abort_unless(
+                    WorkTimeAccounting::isEnabled(),
+                    Response::HTTP_FORBIDDEN,
+                    'Die Arbeitszeitberechnung ist abgeschaltet.'
+                );
             }
         }
 
@@ -163,10 +173,16 @@ class EnsureAiHouseSwitches
             }
         }
 
+        if (strtoupper($method) === 'POST' && preg_match(self::PROJECT_WRITE_PATTERN, $path) === 1) {
+            return 'projects';
+        }
+
         $best = null;
         foreach (array_keys(self::MODULE_BY_PREFIX) as $prefix) {
-            if (($path === $prefix || str_starts_with($path, $prefix . '/'))
-                && ($best === null || strlen($prefix) > strlen($best))) {
+            if (
+                ($path === $prefix || str_starts_with($path, $prefix . '/'))
+                && ($best === null || strlen($prefix) > strlen($best))
+            ) {
                 $best = $prefix;
             }
         }

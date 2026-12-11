@@ -8,6 +8,7 @@ use Artwork\Modules\AiAssistant\Http\Controllers\Api\AiConversationApiController
 use Artwork\Modules\AiAssistant\Http\Controllers\Api\AiEventApiController;
 use Artwork\Modules\AiAssistant\Http\Controllers\Api\AiExportApiController;
 use Artwork\Modules\AiAssistant\Http\Controllers\Api\AiEventWriteApiController;
+use Artwork\Modules\AiAssistant\Http\Controllers\Api\AiProjectWriteApiController;
 use Artwork\Modules\AiAssistant\Http\Controllers\Api\AiInventoryApiController;
 use Artwork\Modules\AiAssistant\Http\Controllers\Api\AiLookupApiController;
 use Artwork\Modules\AiAssistant\Http\Controllers\Api\AiPeopleApiController;
@@ -272,6 +273,10 @@ Route::middleware(['auth:api', EnsureAiAccessPermission::class, EnsureAiHouseSwi
 
         Route::post('/ai/shifts/copy', [AiScenarioFourApiController::class, 'copyShifts'])
             ->name('api.v1.ai.shifts.copy');
+
+        // ai-project-create: Projekt anlegen (Schritt vor Schichten/Terminen mit neuem Projekt).
+        Route::post('/ai/projects', [AiProjectWriteApiController::class, 'store'])
+            ->name('api.v1.ai.projects.store');
     });
 
     // Die bestaetigte Aktion selbst — artwork-ai holt sie im Confirm-Turn (W2 §4). Braucht ein

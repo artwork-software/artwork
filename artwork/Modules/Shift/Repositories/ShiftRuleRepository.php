@@ -24,6 +24,25 @@ class ShiftRuleRepository extends BaseRepository
         return ShiftRule::with($with)->get();
     }
 
+    /**
+     * Regeln der Einstellungsliste mit Zählern für Zeile und Löschdialog:
+     * open_violations_count = alle offenen Verstöße der Regel,
+     * deletable_violations_count = offene automatische Verstöße (werden beim Löschen der Regel entfernt).
+     */
+    public function getAllForSettings(): Collection
+    {
+        return ShiftRule::with(['usersToNotify', 'contracts'])
+            ->withCount([
+                'shiftRuleViolations as open_violations_count' => static function (Builder $query): void {
+                    $query->where('status', 'active');
+                },
+                'shiftRuleViolations as deletable_violations_count' => static function (Builder $query): void {
+                    $query->where('status', 'active')->where('is_manual', false);
+                },
+            ])
+            ->get();
+    }
+
     public function getActive(array $columns = ['*']): Collection
     {
         return ShiftRule::where('is_active', true)->get($columns);

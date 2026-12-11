@@ -6,6 +6,7 @@ use Artwork\Modules\DayService\Http\Requests\CreateDayServiceRequest;
 use Artwork\Modules\DayService\Models\DayService;
 use Artwork\Modules\DayService\Services\DayServicesService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class DayServiceController extends Controller
 {
@@ -21,6 +22,11 @@ class DayServiceController extends Controller
     {
         return inertia('Settings/DayServiceIndex', [
             'dayServices' => $this->dayServicesService->getAll(),
+            // Zuweisungen je Tagesdienst für die Rückfrage beim Löschen (eine gruppierte Abfrage)
+            'assignmentCounts' => DB::table('day_serviceables')
+                ->selectRaw('day_service_id, COUNT(*) as assignments')
+                ->groupBy('day_service_id')
+                ->pluck('assignments', 'day_service_id'),
         ]);
     }
 

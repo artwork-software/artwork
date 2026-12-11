@@ -23,7 +23,8 @@ class UserContractController extends Controller
     public function index()
     {
         return Inertia::render('Settings/UserContractSettings/Index', [
-            'contracts' => $this->userContractService->getAll()
+            // users_count und shift_rules_count für Zeile und Löschdialog
+            'contracts' => $this->userContractService->getAllWithUsage(),
         ]);
     }
 
@@ -33,9 +34,7 @@ class UserContractController extends Controller
      */
     public function store(StoreUserContractRequest $request)
     {
-        $data = $request->validated();
-
-        $userContract = $this->userContractService->create($data);
+        $this->userContractService->create($request->contractData());
 
         return redirect()->route('user-contract-settings.index')
             ->with('success', __('User contract created successfully.'));
@@ -47,16 +46,15 @@ class UserContractController extends Controller
      */
     public function update(UpdateUserContractRequest $request, UserContract $userContract)
     {
-        $data = $request->validated();
-
-        $this->userContractService->update($userContract, $data);
+        $this->userContractService->update($userContract, $request->contractData());
 
         return redirect()->route('user-contract-settings.index')
             ->with('success', __('User contract updated successfully.'));
     }
 
     /**
-     * Remove the specified resource from storage.
+     * Vorlage löschen: Verträge der Personen bleiben mit ihren Werten bestehen, verlieren aber die
+     * Vorlage und damit die Regelprüfung (siehe UserContractService::delete()).
      */
     public function destroy(UserContract $userContract)
     {

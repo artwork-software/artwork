@@ -58,7 +58,12 @@ test('the manual booking button in the user profile is translated', () => {
 });
 
 test('shift settings texts only promise what the code does', () => {
-    const source = read('resources/js/Pages/Settings/ShiftSettings.vue');
+    // Die Seite ist in Unterreiter zerlegt: Gewerke und Schichtbestätigung liegen in eigenen Komponenten
+    const source = [
+        'resources/js/Pages/Settings/ShiftSettings.vue',
+        'resources/js/Pages/Settings/ShiftSettingsComponents/ShiftSettingsCraftsCard.vue',
+        'resources/js/Pages/Settings/ShiftSettingsComponents/ShiftSettingsReleaseSection.vue',
+    ].map(read).join('\n');
     const removed = [
         // es gibt nur EINE Planer-Liste je Gewerk, keine Planer je Mitarbeitendentyp
         'Define crafts to which you can later assign employees and shifts. Additionally, you can specify which users are allowed to assign what type of employee shifts.',

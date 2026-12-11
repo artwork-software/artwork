@@ -8,6 +8,7 @@ use Artwork\Modules\User\Http\Requests\UpdateUserWorkTimePatternRequest;
 use Artwork\Modules\User\Models\UserWorkTimePattern;
 use Artwork\Modules\User\Services\UserWorkTimePatternService;
 use Artwork\Modules\User\Services\WorkingHourCacheService;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Artwork\Modules\WorkTime\Support\WorkTimeAccounting;
 
@@ -27,7 +28,13 @@ class UserWorkTimePatternController extends Controller
         abort_unless(WorkTimeAccounting::isEnabled(), 403);
 
         return Inertia::render('Settings/WorkTimePattern/Index', [
-            'workTimePatterns' => UserWorkTimePattern::all(),
+            // users_count: Personen, deren Arbeitszeit-Sätze das Muster verwenden (für Zeile und Löschdialog)
+            'workTimePatterns' => UserWorkTimePattern::query()
+                ->withCount(['userWorkTime as users_count' => static function ($query): void {
+                    $query->select(DB::raw('count(distinct user_id)'));
+                }])
+                ->orderBy('name')
+                ->get(),
         ]);
     }
 
@@ -36,10 +43,10 @@ class UserWorkTimePatternController extends Controller
      */
     public function store(StoreUserWorkTimePatternRequest $request): \Illuminate\Http\RedirectResponse
     {
-        $this->userWorkTimePatternService->create($request->validated());
+        $this->userWorkTimePatternService->create($request->patternData());
 
         return redirect()->route('shift.work-time-pattern')
-            ->with('success', 'Work time pattern created successfully.');
+            ->with('success', __('Work time pattern created'));
     }
 
     /**
@@ -49,7 +56,7 @@ class UserWorkTimePatternController extends Controller
         UpdateUserWorkTimePatternRequest $request,
         UserWorkTimePattern $userWorkTimePattern
     ): \Illuminate\Http\RedirectResponse {
-        $this->userWorkTimePatternService->update($userWorkTimePattern, $request->validated());
+        $this->userWorkTimePatternService->update($userWorkTimePattern, $request->patternData());
 
         $affectedUserIds = $userWorkTimePattern->userWorkTime()->pluck('user_id')->unique();
         foreach ($affectedUserIds as $userId) {
@@ -57,27 +64,24 @@ class UserWorkTimePatternController extends Controller
         }
 
         return redirect()->route('shift.work-time-pattern')
-            ->with('success', 'Work time pattern updated successfully.');
+            ->with('success', __('Work time pattern saved'));
     }
 
     /**
-     * Remove the specified resource from storage.
+     * Muster löschen: Die Arbeitszeit-Sätze der Personen bleiben mit ihren Tagessollzeiten erhalten und
+     * verlieren nur den Verweis auf das Muster (spätere Änderungen an Mustern erreichen sie nicht mehr).
      */
     public function destroy(UserWorkTimePattern $userWorkTimePattern): \Illuminate\Http\RedirectResponse
     {
-        // Invalidate cache for all users using this pattern before removal
         $affectedUserIds = $userWorkTimePattern->userWorkTime()->pluck('user_id')->unique();
+
+        $this->userWorkTimePatternService->delete($userWorkTimePattern);
+
         foreach ($affectedUserIds as $userId) {
             $this->workingHourCacheService->forgetForEntity('user', $userId);
         }
 
-        $userWorkTimePattern->userWorkTime()->update([
-            'work_time_pattern_id' => null,
-        ]);
-
-        $userWorkTimePattern->delete();
-
         return redirect()->route('shift.work-time-pattern')
-            ->with('success', 'Work time pattern deleted successfully.');
+            ->with('success', __('Work time pattern deleted'));
     }
 }

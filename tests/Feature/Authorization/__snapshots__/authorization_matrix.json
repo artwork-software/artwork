@@ -801,6 +801,7 @@
     "PATCH shift-groups/{shiftGroup}/update": "forbidden",
     "PATCH shift-plan-requests/{shiftPlanRequest}/change/{shiftChange}/revert": "not_found",
     "PATCH shift-preset-groups/{shiftPresetGroup}": "forbidden",
+    "PATCH shift-rules/{shiftRule}/active": "forbidden",
     "PATCH shift-settings/update-warn-multiple-assignments": "forbidden",
     "PATCH shift-workers/{shiftWorker}/confirmation": "forbidden",
     "PATCH shift/preset/{shiftPreset}/update": "forbidden",

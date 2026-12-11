@@ -5462,10 +5462,29 @@ class EventController extends Controller
         ]);
     }
 
+    /**
+     * Speichert die Standardwerte (ein Formular) und die Schalter „Einlass“ und „Termine immer direkt
+     * buchbar“ (je ein eigener Request). Es wird nur übernommen, was mitgeschickt wird.
+     */
     public function saveStandardEventValues(Request $request): void
     {
-        // Standardwerte nur übernehmen, wenn sie mitgeschickt werden – der Schalter
-        // "Termine immer direkt buchbar" wird getrennt gespeichert (nur sein Feld im Request).
+        $request->validate(
+            [
+                'event_time_length_minutes' => ['sometimes', 'required', 'integer', 'min:1', 'max:1440'],
+                'event_start_time' => ['sometimes', 'required', 'date_format:H:i'],
+                'event_all_day_default' => ['sometimes', 'required', 'boolean'],
+                'enable_admission' => ['sometimes', 'required', 'boolean'],
+                'always_direct_booking' => ['sometimes', 'required', 'boolean'],
+            ],
+            [
+                'event_time_length_minutes.*' => __('Please enter a duration between 1 and 1440 minutes.'),
+                'event_start_time.*' => __('Please enter a valid time (HH:MM).'),
+            ]
+        );
+
+        $defaultFields = ['event_time_length_minutes', 'event_start_time', 'event_all_day_default'];
+        $savedDefaults = $request->hasAny($defaultFields);
+
         if ($request->has('event_time_length_minutes')) {
             $this->generalSettingsService->updateEventTimeLengthMinutesFromRequest($request);
         }
@@ -5488,6 +5507,12 @@ class EventController extends Controller
         // Verifizierungsanfragen übernommen (Warnung im Frontend), Menü-Caches werden geleert.
         if ($request->has('always_direct_booking')) {
             app(DirectBookingActivationService::class)->apply($request->boolean('always_direct_booking'));
+        }
+
+        if ($savedDefaults) {
+            $request->session()->flash('success', __('Default values saved'));
+        } elseif ($request->hasAny(['enable_admission', 'always_direct_booking'])) {
+            $request->session()->flash('success', __('Setting saved'));
         }
     }
 

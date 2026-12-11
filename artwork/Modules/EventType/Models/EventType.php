@@ -2,6 +2,7 @@
 
 namespace Artwork\Modules\EventType\Models;
 
+use Artwork\Core\Database\QueryBuilders\PositionOrderedBuilder;
 use Artwork\Modules\BusinessIntelligence\Models\BiEventTypeTag;
 use Artwork\Modules\Event\Models\Event;
 use Artwork\Modules\ShiftPreset\Models\ShiftPreset;
@@ -25,6 +26,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string $hex_code
  * @property int $specific_verifier_id
  * @property string $verification_mode
+ * @property int $position
  * @property \Illuminate\Support\Carbon $created_at
  * @property \Illuminate\Support\Carbon $updated_at
  *
@@ -58,7 +60,30 @@ class EventType extends Model
         'relevant_for_inventory' => 'boolean',
         'relevant_for_project_period' => 'boolean',
         'relevant_for_ticketing' => 'boolean',
+        'position' => 'integer',
     ];
+
+    /**
+     * Neue Termintypen landen am Ende der Liste, egal über welchen Weg sie entstehen.
+     */
+    protected static function booted(): void
+    {
+        static::creating(static function (EventType $eventType): void {
+            if ($eventType->getAttribute('position') === null) {
+                $eventType->setAttribute('position', ((int) static::query()->max('position')) + 1);
+            }
+        });
+    }
+
+    /**
+     * Listen folgen der in den Einstellungen festgelegten Reihenfolge.
+     *
+     * @return PositionOrderedBuilder<static>
+     */
+    public function newEloquentBuilder($query): PositionOrderedBuilder
+    {
+        return new PositionOrderedBuilder($query);
+    }
 
     /**
      * @return HasMany<Event, $this>

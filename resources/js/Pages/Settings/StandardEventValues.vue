@@ -1,134 +1,149 @@
 <template>
     <AppLayout :title="$t('Standard values')">
-        <EventSettingHeader>
-            <template #actions>
-
-            </template>
+        <EventSettingHeader
+            title="Standard values"
+            description="Set what is pre-filled when an event is created and how events behave in general."
+        >
             <SettingsGuideBanner
-                class="mb-6"
+                class="mb-4"
                 storage-key="settings-guide.event.standard-values"
                 title="How does this area work?"
                 :paragraphs="[
                     'Everything on this tab is only a default: the values pre-fill the form when an event is created and can be changed there at any time.',
-                    'Existing events are not affected. Changes here are saved automatically.',
+                    'Existing events are not affected. Default values are saved with the Save button, the switches under Behaviour take effect immediately.',
                 ]"
             />
-            <div>
-                <BasePageTitle
-                    title="Standard values"
-                    :description="$t('Manage default settings for your events to streamline scheduling and ensure consistency across your organization.')"
-                />
-            </div>
 
-            <div class="mt-6">
-                <h3 class="text-sm font-semibold text-text-subtle">{{ $t('Default event duration (minutes)') }}</h3>
-                <p class="text-xs text-text-subtle mt-1">{{ $t('The default event duration specified here will be preselected when you create an event in artwork.') }}</p>
-                <BaseInput
-                    id="event_time_length_minutes"
-                    type="number"
-                    class="mt-2"
-                    v-model="event_time_length_minutes"
-                    @focusout="update"
-                />
-            </div>
+            <div class="space-y-4">
+                <!-- Standardwerte: ein Formular mit einem Speichern-Knopf -->
+                <SettingsCard
+                    :title="$t('Default values for new events')"
+                    :description="$t('These values are pre-filled when you create an event. They can be changed in every event.')"
+                >
+                    <form id="standardEventValuesForm" class="max-w-xl space-y-5" novalidate @submit.prevent="saveDefaults">
+                        <div>
+                            <BaseInput
+                                id="event_time_length_minutes"
+                                v-model="form.event_time_length_minutes"
+                                type="number"
+                                label="Default event duration (minutes)"
+                                :min="DURATION_MIN"
+                                :max="DURATION_MAX"
+                                required
+                                :error="form.errors.event_time_length_minutes ?? ''"
+                                @update:model-value="form.clearErrors('event_time_length_minutes')"
+                            />
+                            <p class="mt-1 text-xs text-text-subtle">
+                                {{ $t('The default event duration specified here will be preselected when you create an event in artwork.') }}
+                                {{ $t('Allowed are {min} to {max} minutes.', {min: DURATION_MIN, max: DURATION_MAX}) }}
+                            </p>
+                        </div>
 
-            <div class="mt-6">
-                <h3 class="text-sm font-semibold text-text-subtle">{{ $t('Default start time') }}</h3>
-                <p class="text-xs text-text-subtle mt-1">{{ $t('The default start time determines which time should be prefilled when you create a new event in artwork.') }}</p>
-                <BaseInput
-                    id="event_start_time"
-                    type="time"
-                    class="mt-2"
-                    v-model="event_start_time"
-                    @focusout="update"
-                />
-            </div>
+                        <div>
+                            <BaseInput
+                                id="event_start_time"
+                                v-model="form.event_start_time"
+                                type="time"
+                                label="Default start time"
+                                required
+                                :error="form.errors.event_start_time ?? ''"
+                                @update:model-value="form.clearErrors('event_start_time')"
+                            />
+                            <p class="mt-1 text-xs text-text-subtle">
+                                {{ $t('The default start time determines which time should be prefilled when you create a new event in artwork.') }}
+                            </p>
+                        </div>
 
-            <div class="mt-6">
-                <h3 class="text-sm font-semibold text-text-subtle">{{ $t('Full day as default') }}</h3>
-                <p class="text-xs text-text-subtle mt-1">{{ $t('If activated, the Full day checkbox is preselected when creating a new event.') }}</p>
-                <label class="inline-flex items-center gap-2 mt-2 cursor-pointer">
-                    <input
-                        type="checkbox"
-                        v-model="event_all_day_default"
-                        class="ui-checkbox"
-                        @change="update"
-                    />
-                    <span class="text-sm text-text-subtle">{{ $t('Full day') }}</span>
-                </label>
-            </div>
+                        <div>
+                            <BaseCheckbox
+                                id="event_all_day_default"
+                                v-model="form.event_all_day_default"
+                                :label="$t('Full day as default')"
+                                :description="$t('If activated, the Full day checkbox is preselected when creating a new event.')"
+                            />
+                            <p v-if="form.errors.event_all_day_default" class="mt-1 text-[11.5px] text-danger">
+                                {{ form.errors.event_all_day_default }}
+                            </p>
+                        </div>
 
-            <!-- Einlass: Instanz-Schalter (kein Standardwert, aktiviert das Feld) -->
-            <div class="mt-10 border-t border-border-subtle pt-8">
-                <h3 class="text-sm font-semibold text-text-subtle">{{ $t('Admission') }}</h3>
-                <p class="text-xs text-text-subtle mt-1">{{ $t('Would you like to use the ‘Admission’ field for events in {0}?', [usePage().props.page_title]) }}</p>
-                <div class="flex items-center gap-x-2 mt-3">
-                    <Switch v-model="enable_admission" :class="[enable_admission ? 'bg-accent-600' : 'bg-border-subtle', 'relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-accent-600 focus:ring-offset-2']">
-                        <span :class="[enable_admission ? 'translate-x-5' : 'translate-x-0', 'pointer-events-none relative inline-block size-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out']">
-                          <span :class="[enable_admission ? 'opacity-0 duration-100 ease-out' : 'opacity-100 duration-200 ease-in', 'absolute inset-0 flex size-full items-center justify-center transition-opacity']" aria-hidden="true">
-                            <svg class="size-3 text-text-subtle" fill="none" viewBox="0 0 12 12">
-                              <path d="M4 8l2-2m0 0l2-2M6 6L4 4m2 2l2 2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-                            </svg>
-                          </span>
-                          <span :class="[enable_admission ? 'opacity-100 duration-200 ease-in' : 'opacity-0 duration-100 ease-out', 'absolute inset-0 flex size-full items-center justify-center transition-opacity']" aria-hidden="true">
-                            <svg class="size-3 text-accent-600" fill="currentColor" viewBox="0 0 12 12">
-                              <path d="M3.707 5.293a1 1 0 00-1.414 1.414l1.414-1.414zM5 8l-.707.707a1 1 0 001.414 0L5 8zm4.707-3.293a1 1 0 00-1.414-1.414l1.414 1.414zm-7.414 2l2 2 1.414-1.414-2-2-1.414 1.414zm3.414 2l4-4-1.414-1.414-4 4 1.414 1.414z" />
-                            </svg>
-                          </span>
-                        </span>
-                    </Switch>
-                    <span class="text-sm text-text-subtle">{{ $t('Admission') }}</span>
-                </div>
+                        <div class="flex flex-wrap items-center justify-end gap-3 border-t border-border-subtle pt-4">
+                            <span v-if="form.isDirty" class="mr-auto text-xs text-text-subtle" role="status">
+                                {{ $t('Unsaved changes') }}
+                            </span>
+                            <BaseUIButton
+                                variant="ghost"
+                                hide-icon
+                                label="Discard"
+                                :disabled="!form.isDirty || form.processing"
+                                @click="discardDefaults"
+                            />
+                            <BaseUIButton
+                                type="submit"
+                                form="standardEventValuesForm"
+                                variant="primary"
+                                icon="IconDeviceFloppy"
+                                label="Save"
+                                :processing="form.processing"
+                                :disabled="!form.isDirty || form.processing"
+                            />
+                        </div>
+                    </form>
+                </SettingsCard>
 
-                <SettingsGuideBanner
-                    class="mt-4"
-                    variant="static"
-                    title="Where the admission time appears"
-                    :paragraphs="[
-                        'When the field is active, an optional admission time can be entered in the event creation form and in bulk editing. It refers to the start day of the event.',
-                        'The admission time is shown on event tiles in the calendar and the shift plan — users can hide it via the calendar display settings.',
-                    ]"
-                />
-            </div>
+                <!-- Verhalten: Schalter speichern sofort -->
+                <SettingsCard
+                    :title="$t('Behaviour')"
+                    :description="$t('These switches apply to the whole instance and are saved immediately.')"
+                >
+                    <div class="divide-y divide-border-subtle">
+                        <div class="pb-5">
+                            <ArtworkBaseToggle
+                                id="enable_admission"
+                                :model-value="enableAdmission"
+                                :label="$t('Admission')"
+                                :description="$t('Would you like to use the ‘Admission’ field for events in {0}?', [pageTitle])"
+                                :disabled="savingSwitch === 'enable_admission'"
+                                @update:model-value="toggleAdmission"
+                            />
+                            <SettingsGuideBanner
+                                class="mt-4"
+                                variant="static"
+                                title="Where the admission time appears"
+                                :paragraphs="[
+                                    'When the field is active, an optional admission time can be entered in the event creation form and in bulk editing. It refers to the start day of the event.',
+                                    'The admission time is shown on event tiles in the calendar and the shift plan. Users can hide it via the calendar display settings.',
+                                ]"
+                            />
+                        </div>
 
-            <!-- "Termine immer direkt buchbar": Instanz-Schalter, schaltet Raumanfragen und Verifizierung ab -->
-            <div class="mt-10 border-t border-border-subtle pt-8">
-                <h3 class="text-sm font-semibold text-text-subtle">{{ $t('Events always bookable directly') }}</h3>
-                <p class="text-xs text-text-subtle mt-1">{{ $t('If active, there are no room requests and no event verification. Everyone who may create events books directly in the calendar and in the planning calendar.') }}</p>
-                <div class="flex items-center gap-x-2 mt-3">
-                    <Switch v-model="always_direct_booking" :class="[always_direct_booking ? 'bg-accent-600' : 'bg-border-subtle', 'relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-accent-600 focus:ring-offset-2']">
-                        <span :class="[always_direct_booking ? 'translate-x-5' : 'translate-x-0', 'pointer-events-none relative inline-block size-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out']">
-                          <span :class="[always_direct_booking ? 'opacity-0 duration-100 ease-out' : 'opacity-100 duration-200 ease-in', 'absolute inset-0 flex size-full items-center justify-center transition-opacity']" aria-hidden="true">
-                            <svg class="size-3 text-text-subtle" fill="none" viewBox="0 0 12 12">
-                              <path d="M4 8l2-2m0 0l2-2M6 6L4 4m2 2l2 2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-                            </svg>
-                          </span>
-                          <span :class="[always_direct_booking ? 'opacity-100 duration-200 ease-in' : 'opacity-0 duration-100 ease-out', 'absolute inset-0 flex size-full items-center justify-center transition-opacity']" aria-hidden="true">
-                            <svg class="size-3 text-accent-600" fill="currentColor" viewBox="0 0 12 12">
-                              <path d="M3.707 5.293a1 1 0 00-1.414 1.414l1.414-1.414zM5 8l-.707.707a1 1 0 001.414 0L5 8zm4.707-3.293a1 1 0 00-1.414-1.414l1.414 1.414zm-7.414 2l2 2 1.414-1.414-2-2-1.414 1.414zm3.414 2l4-4-1.414-1.414-4 4 1.414 1.414z" />
-                            </svg>
-                          </span>
-                        </span>
-                    </Switch>
-                    <span class="text-sm text-text-subtle">{{ $t('Events always bookable directly') }}</span>
-                </div>
-
-                <SettingsGuideBanner
-                    class="mt-4"
-                    variant="static"
-                    title="What the setting changes"
-                    :paragraphs="[
-                        'The menu item \'Event Verifications\' disappears for everyone. The event dialog never switches to request mode; planned events are confirmed as fixed events without a verification step.',
-                        'The room settings \'Can be booked by anyone\' and \'Authorized to request\' as well as the permissions \'Request room occupancy\', \'Plan events directly\' (direct booking part) and \'Plan directly in the planning calendar\' have no effect while the setting is active. The permissions page marks them accordingly. Room admins can still edit other people\'s events in their rooms.',
-                        'When you switch the setting on, all open room requests are accepted and all open verification requests are approved – you are asked to confirm this first.',
-                    ]"
-                />
+                        <div class="pt-5">
+                            <ArtworkBaseToggle
+                                id="always_direct_booking"
+                                :model-value="alwaysDirectBooking"
+                                :label="$t('Events always bookable directly')"
+                                :description="$t('If active, there are no room requests and no event verification. Everyone who may create events books directly in the calendar and in the planning calendar.')"
+                                :disabled="savingSwitch === 'always_direct_booking'"
+                                @update:model-value="toggleDirectBooking"
+                            />
+                            <SettingsGuideBanner
+                                class="mt-4"
+                                variant="static"
+                                title="What the setting changes"
+                                :paragraphs="[
+                                    'The menu item \'Event Verifications\' disappears for everyone. The event dialog never switches to request mode; planned events are confirmed as fixed events without a verification step.',
+                                    'The room settings \'Can be booked by anyone\' and \'Authorized to request\' as well as the permissions \'Request room occupancy\', \'Plan events directly\' (direct booking part) and \'Plan directly in the planning calendar\' have no effect while the setting is active. The permissions page marks them accordingly. Room admins can still edit other people\'s events in their rooms.',
+                                    'When you switch the setting on, all open room requests are accepted and all open verification requests are approved. You are asked to confirm this first.',
+                                ]"
+                            />
+                        </div>
+                    </div>
+                </SettingsCard>
             </div>
 
             <!-- Warnung vor dem Einschalten: Altbestand wird übernommen -->
             <ArtworkBaseModal
                 v-if="showDirectBookingConfirm"
-                :title="$t('Events always bookable directly')"
+                title="Events always bookable directly"
                 modal-size="sm:max-w-xl"
                 @close="cancelDirectBooking"
             >
@@ -144,10 +159,8 @@
                     </div>
                 </div>
                 <template #footer>
-                    <div class="mt-6 flex items-center justify-end gap-3">
-                        <BaseUIButton variant="ghost" hide-icon :label="$t('Cancel')" @click="cancelDirectBooking" />
-                        <BaseUIButton variant="primary" hide-icon :label="$t('Switch on and accept requests')" @click="confirmDirectBooking" />
-                    </div>
+                    <BaseUIButton variant="ghost" hide-icon label="Cancel" @click="cancelDirectBooking" />
+                    <BaseUIButton variant="primary" hide-icon label="Switch on and accept requests" @click="confirmDirectBooking" />
                 </template>
             </ArtworkBaseModal>
         </EventSettingHeader>
@@ -155,77 +168,116 @@
 </template>
 
 <script setup>
+import {computed, ref} from 'vue'
+import {router, useForm, usePage} from '@inertiajs/vue3'
+import {useI18n} from 'vue-i18n'
+import AppLayout from '@/Layouts/AppLayout.vue'
+import EventSettingHeader from '@/Pages/Settings/EventSettingComponents/EventSettingHeader.vue'
+import SettingsGuideBanner from '@/Artwork/Guide/SettingsGuideBanner.vue'
+import SettingsCard from '@/Artwork/Settings/SettingsCard.vue'
+import BaseInput from '@/Artwork/Inputs/BaseInput.vue'
+import BaseCheckbox from '@/Artwork/Inputs/BaseCheckbox.vue'
+import ArtworkBaseToggle from '@/Artwork/Toggles/ArtworkBaseToggle.vue'
+import ArtworkBaseModal from '@/Artwork/Modals/ArtworkBaseModal.vue'
+import BaseUIButton from '@/Artwork/Buttons/BaseUIButton.vue'
+import {useUnsavedChangesGuard} from '@/Composeables/useUnsavedChangesGuard.js'
+import {showAppToast} from '@/Helper/appToast.js'
+import {
+    DURATION_MAX,
+    DURATION_MIN,
+    normalizeDefaults,
+    validateDefaults,
+} from '@/Pages/Settings/EventSettingComponents/standardEventValues.js'
 
-import EventSettingHeader from "@/Pages/Settings/EventSettingComponents/EventSettingHeader.vue";
-import BasePageTitle from "@/Artwork/Titles/BasePageTitle.vue";
-import AppLayout from "@/Layouts/AppLayout.vue";
-import BaseInput from "@/Artwork/Inputs/BaseInput.vue";
-import SettingsGuideBanner from "@/Artwork/Guide/SettingsGuideBanner.vue";
-import ArtworkBaseModal from "@/Artwork/Modals/ArtworkBaseModal.vue";
-import BaseUIButton from "@/Artwork/Buttons/BaseUIButton.vue";
-import {Switch} from "@headlessui/vue";
-import {ref, watch} from "vue";
-import {router, usePage} from "@inertiajs/vue3";
+const {t} = useI18n()
+const page = usePage()
 
+const pageTitle = computed(() => page.props.page_title)
+const openRoomRequestsCount = computed(() => page.props.openRoomRequestsCount ?? 0)
+const pendingVerificationsCount = computed(() => page.props.pendingVerificationsCount ?? 0)
 
-const event_time_length_minutes = ref(usePage().props.event_time_length_minutes || 60)
-const event_start_time = ref(usePage().props.event_start_time || '09:00')
-const event_all_day_default = ref(usePage().props.event_all_day_default || false)
-const enable_admission = ref(usePage().props.event_admission_module || false)
-const always_direct_booking = ref(usePage().props.event_direct_booking_only || false)
-const openRoomRequestsCount = usePage().props.openRoomRequestsCount ?? 0
-const pendingVerificationsCount = usePage().props.pendingVerificationsCount ?? 0
+// --- Standardwerte: ein Formular, ein Speichern-Knopf ------------------------------------
+const form = useForm(normalizeDefaults(page.props))
+
+useUnsavedChangesGuard(() => form.isDirty)
+
+const CLIENT_ERROR_TEXTS = {
+    event_time_length_minutes: 'Please enter a duration between 1 and 1440 minutes.',
+    event_start_time: 'Please enter a valid time (HH:MM).',
+}
+
+function saveDefaults() {
+    form.clearErrors()
+    const invalidFields = validateDefaults(form.data())
+    if (invalidFields.length > 0) {
+        invalidFields.forEach((field) => form.setError(field, t(CLIENT_ERROR_TEXTS[field])))
+        return
+    }
+
+    form
+        .transform((data) => ({...data, event_time_length_minutes: Number(data.event_time_length_minutes)}))
+        .patch(route('event.standard.values.update'), {
+            preserveScroll: true,
+            preserveState: true,
+            onSuccess: () => {
+                // Gespeicherter Stand wird zur neuen Ausgangslage (isDirty wieder false)
+                const saved = normalizeDefaults(page.props)
+                form.defaults(saved)
+                form.reset()
+            },
+        })
+}
+
+function discardDefaults() {
+    form.reset()
+    form.clearErrors()
+}
+
+// --- Verhalten: Schalter speichern sofort, bei Fehler zurück auf den alten Stand ----------
+const enableAdmission = ref(Boolean(page.props.event_admission_module))
+const alwaysDirectBooking = ref(Boolean(page.props.event_direct_booking_only))
+const savingSwitch = ref(null)
 const showDirectBookingConfirm = ref(false)
 
-const update = () => {
-    if (!event_start_time.value) {
-        event_start_time.value = '09:00'
-    }
-    router.patch(route('event.standard.values.update'), {
-        event_time_length_minutes: event_time_length_minutes.value,
-        event_start_time: event_start_time.value,
-        event_all_day_default: event_all_day_default.value,
-        enable_admission: enable_admission.value,
-    }, {
+function saveSwitch(field, state, value) {
+    const previous = !value
+    let saved = false
+    state.value = value
+    savingSwitch.value = field
+    router.patch(route('event.standard.values.update'), {[field]: value}, {
+        preserveScroll: true,
         preserveState: true,
-        preserveScroll: true,
+        onSuccess: () => { saved = true },
+        onError: () => showAppToast('error', t('Failed to save')),
+        onFinish: () => {
+            if (!saved) state.value = previous
+            savingSwitch.value = null
+        },
     })
 }
 
-// Switch hat kein @change-Event wie native Inputs — Auto-Save via Watcher
-watch(enable_admission, () => update())
-
-// "Termine immer direkt buchbar" wird getrennt gespeichert: Einschalten erst nach Bestätigung
-// (offene Raumanfragen/Verifizierungen werden dabei übernommen), Ausschalten sofort.
-let directBookingSaving = false
-const saveDirectBooking = (value) => {
-    directBookingSaving = true
-    router.patch(route('event.standard.values.update'), { always_direct_booking: value }, {
-        preserveState: false,
-        preserveScroll: true,
-        onFinish: () => { directBookingSaving = false },
-    })
+function toggleAdmission(value) {
+    saveSwitch('enable_admission', enableAdmission, value)
 }
-watch(always_direct_booking, (value, previous) => {
-    if (directBookingSaving) return
-    if (value && !previous) {
+
+// Einschalten erst nach Bestätigung (offene Raumanfragen und Verifizierungen werden übernommen),
+// Ausschalten sofort
+function toggleDirectBooking(value) {
+    if (value) {
+        alwaysDirectBooking.value = true
         showDirectBookingConfirm.value = true
         return
     }
-    if (!value) saveDirectBooking(false)
-})
-const confirmDirectBooking = () => {
-    showDirectBookingConfirm.value = false
-    saveDirectBooking(true)
+    saveSwitch('always_direct_booking', alwaysDirectBooking, false)
 }
-const cancelDirectBooking = () => {
+
+function confirmDirectBooking() {
     showDirectBookingConfirm.value = false
-    directBookingSaving = true
-    always_direct_booking.value = false
-    // Watcher-Durchlauf für das Zurücksetzen überspringen
-    setTimeout(() => { directBookingSaving = false }, 0)
+    saveSwitch('always_direct_booking', alwaysDirectBooking, true)
+}
+
+function cancelDirectBooking() {
+    showDirectBookingConfirm.value = false
+    alwaysDirectBooking.value = false
 }
 </script>
-<style scoped>
-
-</style>

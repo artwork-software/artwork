@@ -3,13 +3,10 @@
 namespace Artwork\Modules\Holidays\Import;
 
 use App\Settings\HolidaySettings;
-use Artwork\Modules\Holidays\Api\ApiDto;
-use Artwork\Modules\Holidays\Api\HolidayApi;
+use Artwork\Modules\Holidays\Models\Holiday;
 use Artwork\Modules\Holidays\Models\Subdivision;
 use Artwork\Modules\Holidays\Services\HolidayService;
-use Carbon\Carbon;
 use Illuminate\Bus\Queueable;
-use Illuminate\Support\Facades\DB;
 
 class HolidayImport
 {
@@ -35,27 +32,11 @@ class HolidayImport
             selectedSubdivisions: $subdivisions,
         );
 
-        // Erst nach erfolgreichem Abruf ersetzen: fällt die Schnittstelle aus, bleiben die bisherigen Feiertage
-        DB::transaction(function () use ($holidayService, $mergedHolidays): void {
-            $holidayService->deleteAllFromApi();
-
-            foreach ($mergedHolidays as $holiday) {
-                $holidayService->create(
-                    $holiday['name'],
-                    collect($holiday['subdivisions'])->pluck('id')->toArray(),
-                    Carbon::parse($holiday['startDate']),
-                    Carbon::parse($holiday['endDate']),
-                    $holiday['country'],
-                    false,
-                    0,
-                    $holiday['id'],
-                    true,
-                    '#333',
-                    // Nur gesetzliche Feiertage ("Public") sind Sondertage; Schulferien nie.
-                    HolidayService::isSpecialDayType($holiday['type'] ?? null),
-                    HolidayService::typeFromApi($holiday['type'] ?? null)
-                );
-            }
-        });
+        // Erst nach erfolgreichem Abruf abgleichen: fällt die Schnittstelle aus, bleiben die bisherigen Feiertage.
+        // Bestehende Einträge behalten dabei ihren Sondertag-Haken.
+        $holidayService->applyImport(
+            $holidayService->planImport($mergedHolidays),
+            Holiday::query()->where('from_api', true)->value('color') ?? '#333'
+        );
     }
 }

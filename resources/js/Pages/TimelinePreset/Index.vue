@@ -15,8 +15,12 @@
                 </div>
             </div>
             <div class="my-5">
-                <div class="grid grid-cols-1 md:grid-cols-11 gap-4">
-                    <SingleTimelinePreset v-for="timelinePreset in timelinePresets" :timeline-preset="timelinePreset" />
+                <div class="space-y-3">
+                    <SingleTimelinePreset
+                        v-for="timelinePreset in timelinePresets"
+                        :key="timelinePreset.id"
+                        :timeline-preset="timelinePreset"
+                    />
                 </div>
             </div>
         </div>

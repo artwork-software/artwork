@@ -16,7 +16,7 @@
                         v-model="eventTypeForm.name"
                         label="Name"
                         required
-                        :error="eventTypeForm.errors.name"
+                        :error="nameError"
                         autofocus
                     />
                 </div>
@@ -29,6 +29,8 @@
                 :maxlength="4"
                 :error="eventTypeForm.errors.abbreviation"
             />
+
+            <p v-if="eventTypeForm.errors.hex_code" class="text-xs text-danger">{{ eventTypeForm.errors.hex_code }}</p>
 
             <div class="space-y-3">
                 <BaseCheckbox
@@ -173,6 +175,7 @@
                     />
                 </div>
             </div>
+            <p v-for="(error, field) in otherErrors" :key="field" class="text-xs text-danger">{{ error }}</p>
         </form>
         <template #footer>
             <BaseUIButton
@@ -198,6 +201,7 @@
 <script setup>
 import {computed} from 'vue'
 import {useForm, usePage} from '@inertiajs/vue3'
+import {useI18n} from 'vue-i18n'
 import ArtworkBaseModal from '@/Artwork/Modals/ArtworkBaseModal.vue'
 import BaseInput from '@/Artwork/Inputs/BaseInput.vue'
 import BaseCheckbox from '@/Artwork/Inputs/BaseCheckbox.vue'
@@ -207,6 +211,7 @@ import SettingsGuideBanner from '@/Artwork/Guide/SettingsGuideBanner.vue'
 import ColorPickerComponent from '@/Components/Globale/ColorPickerComponent.vue'
 import UserSearch from '@/Components/SearchBars/UserSearch.vue'
 import BaseAlertComponent from '@/Components/Alerts/BaseAlertComponent.vue'
+import {isNewDuplicateName} from '@/Pages/Settings/EventType/eventSettingsLists.js'
 
 defineOptions({name: 'AddEditEventTypeModal'})
 
@@ -216,9 +221,16 @@ const props = defineProps({
         required: false,
         default: null,
     },
+    /** Namen der übrigen Termintypen für die Dublettenprüfung */
+    otherNames: {
+        type: Array,
+        default: () => [],
+    },
 })
 
 const emit = defineEmits(['close'])
+
+const {t} = useI18n()
 
 const isEditing = computed(() => Boolean(props.eventType?.id))
 
@@ -247,8 +259,21 @@ const eventTypeForm = useForm({
     specific_verifier_id: props.eventType?.specific_verifier_id ?? null,
 })
 
+const isDuplicate = computed(() => isNewDuplicateName(props.otherNames, eventTypeForm.name, props.eventType?.name ?? ''))
+
+const nameError = computed(() => (
+    isDuplicate.value ? t('An event type with this name already exists.') : eventTypeForm.errors.name
+))
+
+// Serverfehler ohne eigenes Feld im Dialog (z. B. Verifizierung) stehen gesammelt unter dem Formular
+const otherErrors = computed(() => Object.fromEntries(
+    Object.entries(eventTypeForm.errors).filter(([field]) => !['name', 'abbreviation', 'hex_code'].includes(field))
+))
+
 const canSubmit = computed(() => (
     String(eventTypeForm.name ?? '').trim() !== ''
+    && String(eventTypeForm.abbreviation ?? '').trim() !== ''
+    && !isDuplicate.value
     && eventTypeForm.svg_name !== ''
     && !eventTypeForm.processing
     && !(eventTypeForm.verification_mode === 'specific' && eventTypeForm.specific_verifier_id === null)
@@ -263,6 +288,7 @@ function addOrUpdateEventType() {
         return
     }
     const options = {
+        preserveScroll: true,
         onSuccess: () => {
             eventTypeForm.reset()
             closeModal()

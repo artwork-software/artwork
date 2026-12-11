@@ -1713,6 +1713,9 @@ Route::group(['middleware' => ['auth']], function (): void {
         Route::get('/event_types/bi-tags', [EventTypeController::class, 'biTags'])
             ->name('event_types.bi_tags')
             ->can('change event settings');
+        Route::patch('/event_types/reorder', [EventTypeController::class, 'reorder'])
+            ->name('event_types.reorder')
+            ->can('change event settings');
         // Feiertagsseite: Termin-Einstellungen ODER Dienstplanung (read-only + Sondertag-Häkchen);
         // Spatie-"permission"-Middleware = ODER-Verknüpfung, geht über canAny() (Admin via Gate::before)
         Route::get('/holiday', [HolidayController::class, 'index'])
@@ -1725,6 +1728,9 @@ Route::group(['middleware' => ['auth']], function (): void {
         Route::post('/holiday/api', [HolidayController::class, 'create'])
             ->can('change event settings')
             ->name('holiday.api.call');
+        Route::post('/holiday/api/preview', [HolidayController::class, 'previewImport'])
+            ->can('change event settings')
+            ->name('holiday.api.preview');
         Route::post('/holiday/store', [HolidayController::class, 'store'])
             ->can('change event settings')
             ->name('holiday.store');
@@ -1755,6 +1761,10 @@ Route::group(['middleware' => ['auth']], function (): void {
             Route::post('/create', [EventStatusController::class, 'store'])
                 ->name('event_status.store');
 
+            // event_status.set_default
+            Route::patch('/{eventStatus}/default', [EventStatusController::class, 'setDefault'])
+                ->name('event_status.set_default');
+
             //event_status.update
             Route::patch('/{eventStatus}', [EventStatusController::class, 'update'])
                 ->name('event_status.update');
@@ -1769,6 +1779,8 @@ Route::group(['middleware' => ['auth']], function (): void {
                 ->name('event_settings.event_properties.index');
             Route::post('/', [EventPropertyController::class, 'store'])
                 ->name('event_settings.event_properties.store');
+            Route::patch('/reorder', [EventPropertyController::class, 'reorder'])
+                ->name('event_settings.event_properties.reorder');
             Route::patch('/{eventProperty}', [EventPropertyController::class, 'update'])
                 ->name('event_settings.event_properties.update');
             Route::delete('/{eventProperty}', [EventPropertyController::class, 'destroy'])

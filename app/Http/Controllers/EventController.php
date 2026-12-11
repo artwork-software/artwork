@@ -2237,6 +2237,10 @@ class EventController extends Controller
         // (vorher machte ein Dialog ohne Buchungsrecht daraus eine Raumanfrage), eine offene Anfrage wird nur
         // über acceptEvent (shouldAcceptRoomRequest) zugesagt oder beim Raumwechsel unten neu bewertet.
         unset($data['occupancy_option']);
+        // Die Option gehört zur Antwort auf die Raumanfrage: wer nicht antworten darf, setzt sie auch nicht
+        if (!$commentsAsRoomAdministration && $event->occupancy_option) {
+            unset($data['option_string']);
+        }
         $event->fill($data);
 
         // Nur die tatsächlich geänderten Felder werden auf die Geschwister übertragen
@@ -4850,6 +4854,8 @@ class EventController extends Controller
             'can_update' => $this->authManager->user()?->can('update', $event) ?? false,
             // schaltet den Papierkorb-Knopf im Dialog nach derselben Policy wie das Löschen
             'can_delete' => $this->authManager->user()?->can('delete', $event) ?? false,
+            // blendet Zusagen/optional zusagen und den Kommentar der Raumverwaltung für Anfragende aus
+            'can_answer_room_request' => $this->authManager->user()?->can('answerRoomRequest', $event) ?? false,
             // Wer die laufende Anfrage gestellt hat, wenn es nicht die Person ist, die den Termin angelegt hat
             'requested_by' => $requester !== null && (int) $requester->id !== (int) $event->user_id ? [
                 'id' => $requester->id,

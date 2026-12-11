@@ -569,13 +569,8 @@ const { locale } = useI18n();
 
 const props = defineProps({})
 const computedBudgetRoute = computed(() => {
-    let desiredBudgetRoute = route('budget-settings.general');
-    if (can('view budget templates') && can('can manage global project budgets')
-    ) {
-        desiredBudgetRoute = route('budget-settings.templates');
-    }
-
-    return desiredBudgetRoute
+    // Der Menüpunkt verlangt das Einstellungsrecht, also führt er auf den ersten Reiter
+    return route('budget-settings.general')
 })
 
 const unseenNotifications = computed(() =>
@@ -995,7 +990,7 @@ const navigation = ref([
                 name: 'Budget',
                 href: computedBudgetRoute,
                 icon: 'IconMoneybag',
-                current: route().current('tool.branding'),
+                current: route().current('budget-settings.*'),
                 has_permission: can('change budget settings') || is('artwork admin')
             },
             {

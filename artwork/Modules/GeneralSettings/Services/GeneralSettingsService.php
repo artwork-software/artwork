@@ -15,7 +15,7 @@ class GeneralSettingsService
     public function updateBudgetAccountManagementGlobalFromRequest(
         UpdateBudgetAccountManagementGlobalRequest $request
     ): void {
-        $this->generalSettings->budget_account_management_global = $request->get('enabled');
+        $this->generalSettings->budget_account_management_global = $request->boolean('enabled');
 
         $this->generalSettings->save();
     }

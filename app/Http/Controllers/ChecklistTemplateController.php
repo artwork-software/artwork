@@ -47,9 +47,12 @@ class ChecklistTemplateController extends Controller
         )->resolve();
     }
 
-    public function create(): Response|ResponseFactory
+    /**
+     * Vorlagen entstehen im Dialog der Übersicht; alte Lesezeichen landen dort.
+     */
+    public function create(): RedirectResponse
     {
-        return inertia('ChecklistTemplates/Create');
+        return Redirect::route('checklist_templates.management');
     }
 
     public function store(Request $request): RedirectResponse
@@ -71,7 +74,8 @@ class ChecklistTemplateController extends Controller
             $this->createFromScratch($request);
         }
 
-        return Redirect::route('checklist_templates.management');
+        return Redirect::route('checklist_templates.management')
+            ->with('success', __('Checklist template created'));
     }
 
     protected function createFromChecklist(Request $request): void
@@ -139,7 +143,7 @@ class ChecklistTemplateController extends Controller
             }
         }
 
-        return Redirect::back();
+        return Redirect::back()->with('success', __('Checklist template saved'));
     }
 
     /**
@@ -161,7 +165,7 @@ class ChecklistTemplateController extends Controller
     {
         $checklistTemplate->delete();
 
-        return Redirect::back();
+        return Redirect::back()->with('success', __('Checklist template deleted'));
     }
 
     public function duplicate(ChecklistTemplate $checklistTemplate): RedirectResponse
@@ -176,6 +180,6 @@ class ChecklistTemplateController extends Controller
             )
         );
 
-        return Redirect::back();
+        return Redirect::back()->with('success', __('Checklist template duplicated'));
     }
 }

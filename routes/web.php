@@ -1844,6 +1844,9 @@ Route::group(['middleware' => ['auth']], function (): void {
     Route::post('/money_source/categories', [MoneySourceCategoryController::class, 'store'])
         ->middleware('can:change money source settings')
         ->name('money_source_categories.store');
+    Route::patch('/money_source/categories/{moneySourceCategory}', [MoneySourceCategoryController::class, 'update'])
+        ->middleware('can:change money source settings')
+        ->name('money_source_categories.update');
     Route::delete('/money_source/categories/{moneySourceCategory}', [MoneySourceCategoryController::class, 'destroy'])
         ->middleware('can:change money source settings')
         ->name('money_source_categories.destroy');
@@ -2413,6 +2416,9 @@ Route::group(['middleware' => ['auth']], function (): void {
         Route::get('/general', [BudgetGeneralController::class, 'index'])
             ->middleware('can:change budget settings')
             ->name('budget-settings.general');
+        Route::patch('/general', [BudgetGeneralController::class, 'updateAll'])
+            ->middleware('can:change budget settings')
+            ->name('budget-settings.general.update-all');
         Route::patch('/general/{budgetColumnSetting}', [BudgetGeneralController::class, 'update'])
             ->middleware('can:change budget settings')
             ->name('budget-settings.general.update');
@@ -2426,7 +2432,8 @@ Route::group(['middleware' => ['auth']], function (): void {
                 GeneralSettingsController::class,
                 'updateBudgetAccountManagementGlobal'
             ]
-        )->name('budget-settings.account-management.updateBudgetAccountManagementGlobal');
+        )->middleware('can:change budget settings')
+            ->name('budget-settings.account-management.updateBudgetAccountManagementGlobal');
         Route::post(
             '/account-management/account',
             [

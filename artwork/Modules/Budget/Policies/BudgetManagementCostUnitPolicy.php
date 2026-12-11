@@ -11,7 +11,7 @@ class BudgetManagementCostUnitPolicy
     {
         return $user->canAny(
             [
-                PermissionEnum::GLOBAL_PROJECT_BUDGET_ADMIN->value,
+                PermissionEnum::BUDGET_SETTINGS_UPDATE->value,
             ]
         );
     }
@@ -20,7 +20,16 @@ class BudgetManagementCostUnitPolicy
     {
         return $user->canAny(
             [
-                PermissionEnum::GLOBAL_PROJECT_BUDGET_ADMIN->value,
+                PermissionEnum::BUDGET_SETTINGS_UPDATE->value,
+            ]
+        );
+    }
+
+    public function update(User $user): bool
+    {
+        return $user->canAny(
+            [
+                PermissionEnum::BUDGET_SETTINGS_UPDATE->value,
             ]
         );
     }
@@ -29,7 +38,7 @@ class BudgetManagementCostUnitPolicy
     {
         return $user->canAny(
             [
-                PermissionEnum::GLOBAL_PROJECT_BUDGET_ADMIN->value,
+                PermissionEnum::BUDGET_SETTINGS_UPDATE->value,
             ]
         );
     }

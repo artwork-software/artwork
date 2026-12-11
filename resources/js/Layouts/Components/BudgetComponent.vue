@@ -18,7 +18,7 @@
                         :title="$t('Delete')"
                         icon="IconTrash"
                         white-menu-background
-                        @click="deleteBudgetTemplate()"
+                        @click="templateDeleteMode = 'soft'"
                     />
 
 
@@ -35,7 +35,7 @@
                         :title="$t('Delete permanently')"
                         icon="IconTrash"
                         white-menu-background
-                        @click="deleteForceBudgetTemplate()"
+                        @click="templateDeleteMode = 'force'"
                     />
                 </BaseMenu>
             </div>
@@ -476,7 +476,7 @@
                                     :title="$t('Delete')"
                                     icon="IconTrash"
                                     white-menu-background
-                                    @click="deleteBudgetTemplate()"
+                                    @click="templateDeleteMode = 'soft'"
                                 />
                             </BaseMenu>
                         </div>
@@ -848,6 +848,16 @@
         :table="table"
         @closed="closeRenameBudgetTemplateModal()"
     />
+    <ConfirmDeleteModal
+        v-if="templateDeleteMode"
+        :title="$t(templateDeleteMode === 'force' ? 'Delete budget template permanently' : 'Delete budget template')"
+        :description="templateDeleteMode === 'force'
+            ? $t('The template “{name}” is deleted permanently. This cannot be undone.', {name: table.name})
+            : $t('The template “{name}” is moved to the recycle bin and can be restored from there. Project budgets created from it stay unchanged.', {name: table.name})"
+        :loading="templateDeleteProcessing"
+        @delete="confirmTemplateDelete"
+        @closed="templateDeleteMode = null"
+    />
     <confirmation-component
         v-if="showDeleteModal"
         :confirm="resetWanted ? $t('Reset') : $t('Delete')"
@@ -889,6 +899,7 @@ import {
     ListboxOptions
 } from "@headlessui/vue";
 import ConfirmationComponent from "@/Layouts/Components/ConfirmationComponent.vue";
+import ConfirmDeleteModal from "@/Layouts/Components/ConfirmDeleteModal.vue";
 import {router, useForm} from "@inertiajs/vue3";
 import MainPositionComponent from "@/Layouts/Components/MainPositionComponent.vue";
 import UseTemplateComponent from "@/Layouts/Components/UseTemplateComponent.vue";
@@ -952,6 +963,7 @@ export default {
         UseTemplateFromProjectBudgetComponent,
         MainPositionComponent,
         ConfirmationComponent,
+        ConfirmDeleteModal,
         CellDetailModal,
         AddColumnComponent,
         RestoreTrashedColumnsModal,
@@ -977,6 +989,9 @@ export default {
             showUseTemplateFromProjectModal: false,
             showAddBudgetTemplateModal: false,
             resetWanted: false,
+            // Budgetvorlage löschen: 'soft' (Papierkorb) oder 'force' (endgültig), sonst null
+            templateDeleteMode: null,
+            templateDeleteProcessing: false,
             hoveredRow: null,
             showMenu: null,
             showDeleteModal: false,
@@ -2107,16 +2122,20 @@ export default {
             this.resetWanted = false;
             this.showDeleteModal = false;
         },
-        deleteBudgetTemplate() {
-            router.delete(this.route('project.budget.table.soft.delete', this.table.id), {
+        confirmTemplateDelete() {
+            const force = this.templateDeleteMode === 'force';
+            this.templateDeleteProcessing = true;
+            router.delete(this.route(force ? 'project.budget.table.delete' : 'project.budget.table.soft.delete', this.table.id), {
                 preserveState: true,
-                preserveScroll: true
-            })
-        },
-        deleteForceBudgetTemplate() {
-            router.delete(this.route('project.budget.table.delete', this.table.id), {
-                preserveState: true,
-                preserveScroll: true
+                preserveScroll: true,
+                onSuccess: () => {
+                    this.$toast.success(this.$t(force ? 'Budget template deleted permanently' : 'Budget template moved to the recycle bin'));
+                    this.$emit('budget-updated');
+                },
+                onFinish: () => {
+                    this.templateDeleteProcessing = false;
+                    this.templateDeleteMode = null;
+                }
             })
         },
         restoreBudgetTemplate() {

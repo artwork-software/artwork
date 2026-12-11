@@ -26,13 +26,13 @@ final class ChecklistTemplateControllerTest extends FeatureTestCase
     }
 
     #[Test]
-    public function admin_can_view_checklist_templates_create(): void
+    public function create_route_leads_to_the_overview_where_templates_are_created_in_a_dialog(): void
     {
         $this->actingAsAdmin();
 
         $response = $this->get(route('checklist_templates.create'));
 
-        $response->assertOk();
+        $response->assertRedirect(route('checklist_templates.management'));
     }
 
     #[Test]

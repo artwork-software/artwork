@@ -1,51 +1,55 @@
 <template>
     <ArtworkBaseModal
+        :title="taskToEdit ? 'Edit task' : 'New task'"
+        :description="taskToEdit ? '' : 'Create a new task for this checklist template.'"
+        modal-size="sm:max-w-lg"
         @close="$emit('closed', true)"
-        :title="taskToEdit ? $t('Edit task') : $t('New task')"
-        :description="taskToEdit ? '' : $t('Create a new task for this checklist template.')"
     >
-        <form @submit.prevent="submit">
-            <div class="mt-6 grid grid-cols-1 gap-4">
+        <form id="task-template-form" class="space-y-4" @submit.prevent="submit">
+            <BaseInput
+                id="taskTemplateName"
+                v-model="form.name"
+                label="Task"
+                required
+                :error="form.errors.name ?? ''"
+            />
+            <BaseTextarea
+                id="taskTemplateDescription"
+                v-model="form.description"
+                label="Comment"
+                :rows="3"
+            />
+            <p v-if="form.errors.description" class="text-xs text-danger" role="alert">{{ form.errors.description }}</p>
+            <div>
                 <BaseInput
-                    id="taskTemplateName"
-                    v-model="form.name"
-                    :label="$t('Task') + '*'"
-                    required
+                    id="taskTemplateDeadlineDays"
+                    v-model="form.deadline_days_after_creation"
+                    type="number"
+                    min="0"
+                    label="Deadline: days after checklist creation"
+                    :error="form.errors.deadline_days_after_creation ?? ''"
                 />
-                <BaseTextarea
-                    id="taskTemplateDescription"
-                    v-model="form.description"
-                    :label="$t('Comment')"
-                    :rows="3"
-                />
-                <div>
-                    <BaseInput
-                        id="taskTemplateDeadlineDays"
-                        v-model="form.deadline_days_after_creation"
-                        type="number"
-                        min="0"
-                        :label="$t('Deadline: days after checklist creation')"
-                    />
-                    <p class="text-xs/[18px] text-text-subtle mt-1 text-text-subtle">
-                        {{ $t('Leave empty for no deadline. The deadline is set automatically when a checklist is created from this template.') }}
-                    </p>
-                </div>
-                <div class="w-full flex items-center justify-end text-center">
-                    <BaseUIButton
-                        type="submit"
-                        class="mt-4"
-                        :disabled="form.name === '' || form.processing"
-                        :label="taskToEdit ? $t('Save') : $t('Add')"
-                        is-add-button
-                    />
-                </div>
+                <p class="mt-1 text-xs text-text-subtle">
+                    {{ $t('Leave empty for no deadline. The deadline is set automatically when a checklist is created from this template.') }}
+                </p>
             </div>
         </form>
+        <template #footer>
+            <BaseUIButton label="Cancel" is-cancel-button hide-icon :disabled="form.processing" @click="$emit('closed', true)" />
+            <BaseUIButton
+                variant="primary"
+                type="submit"
+                form="task-template-form"
+                :label="taskToEdit ? 'Save' : 'Add'"
+                icon="IconCheck"
+                :disabled="form.name.trim() === ''"
+                :processing="form.processing"
+            />
+        </template>
     </ArtworkBaseModal>
 </template>
 
 <script setup>
-import { reactive } from 'vue'
 import { useForm } from '@inertiajs/vue3'
 import ArtworkBaseModal from '@/Artwork/Modals/ArtworkBaseModal.vue'
 import BaseInput from '@/Artwork/Inputs/BaseInput.vue'
@@ -53,38 +57,26 @@ import BaseTextarea from '@/Artwork/Inputs/BaseTextarea.vue'
 import BaseUIButton from '@/Artwork/Buttons/BaseUIButton.vue'
 
 const props = defineProps({
-    // When set, the modal persists the task via the task_templates routes.
     checklistTemplateId: {
         type: Number,
-        required: false,
-        default: null
+        required: true
     },
     taskToEdit: {
         type: Object,
         required: false
     },
-    // Local mode: do not call the backend, emit the task object instead (used while creating a template).
-    local: {
-        type: Boolean,
-        required: false,
-        default: false
-    }
 })
 
-const emits = defineEmits(['closed', 'save'])
+const emits = defineEmits(['closed'])
 
-const initial = () => ({
+const form = useForm({
     name: props.taskToEdit ? props.taskToEdit.name : '',
     description: props.taskToEdit ? props.taskToEdit.description : '',
     deadline_days_after_creation: props.taskToEdit && props.taskToEdit.deadline_days_after_creation !== undefined
         ? props.taskToEdit.deadline_days_after_creation
-        : null
+        : null,
+    checklist_template_id: props.checklistTemplateId,
 })
-
-// Local mode uses a plain reactive object, persisted mode an Inertia form.
-const form = props.local
-    ? reactive(initial())
-    : useForm({ ...initial(), checklist_template_id: props.checklistTemplateId })
 
 const normalizedDays = () => {
     const value = form.deadline_days_after_creation
@@ -96,30 +88,20 @@ const normalizedDays = () => {
 }
 
 const submit = () => {
-    if (props.local) {
-        emits('save', {
-            name: form.name,
-            description: form.description,
-            deadline_days_after_creation: normalizedDays()
-        })
-        emits('closed')
-        return
-    }
+    if (form.name.trim() === '' || form.processing) return
 
     form.deadline_days_after_creation = normalizedDays()
 
-    if (props.taskToEdit) {
-        form.patch(route('task_templates.update', { task_template: props.taskToEdit.id }), {
-            preserveState: true,
-            preserveScroll: true,
-            onSuccess: () => emits('closed')
-        })
-    } else {
-        form.post(route('task_templates.store'), {
-            preserveState: true,
-            preserveScroll: true,
-            onSuccess: () => emits('closed')
-        })
+    const options = {
+        preserveState: true,
+        preserveScroll: true,
+        onSuccess: () => emits('closed'),
     }
+
+    if (props.taskToEdit) {
+        form.patch(route('task_templates.update', { task_template: props.taskToEdit.id }), options)
+        return
+    }
+    form.post(route('task_templates.store'), options)
 }
 </script>

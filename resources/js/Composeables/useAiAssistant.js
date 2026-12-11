@@ -13,6 +13,7 @@ import axios from 'axios'
 import { AiStreamError, streamChat, streamConfirm } from '@/Components/AiAssistant/sseClient'
 import { renderAiMarkdown } from '@/Components/AiAssistant/aiMarkdown'
 import { attachmentFrom } from '@/Components/AiAssistant/aiAttachment'
+import { continuationFrom } from '@/Components/AiAssistant/aiContinuation'
 import { cfg } from '@/runtimeConfig'
 
 /** 0.2 §4: unter zwei Minuten Restlaufzeit wird vor dem naechsten Turn neu geholt. */
@@ -111,7 +112,7 @@ async function ensureToken(force = false) {
     return state.token
 }
 
-function newTurn(message) {
+function newTurn(message, { continuePlan = false } = {}) {
     return {
         clientTurnId: uuid(),
         turnId: null,
@@ -125,6 +126,10 @@ function newTurn(message) {
         confirm: null,
         choice: null,
         result: null,
+        /** Protokoll 1.4: naechster Planschritt aus `continue` (nur im Bestaetigungs-Stream) */
+        continuation: null,
+        /** von der Bar selbst gesendeter Folge-Turn eines Plans (ai-plan-continue) */
+        continuePlan,
         /** streaming | completed | cancelled | error | awaiting_confirmation */
         status: 'streaming',
         retriedAfterTokenExpiry: false,
@@ -273,6 +278,11 @@ function handleEvent(event, turn) {
 
             return null
         }
+        case 'continue':
+            // Protokoll 1.4: der bestaetigte Schritt gehoert zu einem Plan mit weiteren Schritten.
+            turn.continuation = continuationFrom(data)
+
+            return null
         case 'error':
             if (data.code === 'token_expired') {
                 return 'token_expired'
@@ -333,6 +343,7 @@ async function runTurn(turn, allowTokenRetry = true) {
             clientTurnId: turn.clientTurnId,
             conversationId: state.conversationId,
             context: turnContext(),
+            continuePlan: turn.continuePlan,
             signal: controller.signal,
         })
 
@@ -417,7 +428,7 @@ export function useAiAssistant() {
             return !state.inputLocked && state.status !== 'streaming'
         },
 
-        async send(message) {
+        async send(message, { continuePlan = false } = {}) {
             const text = (message ?? '').trim()
 
             if (text === '' || !this.canSend()) {
@@ -428,7 +439,7 @@ export function useAiAssistant() {
             // ist danach nicht mehr aktuell (core-ki-bar-choice).
             this.closeOpenChoices()
 
-            const turn = newTurn(text.slice(0, MAX_MESSAGE_LENGTH))
+            const turn = newTurn(text.slice(0, MAX_MESSAGE_LENGTH), { continuePlan })
             state.turns.push(turn)
             state.pendingConfirm = null
 
@@ -535,6 +546,12 @@ export function useAiAssistant() {
                 }
 
                 state.pendingConfirm = action.status === 'pending' ? action : null
+            }
+
+            // ai-plan-continue: nach erfolgreicher Ausfuehrung startet die Bar den naechsten Planschritt
+            // selbst — als normaler Turn mit Lese-Token; das Write-Token oben ist dafuer nicht gedacht.
+            if (turn.continuation && action.status === 'executed' && this.canSend()) {
+                await this.send(turn.continuation.message, { continuePlan: true })
             }
         },
 

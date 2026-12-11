@@ -6,6 +6,7 @@ use Artwork\Modules\AiAssistant\DTOs\AiBudgetActualData;
 use Artwork\Modules\AiAssistant\DTOs\AiBudgetColumnData;
 use Artwork\Modules\AiAssistant\DTOs\AiBudgetCommentedData;
 use Artwork\Modules\AiAssistant\DTOs\AiBudgetMainPositionData;
+use Artwork\Modules\AiAssistant\DTOs\AiBudgetSubPositionData;
 use Artwork\Modules\AiAssistant\DTOs\AiBudgetMoneySourceData;
 use Artwork\Modules\AiAssistant\DTOs\AiBudgetProjectData;
 use Artwork\Modules\AiAssistant\DTOs\AiBudgetSummaryData;
@@ -13,6 +14,7 @@ use Artwork\Modules\AiAssistant\Support\AiErrors;
 use Artwork\Modules\AiAssistant\Support\AiText;
 use Artwork\Modules\Budget\Models\Column;
 use Artwork\Modules\Budget\Models\MainPosition;
+use Artwork\Modules\Budget\Models\SubPosition;
 use Artwork\Modules\Budget\Models\Table;
 use Artwork\Modules\Budget\Services\BudgetSumCalculator;
 use Artwork\Modules\Budget\Services\ColumnRelevanceService;
@@ -38,6 +40,8 @@ class AiBudgetSummaryService
 {
     private const MAIN_POSITION_LIMIT = 20;
 
+    private const SUB_POSITION_LIMIT = 25;
+
     private const COST = 'BUDGET_TYPE_COST';
 
     public function __construct(
@@ -61,7 +65,7 @@ class AiBudgetSummaryService
             || $user->checkPermissionTo(PermissionEnum::GLOBAL_PROJECT_BUDGET_ADMIN->value, 'web');
     }
 
-    public function summary(User $user, Project $project): AiBudgetSummaryData
+    public function summary(User $user, Project $project, bool $withSubPositions = false): AiBudgetSummaryData
     {
         if (!self::hasBudgetAccess($user, $project)) {
             AiErrors::abort(AiErrors::NO_BUDGET_ACCESS);
@@ -117,7 +121,7 @@ class AiBudgetSummaryService
                 self::money((float) ($table->getAttribute('commentedCostSums')[$columnId] ?? 0)),
                 self::money((float) ($table->getAttribute('commentedEarningSums')[$columnId] ?? 0)),
             ),
-            main_positions: $this->mainPositions($table, $columnId),
+            main_positions: $this->mainPositions($table, $columnId, $withSubPositions),
             money_sources: $this->moneySourcesOf($project),
             actual: $sage ? $this->actual($table, $column) : null,
         );
@@ -164,7 +168,7 @@ class AiBudgetSummaryService
     /**
      * @return list<AiBudgetMainPositionData>
      */
-    private function mainPositions(Table $table, int $columnId): array
+    private function mainPositions(Table $table, int $columnId, bool $withSubPositions): array
     {
         return $table->mainPositions
             ->take(self::MAIN_POSITION_LIMIT)
@@ -172,6 +176,25 @@ class AiBudgetSummaryService
                 name: AiText::truncate($position->name),
                 type: $position->type === self::COST ? 'cost' : 'earning',
                 sum: self::money((float) ($position->getAttribute('columnSums')[$columnId]['sum'] ?? 0)),
+                sub_positions: $withSubPositions ? self::subPositions($position, $columnId) : null,
+            ))
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Unterpositionen einer Hauptposition mit ihrer Summe in der Spalte (von `computeAndAttachSums*()`
+     * als `columnSums` gesetzt), in Tabellenreihenfolge.
+     *
+     * @return list<AiBudgetSubPositionData>
+     */
+    private static function subPositions(MainPosition $position, int $columnId): array
+    {
+        return $position->subPositions
+            ->take(self::SUB_POSITION_LIMIT)
+            ->map(static fn (SubPosition $sub): AiBudgetSubPositionData => new AiBudgetSubPositionData(
+                name: AiText::truncate($sub->name),
+                sum: self::money((float) ($sub->getAttribute('columnSums')[$columnId]['sum'] ?? 0)),
             ))
             ->values()
             ->all();

@@ -5,6 +5,7 @@ namespace Artwork\Modules\AiAssistant\Http\Requests;
 use Artwork\Modules\AiAssistant\Models\AiConversationTurn;
 use Artwork\Modules\AiAssistant\Services\AiAbsenceWriteService;
 use Artwork\Modules\AiAssistant\Services\AiEventWriteService;
+use Artwork\Modules\AiAssistant\Services\AiProjectCreateService;
 use Artwork\Modules\AiAssistant\Services\AiShiftAssignmentWriteService;
 use Artwork\Modules\AiAssistant\Services\AiShiftBulkAssignmentWriteService;
 use Artwork\Modules\AiAssistant\Services\AiShiftCreateWriteService;
@@ -54,6 +55,7 @@ class StoreAiConversationTurnRequest extends FormRequest
         AiEventWriteService::TOOL_UPDATE_BATCH,
         AiShiftCreateWriteService::TOOL_CREATE,
         AiShiftCreateWriteService::TOOL_COPY,
+        AiProjectCreateService::TOOL_CREATE,
     ];
 
     public function authorize(): bool

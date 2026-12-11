@@ -16,7 +16,7 @@ class ShowAiWorkTimeOverviewRequest extends ShowAiWorkTimeRequest
      */
     public function rules(): array
     {
-        return array_merge(parent::rules(), [
+        return array_merge(self::monthRules(), [
             'craft_id' => ['nullable', 'integer'],
             'sort' => ['nullable', Rule::in([AiWorkTimeService::SORT_BALANCE, AiWorkTimeService::SORT_DIFFERENCE])],
             'limit' => ['nullable', 'integer', 'min:1'],

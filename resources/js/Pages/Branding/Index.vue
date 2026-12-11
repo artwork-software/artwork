@@ -1,242 +1,264 @@
 <template>
-    <ToolSettingsHeader :title="$t('Branding')">
-        <form @submit.prevent="changeLogos">
-            <div v-if="this.$page.props.flash.success"
-                 class="w-full font-bold text-sm border-1 border-success rounded bg-success p-2 text-white mb-3">
-                {{ this.$page.props.flash.success }}
-            </div>
-            <SettingsGuideBanner
-                class="mt-6"
-                storage-key="settings-guide.tool.branding"
-                title="How does this area work?"
-                :paragraphs="[
-                    'The big logo appears on the login page and in all email communication, the small logo in the app header, and the illustration on the login page.',
-                    'Every upload is saved automatically as soon as you select a file.',
-                ]"
-                footnote="Which file types are allowed and how large the files may be is defined in the File settings tab."
-            />
-            <jet-input-error :message="uploadDocumentFeedback"/>
-            <label class="block mt-6 mb-4 text-sm/5 font-semibold text-text">
-                {{ $t('Big Logo (Upload by click or drag & drop)') }}
-            </label>
-            <div class="grid grid-cols-6 gap-x-12 items-center">
+    <ToolSettingsHeader>
+        <SettingsGuideBanner
+            class="mb-4"
+            storage-key="settings-guide.tool.branding"
+            title="How does this area work?"
+            :paragraphs="[
+                'The big logo appears on the login page and in all email communication, the small logo in the app header, and the illustration on the login page.',
+                'Every upload is saved automatically as soon as you select a file.',
+            ]"
+            footnote="Which file types are allowed and how large the files may be is defined in the File settings tab."
+        />
+
+        <div class="space-y-4 pb-8">
+            <SettingsCard
+                v-for="image in BRANDING_IMAGES"
+                :key="image.field"
+                :title="$t(image.title)"
+                :description="$t(image.description)"
+            >
+                <template v-if="canEdit" #actions>
+                    <BaseUIButton
+                        variant="secondary"
+                        icon="IconUpload"
+                        :label="imageUrl(image) ? 'Replace image' : 'Select file'"
+                        :processing="uploadingField === image.field"
+                        :disabled="isBusy || !uploadPossible"
+                        @click="openFileDialog(image.field)"
+                    />
+                    <SettingsRowAction
+                        v-if="imageUrl(image)"
+                        icon="IconTrash"
+                        :label="$t(image.removeTitle)"
+                        danger
+                        :disabled="isBusy"
+                        @click="imageToRemove = image"
+                    />
+                </template>
+
                 <div
-                    class="flex col-span-2 justify-center border-2 w-80 cursor-pointer border-border bg-surface-sunken border-dashed rounded-md p-2"
-                    @click="selectNewBigLogo"
-                    @dragover.prevent
-                    @drop.stop.prevent="uploadDraggedBigLogo($event)">
-                    <img v-show="bigLogoPreview" :src="bigLogoPreview" alt="Logo" class="rounded-md h-auto w-auto">
-                    <input type="file" class="hidden"
-                           accept="image/jpeg,image/png,image/webp"
-                           ref="bigLogo"
-                           @change="updateBigLogoPreview">
-                    <div class="flex my-auto h-40 items-center text-sm/5 font-bold text-text-subtle"
-                         v-if="$page.props.big_logo === null && bigLogoPreview === null">
-                        {{ $t('Drag your large artwork logo here') }}
-                    </div>
-                    <div class="cursor-pointer" v-else-if="!bigLogoPreview">
-                        <img :src="$page.props.big_logo" alt="Logo" class="rounded-md h-40 w-40">
-                    </div>
-                </div>
-                <div v-if="this.$page.props.show_hints" class="col-span-4 items-center flex">
-                    <SvgCollection svgName="arrowLeft" class="ml-2 -mt-4"/>
-                    <span class="ml-2 my-auto ">
-                        {{ $t('Upload your logo in .jpg, .png or .webp format (max. 10 MB). The logo will be used on the login page and throughout email communications.') }}
+                    class="flex min-h-40 w-full max-w-md items-center justify-center rounded-md border-2 border-dashed bg-surface-sunken p-3 transition-colors"
+                    :class="[
+                        dragOverField === image.field ? 'border-accent-600' : 'border-border',
+                        canEdit && uploadPossible && !isBusy ? 'cursor-pointer' : '',
+                    ]"
+                    :role="canEdit ? 'button' : undefined"
+                    :tabindex="canEdit ? 0 : undefined"
+                    :aria-label="canEdit ? $t(image.title) + ': ' + $t('Upload by click or drag & drop') : undefined"
+                    :aria-describedby="'branding-hint-' + image.field"
+                    @click="openFileDialog(image.field)"
+                    @keydown.enter.prevent="openFileDialog(image.field)"
+                    @keydown.space.prevent="openFileDialog(image.field)"
+                    @dragover.prevent="onDragOver(image.field)"
+                    @dragleave.prevent="dragOverField = null"
+                    @drop.stop.prevent="onDrop(image.field, $event)"
+                >
+                    <img
+                        v-if="imageUrl(image)"
+                        :src="imageUrl(image)"
+                        :alt="$t(image.title)"
+                        class="max-h-48 w-auto max-w-full rounded-md object-contain"
+                    >
+                    <span v-else class="px-4 text-center text-sm text-text-subtle">
+                        {{ canEdit
+                            ? $t('No image of your own yet: the default image is used. Click or drop a file here.')
+                            : $t('No image of your own yet: the default image is used.') }}
                     </span>
-                </div>
-            </div>
-            <div v-if="form.errors?.bigLogo" class="mt-1 text-xs text-danger">
-                {{ $t(form.errors?.bigLogo) }}
-            </div>
-            <label class="block mt-12 mb-4 text-sm/5 font-semibold text-text">
-                {{ $t('Small Logo (Upload by click or drag & drop)') }}
-            </label>
-            <div class="grid grid-cols-6 gap-x-12 items-center">
-                <div
-                    class="flex col-span-2 justify-center border-2 bg-surface-sunken w-80 border-border cursor-pointer border-dashed rounded-md p-2"
-                    @click="selectNewSmallLogo"
-                    @dragover.prevent
-                    @drop.stop.prevent="uploadDraggedSmallLogo($event)">
-                    <img v-show="smallLogoPreview" :src="smallLogoPreview" alt="Logo" class="rounded-md h-auto w-auto object-cover">
-                    <input type="file" class="hidden" accept="image/jpeg,image/png,image/webp" ref="smallLogo" @change="updateSmallLogoPreview">
-                    <div class="text-sm/5 font-bold text-text-subtle flex my-auto h-40 items-center"
-                         v-if="$page.props.small_logo === null && smallLogoPreview === null">
-                        {{ $t('Drag your small artwork logo here') }}
-                    </div>
-                    <div class="cursor-pointer" v-else-if="!smallLogoPreview">
-                        <img :src="$page.props.small_logo" alt="Logo" class="rounded-md h-auto w-auto object-cover">
-                    </div>
+                    <input
+                        :ref="(element) => setFileInput(image.field, element)"
+                        type="file"
+                        class="sr-only"
+                        tabindex="-1"
+                        aria-hidden="true"
+                        :accept="acceptedTypes"
+                        @click.stop
+                        @change="onFileSelected(image.field, $event)"
+                    >
                 </div>
 
-                <div v-if="this.$page.props.show_hints" class="col-span-4 items-center flex">
-                    <SvgCollection svgName="arrowLeft" class="ml-2 -mt-4"/>
-                    <span class="ml-2 my-auto">
-                        {{ $t('Upload your logo in .jpg, .png or .webp format (max. 10 MB). The logo will be used in the header of your artwork.') }}
-                    </span>
-                </div>
+                <p :id="'branding-hint-' + image.field" class="mt-2 text-xs text-text-subtle">
+                    {{ uploadPossible
+                        ? $t('Allowed formats: {formats}. Maximum size: {size} MB.', {formats: formats, size: brandingUpload.maxFileSizeMb})
+                        : $t('No image format is enabled for branding in the file settings.') }}
+                </p>
+                <p v-if="errors[image.field]" class="mt-1 text-[11.5px] text-danger" role="alert">
+                    {{ errors[image.field] }}
+                </p>
+            </SettingsCard>
+        </div>
 
-            </div>
-            <div v-if="form.errors?.smallLogo" class="mt-1 text-xs text-danger">
-                {{ $t(form.errors?.smallLogo) }}
-            </div>
-            <label class="block mt-12 mb-4 text-sm/5 font-semibold text-text">
-                {{ $t('Login Illustration (Upload by click or drag & drop)') }}
-            </label>
-            <div class="grid grid-cols-6 gap-x-12 items-center">
-                <div
-                    class="flex col-span-2 w-full justify-center border-2 bg-surface-sunken border-border cursor-pointer border-dashed rounded-md p-2"
-                    @click="selectNewBanner"
-                    @dragover.prevent
-                    @drop.stop.prevent="uploadDraggedBanner($event)">
-                    <div v-show="!bannerPreview" class="space-y-1 text-center">
-                        <div class="text-sm/5 font-bold text-text-subtle flex my-auto h-40 items-center"
-                             v-if="$page.props.banner === null && bannerPreview === null">
-                            {{ $t('Drag your login illustration here') }}
-                            <input id="banner-upload"
-                                   ref="banner"
-                                   @change="updateBannerPreview"
-                                   name="file-upload"
-                                   type="file"
-                                   accept="image/jpeg,image/png,image/webp"
-                                   class="sr-only"
-                            />
-                        </div>
-                        <div class="cursor-pointer" v-else>
-                            <img :src="$page.props.banner" :alt="$t('Current banner')" class="rounded-md h-auto w-auto object-cover">
-                        </div>
-                    </div>
-                    <div class="cursor-pointer">
-                        <img v-show="bannerPreview"
-                             :src="bannerPreview"
-                             :alt="$t('Current banner')"
-                             class="rounded-md h-auto w-auto object-cover"
-                        >
-                        <input type="file" class="hidden"
-                               accept="image/jpeg,image/png,image/webp"
-                               ref="banner"
-                               @change="updateBannerPreview">
-                    </div>
-                </div>
-                <div v-if="this.$page.props.show_hints" class="col-span-4 items-center flex">
-                    <SvgCollection svgName="arrowLeft" class="ml-2 -mt-4"/>
-                    <span class="ml-2 my-auto ">
-                        {{ $t('Upload your illustration in .jpg, .png or .webp format (max. 10 MB). The illustration will be used on the login page.') }}
-                    </span>
-                </div>
-            </div>
-            <div v-if="form.errors?.banner" class="mt-1 text-xs text-danger">
-                {{ $t(form.errors?.banner) }}
-            </div>
-        </form>
-
+        <ConfirmDeleteModal
+            v-if="imageToRemove"
+            :title="$t(imageToRemove.removeTitle)"
+            :description="$t('Do you really want to remove this image? Afterwards the default image is used again.')"
+            :button="$t('Remove')"
+            :loading="removing"
+            @delete="removeImage"
+            @closed="closeRemoveDialog"
+        />
     </ToolSettingsHeader>
 </template>
 
-<script>
-import {defineComponent} from "vue";
-import ToolSettingsHeader from "@/Pages/ToolSettings/ToolSettingsHeader.vue";
-import AppLayout from "@/Layouts/AppLayout.vue";
-import SvgCollection from "@/Layouts/Components/SvgCollection.vue";
-import JetInputError from "@/Jetstream/InputError.vue";
-import {useForm} from "@inertiajs/vue3";
-import FormButton from "@/Layouts/Components/General/Buttons/FormButton.vue";
-import SettingsGuideBanner from "@/Artwork/Guide/SettingsGuideBanner.vue";
+<script setup>
+import {computed, ref} from 'vue'
+import {router, usePage} from '@inertiajs/vue3'
+import {useI18n} from 'vue-i18n'
+import ToolSettingsHeader from '@/Pages/ToolSettings/ToolSettingsHeader.vue'
+import SettingsGuideBanner from '@/Artwork/Guide/SettingsGuideBanner.vue'
+import SettingsCard from '@/Artwork/Settings/SettingsCard.vue'
+import SettingsRowAction from '@/Artwork/Settings/SettingsRowAction.vue'
+import BaseUIButton from '@/Artwork/Buttons/BaseUIButton.vue'
+import ConfirmDeleteModal from '@/Layouts/Components/ConfirmDeleteModal.vue'
+import {usePermission} from '@/Composeables/Permission.js'
+import {showAppToast} from '@/Helper/appToast.js'
+import {
+    BRANDING_IMAGES,
+    acceptAttribute,
+    brandingFileProblem,
+    formatLabel,
+} from '@/Pages/Branding/brandingUpload.js'
 
-export default defineComponent({
-    components: {
-        SettingsGuideBanner,
-        FormButton,
-        JetInputError,
-        SvgCollection,
-        AppLayout,
-        ToolSettingsHeader
-    },
-    data() {
-        return {
-            uploadDocumentFeedback: "",
-            bigLogoPreview: null,
-            smallLogoPreview: null,
-            bannerPreview: null,
-            form: useForm({
-                _method: 'PUT',
-                bigLogo: null,
-                smallLogo: null,
-                banner: null,
-            })
-        }
-    },
-    methods: {
-        validateTypeAndUpload(file, type) {
-            this.uploadDocumentFeedback = "";
+/**
+ * Tool-Einstellungen, Reiter „Branding“: jedes Bild wird direkt nach der Auswahl hochgeladen. Die Seite
+ * wartet auf die Antwort des Servers, zeigt Fehler am Bild und prüft Größe und Format schon vor dem Upload
+ * gegen die Grenzen aus den Datei-Einstellungen.
+ */
+defineOptions({name: 'BrandingIndex'})
 
-            const allowedTypes = [
-              "image/jpeg",
-              "image/png",
-              "image/webp",
-            ]
+const props = defineProps({
+    /** Grenzen aus den Datei-Einstellungen (Bereich Branding) */
+    brandingUpload: {type: Object, default: () => ({maxFileSizeMb: 10, fileTypes: ['png', 'jpeg', 'jpg', 'webp']})},
+})
 
+const {t} = useI18n()
+const page = usePage()
+const {can, hasAdminRole} = usePermission(page.props)
+const canEdit = computed(() => hasAdminRole() || can('change tool settings'))
 
-            if (allowedTypes.includes(file?.type)) {
-                const reader = new FileReader();
+const acceptedTypes = computed(() => acceptAttribute(props.brandingUpload.fileTypes))
+const formats = computed(() => formatLabel(props.brandingUpload.fileTypes))
+const uploadPossible = computed(() => acceptedTypes.value !== '')
 
-                reader.onload = (e) => {
-                    if (type === 'bigLogo') {
-                        this.bigLogoPreview = e.target.result;
-                        this.form.bigLogo = file;
-                    }
+const fileInputs = {}
+const uploadingField = ref(null)
+const dragOverField = ref(null)
+const errors = ref({})
+const imageToRemove = ref(null)
+const removing = ref(false)
+const isBusy = computed(() => uploadingField.value !== null || removing.value)
 
-                    if (type === 'smallLogo') {
-                        this.smallLogoPreview = e.target.result;
-                        this.form.smallLogo = file;
-                    }
+function imageUrl(image) {
+    return page.props[image.pageProp] ?? null
+}
 
-                    if (type === 'banner') {
-                        this.bannerPreview = e.target.result;
-                        this.form.banner = file;
-                    }
-                }
+function setFileInput(field, element) {
+    if (element) {
+        fileInputs[field] = element
+    }
+}
 
-                reader.readAsDataURL(file);
-            } else {
-                this.uploadDocumentFeedback = this.$t(
-                    'Only logos and illustrations of the type .jpg, .png and .webp are accepted.'
-                );
-            }
+function openFileDialog(field) {
+    if (!canEdit.value || isBusy.value || !uploadPossible.value) return
+    fileInputs[field]?.click()
+}
 
-            setTimeout(() => {
-                this.changeLogos();
-            }, 100);
+function onDragOver(field) {
+    if (canEdit.value && !isBusy.value && uploadPossible.value) {
+        dragOverField.value = field
+    }
+}
+
+function onDrop(field, event) {
+    dragOverField.value = null
+    upload(field, event.dataTransfer?.files?.[0])
+}
+
+function onFileSelected(field, event) {
+    const file = event.target.files?.[0]
+    // Dieselbe Datei soll sich nach einem Fehler erneut auswählen lassen
+    event.target.value = ''
+    upload(field, file)
+}
+
+function problemMessage(problem) {
+    switch (problem) {
+        case 'size':
+            return t('The file is too large. At most {size} MB are allowed.', {size: props.brandingUpload.maxFileSizeMb})
+        case 'type':
+            return t('This file format is not allowed. Allowed formats: {formats}.', {formats: formats.value})
+        case 'no-types':
+            return t('No image format is enabled for branding in the file settings.')
+        default:
+            return ''
+    }
+}
+
+function firstError(serverErrors, field) {
+    const message = serverErrors?.[field] ?? Object.values(serverErrors ?? {}).flat().find(Boolean)
+    return Array.isArray(message) ? message[0] : (message ?? '')
+}
+
+function upload(field, file) {
+    if (!canEdit.value || isBusy.value || !file) return
+
+    const problem = brandingFileProblem(file, props.brandingUpload)
+    if (problem) {
+        const message = problemMessage(problem)
+        errors.value = {...errors.value, [field]: message}
+        showAppToast('error', message)
+        return
+    }
+
+    errors.value = {...errors.value, [field]: ''}
+    router.post(route('tool.branding.update'), {_method: 'PUT', [field]: file}, {
+        forceFormData: true,
+        preserveScroll: true,
+        preserveState: true,
+        onStart: () => {
+            uploadingField.value = field
         },
-        uploadDraggedBigLogo(event) {
-            this.validateTypeAndUpload(event.dataTransfer.files[0], 'bigLogo');
+        onSuccess: (response) => {
+            showAppToast('success', response.props.flash?.success || t('Changes saved'))
         },
-        uploadDraggedSmallLogo(event) {
-            this.validateTypeAndUpload(event.dataTransfer.files[0], 'smallLogo');
+        onError: (serverErrors) => {
+            const message = firstError(serverErrors, field) || t('The image could not be uploaded.')
+            errors.value = {...errors.value, [field]: message}
+            showAppToast('error', message)
         },
-        uploadDraggedBanner(event) {
-            this.validateTypeAndUpload(event.dataTransfer.files[0], 'banner');
+        onFinish: () => {
+            uploadingField.value = null
         },
-        selectNewBigLogo() {
-            this.$refs.bigLogo.click();
+    })
+}
+
+function closeRemoveDialog() {
+    if (!removing.value) {
+        imageToRemove.value = null
+    }
+}
+
+function removeImage() {
+    if (removing.value || !imageToRemove.value) return
+    const field = imageToRemove.value.field
+
+    router.delete(route('tool.branding.destroy', {image: field}), {
+        preserveScroll: true,
+        preserveState: true,
+        onStart: () => {
+            removing.value = true
         },
-        selectNewSmallLogo() {
-            this.$refs.smallLogo.click();
+        onSuccess: (response) => {
+            errors.value = {...errors.value, [field]: ''}
+            showAppToast('success', response.props.flash?.success || t('Changes saved'))
         },
-        selectNewBanner() {
-            this.$refs.banner.click();
+        onError: (serverErrors) => {
+            showAppToast('error', firstError(serverErrors, field) || t('The image could not be removed.'))
         },
-        updateBannerPreview() {
-            this.validateTypeAndUpload(this.$refs.banner.files[0], 'banner');
+        onFinish: () => {
+            removing.value = false
+            imageToRemove.value = null
         },
-        updateSmallLogoPreview() {
-            this.validateTypeAndUpload(this.$refs.smallLogo.files[0], 'smallLogo');
-        },
-        updateBigLogoPreview() {
-            this.validateTypeAndUpload(this.$refs.bigLogo.files[0], 'bigLogo');
-        },
-        changeLogos() {
-            this.form.post(route('tool.branding.update'));
-        }
-    },
-});
+    })
+}
 </script>

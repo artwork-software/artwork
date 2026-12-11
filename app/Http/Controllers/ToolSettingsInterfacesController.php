@@ -98,7 +98,7 @@ class ToolSettingsInterfacesController extends Controller
                     : collect(),
                 'canManageWebhooks' => $canManageWebhooks,
                 'webhookEndpoints' => $canManageWebhooks
-                    ? WebhookEndpoint::query()->orderBy('name')->get()
+                    ? WebhookEndpoint::query()->withCount('deliveries')->orderBy('name')->get()
                     : [],
                 'webhookEvents' => $canManageWebhooks
                     ? collect(config('webhooks.events', []))

@@ -83,6 +83,25 @@ class MimeTypeList
     public const BRANDING_FILE_TYPES = ['png', 'jpeg', 'jpg', 'webp'];
 
     /**
+     * Schnittmenge aus den Dateitypen, die die Datei-Einstellungen für Branding freigeben, und dem, was der
+     * Branding-Upload technisch annimmt. '*' gibt alle Branding-Typen frei, nie mehr (kein SVG, kein GIF).
+     *
+     * @param array<int, mixed> $allowedFileTypes gespeicherte Einstellung `allowed_branding_file_mimetypes`
+     * @return list<string>
+     */
+    public static function brandingFileTypesAllowedBy(array $allowedFileTypes): array
+    {
+        if (in_array('*', $allowedFileTypes, true)) {
+            return self::BRANDING_FILE_TYPES;
+        }
+
+        return array_values(array_filter(
+            self::BRANDING_FILE_TYPES,
+            static fn (string $fileType): bool => in_array($fileType, $allowedFileTypes, true)
+        ));
+    }
+
+    /**
      * Nicht-Bild-Typen, die die Datei-Einstellungen zur Auswahl anbieten: ohne Typen der Upload-Denylist und
      * ohne ausführbare bzw. aktive Formate.
      *

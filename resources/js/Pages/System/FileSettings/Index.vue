@@ -1,213 +1,274 @@
 <template>
-  <ToolSettingsHeader :title="$t('File settings')">
-    <div v-if="usePage().props.flash.success"
-         class="mt-4 w-full font-bold text-sm border-1 border-success rounded bg-success p-2 text-white mb-3">
-      {{ usePage().props.flash.success }}
-    </div>
-    <SettingsGuideBanner
-        class="mt-6"
-        storage-key="settings-guide.tool.file-settings"
-        title="How does this area work?"
-        :paragraphs="[
-            'For each application area you define which file types may be uploaded and how large a file may be. Both limits are enforced server-side on every upload.',
-            'The maximum possible limit is additionally restricted by the server configuration (e.g. nginx client_max_body_size, PHP upload_max_filesize/post_max_size).',
-            'Changes are saved automatically.',
-        ]"
-    />
-    <!-- Transparenz über die Serverobergrenze (Abnahme RG-04): PHP-Limit ist auslesbar,
-         nginx kann zusätzlich begrenzen -->
-    <div v-if="serverUploadLimitMb" class="mt-4 flex items-start gap-x-2 rounded-lg border border-info-border bg-info-surface/70 px-3 py-2 text-xs text-text-muted">
-        <IconInfoCircle stroke-width="1.5" class="mt-0.5 size-4 shrink-0 text-info"/>
-        <span>
-            {{ $t('With the current server settings a maximum of {0} MB per file is possible. If you need larger uploads, ask your IT to raise the server limits first.', [serverUploadLimitMb]) }}
-        </span>
-    </div>
-    <div v-for="area in areas" :key="area.name" class="mt-8">
-      <h3 class="font-lexend font-semibold text-[clamp(16px,2vw,18px)]/[21px] text-text">{{ $t(area.name) }}</h3>
-      <SettingsGuideBanner
-          v-if="area.name === 'branding'"
-          class="mt-2"
-          variant="static"
-          title="Applies to the Branding tab"
-          :paragraphs="[
-              'The file types and maximum size set here restrict the logo and illustration uploads in the Branding tab.',
-          ]"
-      />
-      <div class="mt-4">
-        <Listbox as="div">
-          <div class="relative mt-2 w-1/2">
-            <ListboxButton class="menu-button">
-              <span class="block truncate text-left">{{$t('Select file types')}}</span>
-              <span class="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-2">
-                                    <IconChevronDown  stroke-width="1.5" class="h-5 w-5 text-text" aria-hidden="true"/>
-                                </span>
-            </ListboxButton>
+    <ToolSettingsHeader>
+        <SettingsGuideBanner
+            class="mb-4"
+            storage-key="settings-guide.tool.file-settings"
+            title="How does this area work?"
+            :paragraphs="[
+                'For each application area you define which file types may be uploaded and how large a file may be. Both limits are enforced server-side on every upload.',
+                'The maximum possible limit is additionally restricted by the server configuration (e.g. nginx client_max_body_size, PHP upload_max_filesize/post_max_size).',
+                'Changes are saved automatically.',
+            ]"
+        />
+        <!-- Transparenz über die Serverobergrenze (Abnahme RG-04): PHP-Limit ist auslesbar,
+             nginx kann zusätzlich begrenzen -->
+        <div
+            v-if="serverUploadLimitMb"
+            class="mb-4 flex items-start gap-x-2 rounded-lg border border-info-border bg-info-surface/70 px-3 py-2 text-xs text-text-muted"
+        >
+            <IconInfoCircle stroke-width="1.5" class="mt-0.5 size-4 shrink-0 text-info" aria-hidden="true" />
+            <span>
+                {{ $t('With the current server settings a maximum of {0} MB per file is possible. If you need larger uploads, ask your IT to raise the server limits first.', [serverUploadLimitMb]) }}
+            </span>
+        </div>
 
-            <transition leave-active-class="transition ease-in duration-100" leave-from-class="opacity-100" leave-to-class="opacity-0">
-              <ListboxOptions class="absolute z-50 mt-1 max-h-28 w-full overflow-auto rounded-md bg-white py-1 text-base shadow-lg ring-1 ring-black ring-opacity-5 focus:outline-none sm:text-sm">
-                <ListboxOption as="template" v-for="fileType in selectableFileTypes(area)" :key="fileType" :value="fileType" v-slot="{ active, selected }">
-                  <li @click="addFileTypeToArea(area, fileType)" :class="[active ? 'bg-accent-600 text-white' : 'text-text', 'relative cursor-default select-none py-2 pl-3 pr-9']">
-                    <span :class="[selected ? 'font-semibold' : 'font-normal', 'block truncate']">{{ fileType }}</span>
-                    <span v-if="selected" :class="[active ? 'text-white' : 'text-accent-600', 'absolute inset-y-0 right-0 flex items-center pr-4']">
-                                                <IconCheck stroke-width="1.5" class="h-5 w-5" aria-hidden="true" />
-                                            </span>
-                  </li>
-                </ListboxOption>
-              </ListboxOptions>
-            </transition>
-          </div>
-        </Listbox>
-        <div class="flex">
-          <div class="mt-2 w-full max-w-xl">
-            <label :for="'file-size-range-' + area.name" class="mb-2 block text-sm text-text-muted">{{ $t('Max file size in MB') }}</label>
-            <div class="flex items-center gap-x-4">
-              <!-- Regler aktualisiert beim Ziehen nur den Entwurf; gespeichert wird erst beim Loslassen -->
-              <input
-                  :id="'file-size-range-' + area.name"
-                  type="range"
-                  :min="MIN_FILE_SIZE_MB"
-                  :max="MAX_FILE_SIZE_MB"
-                  step="1"
-                  :value="fileSizeDrafts[area.name]"
-                  @input="fileSizeDrafts[area.name] = Number($event.target.value)"
-                  @change="commitFileSize(area)"
-                  class="w-full cursor-pointer accent-accent-600"
-              />
-              <BaseInput
-                  :id="'file-size-input-' + area.name"
-                  type="number"
-                  v-model="fileSizeDrafts[area.name]"
-                  :min="MIN_FILE_SIZE_MB"
-                  :max="MAX_FILE_SIZE_MB"
-                  :step="1"
-                  label="MB"
-                  :show-label="false"
-                  class="!w-28 shrink-0"
-                  @focusout="commitFileSize(area)"
-                  @keydown.enter="$event.target.blur()"
-              />
-            </div>
-            <p class="mt-1 text-xs text-text-muted">
-              {{ $t('Allowed: {0} to {1} MB per file.', [MIN_FILE_SIZE_MB, MAX_FILE_SIZE_MB]) }}
-            </p>
-            <!-- Eingestellter Wert liegt über der Serverobergrenze → greift erst nach IT-Anpassung -->
-            <p v-if="serverUploadLimitMb && area.fileSize > serverUploadLimitMb" class="mt-1 flex items-center gap-x-1 text-xs text-warning">
-              <IconAlertTriangle stroke-width="1.5" class="size-4 shrink-0"/>
-              {{ $t('The server currently only accepts up to {0} MB — values above this only take effect after your IT raises the server limits.', [serverUploadLimitMb]) }}
-            </p>
-          </div>
+        <div class="space-y-4 pb-8">
+            <SettingsCard
+                v-for="area in areaList"
+                :key="area.name"
+                :title="$t(area.name)"
+                :description="$t(AREA_DESCRIPTIONS[area.name] ?? '')"
+            >
+                <div class="grid max-w-4xl grid-cols-1 gap-6 lg:grid-cols-2">
+                    <div>
+                        <ArtworkBaseListbox
+                            :model-value="selectedOptions(area)"
+                            :items="optionsFor(area)"
+                            multiple
+                            label="Allowed file types"
+                            placeholder="Select file types"
+                            :selected-formatter="selectionSummary"
+                            :disabled="!canEdit || savingArea !== null"
+                            @update:model-value="saveFileTypes(area, $event)"
+                        />
+                        <ul v-if="area.fileTypes.length > 0" class="mt-2 flex flex-wrap gap-1.5">
+                            <li v-for="fileType in area.fileTypes" :key="fileType.name">
+                                <BaseChip>
+                                    {{ fileTypeLabel(fileType.name) }}
+                                    <button
+                                        v-if="canEdit"
+                                        type="button"
+                                        class="-mr-1 rounded-full p-0.5 text-text-subtle hover:bg-danger-surface hover:text-danger disabled:cursor-not-allowed disabled:opacity-40"
+                                        :aria-label="$t('Remove file type') + ': ' + fileTypeLabel(fileType.name)"
+                                        :disabled="savingArea !== null"
+                                        v-tooltip.top="{ value: $t('Remove file type'), class: 'aw-tooltip' }"
+                                        @click="removeFileType(area, fileType.name)"
+                                    >
+                                        <IconX class="size-3.5" stroke-width="1.5" aria-hidden="true" />
+                                    </button>
+                                </BaseChip>
+                            </li>
+                        </ul>
+                        <p v-else class="mt-2 text-xs text-warning">
+                            {{ $t('No file type is allowed: uploads in this area are rejected.') }}
+                        </p>
+                        <p v-if="errors[area.name]?.fileTypes" class="mt-1 text-[11.5px] text-danger" role="alert">
+                            {{ errors[area.name].fileTypes }}
+                        </p>
+                    </div>
+
+                    <div>
+                        <label
+                            :for="'file-size-input-' + area.name"
+                            class="mb-1 block font-lexend text-xs font-medium text-text"
+                        >
+                            {{ $t('Max file size in MB') }}
+                        </label>
+                        <div class="flex items-start gap-x-4">
+                            <!-- Regler ändert beim Ziehen nur den Entwurf, gespeichert wird beim Loslassen -->
+                            <input
+                                type="range"
+                                class="mt-2 w-full cursor-pointer accent-accent-600 disabled:cursor-not-allowed"
+                                :min="MIN_FILE_SIZE_MB"
+                                :max="MAX_FILE_SIZE_MB"
+                                step="1"
+                                :value="parseFileSize(drafts[area.name]) ?? area.fileSize"
+                                :aria-label="$t('Max file size in MB') + ': ' + $t(area.name)"
+                                :disabled="!canEdit || savingArea !== null"
+                                @input="drafts[area.name] = Number($event.target.value)"
+                                @change="saveFileSize(area)"
+                            >
+                            <BaseInput
+                                :id="'file-size-input-' + area.name"
+                                v-model="drafts[area.name]"
+                                type="number"
+                                label="MB"
+                                :show-label="false"
+                                without-translation
+                                :min="MIN_FILE_SIZE_MB"
+                                :max="MAX_FILE_SIZE_MB"
+                                :step="1"
+                                class="!w-28 shrink-0"
+                                :show-loading="savingArea === area.name"
+                                :disabled="!canEdit || savingArea !== null"
+                                @focusout="saveFileSize(area)"
+                                @keydown.enter="$event.target.blur()"
+                            />
+                        </div>
+                        <p v-if="errors[area.name]?.fileSize" class="mt-1 text-[11.5px] text-danger" role="alert">
+                            {{ errors[area.name].fileSize }}
+                        </p>
+                        <p class="mt-1 text-xs text-text-subtle">
+                            {{ $t('Allowed: {0} to {1} MB per file.', [MIN_FILE_SIZE_MB, MAX_FILE_SIZE_MB]) }}
+                            {{ $t('The value is saved when you leave the field.') }}
+                        </p>
+                        <!-- Eingestellter Wert liegt über der Serverobergrenze: greift erst nach IT-Anpassung -->
+                        <p
+                            v-if="serverUploadLimitMb && area.fileSize > serverUploadLimitMb"
+                            class="mt-1 flex items-start gap-x-1 text-xs text-warning"
+                        >
+                            <IconAlertTriangle stroke-width="1.5" class="size-4 shrink-0" aria-hidden="true" />
+                            {{ $t('The server currently only accepts up to {0} MB — values above this only take effect after your IT raises the server limits.', [serverUploadLimitMb]) }}
+                        </p>
+                    </div>
+                </div>
+            </SettingsCard>
         </div>
-      </div>
-      <div class="flex items-center gap-x-5">
-        <div class="flex mt-4">
-          <TagComponent v-for="fileType in area.fileTypes"
-                        :key="fileType.name"
-                        :method="removeFileTypeFromArea"
-                        :hide-x="false"
-                        :property="{area: area, fileType: fileType, fileSize: area.fileSize}"
-                        :displayed-text="fileType.name"
-          />
-        </div>
-      </div>
-    </div>
-  </ToolSettingsHeader>
+    </ToolSettingsHeader>
 </template>
 
 <script setup>
-import ToolSettingsHeader from "@/Pages/ToolSettings/ToolSettingsHeader.vue";
-import {computed, reactive, ref} from "vue";
-import {router, usePage} from "@inertiajs/vue3";
-import {useTranslation} from "@/Composeables/Translation.js";
-import TagComponent from "@/Layouts/Components/TagComponent.vue";
-import {IconAlertTriangle, IconCheck, IconChevronDown, IconInfoCircle} from "@tabler/icons-vue";
-import {Listbox, ListboxButton, ListboxOption, ListboxOptions} from "@headlessui/vue";
-import BaseInput from "@/Artwork/Inputs/BaseInput.vue";
-import SettingsGuideBanner from "@/Artwork/Guide/SettingsGuideBanner.vue";
+import {computed, reactive, ref, watch} from 'vue'
+import {router, usePage} from '@inertiajs/vue3'
+import {useI18n} from 'vue-i18n'
+import {IconAlertTriangle, IconInfoCircle, IconX} from '@tabler/icons-vue'
+import ToolSettingsHeader from '@/Pages/ToolSettings/ToolSettingsHeader.vue'
+import SettingsGuideBanner from '@/Artwork/Guide/SettingsGuideBanner.vue'
+import SettingsCard from '@/Artwork/Settings/SettingsCard.vue'
+import ArtworkBaseListbox from '@/Artwork/Listbox/ArtworkBaseListbox.vue'
+import BaseInput from '@/Artwork/Inputs/BaseInput.vue'
+import BaseChip from '@/Artwork/Chips/BaseChip.vue'
+import {usePermission} from '@/Composeables/Permission.js'
+import {showAppToast, toastValidationErrors} from '@/Helper/appToast.js'
+import {
+    MAX_FILE_SIZE_MB,
+    MIN_FILE_SIZE_MB,
+    areaErrors,
+    cloneArea,
+    fileTypesFromSelection,
+    parseFileSize,
+    selectableFileTypes,
+} from '@/Pages/System/FileSettings/fileSettings.js'
 
-const $t = useTranslation(),
-    props = defineProps({
-      areas: {
-        type: Object,
-        required: true
-      },
-      imageFileTypes: {
-        type: Object,
-        required: true
-      },
-      otherFileTypes: {
-        type: Object,
-        required: true
-      },
-      brandingFileTypes: {
-        type: Object,
-        required: true
-      },
-    });
+/**
+ * Tool-Einstellungen, Reiter „Datei-Einstellungen“: jede Änderung speichert sofort (Dateitypen bei der
+ * Auswahl, die Größe beim Verlassen des Feldes bzw. Loslassen des Reglers). Lehnt der Server ab, springt
+ * der Bereich auf den gespeicherten Stand zurück und der Fehler steht am Feld und in einer Meldung.
+ */
+defineOptions({name: 'FileSettingsIndex'})
 
-const areas = ref(props.areas);
+const props = defineProps({
+    areas: {type: [Array, Object], required: true},
+    imageFileTypes: {type: [Array, Object], required: true},
+    otherFileTypes: {type: [Array, Object], required: true},
+    brandingFileTypes: {type: [Array, Object], required: true},
+})
 
-// Effektives PHP-Upload-Limit des Servers (shared Inertia-Prop; nginx kann zusätzlich begrenzen)
-const serverUploadLimitMb = computed(() => usePage().props.server_upload_limit_mb ?? null);
-
-// Branding bietet nur die Bildformate an, die der Branding-Upload annimmt; alle anderen Bereiche bekommen
-// zusätzlich die übrigen Dateitypen (PDF, Office, ZIP, …), damit sich ein entfernter Typ einzeln wieder
-// hinzufügen lässt.
-const selectableFileTypes = (area) => {
-  if (area.name === 'branding') {
-    return Object.values(props.brandingFileTypes ?? {});
-  }
-
-  const imageFileTypes = Object.values(props.imageFileTypes ?? {});
-
-  return [...imageFileTypes, ...Object.values(props.otherFileTypes ?? {})];
+const AREA_DESCRIPTIONS = {
+    project: 'Applies to files uploaded in projects.',
+    room: 'Applies to files uploaded for rooms.',
+    branding: 'Applies to the logos and the login illustration in the Branding tab.',
+    contract: 'Applies to contract documents.',
 }
 
-const addFileTypeToArea = (area, fileType) => {
-  const targetArea = areas.value.find(a => a.name === area.name);
-  if (!targetArea.fileTypes.find((m) => m.name === fileType)) {
-    targetArea.fileTypes.push({ name: fileType });
-  }
-  updateArea(area);
+const {t} = useI18n()
+const page = usePage()
+const {can, hasAdminRole} = usePermission(page.props)
+const canEdit = computed(() => hasAdminRole() || can('change tool settings'))
+
+// Effektives PHP-Upload-Limit des Servers (geteilte Inertia-Prop; nginx kann zusätzlich begrenzen)
+const serverUploadLimitMb = computed(() => page.props.server_upload_limit_mb ?? null)
+
+const areaList = ref(Object.values(props.areas).map(cloneArea))
+// Entwurf der Dateigröße je Bereich: Regler und Zahlenfeld teilen sich den Wert
+const drafts = reactive(Object.fromEntries(areaList.value.map((area) => [area.name, area.fileSize])))
+const errors = ref({})
+const savingArea = ref(null)
+
+watch(() => props.areas, (areas) => {
+    if (savingArea.value !== null) return
+    areaList.value = Object.values(areas).map(cloneArea)
+    areaList.value.forEach((area) => {
+        drafts[area.name] = area.fileSize
+    })
+})
+
+function fileTypeLabel(fileType) {
+    return fileType === '*' ? t('All file types') : fileType
 }
 
-const removeFileTypeFromArea = (data) => {
-  const targetArea = areas.value.find(area => area.name === data.area.name);
-  const fileType = data.fileType;
-  targetArea.fileTypes = targetArea.fileTypes.filter((m) => m.name !== fileType.name);
-  updateArea(targetArea);
+function optionsFor(area) {
+    return selectableFileTypes(area, props).map((option) => ({...option, name: fileTypeLabel(option.id)}))
 }
 
-// Muss zu UpdateFileSettingsRequest passen
-const MIN_FILE_SIZE_MB = 1;
-const MAX_FILE_SIZE_MB = 1024;
-
-// Entwurfswerte pro Bereich: Regler und Zahlenfeld teilen sich den Wert, gespeichert wird
-// erst beim Loslassen des Reglers bzw. beim Verlassen des Feldes (vorher: Request pro Zieh-Event)
-const fileSizeDrafts = reactive(Object.fromEntries(areas.value.map((area) => [area.name, area.fileSize])));
-
-const commitFileSize = (area) => {
-  const parsed = Math.round(Number(fileSizeDrafts[area.name]));
-  const fileSize = Number.isFinite(parsed) && parsed > 0
-      ? Math.min(Math.max(parsed, MIN_FILE_SIZE_MB), MAX_FILE_SIZE_MB)
-      : area.fileSize;
-
-  fileSizeDrafts[area.name] = fileSize;
-  if (fileSize === area.fileSize) {
-    return;
-  }
-
-  area.fileSize = fileSize;
-  updateArea(area);
+function selectedOptions(area) {
+    const selected = area.fileTypes.map((fileType) => fileType.name)
+    return optionsFor(area).filter((option) => selected.includes(option.id))
 }
 
-const updateArea = (area) => {
-  router.put(route('tool.file-settings.store', {}), {
-    data: area
-  }, {
-    preserveScroll: true,
-    preserveState: true,
-    // Abgelehnte Änderung (Validierung): lokal geänderten Stand verwerfen und Server-Stand neu laden
-    onError: () => router.reload({ preserveScroll: true }),
-  })
+function selectionSummary(selection) {
+    return t('1 file type selected | {count} file types selected', {count: selection.length}, selection.length)
+}
+
+function saveFileTypes(area, selection) {
+    save(area, {fileTypes: fileTypesFromSelection(selection)})
+}
+
+function removeFileType(area, fileType) {
+    save(area, {fileTypes: area.fileTypes.filter((entry) => entry.name !== fileType)})
+}
+
+function saveFileSize(area) {
+    if (savingArea.value !== null) return
+    const fileSize = parseFileSize(drafts[area.name])
+    if (fileSize === null) {
+        errors.value = {
+            ...errors.value,
+            [area.name]: {
+                ...(errors.value[area.name] ?? {}),
+                fileSize: t('Please enter a whole number between {min} and {max}.', {
+                    min: MIN_FILE_SIZE_MB,
+                    max: MAX_FILE_SIZE_MB,
+                }),
+            },
+        }
+        return
+    }
+    drafts[area.name] = fileSize
+    if (fileSize === area.fileSize) {
+        errors.value = {...errors.value, [area.name]: {...(errors.value[area.name] ?? {}), fileSize: ''}}
+        return
+    }
+    save(area, {fileSize})
+}
+
+function save(area, changes) {
+    if (savingArea.value !== null || !canEdit.value) return
+    const previous = cloneArea(area)
+    let saved = false
+    Object.assign(area, changes)
+    errors.value = {...errors.value, [area.name]: {}}
+    savingArea.value = area.name
+
+    router.put(route('tool.file-settings.store'), {data: cloneArea(area)}, {
+        preserveScroll: true,
+        preserveState: true,
+        onSuccess: () => {
+            saved = true
+            showAppToast('success', t('Setting saved'))
+        },
+        onError: (serverErrors) => {
+            errors.value = {...errors.value, [area.name]: areaErrors(serverErrors)}
+            toastValidationErrors(serverErrors, 'The setting could not be saved.')
+        },
+        // Abgelehnt oder nicht angekommen: der Bereich zeigt wieder den gespeicherten Stand
+        onFinish: () => {
+            savingArea.value = null
+            if (!saved) {
+                Object.assign(area, previous)
+                drafts[area.name] = previous.fileSize
+            }
+        },
+    })
 }
 </script>

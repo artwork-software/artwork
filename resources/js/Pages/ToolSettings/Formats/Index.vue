@@ -1,7 +1,7 @@
 <template>
-    <ToolSettingsHeader :title="$t('Regional formats')">
+    <ToolSettingsHeader>
         <SettingsGuideBanner
-            class="mt-6"
+            class="mb-4"
             storage-key="settings-guide.tool.formats"
             title="How does this area work?"
             :paragraphs="[
@@ -9,61 +9,84 @@
                 'Changes are saved immediately.',
             ]"
         />
-        <div class="grid grid-cols-1 gap-6 mt-10 max-w-lg">
-            <ArtworkBaseListbox
-                v-model="selectedNumberLocale"
-                :items="numberLocaleOptions"
-                option-key="id"
-                by="id"
-                label="Number format"
-            />
-            <ArtworkBaseListbox
-                v-model="selectedCurrency"
-                :items="currencyOptions"
-                option-key="id"
-                by="id"
-                label="Currency"
-            />
-            <ArtworkBaseListbox
-                v-model="selectedDateFormat"
-                :items="dateFormatOptions"
-                option-key="id"
-                by="id"
-                label="Date format"
-            />
 
-            <div class="rounded-lg border border-border-subtle p-4 text-sm">
-                <p class="font-semibold mb-2">{{ $t('Preview') }}</p>
-                <dl class="grid grid-cols-2 gap-y-1">
+        <div class="grid grid-cols-1 gap-4 pb-8 lg:grid-cols-2">
+            <SettingsCard
+                :title="$t('Formats')"
+                :description="$t('Every selection is saved immediately and applies to the whole instance.')"
+            >
+                <div class="space-y-4">
+                    <div v-for="field in FIELDS" :key="field.name">
+                        <ArtworkBaseListbox
+                            :model-value="selected[field.name]"
+                            :items="options[field.name]"
+                            option-key="id"
+                            by="id"
+                            :label="field.label"
+                            :disabled="!canEdit || savingField !== null"
+                            :loading="savingField === field.name"
+                            @update:model-value="saveSelection(field.name, $event)"
+                        />
+                        <p v-if="errors[field.name]" class="mt-1 text-[11.5px] text-danger" role="alert">
+                            {{ errors[field.name] }}
+                        </p>
+                    </div>
+                </div>
+            </SettingsCard>
+
+            <SettingsCard
+                :title="$t('Preview')"
+                :description="$t('This is how values are written with the current selection.')"
+            >
+                <dl class="grid grid-cols-2 gap-y-2 text-sm">
                     <dt class="text-text-subtle">{{ $t('Number') }}</dt>
-                    <dd>{{ preview.formatNumber(1234567.891) }}</dd>
+                    <dd class="tabular-nums text-text">{{ preview.formatNumber(1234567.891) }}</dd>
                     <dt class="text-text-subtle">{{ $t('Amount') }}</dt>
-                    <dd>{{ preview.formatCurrency(1234.5) }}</dd>
+                    <dd class="tabular-nums text-text">{{ preview.formatCurrency(1234.5) }}</dd>
                     <dt class="text-text-subtle">{{ $t('Date') }}</dt>
-                    <dd>{{ preview.formatDate('2026-12-31') }}</dd>
+                    <dd class="tabular-nums text-text">{{ preview.formatDate('2026-12-31') }}</dd>
                 </dl>
-            </div>
+            </SettingsCard>
         </div>
     </ToolSettingsHeader>
 </template>
 
 <script setup>
-import { computed, ref, watch } from "vue";
-import { router } from "@inertiajs/vue3";
-import { useI18n } from "vue-i18n";
-import ToolSettingsHeader from "@/Pages/ToolSettings/ToolSettingsHeader.vue";
-import SettingsGuideBanner from "@/Artwork/Guide/SettingsGuideBanner.vue";
-import ArtworkBaseListbox from "@/Artwork/Listbox/ArtworkBaseListbox.vue";
-import { createInstanceFormatter } from "@/Helper/instanceFormat.js";
+import {computed, ref} from 'vue'
+import {router, usePage} from '@inertiajs/vue3'
+import {useI18n} from 'vue-i18n'
+import ToolSettingsHeader from '@/Pages/ToolSettings/ToolSettingsHeader.vue'
+import SettingsGuideBanner from '@/Artwork/Guide/SettingsGuideBanner.vue'
+import SettingsCard from '@/Artwork/Settings/SettingsCard.vue'
+import ArtworkBaseListbox from '@/Artwork/Listbox/ArtworkBaseListbox.vue'
+import {createInstanceFormatter} from '@/Helper/instanceFormat.js'
+import {usePermission} from '@/Composeables/Permission.js'
+import {toastValidationErrors} from '@/Helper/appToast.js'
+import {findOption} from '@/Pages/ToolSettings/toolSettingsUx.js'
+
+/**
+ * Tool-Einstellungen, Reiter „Regionale Formate“: Jedes Auswahlfeld speichert sofort. Lehnt der
+ * Server ab oder kommt die Anfrage nicht an, springt die Auswahl auf den gespeicherten Stand zurück.
+ * Die Erfolgsmeldung kommt vom Server und erscheint als Toast.
+ */
+defineOptions({name: 'ToolSettingsFormats'})
 
 const props = defineProps({
-    formatSettings: { type: Object, required: true },
-    numberLocales: { type: Array, required: true },
-    currencies: { type: Array, required: true },
-    dateFormats: { type: Array, required: true },
-});
+    formatSettings: {type: Object, required: true},
+    numberLocales: {type: Array, required: true},
+    currencies: {type: Array, required: true},
+    dateFormats: {type: Array, required: true},
+})
 
-const { t } = useI18n();
+const {t} = useI18n()
+const {can, hasAdminRole} = usePermission(usePage().props)
+const canEdit = computed(() => hasAdminRole() || can('change tool settings'))
+
+const FIELDS = [
+    {name: 'number_locale', label: 'Number format'},
+    {name: 'currency', label: 'Currency'},
+    {name: 'date_format', label: 'Date format'},
+]
 
 const REGION_NAMES = {
     'de-DE': 'Germany',
@@ -72,40 +95,68 @@ const REGION_NAMES = {
     'fr-CH': 'Switzerland (French)',
     'en-GB': 'United Kingdom',
     'en-US': 'United States',
-};
+}
 
-const numberLocaleOptions = props.numberLocales.map((locale) => ({
-    id: locale,
-    name: `${t(REGION_NAMES[locale] ?? locale)} · ${createInstanceFormatter({ numberLocale: locale }).formatNumber(1234.56)}`,
-}));
-const currencyOptions = props.currencies.map((currency) => ({ id: currency, name: currency }));
-const dateFormatOptions = props.dateFormats.map((format) => ({
-    id: format,
-    name: createInstanceFormatter({ dateFormat: format }).formatDate('2026-12-31'),
-}));
+const options = {
+    number_locale: props.numberLocales.map((locale) => ({
+        id: locale,
+        name: `${t(REGION_NAMES[locale] ?? locale)} · ${createInstanceFormatter({numberLocale: locale}).formatNumber(1234.56)}`,
+    })),
+    currency: props.currencies.map((currency) => ({id: currency, name: currency})),
+    date_format: props.dateFormats.map((format) => ({
+        id: format,
+        name: createInstanceFormatter({dateFormat: format}).formatDate('2026-12-31'),
+    })),
+}
 
-const findOption = (options, id) => options.find((option) => option.id === id) ?? options[0];
+const selectionFor = (settings) => ({
+    number_locale: findOption(options.number_locale, settings?.number_locale),
+    currency: findOption(options.currency, settings?.currency),
+    date_format: findOption(options.date_format, settings?.date_format),
+})
 
-const selectedNumberLocale = ref(findOption(numberLocaleOptions, props.formatSettings.number_locale));
-const selectedCurrency = ref(findOption(currencyOptions, props.formatSettings.currency));
-const selectedDateFormat = ref(findOption(dateFormatOptions, props.formatSettings.date_format));
+const selected = ref(selectionFor(props.formatSettings))
 
 const preview = computed(() => createInstanceFormatter({
-    numberLocale: selectedNumberLocale.value?.id,
-    currency: selectedCurrency.value?.id,
-    dateFormat: selectedDateFormat.value?.id,
-}));
+    numberLocale: selected.value.number_locale?.id,
+    currency: selected.value.currency?.id,
+    dateFormat: selected.value.date_format?.id,
+}))
 
-const save = () => {
+const savingField = ref(null)
+const errors = ref({})
+
+function saveSelection(field, option) {
+    if (savingField.value !== null || !canEdit.value || !option || option.id === selected.value[field]?.id) return
+    const previous = {...selected.value}
+    let saved = false
+    selected.value = {...selected.value, [field]: option}
+    errors.value = {}
+
     router.patch(route('tool.formats.update'), {
-        number_locale: selectedNumberLocale.value?.id,
-        currency: selectedCurrency.value?.id,
-        date_format: selectedDateFormat.value?.id,
+        number_locale: selected.value.number_locale?.id,
+        currency: selected.value.currency?.id,
+        date_format: selected.value.date_format?.id,
     }, {
         preserveScroll: true,
         preserveState: true,
-    });
-};
-
-watch([selectedNumberLocale, selectedCurrency, selectedDateFormat], save);
+        onStart: () => {
+            savingField.value = field
+        },
+        onSuccess: () => {
+            saved = true
+        },
+        onError: (serverErrors) => {
+            errors.value = serverErrors ?? {}
+            toastValidationErrors(serverErrors, 'The setting could not be saved.')
+        },
+        // Abgelehnt oder nicht angekommen: die Auswahl zeigt wieder den gespeicherten Stand
+        onFinish: () => {
+            savingField.value = null
+            if (!saved) {
+                selected.value = previous
+            }
+        },
+    })
+}
 </script>

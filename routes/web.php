@@ -539,6 +539,9 @@ Route::group(['middleware' => ['auth']], function (): void {
             ->name('tool.branding');
         Route::put('/branding', [ToolSettingsBrandingController::class, 'update'])
             ->name('tool.branding.update');
+        Route::delete('/branding/{image}', [ToolSettingsBrandingController::class, 'destroy'])
+            ->whereIn('image', ['smallLogo', 'bigLogo', 'banner'])
+            ->name('tool.branding.destroy');
         Route::get('/external-user-management', [ToolSettingsExternalUserManagementController::class, 'index'])
             ->name('tool.external-user-management');
 
@@ -2962,6 +2965,10 @@ Route::group(['middleware' => ['auth']], function (): void {
 
                 Route::post('settings/inventory-tags/reorder', [InventoryTagController::class, 'reorderTags'])
                 ->name('settings.inventory-tags.reorder');
+
+            // settings.inventory-tags.move (Ziehen: Gruppe und Reihenfolge eines Tags)
+                Route::post('/move', [InventoryTagController::class, 'move'])
+                ->name('settings.inventory-tags.move');
 
             // settings.inventory-tag-groups.destroy
                 Route::delete('/tag-groups/{inventoryTagGroup}/delete', [InventoryTagGroupController::class, 'destroy'])

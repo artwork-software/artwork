@@ -8,15 +8,19 @@ use Artwork\Modules\GeneralSettings\Services\SeasonWindowResolver;
 use Artwork\Modules\ModuleSettings\Services\ModuleSettingsService;
 use Artwork\Modules\Permission\Enums\PermissionEnum;
 use Artwork\Modules\Project\Enum\ProjectTabComponentEnum;
+use Artwork\Modules\Project\Http\Requests\StoreComponentRequest;
 use Artwork\Modules\Project\Models\Component;
 use Artwork\Modules\Project\Services\ComponentSelectionModeService;
+use Artwork\Modules\Project\Services\ComponentUsageService;
 use Artwork\Modules\Project\Services\ProjectPrintLayoutService;
 use Artwork\Modules\Project\Services\ProjectTabService;
 use Artwork\Modules\Room\Models\Room;
 use Artwork\Modules\User\Models\User;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -29,7 +33,17 @@ class BiComponentSettingsController extends Controller
     ) {
     }
 
-    public function index(): Response
+    /**
+     * Feldtypen der BI-Felder: bewusst nur einfache Typen, damit die Werte exportierbar bleiben.
+     */
+    private const FIELD_TYPES = [
+        ProjectTabComponentEnum::TEXT_FIELD->value,
+        ProjectTabComponentEnum::TEXT_AREA->value,
+        ProjectTabComponentEnum::CHECKBOX->value,
+        ProjectTabComponentEnum::DROPDOWN->value,
+    ];
+
+    public function index(ComponentUsageService $componentUsageService): Response
     {
         $biFields = Component::isBiField()
             ->select([
@@ -48,19 +62,18 @@ class BiComponentSettingsController extends Controller
 
         // Reuse the canonical type definitions ({name, availableFields}) so the shared
         // ComponentModal receives objects (not plain strings) and its type listbox works.
-        $allowedKeys = [
-            ProjectTabComponentEnum::TEXT_FIELD->value,
-            ProjectTabComponentEnum::TEXT_AREA->value,
-            ProjectTabComponentEnum::CHECKBOX->value,
-            ProjectTabComponentEnum::DROPDOWN->value,
-        ];
         $allowedTypes = array_intersect_key(
             ProjectTabComponentEnum::getValues(),
-            array_flip($allowedKeys)
+            array_flip(self::FIELD_TYPES)
         );
 
         return Inertia::render('Settings/BiSettings/Index', [
             'biFields' => $biFields,
+            // Einsatzorte je BI-Feld (Tabs, Ordner, Seitenleisten) für Zeile und Löschdialog
+            'fieldUsages' => array_intersect_key(
+                $componentUsageService->getUsages(),
+                array_flip($biFields->pluck('id')->all())
+            ),
             'tabComponentTypes' => $allowedTypes,
             'setup' => $this->setupChecklist(),
         ]);
@@ -182,40 +195,63 @@ class BiComponentSettingsController extends Controller
         ];
     }
 
+    /**
+     * Ein BI-Feld mit Personen und Teams für den Bearbeiten-Dialog. Eigene Route, weil `component.show`
+     * das Projekt-Einstellungsrecht verlangt, die BI-Felder aber auch mit dem Tool-Einstellungsrecht
+     * gepflegt werden.
+     */
+    public function show(Component $component): JsonResponse
+    {
+        abort_unless((bool) $component->is_bi_field, 404);
+
+        $component->load(['users', 'departments']);
+
+        return response()->json($component);
+    }
+
     public function store(Request $request): RedirectResponse
     {
         $request->validate([
             'name' => ['required', 'string', 'max:255'],
-            'type' => ['required', 'string'],
+            'type' => ['required', 'string', Rule::in(self::FIELD_TYPES)],
             'data' => ['nullable', 'array'],
-            'permission_type' => ['nullable', 'string'],
+            'permission_type' => ['nullable', 'string', Rule::in(StoreComponentRequest::PERMISSION_TYPES)],
+            'users' => ['nullable', 'array'],
+            'users.*.user_id' => ['required', 'integer', 'exists:users,id'],
+            'users.*.can_write' => ['nullable', 'boolean'],
+            'departments' => ['nullable', 'array'],
+            'departments.*.department_id' => ['required', 'integer', 'exists:departments,id'],
+            'departments.*.can_write' => ['nullable', 'boolean'],
         ]);
 
         $maxOrder = Component::isBiField()->max('bi_order') ?? 0;
 
         /** @var Component $component */
         $component = Component::create([
-            'name' => $request->name,
-            'type' => $request->type,
-            'data' => $request->data,
-            'permission_type' => $request->permission_type,
+            'name' => $request->input('name'),
+            'type' => $request->input('type'),
+            'data' => $request->input('data') ?? [],
+            'permission_type' => $request->input('permission_type'),
             'special' => false,
             'sidebar_enabled' => false,
             'is_bi_field' => true,
             'bi_order' => $maxOrder + 1,
         ]);
 
-        foreach ($request->get('users', []) as $user) {
-            $component->users()->attach($user['user_id'], ['can_write' => $user['can_write']]);
+        foreach ($request->input('users') ?? [] as $user) {
+            $component->users()->attach($user['user_id'], ['can_write' => $user['can_write'] ?? null]);
         }
 
-        foreach ($request->get('departments', []) as $department) {
-            $component->departments()->attach($department['department_id'], ['can_write' => $department['can_write']]);
+        foreach ($request->input('departments') ?? [] as $department) {
+            $component->departments()->attach(
+                $department['department_id'],
+                ['can_write' => $department['can_write'] ?? null]
+            );
         }
 
         $this->clearCaches();
 
-        return redirect()->back();
+        return redirect()->back()->with('success', __('BI field created'));
     }
 
     public function update(Request $request, Component $component): RedirectResponse
@@ -227,7 +263,7 @@ class BiComponentSettingsController extends Controller
         $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'data' => ['nullable', 'array'],
-            'permission_type' => ['nullable', 'string'],
+            'permission_type' => ['nullable', 'string', Rule::in(StoreComponentRequest::PERMISSION_TYPES)],
             'users' => ['nullable', 'array'],
             'users.*.user_id' => ['required', 'integer', 'exists:users,id'],
             'users.*.can_write' => ['present', 'nullable', 'boolean'],
@@ -253,7 +289,7 @@ class BiComponentSettingsController extends Controller
 
         $this->clearCaches();
 
-        return redirect()->back();
+        return redirect()->back()->with('success', __('BI field saved'));
     }
 
     public function destroy(Component $component): RedirectResponse
@@ -274,7 +310,7 @@ class BiComponentSettingsController extends Controller
 
         $this->clearCaches();
 
-        return redirect()->back();
+        return redirect()->back()->with('success', __('BI field deleted'));
     }
 
     public function updateOrder(Request $request): RedirectResponse
@@ -299,6 +335,7 @@ class BiComponentSettingsController extends Controller
         Cache::forget('settings_components_not_special_tab_palette');
         Cache::forget('settings_components_not_special_component_settings');
         Cache::forget('settings_components_special');
+        ComponentUsageService::clearCache();
         ProjectPrintLayoutService::clearComponentCaches();
     }
 }

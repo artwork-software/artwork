@@ -10,9 +10,13 @@ use Artwork\Modules\Genre\Models\Genre;
 use Artwork\Modules\Project\Models\ProjectCreateSettings;
 use Artwork\Modules\Project\Models\ProjectState;
 use Artwork\Modules\Sector\Models\Sector;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\RedirectResponse;
 use Artwork\Core\Validation\MasterDataName;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Redirect;
 use Inertia\Response;
 use Inertia\ResponseFactory;
@@ -24,68 +28,83 @@ class CategoryController extends Controller
         $this->authorizeResource(Category::class);
     }
 
+    /**
+     * Reiter „Stammdaten“: jede Liste nach Name sortiert, je Eintrag mit `usage_count`
+     * (Zahl der nicht gelöschten Projekte bzw. Verträge, die den Eintrag verwenden).
+     */
     public function index(): Response|ResponseFactory
     {
         return inertia('Settings/ProjectSettings', [
-            'categories' => Category::with('projects:id,name')->select([
-                'id',
-                'name',
-                'color',
-            ])->get()->map(fn($category) => [
-                'id' => $category->id,
-                'name' => $category->name,
-                'color' => $category->color,
-                'projects' => $category->projects
-            ]),
-            'genres' => Genre::with('projects:id,name')->select(['id', 'name', 'color'])->get()->map(fn($genre) => [
-                'id' => $genre->id,
-                'name' => $genre->name,
-                'color' => $genre->color,
-                'projects' => $genre->projects
-            ]),
-            'sectors' => Sector::with('projects:id,name')->select(['id', 'name', 'color'])->get()->map(fn($sector) => [
-                'id' => $sector->id,
-                'name' => $sector->name,
-                'color' => $sector->color,
-                'projects' => $sector->projects
-            ]),
-            // usage_count: wie viele Verträge bzw. Projekte den Eintrag verwenden (Hinweis vor dem Löschen)
+            'categories' => $this->withProjectCount(Category::query()),
+            'genres' => $this->withProjectCount(Genre::query()),
+            'sectors' => $this->withProjectCount(Sector::query()),
             'contractTypes' => $this->withUsageCount(
-                ContractType::select(['id', 'name', 'color'])->get(),
+                ContractType::query()->select(['id', 'name', 'color'])->orderBy('name')->get(),
                 'contracts',
                 'contract_type_id'
             ),
             'companyTypes' => $this->withUsageCount(
-                CompanyType::select(['id', 'name', 'color'])->get(),
+                CompanyType::query()->select(['id', 'name', 'color'])->orderBy('name')->get(),
                 'contracts',
                 'company_type_id'
             ),
             'currencies' => $this->withUsageCount(
-                Currency::select(['id', 'name', 'color'])->get(),
+                Currency::query()->select(['id', 'name', 'color'])->orderBy('name')->get(),
                 'contracts',
                 'currency_id'
             ),
             'states' => $this->withUsageCount(
-                ProjectState::select(['id', 'name', 'color', 'is_planning'])->get(),
+                ProjectState::query()->select(['id', 'name', 'color', 'is_planning'])->orderBy('name')->get(),
                 'projects',
                 'state'
             ),
-            'createSettings' => app(ProjectCreateSettings::class),
         ]);
+    }
+
+    /**
+     * Reiter „Projekterstellung“: Schalter und Regeln für das Anlegen von Projekten.
+     */
+    public function creationSettings(ProjectCreateSettings $projectCreateSettings): Response|ResponseFactory
+    {
+        $this->authorize('viewAny', Category::class);
+
+        return inertia('Settings/ProjectCreationSettings', [
+            'createSettings' => $projectCreateSettings->toArray(),
+        ]);
+    }
+
+    /**
+     * Genres, Kategorien und Bereiche: Zahl der zugeordneten, nicht gelöschten Projekte per Unterabfrage,
+     * ohne die Projekte selbst zu laden.
+     *
+     * @param Builder<Category>|Builder<Genre>|Builder<Sector> $query
+     * @return Collection<int, array{id: int, name: string, color: string|null, usage_count: int}>
+     */
+    private function withProjectCount(Builder $query): Collection
+    {
+        return $query
+            ->select(['id', 'name', 'color'])
+            ->withCount('projects')
+            ->orderBy('name')
+            ->get()
+            ->map(static fn (Model $item): array => [
+                'id' => $item->getKey(),
+                'name' => $item->getAttribute('name'),
+                'color' => $item->getAttribute('color'),
+                'usage_count' => (int) $item->getAttribute('projects_count'),
+            ])
+            ->values();
     }
 
     /**
      * Hängt jedem Eintrag die Zahl der nicht gelöschten Zeilen an, die auf ihn zeigen. Eine Abfrage je Liste.
      *
-     * @param \Illuminate\Support\Collection<int, \Illuminate\Database\Eloquent\Model> $items
-     * @return \Illuminate\Support\Collection<int, \Illuminate\Database\Eloquent\Model>
+     * @param Collection<int, Model> $items
+     * @return Collection<int, Model>
      */
-    private function withUsageCount(
-        \Illuminate\Support\Collection $items,
-        string $table,
-        string $foreignKey
-    ): \Illuminate\Support\Collection {
-        $counts = \Illuminate\Support\Facades\DB::table($table)
+    private function withUsageCount(Collection $items, string $table, string $foreignKey): Collection
+    {
+        $counts = DB::table($table)
             ->whereNull('deleted_at')
             ->whereIn($foreignKey, $items->pluck('id'))
             ->groupBy($foreignKey)
@@ -93,7 +112,7 @@ class CategoryController extends Controller
             ->pluck('usage_count', 'item_id');
 
         return $items->each(
-            static fn ($item) => $item->setAttribute('usage_count', (int) ($counts[$item->getKey()] ?? 0))
+            static fn (Model $item) => $item->setAttribute('usage_count', (int) ($counts[$item->getKey()] ?? 0))
         );
     }
 

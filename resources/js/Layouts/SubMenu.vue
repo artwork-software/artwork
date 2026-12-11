@@ -947,7 +947,9 @@ const navigation = ref([
                 name: 'Projects',
                 href: route('project.settings'),
                 icon: 'IconGeometry',
-                current: route().current('project.settings'),
+                current: ['project.settings*', 'project-roles.*', 'tab.*', 'component.index', 'project-print-layout.*',
+                    'project-management-builder.*', 'bi.settings.*', 'bi.audience-categories.*']
+                    .some((pattern) => route().current(pattern)),
                 has_permission: can('change project settings') || is('artwork admin')
             },
             {

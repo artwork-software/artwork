@@ -747,7 +747,7 @@ class ProjectController extends Controller
         );
         $settings->save();
 
-        return Redirect::back();
+        return Redirect::back()->with('success', __('Default values saved'));
     }
 
     /**

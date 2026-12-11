@@ -19,7 +19,7 @@ class RoomAttributeController extends Controller
 
         RoomAttribute::create(['name' => $validated['name']]);
 
-        return Redirect::back();
+        return Redirect::back()->with('success', __('Room property created'));
     }
 
     public function update(Request $request, RoomAttribute $roomAttribute): RedirectResponse
@@ -35,7 +35,7 @@ class RoomAttributeController extends Controller
 
         $roomAttribute->update(['name' => $validated['name']]);
 
-        return Redirect::back();
+        return Redirect::back()->with('success', __('Room property saved'));
     }
 
     public function destroy(RoomAttribute $roomAttribute): RedirectResponse
@@ -50,6 +50,6 @@ class RoomAttributeController extends Controller
 
         $roomAttribute->delete();
 
-        return Redirect::back();
+        return Redirect::back()->with('success', __('Room property deleted'));
     }
 }

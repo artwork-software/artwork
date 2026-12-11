@@ -9,6 +9,7 @@ use Artwork\Modules\Inventory\Models\InventoryTag;
 use Artwork\Modules\Inventory\Models\InventoryTagGroup;
 use Artwork\Modules\Inventory\Services\InventoryTagManagementService;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 
 class InventoryTagController extends Controller
 {
@@ -90,6 +91,35 @@ class InventoryTagController extends Controller
     public function destroy(InventoryTag $inventoryTag): void
     {
         $inventoryTag->delete();
+
+        session()->flash('success', __('Tag deleted'));
+    }
+
+    /**
+     * Ziehen in der Tag-Verwaltung: Gruppe des Tags (null = ohne Gruppe) und Reihenfolge des Ziels.
+     */
+    public function move(Request $request): void
+    {
+        $data = $request->validate([
+            'tag_id' => ['required', 'integer', 'exists:inventory_tags,id'],
+            'inventory_tag_group_id' => ['nullable', 'integer', 'exists:inventory_tag_groups,id'],
+            'ordered_ids' => ['required', 'array', 'min:1'],
+            'ordered_ids.*' => ['integer', 'distinct', 'exists:inventory_tags,id'],
+        ]);
+
+        if (!in_array((int) $data['tag_id'], array_map('intval', $data['ordered_ids']), true)) {
+            throw ValidationException::withMessages([
+                'ordered_ids' => __('The order could not be saved.'),
+            ]);
+        }
+
+        $groupId = $data['inventory_tag_group_id'] ?? null;
+
+        $this->tagService->moveTag(
+            InventoryTag::query()->findOrFail($data['tag_id']),
+            $groupId === null ? null : (int) $groupId,
+            array_map('intval', $data['ordered_ids'])
+        );
     }
 
     public function reorderTags(InventoryTagGroup $group, Request $request): void

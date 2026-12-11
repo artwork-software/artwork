@@ -47,7 +47,7 @@ class CrmContactTypeController extends Controller
 
         SafeBroadcast::send(new CrmSettingsChanged());
 
-        return redirect()->back();
+        return redirect()->back()->with('success', __('Contact type created'));
     }
 
     /**
@@ -91,7 +91,7 @@ class CrmContactTypeController extends Controller
 
         SafeBroadcast::send(new CrmSettingsChanged());
 
-        return redirect()->back();
+        return redirect()->back()->with('success', __('Contact type saved'));
     }
 
     public function reorder(Request $request): RedirectResponse
@@ -124,7 +124,7 @@ class CrmContactTypeController extends Controller
 
         SafeBroadcast::send(new CrmSettingsChanged());
 
-        return redirect()->back();
+        return redirect()->back()->with('success', __('Contact type saved'));
     }
 
     public function destroy(CrmContactType $crmContactType): RedirectResponse
@@ -133,6 +133,6 @@ class CrmContactTypeController extends Controller
 
         SafeBroadcast::send(new CrmSettingsChanged());
 
-        return redirect()->back();
+        return redirect()->back()->with('success', __('Contact type deleted'));
     }
 }

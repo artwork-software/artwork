@@ -5,168 +5,125 @@
     >
         <template #actions>
             <BaseUIButton
-                v-if="can('set.create_edit') || is('artwork admin')"
+                v-if="canEdit"
                 variant="primary"
-                hide-icon
-                type="button"
+                icon="IconCopyPlus"
+                label="New Material Set"
                 @click="openCreate()"
-            >
-                <component :is="IconCopyPlus" stroke-width="1" class="size-5" />
-                <span>{{ $t('New Material Set') }}</span>
-            </BaseUIButton>
+            />
         </template>
 
-            <SettingsGuideBanner
-                class="mb-4"
-                storage-key="settings-guide.material-sets.index"
-                title="How does this area work?"
-                :paragraphs="[
-                    'Material sets are reusable compilations of articles.',
-                    'When you create an internal, external or project-related material issue, you apply a set with one click - all articles and quantities are filled in automatically.',
-                ]"
-                footnote="The filter in the set modal is the same as in the inventory overview: it is fed by the properties marked as filterable and by the tags."
-            />
+        <SettingsGuideBanner
+            class="mb-4"
+            storage-key="settings-guide.material-sets.index"
+            title="How does this area work?"
+            :paragraphs="[
+                'Material sets are reusable compilations of articles.',
+                'When you create an internal, external or project-related material issue, you apply a set with one click - all articles and quantities are filled in automatically.',
+            ]"
+            footnote="The filter in the set modal is the same as in the inventory overview: it is fed by the properties marked as filterable and by the tags."
+        />
 
-            <!-- Toolbar -->
-            <div class="rounded-2xl border border-border-subtle bg-white/80 p-4 shadow-sm backdrop-blur">
-                <div class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-                    <!-- Suche -->
-                    <label class="relative block w-full md:max-w-md">
-                        <span class="sr-only">{{ $t('Search') }}</span>
-                        <input
-                            v-model.trim="search"
-                            type="text"
-                            :placeholder="$t('Search material sets…')"
-                            class="w-full rounded-xl border border-border-subtle bg-white px-3 py-2 pr-9 text-sm text-text placeholder:text-text-subtle focus:border-accent-200 focus:outline-none focus:ring-2 focus:ring-accent-200"
-                        />
-                        <IconSearch class="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-text-subtle" />
-                    </label>
+        <SettingsCard :title="$t('Material Sets')" :count="rawSets.length">
+            <template #actions>
+                <SettingsSegmented
+                    v-model="viewMode"
+                    :options="[
+                        {value: 'table', label: $t('List')},
+                        {value: 'cards', label: $t('Cards')},
+                    ]"
+                />
+            </template>
 
-                    <!-- rechts: Zähler + View Toggle -->
-                    <div class="flex items-center justify-between gap-3">
-            <span
-                class="inline-flex items-center gap-1 rounded-full bg-surface-sunken px-2.5 py-1 text-[11px] font-medium text-text-muted ring-1 ring-inset ring-border-subtle"
+            <div v-if="rawSets.length > 0" class="max-w-md">
+                <BaseInput
+                    id="material-set-search"
+                    v-model="search"
+                    label="Search material sets…"
+                    :show-label="false"
+                    :placeholder="$t('Search material sets…')"
+                    is-small
+                />
+            </div>
+
+            <!-- Listenansicht -->
+            <ul
+                v-if="filteredSets.length > 0 && viewMode === 'table'"
+                class="mt-4 divide-y divide-border-subtle border-y border-border-subtle"
             >
-              <span class="inline-block size-2 rounded-full bg-accent-600 ring-2 ring-accent-200/60" />
-              {{ $t('Found') }}: {{ filteredSets.length }}
-            </span>
+                <SettingsRow
+                    v-for="set in filteredSets"
+                    :key="set.id"
+                    :name="set.name"
+                    icon="IconStack2"
+                    :clickable="canEdit"
+                    :data-material-set-row="set.id"
+                    @open="openEdit(set)"
+                >
+                    <template #meta>
+                        <span v-tooltip.top="{ value: itemsTooltip(set), class: 'aw-tooltip' }">{{ contentText(set) }}</span>
+                        <template v-if="set.description">
+                            <span aria-hidden="true">·</span>
+                            <span class="max-w-xl truncate" :title="set.description">{{ set.description }}</span>
+                        </template>
+                    </template>
+                    <template #actions>
+                        <SettingsRowAction v-if="canEdit" icon="IconEdit" :label="$t('Edit')" :subject="set.name" @click="openEdit(set)" />
+                        <SettingsRowAction v-if="canDelete" icon="IconTrash" :label="$t('Delete')" :subject="set.name" danger @click="deleting = set" />
+                    </template>
+                </SettingsRow>
+            </ul>
 
-                        <div class="inline-flex rounded-lg border border-border-subtle bg-white p-1">
-                            <button
-                                type="button"
-                                class="rounded-md px-2 py-1 text-sm"
-                                :class="viewMode === 'table' ? 'bg-surface-sunken text-text' : 'text-text-muted'"
-                                @click="viewMode = 'table'"
-                                :aria-pressed="viewMode === 'table'"
-                            >
-                                <IconList class="h-4 w-4" />
-                            </button>
-                            <button
-                                type="button"
-                                class="rounded-md px-2 py-1 text-sm"
-                                :class="viewMode === 'cards' ? 'bg-surface-sunken text-text' : 'text-text-muted'"
-                                @click="viewMode = 'cards'"
-                                :aria-pressed="viewMode === 'cards'"
-                            >
-                                <IconLayoutGrid class="h-4 w-4" />
-                            </button>
+            <!-- Kartenansicht: dieselben Aktionen wie in der Liste -->
+            <div
+                v-else-if="filteredSets.length > 0"
+                class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
+            >
+                <article
+                    v-for="set in filteredSets"
+                    :key="set.id"
+                    class="flex flex-col rounded-lg border border-border-subtle bg-surface p-4"
+                    :data-material-set-card="set.id"
+                >
+                    <div class="flex items-start justify-between gap-3">
+                        <h3 class="min-w-0 truncate text-sm font-semibold text-text" :title="set.name">{{ set.name }}</h3>
+                        <div class="flex shrink-0 items-center gap-0.5">
+                            <SettingsRowAction v-if="canEdit" icon="IconEdit" :label="$t('Edit')" :subject="set.name" @click="openEdit(set)" />
+                            <SettingsRowAction v-if="canDelete" icon="IconTrash" :label="$t('Delete')" :subject="set.name" danger @click="deleting = set" />
                         </div>
                     </div>
-                </div>
+                    <p class="mt-0.5 text-xs text-text-subtle">
+                        <span v-tooltip.top="{ value: itemsTooltip(set), class: 'aw-tooltip' }">{{ contentText(set) }}</span>
+                    </p>
+                    <p v-if="set.description" class="mt-2 line-clamp-3 text-xs text-text-muted">{{ set.description }}</p>
+                </article>
             </div>
 
-            <!-- CONTENT -->
-            <div class="rounded-lg bg-surface border border-border-subtle w-full shadow-raised mt-2 rounded-2xl border border-border-subtle bg-white/90 p-0 shadow-sm backdrop-blur">
-                <!-- TABLE VIEW -->
-                <div v-if="viewMode === 'table'" class="flow-root">
-                    <div class="overflow-x-auto">
-                        <div class="inline-block min-w-full align-middle p-5">
-                            <table class="min-w-full divide-y divide-border-subtle">
-                                <thead class="">
-                                <tr class="divide-x divide-border-subtle">
-                                    <th scope="col" class="py-3.5 pl-4 pr-4 text-left text-xs font-semibold uppercase tracking-wide text-text-muted sm:pl-0">
-                                        {{ $t('Name') }}
-                                    </th>
-                                    <th scope="col" class="px-4 py-3.5 text-left text-xs font-semibold uppercase tracking-wide text-text-muted">
-                                        {{ $t('Description') }}
-                                    </th>
-                                    <th scope="col" class="px-4 py-3.5 text-left text-xs font-semibold uppercase tracking-wide text-text-muted">
-                                        {{ $t('Articles') }}
-                                    </th>
-                                    <th scope="col" class="py-3.5 pl-4 pr-4 text-left text-xs font-semibold uppercase tracking-wide text-text-muted sm:pr-0">
-                                        {{ $t('Actions') }}
-                                    </th>
-                                </tr>
-                                </thead>
+            <SettingsListEmpty
+                v-else
+                :class="rawSets.length > 0 ? 'mt-4' : ''"
+                :text="$t('No material sets yet.')"
+                :filtered-text="$t('No material set matches your search.')"
+                :filtered="search.trim() !== ''"
+                :action-label="canEdit ? 'New Material Set' : ''"
+                @reset="search = ''"
+                @action="openCreate()"
+            />
+        </SettingsCard>
 
-                                <tbody class="divide-y divide-border-subtle bg-white">
-                                <SingleMaterialSet
-                                    v-for="set in filteredSets"
-                                    :key="set.id"
-                                    :set="set"
-                                />
-                                <tr v-if="!filteredSets.length">
-                                    <td colspan="4" class="py-8">
-                                        <BaseAlertComponent
-                                            :message="$t('No material sets found.')"
-                                            type="info"
-                                            class="mx-auto max-w-lg text-center"
-                                            use-translation
-                                        />
-                                    </td>
-                                </tr>
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- CARD VIEW -->
-                <div v-else class="p-5">
-                    <div v-if="filteredSets.length" class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                        <article
-                            v-for="set in filteredSets"
-                            :key="set.id"
-                            class="group rounded-2xl border border-border-subtle bg-white p-4 shadow-sm transition"
-                        >
-                            <div class="flex items-start justify-between gap-3">
-                                <h3 class="truncate text-sm font-semibold text-text">
-                                    {{ set.name }}
-                                </h3>
-                                <span class="inline-flex items-center gap-1 rounded-full bg-surface-sunken px-2 py-0.5 text-[11px] font-medium text-text-muted ring-1 ring-inset ring-border-subtle">
-                                  <IconStackForward class="h-3.5 w-3.5 text-text-subtle" />
-                                  {{ articlesCount(set) }}
-                                </span>
-                            </div>
-
-                            <p v-if="set.description" class="mt-1 line-clamp-3 text-xs text-text-muted">
-                                {{ set.description }}
-                            </p>
-
-                            <div class="mt-3 flex items-center justify-end gap-2">
-                                <button
-                                    v-if="can('set.create_edit') || is('artwork admin')"
-                                    type="button"
-                                    class="rounded-lg px-2.5 py-1.5 text-sm font-medium text-text-muted ring-1 ring-inset ring-border focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-600"
-                                    @click="openEdit(set)"
-                                >
-                                    {{ $t('Edit') }}
-                                </button>
-                            </div>
-                        </article>
-                    </div>
-
-                    <div v-else class="rounded-xl border border-dashed border-border bg-white/60 p-8 text-center">
-                        <BaseAlertComponent :message="$t('No material sets found.')" type="info" use-translation />
-                    </div>
-                </div>
-            </div>
-
-        <!-- Modal -->
         <CreateOrUpdateMaterialSetModal
             v-if="showCreateOrUpdateMaterialSetModal"
             :material-set="selectedSet"
             @close="closeModal"
+        />
+
+        <ConfirmDeleteModal
+            v-if="deleting"
+            :title="$t('Delete Material Set')"
+            :description="deleteDescription"
+            :loading="deletingInProgress"
+            @delete="deleteSet"
+            @closed="deleting = null"
         />
     </InventorySettingsHeader>
 </template>
@@ -174,18 +131,30 @@
 <script setup lang="ts">
 import { safeGetItem, safeSetItem } from "@/Helper/safeStorage.js";
 import { ref, computed, watch } from 'vue'
+import { router } from '@inertiajs/vue3'
+import { useI18n } from 'vue-i18n'
 import InventorySettingsHeader from '@/Pages/InventorySetting/Components/InventorySettingsHeader.vue'
 import SettingsGuideBanner from '@/Artwork/Guide/SettingsGuideBanner.vue'
-import SingleMaterialSet from '@/Pages/MaterialSet/Components/SingleMaterialSet.vue'
+import SettingsCard from '@/Artwork/Settings/SettingsCard.vue'
+import SettingsRow from '@/Artwork/Settings/SettingsRow.vue'
+import SettingsRowAction from '@/Artwork/Settings/SettingsRowAction.vue'
+import SettingsListEmpty from '@/Artwork/Settings/SettingsListEmpty.vue'
+import SettingsSegmented from '@/Artwork/Settings/SettingsSegmented.vue'
 import CreateOrUpdateMaterialSetModal from '@/Pages/MaterialSet/Components/CreateOrUpdateMaterialSetModal.vue'
-import BaseAlertComponent from '@/Components/Alerts/BaseAlertComponent.vue'
+import ConfirmDeleteModal from '@/Layouts/Components/ConfirmDeleteModal.vue'
 import BaseUIButton from '@/Artwork/Buttons/BaseUIButton.vue'
+import BaseInput from '@/Artwork/Inputs/BaseInput.vue'
 import { can, is } from 'laravel-permission-to-vuejs'
-import { IconSearch, IconLayoutGrid, IconList, IconCopyPlus, IconStackForward } from '@tabler/icons-vue'
 
 const props = defineProps<{
     materialSets: any[] | { data?: any[] } // unterstützt Array oder Paginator-Objekt
 }>()
+
+const { t } = useI18n()
+
+// Dieselben Rechte wie die Routen: Anlegen und Bearbeiten mit set.create_edit, Löschen mit set.delete
+const canEdit = computed(() => can('set.create_edit') || is('artwork admin'))
+const canDelete = computed(() => can('set.delete') || is('artwork admin'))
 
 // Rohdaten vereinheitlichen
 const rawSets = computed<any[]>(() => {
@@ -225,13 +194,25 @@ watch(viewMode, (mode) => {
     }
 })
 
-// Artikelanzahl robust ermitteln (unterstützt verschiedene Backends)
-function articlesCount(set: any): number {
-    if (set.articles_count != null) return set.articles_count
-    if (set.items_count != null) return set.items_count
-    if (Array.isArray(set.items)) return set.items.length
-    if (Array.isArray(set.articles)) return set.articles.length
-    return 0
+// Zahl der Positionen (verschiedene Artikel) und Gesamtmenge eines Sets
+function itemsCount(set: any): number {
+    if (set.items_count != null) return Number(set.items_count)
+    return Array.isArray(set.items) ? set.items.length : 0
+}
+
+function totalQuantity(set: any): number {
+    if (set.items_quantity != null) return Number(set.items_quantity)
+    return (set.items ?? []).reduce((sum: number, item: any) => sum + (Number(item.quantity) || 0), 0)
+}
+
+function contentText(set: any): string {
+    const count = itemsCount(set)
+    if (count === 0) return t('No articles in this set')
+    return t('{count} articles', { count }, count) + ', ' + t('{count} pieces in total', { count: totalQuantity(set) }, totalQuantity(set))
+}
+
+function itemsTooltip(set: any): string {
+    return (set.items ?? []).map((item: any) => item.quantity + '× ' + (item.name ?? item.article?.name ?? '')).join(', ')
 }
 
 // Modal-Steuerung
@@ -243,11 +224,40 @@ function openCreate() {
     showCreateOrUpdateMaterialSetModal.value = true
 }
 function openEdit(set: any) {
+    if (!canEdit.value) return
     selectedSet.value = set
     showCreateOrUpdateMaterialSetModal.value = true
 }
 function closeModal() {
     showCreateOrUpdateMaterialSetModal.value = false
     selectedSet.value = null
+}
+
+// Löschen: eine Rückfrage für beide Ansichten
+const deleting = ref<any | null>(null)
+const deletingInProgress = ref(false)
+
+const deleteDescription = computed(() => {
+    const set = deleting.value
+    if (!set) return ''
+    const count = itemsCount(set)
+    const text = t('The material set “{name}” is deleted permanently.', { name: set.name })
+    return count > 0
+        ? text + ' ' + t('It contains {count} articles with {quantity} pieces in total. The articles themselves are kept.', { count, quantity: totalQuantity(set) }, count)
+        : text + ' ' + t('It contains no articles.')
+})
+
+function deleteSet() {
+    if (!deleting.value || deletingInProgress.value) return
+    router.delete(route('material-sets.destroy', deleting.value.id), {
+        preserveScroll: true,
+        onStart: () => {
+            deletingInProgress.value = true
+        },
+        onFinish: () => {
+            deletingInProgress.value = false
+            deleting.value = null
+        },
+    })
 }
 </script>

@@ -189,3 +189,124 @@ export function roomsFollowAreaOrder(rooms, areas) {
 
     return (rooms ?? []).every((room, index) => room.id === ordered[index].id);
 }
+
+/**
+ * Laufende und künftige Termine in den übergebenen Räumen zusammen.
+ *
+ * @param {number[]} roomIds
+ * @param {Record<number, number>} eventCounts Termine je Raum-ID; Räume ohne Termine fehlen
+ * @returns {number}
+ */
+export function upcomingEventsIn(roomIds, eventCounts) {
+    return (roomIds ?? []).reduce((sum, id) => sum + Number(eventCounts?.[id] ?? 0), 0);
+}
+
+function eventSentence(count, single) {
+    if (count > 0) {
+        return {
+            key: single
+                ? '{count} current and upcoming events take place in this room. They are kept and stay assigned to the room.'
+                : '{count} current and upcoming events take place in these rooms. They are kept and stay assigned to their rooms.',
+            count,
+        };
+    }
+
+    return {
+        key: single
+            ? 'No current or upcoming events take place in this room.'
+            : 'No current or upcoming events take place in these rooms.',
+    };
+}
+
+/**
+ * Titel und Sätze der Löschrückfrage als Übersetzungsschlüssel. Sätze mit `count` sind Pluralformen,
+ * `toTrash` sagt, ob der Eintrag in den Papierkorb wandert oder endgültig gelöscht wird.
+ *
+ * @param {'area'|'areaRooms'|'room'|'bulk'|'category'|'attribute'} kind
+ * @param {object|null} item
+ * @param {{selectedRoomIds?: number[], eventCounts?: Record<number, number>,
+ *     categoryUsage?: Record<number, number>, attributeUsage?: Record<number, number>}} context
+ * @returns {{title: string, toTrash: boolean, sentences: Array<{key: string, params?: object, count?: number}>}}
+ */
+export function deleteDialogTexts(kind, item, context = {}) {
+    const name = item?.name ?? '';
+
+    if (kind === 'category' || kind === 'attribute') {
+        const isCategory = kind === 'category';
+        const usage = Number((isCategory ? context.categoryUsage : context.attributeUsage)?.[item?.id] ?? 0);
+
+        return {
+            title: isCategory ? 'Delete room category' : 'Delete room property',
+            toTrash: false,
+            sentences: [
+                {
+                    key: isCategory
+                        ? 'The room category “{name}” is deleted permanently.'
+                        : 'The room property “{name}” is deleted permanently.',
+                    params: {name},
+                },
+                usage > 0
+                    ? {key: '{count} rooms lose this assignment.', count: usage}
+                    : {key: 'It is not assigned to any room.'},
+            ],
+        };
+    }
+
+    if (kind === 'room') {
+        return {
+            title: 'Room in the recycle bin',
+            toTrash: true,
+            sentences: [
+                {key: 'The room “{name}” is moved to the recycle bin.', params: {name}},
+                eventSentence(upcomingEventsIn([item?.id], context.eventCounts), true),
+                {key: 'You can restore the room from the recycle bin.'},
+            ],
+        };
+    }
+
+    const roomIds = kind === 'bulk' ? (context.selectedRoomIds ?? []) : roomIdsOf([item ?? {}]);
+    const events = upcomingEventsIn(roomIds, context.eventCounts);
+
+    if (kind === 'area') {
+        const sentences = [{key: 'The area “{name}” is moved to the recycle bin.', params: {name}}];
+        if (roomIds.length > 0) {
+            sentences.push({key: 'Its {count} rooms are moved with it.', count: roomIds.length});
+            sentences.push(eventSentence(events, false));
+        } else {
+            sentences.push({key: 'It contains no rooms.'});
+        }
+        sentences.push({key: 'You can restore the area and its rooms from the recycle bin.'});
+
+        return {title: 'Area in the trash', toTrash: true, sentences};
+    }
+
+    return {
+        title: kind === 'bulk' ? 'Rooms in the recycle bin' : 'Remove all rooms',
+        toTrash: true,
+        sentences: [
+            kind === 'bulk'
+                ? {key: 'The {count} selected rooms are moved to the recycle bin.', count: roomIds.length}
+                : {
+                    key: 'All {count} rooms of the area “{name}” are moved to the recycle bin.',
+                    params: {name},
+                    count: roomIds.length,
+                },
+            eventSentence(events, false),
+            {key: 'You can restore the rooms from the recycle bin.'},
+        ],
+    };
+}
+
+/**
+ * Hat das Ziehen die Reihenfolge wirklich geändert?
+ *
+ * @param {Array<{id: number}>} before
+ * @param {Array<{id: number}>} after
+ * @returns {boolean}
+ */
+export function orderChanged(before, after) {
+    const previous = (before ?? []).map((item) => item.id);
+    const current = (after ?? []).map((item) => item.id);
+
+    return previous.length !== current.length || previous.some((id, index) => id !== current[index]);
+}

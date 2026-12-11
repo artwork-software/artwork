@@ -26,223 +26,239 @@
                 class="mt-6"
             />
 
-            <Transition
-                enter-active-class="transition ease-out duration-200"
-                enter-from-class="opacity-0 -translate-y-1"
-                enter-to-class="opacity-100 translate-y-0"
-                leave-active-class="transition ease-in duration-150"
-                leave-from-class="opacity-100 translate-y-0"
-                leave-to-class="opacity-0 -translate-y-1"
-            >
-                <div v-if="successMessage" class="mt-4 rounded-md bg-success-surface p-3">
-                    <p class="text-sm font-medium text-success">{{ successMessage }}</p>
-                </div>
-            </Transition>
-
-            <!-- Property Groups -->
-            <section class="mt-8 mb-10">
-                <div class="flex items-center justify-between mb-4">
-                    <div>
-                        <h2 class="text-lg font-semibold">{{ $t('Property groups') }}</h2>
-                        <p class="text-sm text-text-subtle">{{ $t('Organize properties into groups. Confidential groups require permissions to view.') }}</p>
-                    </div>
-                    <BaseUIButton variant="primary" hide-icon @click="showGroupModal = true">
-                        <component :is="IconCirclePlus" stroke-width="1" class="size-5" />
-                        {{ $t('New group') }}
-                    </BaseUIButton>
-                </div>
-
-                <div v-if="!localPropertyGroups.length" class="rounded-lg border border-dashed border-border bg-surface-sunken p-10 text-center">
-                    <component :is="IconLayoutGrid" class="mx-auto h-10 w-10 text-text-subtle" />
-                    <p class="mt-3 text-sm font-medium text-text">{{ $t('No property groups yet') }}</p>
-                    <p class="mt-1 text-sm text-text-subtle">{{ $t('Start here: property groups bundle the properties your contacts share, e.g. address or conditions.') }}</p>
-                    <BaseUIButton variant="primary" hide-icon class="mx-auto mt-4" @click="showGroupModal = true">
-                        <component :is="IconCirclePlus" stroke-width="1" class="size-5" />
-                        {{ $t('New group') }}
-                    </BaseUIButton>
-                </div>
-
-                <draggable
-                    v-else
-                    :list="localPropertyGroups"
-                    item-key="id"
-                    ghost-class="opacity-50"
-                    handle=".group-drag-handle"
-                    class="space-y-4"
-                    @start="dragging = true"
-                    @end="dragging = false"
-                    @change="onGroupDragChange"
+            <div class="mt-6 space-y-6">
+                <!-- Property Groups -->
+                <SettingsCard
+                    :title="$t('Property groups')"
+                    :description="$t('Organize properties into groups. Confidential groups require permissions to view.')"
+                    :count="localPropertyGroups.length"
                 >
-                    <template #item="{ element: group }">
-                        <div class="bg-white border border-border-subtle rounded-lg">
-                            <div class="px-4 py-4 flex items-center justify-between bg-surface-sunken rounded-t-lg">
-                                <div class="flex items-center gap-3 min-w-0">
-                                    <component :is="IconGripVertical" class="group-drag-handle h-4 w-4 text-text-subtle hover:text-text-muted shrink-0" :class="dragging ? 'cursor-grabbing' : 'cursor-grab'" />
-                                    <span class="font-medium">{{ $t(group.name) }}</span>
-                                    <span v-if="group.is_confidential" class="inline-flex items-center rounded-full bg-warning-surface px-2 py-0.5 text-xs font-medium text-warning">
-                                        {{ $t('Confidential') }}
-                                    </span>
-                                    <span v-if="group.is_system" class="text-xs text-text-subtle">({{ $t('System') }})</span>
-                                    <!-- Which contact types use this group (max. 3 Chips, Rest im Hover-Tooltip) -->
-                                    <div class="hidden lg:flex items-center gap-1.5 ml-3 min-w-0 overflow-hidden">
-                                        <template v-if="typesUsingGroup(group).length">
-                                            <span class="text-xs text-text-subtle shrink-0">{{ $t('Used by') }}:</span>
-                                            <span
-                                                v-for="type in typesUsingGroup(group).slice(0, maxVisibleTypeChips)"
-                                                :key="type.id"
-                                                class="inline-flex items-center gap-1 rounded-full bg-white border border-border-subtle px-2 py-0.5 text-xs text-text-muted shrink-0 max-w-40"
-                                            >
-                                                <PropertyIcon v-if="type.icon" :name="type.icon" class="h-3 w-3 shrink-0" :style="type.color ? { color: type.color } : {}" />
-                                                <span class="truncate">{{ $t(type.name) }}</span>
-                                            </span>
-                                            <span
-                                                v-if="typesUsingGroup(group).length > maxVisibleTypeChips"
-                                                class="relative group/moretypes inline-flex items-center rounded-full bg-surface-sunken border border-border-subtle px-2 py-0.5 text-xs font-medium text-text-muted shrink-0 cursor-default"
-                                            >
-                                                +{{ typesUsingGroup(group).length - maxVisibleTypeChips }}
-                                                <span class="pointer-events-none absolute left-0 top-full z-20 mt-1.5 hidden group-hover/moretypes:block w-max max-w-xs rounded-lg bg-surface-inverse px-3 py-2 shadow-lg">
-                                                    <span
-                                                        v-for="type in typesUsingGroup(group).slice(maxVisibleTypeChips)"
-                                                        :key="type.id"
-                                                        class="flex items-center gap-1.5 text-xs text-text-inverse py-0.5"
-                                                    >
-                                                        <PropertyIcon v-if="type.icon" :name="type.icon" class="h-3 w-3 shrink-0" :style="type.color ? { color: type.color } : {}" />
-                                                        {{ $t(type.name) }}
-                                                    </span>
-                                                </span>
-                                            </span>
-                                        </template>
-                                        <span v-else class="text-xs text-text-subtle italic truncate">{{ $t('Not assigned to any contact type yet') }}</span>
-                                    </div>
-                                </div>
-                                <div class="flex items-center gap-2 shrink-0">
-                                    <button @click="editingGroup = group; showGroupModal = true" class="text-text-subtle hover:text-text-muted">
-                                        <component :is="IconEdit" class="h-4 w-4" />
-                                    </button>
-                                    <button v-if="!group.is_system" @click="openDeleteGroupModal(group)" class="text-text-subtle hover:text-danger">
-                                        <component :is="IconTrash" class="h-4 w-4" />
-                                    </button>
-                                </div>
-                            </div>
-
-                            <!-- Properties in group (draggable) -->
-                            <draggable
-                                v-if="group.properties?.length"
-                                :list="group.properties"
-                                item-key="id"
-                                ghost-class="opacity-50"
-                                handle=".drag-handle"
-                                class="divide-y"
-                                @start="dragging = true"
-                                @end="dragging = false"
-                                @change="onPropertyDragChange(group)"
-                            >
-                                <template #item="{ element: property }">
-                                    <div class="px-6 py-3 flex items-center justify-between group">
-                                        <div class="flex items-center gap-3">
-                                            <component :is="IconGripVertical" class="drag-handle h-4 w-4 text-text-subtle hover:text-text-muted" :class="dragging ? 'cursor-grabbing' : 'cursor-grab'" />
-                                            <span class="text-sm">{{ property.name }}</span>
-                                            <span class="text-xs text-text-subtle bg-surface-sunken rounded px-2 py-0.5">{{ $t(propertyTypeLabels[property.type] ?? property.type) }}</span>
-                                            <span
-                                                v-if="!(property.contact_types?.length)"
-                                                class="inline-flex items-center rounded-full bg-warning-surface px-2 py-0.5 text-xs font-medium text-warning"
-                                                :title="$t('Without a contact type the property is not shown on any contact.')"
-                                            >
-                                                {{ $t('Not assigned to any contact type yet') }}
-                                            </span>
-                                        </div>
-                                        <div class="flex items-center gap-2">
-                                            <button v-if="!property.is_system" @click="editingProperty = property; activeGroupForProperty = group; showPropertyModal = true" class="text-text-subtle hover:text-text-muted">
-                                                <component :is="IconEdit" class="h-4 w-4" />
-                                            </button>
-                                            <button v-if="!property.is_system" @click="openDeletePropertyModal(property)" class="text-text-subtle hover:text-danger">
-                                                <component :is="IconTrash" class="h-4 w-4" />
-                                            </button>
-                                        </div>
-                                    </div>
-                                </template>
-                            </draggable>
-
-                            <!-- Add property button -->
-                            <div class="px-6 py-3 border-t">
-                                <button @click="activeGroupForProperty = group; showPropertyModal = true" class="text-sm text-accent-600 hover:text-accent-700 flex items-center gap-1">
-                                    <component :is="IconCirclePlus" class="h-4 w-4" />
-                                    {{ $t('Add property') }}
-                                </button>
-                            </div>
-                        </div>
+                    <template #actions>
+                        <BaseUIButton variant="primary" icon="IconCirclePlus" label="New group" @click="openGroupModal(null)" />
                     </template>
-                </draggable>
-            </section>
 
-            <!-- Contact Types -->
-            <section class="mb-10">
-                <div class="flex items-center justify-between mb-4">
-                    <div>
-                        <h2 class="text-lg font-semibold">{{ $t('Contact types') }}</h2>
-                        <p class="text-sm text-text-subtle">{{ $t('Manage the types of contacts in your CRM.') }}</p>
-                    </div>
-                    <BaseUIButton variant="primary" hide-icon @click="showTypeModal = true">
-                        <component :is="IconCirclePlus" stroke-width="1" class="size-5" />
-                        {{ $t('New type') }}
-                    </BaseUIButton>
-                </div>
+                    <SettingsListEmpty
+                        v-if="!localPropertyGroups.length"
+                        :text="$t('Start here: property groups bundle the properties your contacts share, e.g. address or conditions.')"
+                        action-label="New group"
+                        @action="openGroupModal(null)"
+                    />
 
-                <div v-if="!localContactTypes.length" class="rounded-lg border border-dashed border-border bg-surface-sunken p-10 text-center">
-                    <component :is="IconAddressBook" class="mx-auto h-10 w-10 text-text-subtle" />
-                    <p class="mt-3 text-sm font-medium text-text">{{ $t('No contact types yet') }}</p>
-                    <p class="mt-1 text-sm text-text-subtle">{{ $t('Create your first contact type to categorize CRM contacts. You can assign property groups directly while creating it.') }}</p>
-                    <BaseUIButton variant="primary" hide-icon class="mx-auto mt-4" @click="showTypeModal = true">
-                        <component :is="IconCirclePlus" stroke-width="1" class="size-5" />
-                        {{ $t('New type') }}
-                    </BaseUIButton>
-                </div>
-
-                <div v-else class="bg-white border border-border-subtle rounded-lg">
                     <draggable
-                        :list="localContactTypes"
+                        v-else
+                        :list="localPropertyGroups"
                         item-key="id"
                         ghost-class="opacity-50"
-                        handle=".type-drag-handle"
-                        class="divide-y"
-                        @start="dragging = true"
-                        @end="dragging = false"
-                        @change="onTypeDragChange"
+                        handle=".group-drag-handle"
+                        class="space-y-4"
+                        :disabled="reordering"
+                        @change="onGroupDragChange"
                     >
-                        <template #item="{ element: type }">
-                            <div class="px-4 py-4 flex items-center justify-between">
-                                <div class="flex items-center gap-3 min-w-0">
-                                    <component :is="IconGripVertical" class="type-drag-handle h-4 w-4 text-text-subtle hover:text-text-muted shrink-0" :class="dragging ? 'cursor-grabbing' : 'cursor-grab'" />
+                        <template #item="{ element: group }">
+                            <div class="rounded-lg border border-border-subtle bg-surface">
+                                <div class="flex items-center gap-x-3 rounded-t-lg bg-surface-sunken px-2 py-2.5">
                                     <span
-                                        v-if="type.icon"
-                                        class="inline-flex size-7 items-center justify-center rounded shrink-0"
-                                        :style="type.color ? { backgroundColor: type.color + '20', color: type.color } : {}"
+                                        class="group-drag-handle inline-flex shrink-0 cursor-grab rounded p-1 text-text-subtle hover:bg-surface active:cursor-grabbing"
+                                        v-tooltip.top="{ value: $t('Drag to reorder'), class: 'aw-tooltip' }"
                                     >
-                                        <PropertyIcon :name="type.icon" class="h-5 w-5" />
+                                        <PropertyIcon name="IconGripVertical" class="size-4" aria-hidden="true" />
                                     </span>
-                                    <span class="font-medium">{{ $t(type.name) }}</span>
-                                    <span v-if="type.is_system" class="text-xs text-text-subtle">({{ $t('System') }})</span>
-                                    <span class="text-xs text-text-subtle ml-2">
-                                        {{ $t('{groups} groups · {properties} properties', { groups: assignedGroupCount(type), properties: (type.properties?.length ?? 0) }) }}
+                                    <span v-if="group.icon" class="flex size-8 shrink-0 items-center justify-center rounded-md bg-surface text-text-subtle">
+                                        <PropertyIcon :name="group.icon" class="size-4.5" aria-hidden="true" />
                                     </span>
+                                    <div class="min-w-0 flex-1">
+                                        <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                            <button
+                                                type="button"
+                                                class="max-w-full truncate text-left text-sm font-semibold text-text hover:text-accent-700"
+                                                :title="$t(group.name)"
+                                                @click="openGroupModal(group)"
+                                            >
+                                                {{ $t(group.name) }}
+                                            </button>
+                                            <span v-if="group.is_confidential" class="inline-flex items-center rounded-full bg-warning-surface px-2 py-0.5 text-xs font-medium text-warning">
+                                                {{ $t('Confidential') }}
+                                            </span>
+                                            <span v-if="group.is_system" class="inline-flex items-center rounded-full bg-surface px-2 py-0.5 text-xs text-text-subtle">
+                                                {{ $t('System') }}
+                                            </span>
+                                        </div>
+                                        <div class="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-text-subtle">
+                                            <span>{{ $t('{count} properties', { count: group.properties?.length ?? 0 }, group.properties?.length ?? 0) }}</span>
+                                            <span aria-hidden="true">·</span>
+                                            <!-- Which contact types use this group (max. 3 Chips, Rest im Tooltip) -->
+                                            <template v-if="typesUsingGroup(group).length">
+                                                <span>{{ $t('Used by') }}:</span>
+                                                <span
+                                                    v-for="type in typesUsingGroup(group).slice(0, maxVisibleTypeChips)"
+                                                    :key="type.id"
+                                                    class="inline-flex max-w-40 items-center gap-1 rounded-full border border-border-subtle bg-surface px-2 py-0.5 text-text-muted"
+                                                >
+                                                    <PropertyIcon v-if="type.icon" :name="type.icon" class="h-3 w-3 shrink-0" :style="type.color ? { color: type.color } : {}" />
+                                                    <span class="truncate">{{ $t(type.name) }}</span>
+                                                </span>
+                                                <span
+                                                    v-if="typesUsingGroup(group).length > maxVisibleTypeChips"
+                                                    class="inline-flex cursor-default items-center rounded-full border border-border-subtle bg-surface px-2 py-0.5 font-medium text-text-muted"
+                                                    v-tooltip.top="{ value: typesUsingGroup(group).slice(maxVisibleTypeChips).map((type) => $t(type.name)).join(', '), class: 'aw-tooltip' }"
+                                                >
+                                                    +{{ typesUsingGroup(group).length - maxVisibleTypeChips }}
+                                                </span>
+                                            </template>
+                                            <span v-else>{{ $t('Not assigned to any contact type yet') }}</span>
+                                        </div>
+                                    </div>
+                                    <div class="flex shrink-0 items-center gap-0.5">
+                                        <SettingsRowAction icon="IconCirclePlus" :label="$t('Add property')" :subject="$t(group.name)" @click="openPropertyModal(group, null)" />
+                                        <SettingsRowAction icon="IconEdit" :label="$t('Edit')" :subject="$t(group.name)" @click="openGroupModal(group)" />
+                                        <SettingsRowAction
+                                            icon="IconTrash"
+                                            :label="$t('Delete')"
+                                            :subject="$t(group.name)"
+                                            danger
+                                            :disabled="!canDelete(group)"
+                                            :disabled-hint="group.delete_blocked_reason ?? ''"
+                                            @click="askDelete('group', group)"
+                                        />
+                                    </div>
                                 </div>
-                                <div class="flex items-center gap-2 shrink-0">
-                                    <ToolTipComponent
-                                        direction="left"
-                                        :tooltip-text="$t('Edit contact type and property assignment')"
-                                        icon="IconEdit"
-                                        icon-size="h-4 w-4"
-                                        @click="editingType = type; showTypeModal = true"
-                                    />
-                                    <button v-if="!type.is_system" @click="openDeleteTypeModal(type)" class="text-text-subtle hover:text-danger">
-                                        <component :is="IconTrash" class="h-4 w-4" />
-                                    </button>
-                                </div>
+
+                                <!-- Properties in group (draggable) -->
+                                <draggable
+                                    v-if="group.properties?.length"
+                                    tag="ul"
+                                    :list="group.properties"
+                                    item-key="id"
+                                    ghost-class="opacity-50"
+                                    handle=".drag-handle"
+                                    class="divide-y divide-border-subtle"
+                                    :disabled="reordering"
+                                    @change="onPropertyDragChange(group)"
+                                >
+                                    <template #item="{ element: property }">
+                                        <SettingsRow
+                                            :name="property.name"
+                                            :sortable="true"
+                                            :clickable="!property.is_system"
+                                            @open="openPropertyModal(group, property)"
+                                        >
+                                            <template #chips>
+                                                <span class="rounded bg-surface-sunken px-2 py-0.5 text-xs text-text-subtle">{{ $t(propertyTypeLabels[property.type] ?? property.type) }}</span>
+                                                <span v-if="property.is_system" class="rounded bg-surface-sunken px-2 py-0.5 text-xs text-text-subtle">{{ $t('System') }}</span>
+                                                <span
+                                                    v-if="!(property.contact_types?.length)"
+                                                    class="inline-flex items-center rounded-full bg-warning-surface px-2 py-0.5 text-xs font-medium text-warning"
+                                                    v-tooltip.top="{ value: $t('Without a contact type the property is not shown on any contact.'), class: 'aw-tooltip' }"
+                                                >
+                                                    {{ $t('Not assigned to any contact type yet') }}
+                                                </span>
+                                            </template>
+                                            <template #meta>
+                                                <span>{{ propertyUsageText(property) }}</span>
+                                            </template>
+                                            <template #actions>
+                                                <SettingsRowAction
+                                                    v-if="!property.is_system"
+                                                    icon="IconEdit"
+                                                    :label="$t('Edit')"
+                                                    :subject="property.name"
+                                                    @click="openPropertyModal(group, property)"
+                                                />
+                                                <SettingsRowAction
+                                                    icon="IconTrash"
+                                                    :label="$t('Delete')"
+                                                    :subject="property.name"
+                                                    danger
+                                                    :disabled="!canDelete(property)"
+                                                    :disabled-hint="property.delete_blocked_reason ?? ''"
+                                                    @click="askDelete('property', property)"
+                                                />
+                                            </template>
+                                        </SettingsRow>
+                                    </template>
+                                </draggable>
+                                <p v-else class="px-3 py-3 text-xs text-text-subtle">
+                                    {{ $t('This group has no properties yet.') }}
+                                </p>
                             </div>
                         </template>
                     </draggable>
-                </div>
-            </section>
+                </SettingsCard>
+
+                <!-- Contact Types -->
+                <SettingsCard
+                    :title="$t('Contact types')"
+                    :description="$t('Manage the types of contacts in your CRM.')"
+                    :count="localContactTypes.length"
+                >
+                    <template #actions>
+                        <BaseUIButton variant="primary" icon="IconCirclePlus" label="New type" @click="openTypeModal(null)" />
+                    </template>
+
+                    <SettingsListEmpty
+                        v-if="!localContactTypes.length"
+                        :text="$t('Create your first contact type to categorize CRM contacts. You can assign property groups directly while creating it.')"
+                        action-label="New type"
+                        @action="openTypeModal(null)"
+                    />
+
+                    <draggable
+                        v-else
+                        tag="ul"
+                        :list="localContactTypes"
+                        item-key="id"
+                        ghost-class="opacity-50"
+                        handle=".drag-handle"
+                        class="divide-y divide-border-subtle border-y border-border-subtle"
+                        :disabled="reordering"
+                        @change="onTypeDragChange"
+                    >
+                        <template #item="{ element: type }">
+                            <SettingsRow
+                                :name="$t(type.name)"
+                                :sortable="true"
+                                :muted="type.is_active === false"
+                                @open="openTypeModal(type)"
+                            >
+                                <template #leading>
+                                    <span
+                                        class="flex size-8 shrink-0 items-center justify-center rounded-md bg-surface-sunken text-text-subtle"
+                                        :style="type.color ? { backgroundColor: type.color + '20', color: type.color } : {}"
+                                    >
+                                        <PropertyIcon :name="type.icon || 'IconAddressBook'" class="size-4.5" aria-hidden="true" />
+                                    </span>
+                                </template>
+                                <template #chips>
+                                    <span v-if="type.is_system" class="rounded bg-surface-sunken px-2 py-0.5 text-xs text-text-subtle">{{ $t('System') }}</span>
+                                    <span v-if="type.is_active === false" class="rounded bg-surface-sunken px-2 py-0.5 text-xs text-text-subtle">{{ $t('Inactive') }}</span>
+                                </template>
+                                <template #meta>
+                                    <span>{{ typeUsageText(type) }}</span>
+                                    <span aria-hidden="true">·</span>
+                                    <span>{{ $t('{groups} groups · {properties} properties', { groups: assignedGroupCount(type), properties: (type.properties?.length ?? 0) }) }}</span>
+                                </template>
+                                <template #actions>
+                                    <SettingsRowAction
+                                        icon="IconEdit"
+                                        :label="$t('Edit contact type and property assignment')"
+                                        :subject="$t(type.name)"
+                                        @click="openTypeModal(type)"
+                                    />
+                                    <SettingsRowAction
+                                        icon="IconTrash"
+                                        :label="$t('Delete')"
+                                        :subject="$t(type.name)"
+                                        danger
+                                        :disabled="!canDelete(type)"
+                                        :disabled-hint="type.delete_blocked_reason ?? ''"
+                                        @click="askDelete('type', type)"
+                                    />
+                                </template>
+                            </SettingsRow>
+                        </template>
+                    </draggable>
+                </SettingsCard>
+            </div>
         </div>
 
         <!-- Type Modal (basics + property group assignment) -->
@@ -250,6 +266,7 @@
             v-if="showTypeModal"
             :contact-type="editingType"
             :property-groups="localPropertyGroups"
+            :other-names="otherNames(localContactTypes, editingType)"
             @close="showTypeModal = false; editingType = null"
         />
 
@@ -257,6 +274,7 @@
         <AddEditGroupModal
             v-if="showGroupModal"
             :property-group="editingGroup"
+            :other-names="otherNames(localPropertyGroups, editingGroup)"
             @close="showGroupModal = false; editingGroup = null"
         />
 
@@ -267,61 +285,59 @@
             :group-id="activeGroupForProperty?.id"
             :contact-types="localContactTypes"
             :group-contact-type-ids="activeGroupForProperty ? typesUsingGroup(activeGroupForProperty).map(type => type.id) : []"
+            :other-names="otherNames(localPropertyGroups.flatMap((group) => group.properties ?? []), editingProperty)"
             @close="showPropertyModal = false; editingProperty = null; activeGroupForProperty = null"
         />
 
-        <!-- Delete Confirmation Modals -->
+        <!-- Löschrückfrage für Kontakttyp, Gruppe und Eigenschaft -->
         <ConfirmDeleteModal
-            v-if="showDeleteTypeModal"
-            @close="showDeleteTypeModal = false"
-            :title="$t('Delete contact type')"
-            :description="$t('Are you sure you want to delete this contact type?')"
-            @delete="deleteType"
-        />
-
-        <ConfirmDeleteModal
-            v-if="showDeleteGroupModal"
-            @close="showDeleteGroupModal = false"
-            :title="$t('Delete property group')"
-            :description="$t('Are you sure you want to delete this property group?')"
-            @delete="deleteGroup"
-        />
-
-        <ConfirmDeleteModal
-            v-if="showDeletePropertyModal"
-            @close="showDeletePropertyModal = false"
-            :title="$t('Delete property')"
-            :description="$t('Are you sure you want to delete this property?')"
-            @delete="deleteProperty"
+            v-if="deleting"
+            :title="deleteTitle"
+            :description="deleteDescription"
+            :loading="deletingInProgress"
+            @delete="confirmDelete"
+            @closed="closeDelete"
         />
     </AppLayout>
 </template>
 
 <script setup>
-import { ref, reactive, watch, onMounted, onBeforeUnmount } from 'vue'
+import { computed, ref, reactive, watch, onMounted, onBeforeUnmount } from 'vue'
 import { router, Link } from '@inertiajs/vue3'
 import draggable from 'vuedraggable'
 import AppLayout from '@/Layouts/AppLayout.vue'
 import ToolbarHeader from '@/Artwork/Toolbar/ToolbarHeader.vue'
 import BaseUIButton from '@/Artwork/Buttons/BaseUIButton.vue'
 import PropertyIcon from '@/Artwork/Icon/PropertyIcon.vue'
-import ToolTipComponent from '@/Components/ToolTips/ToolTipComponent.vue'
 import ConfirmDeleteModal from '@/Layouts/Components/ConfirmDeleteModal.vue'
 import AddEditTypeModal from '@/Pages/CRM/Settings/Components/AddEditTypeModal.vue'
 import AddEditGroupModal from '@/Pages/CRM/Settings/Components/AddEditGroupModal.vue'
 import AddEditPropertyModal from '@/Pages/CRM/Settings/Components/AddEditPropertyModal.vue'
 import SettingsGuideBanner from '@/Artwork/Guide/SettingsGuideBanner.vue'
-import {
-    IconCirclePlus, IconEdit, IconTrash, IconGripVertical, IconSettings,
-    IconLayoutGrid, IconAddressBook,
-} from '@tabler/icons-vue'
+import SettingsCard from '@/Artwork/Settings/SettingsCard.vue'
+import SettingsRow from '@/Artwork/Settings/SettingsRow.vue'
+import SettingsRowAction from '@/Artwork/Settings/SettingsRowAction.vue'
+import SettingsListEmpty from '@/Artwork/Settings/SettingsListEmpty.vue'
+import { IconSettings } from '@tabler/icons-vue'
 import { useCrmSettingsListener } from '@/Composeables/Listener/useCrmSettingsListener.js'
 import { useTranslation } from '@/Composeables/Translation.js'
+import { showAppToast } from '@/Helper/appToast.js'
+import {
+    canDelete,
+    deleteDialogTexts,
+    deleteRouteName,
+    orderPayload,
+    otherNames,
+    propertyUsage,
+    typeUsage,
+} from '@/Pages/CRM/Settings/crmSettingsTools.js'
 
 const $t = useTranslation()
 
 const props = defineProps({
+    /** Kontakttypen mit contacts_count, trashed_contacts_count, can_delete, delete_blocked_reason */
     contactTypes: { type: Array, required: true },
+    /** Gruppen und ihre Eigenschaften mit filled_contacts_count, can_delete, delete_blocked_reason */
     propertyGroups: { type: Array, required: true },
 })
 
@@ -343,13 +359,13 @@ const workflowSteps = [
         title: 'Create property groups',
         text: 'Property groups bundle related properties, e.g. address or conditions. Properties are created inside a group.',
         actionLabel: 'New group',
-        action: () => { showGroupModal.value = true },
+        action: () => { openGroupModal(null) },
     },
     {
         title: 'Create contact types',
         text: 'Contact types categorize your contacts, e.g. artists or agencies. Each type has its own icon and color.',
         actionLabel: 'New type',
-        action: () => { showTypeModal.value = true },
+        action: () => { openTypeModal(null) },
     },
     {
         title: 'Assign property groups',
@@ -366,51 +382,68 @@ const workflowSteps = [
 ]
 
 // Reactive local copies so vuedraggable can mutate the lists
-const localPropertyGroups = reactive(
-    props.propertyGroups.map(g => ({
-        ...g,
-        properties: [...(g.properties || [])],
-    }))
-)
+const copyGroups = (groups) => groups.map((group) => ({
+    ...group,
+    properties: [...(group.properties || [])],
+}))
 
+const localPropertyGroups = reactive(copyGroups(props.propertyGroups))
 const localContactTypes = reactive([...props.contactTypes])
 
+const syncGroupsFromServer = () => {
+    localPropertyGroups.splice(0, localPropertyGroups.length, ...copyGroups(props.propertyGroups))
+}
+const syncTypesFromServer = () => {
+    localContactTypes.splice(0, localContactTypes.length, ...props.contactTypes)
+}
+
 // Sync local copies when Inertia props change (e.g. after store/update/delete or broadcast reload)
-watch(() => props.propertyGroups, (newGroups) => {
-    localPropertyGroups.splice(0, localPropertyGroups.length, ...newGroups.map(g => ({
-        ...g,
-        properties: [...(g.properties || [])],
-    })))
-}, { deep: true })
+watch(() => props.propertyGroups, syncGroupsFromServer, { deep: true })
+watch(() => props.contactTypes, syncTypesFromServer, { deep: true })
 
-watch(() => props.contactTypes, (newTypes) => {
-    localContactTypes.splice(0, localContactTypes.length, ...newTypes)
-}, { deep: true })
+// -- Reihenfolge: sofort sichtbar, bei Ablehnung zurück auf den Stand des Servers --
+const reordering = ref(false)
 
-const dragging = ref(false)
+const restoreServerOrder = () => {
+    syncGroupsFromServer()
+    syncTypesFromServer()
+}
+
+const persistOrder = (routeName, payload) => {
+    router.patch(route(routeName), payload, {
+        preserveScroll: true,
+        preserveState: true,
+        onStart: () => {
+            reordering.value = true
+        },
+        onSuccess: (page) => {
+            if (page.props.flash?.error) {
+                restoreServerOrder()
+            }
+        },
+        onError: () => {
+            restoreServerOrder()
+            showAppToast('error', $t('The order could not be saved.'))
+        },
+        onFinish: (visit) => {
+            reordering.value = false
+            if (!visit.completed) {
+                restoreServerOrder()
+            }
+        },
+    })
+}
 
 const onPropertyDragChange = (group) => {
-    const properties = group.properties.map((p, index) => ({
-        id: p.id,
-        sort_order: index + 1,
-    }))
-    router.patch(route('crm.properties.reorder'), { properties }, { preserveScroll: true })
+    persistOrder('crm.properties.reorder', { properties: orderPayload(group.properties) })
 }
 
 const onGroupDragChange = () => {
-    const groups = localPropertyGroups.map((g, index) => ({
-        id: g.id,
-        sort_order: index + 1,
-    }))
-    router.patch(route('crm.groups.reorder'), { groups }, { preserveScroll: true })
+    persistOrder('crm.groups.reorder', { groups: orderPayload(localPropertyGroups) })
 }
 
 const onTypeDragChange = () => {
-    const types = localContactTypes.map((t, index) => ({
-        id: t.id,
-        sort_order: index + 1,
-    }))
-    router.patch(route('crm.types.reorder'), { types }, { preserveScroll: true })
+    persistOrder('crm.types.reorder', { types: orderPayload(localContactTypes) })
 }
 
 // -- Derived display helpers --
@@ -433,6 +466,21 @@ const typesUsingGroup = (group) => {
     return [...seen.values()]
 }
 
+const propertyUsageText = (property) => {
+    const count = propertyUsage(property)
+    return count > 0
+        ? $t('{count} contacts have a value', { count }, count)
+        : $t('No contact has a value yet')
+}
+
+const typeUsageText = (type) => {
+    const { active, trashed } = typeUsage(type)
+    const text = active > 0 ? $t('{count} contacts', { count: active }, active) : $t('No contacts yet')
+    return trashed > 0
+        ? text + ' (' + $t('{count} more in the recycle bin', { count: trashed }, trashed) + ')'
+        : text
+}
+
 // Real-time updates via Reverb
 const { init: initCrmListener, destroy: destroyCrmListener } = useCrmSettingsListener()
 
@@ -444,76 +492,74 @@ onBeforeUnmount(() => {
     destroyCrmListener()
 })
 
-// -- Success feedback --
-const successMessage = ref('')
-const showSuccess = (msg) => {
-    successMessage.value = msg
-    setTimeout(() => { successMessage.value = '' }, 3000)
-}
-
 // -- Type Management --
 const showTypeModal = ref(false)
 const editingType = ref(null)
-const showDeleteTypeModal = ref(false)
-const typeToDelete = ref(null)
 
-const openDeleteTypeModal = (type) => {
-    typeToDelete.value = type
-    showDeleteTypeModal.value = true
-}
-
-const deleteType = () => {
-    router.delete(route('crm.types.destroy', typeToDelete.value.id), {
-        preserveScroll: true,
-        onSuccess: () => {
-            showDeleteTypeModal.value = false
-            typeToDelete.value = null
-            showSuccess($t('Deleted successfully'))
-        },
-    })
+const openTypeModal = (type) => {
+    editingType.value = type
+    showTypeModal.value = true
 }
 
 // -- Group Management --
 const showGroupModal = ref(false)
 const editingGroup = ref(null)
-const showDeleteGroupModal = ref(false)
-const groupToDelete = ref(null)
 
-const openDeleteGroupModal = (group) => {
-    groupToDelete.value = group
-    showDeleteGroupModal.value = true
-}
-
-const deleteGroup = () => {
-    router.delete(route('crm.groups.destroy', groupToDelete.value.id), {
-        preserveScroll: true,
-        onSuccess: () => {
-            showDeleteGroupModal.value = false
-            groupToDelete.value = null
-            showSuccess($t('Deleted successfully'))
-        },
-    })
+const openGroupModal = (group) => {
+    editingGroup.value = group
+    showGroupModal.value = true
 }
 
 // -- Property Management --
 const showPropertyModal = ref(false)
 const editingProperty = ref(null)
 const activeGroupForProperty = ref(null)
-const showDeletePropertyModal = ref(false)
-const propertyToDelete = ref(null)
 
-const openDeletePropertyModal = (property) => {
-    propertyToDelete.value = property
-    showDeletePropertyModal.value = true
+const openPropertyModal = (group, property) => {
+    editingProperty.value = property
+    activeGroupForProperty.value = group
+    showPropertyModal.value = true
 }
 
-const deleteProperty = () => {
-    router.delete(route('crm.properties.destroy', propertyToDelete.value.id), {
+// -- Löschen: Erfolg und Ablehnung meldet der Server als Flash, AppLayout zeigt beides als Toast --
+const deleting = ref(null)
+const deletingInProgress = ref(false)
+
+const askDelete = (kind, item) => {
+    if (!canDelete(item)) {
+        return
+    }
+    deleting.value = { kind, item }
+}
+
+const closeDelete = () => {
+    if (!deletingInProgress.value) {
+        deleting.value = null
+    }
+}
+
+const deleteTexts = computed(() => (deleting.value ? deleteDialogTexts(deleting.value.kind, deleting.value.item) : null))
+const deleteTitle = computed(() => (deleteTexts.value ? $t(deleteTexts.value.title) : ''))
+const deleteDescription = computed(() => {
+    if (!deleteTexts.value) return ''
+    const name = deleting.value.kind === 'property' ? deleting.value.item.name : $t(deleting.value.item.name)
+    return deleteTexts.value.sentences
+        .map((sentence) => (sentence.count === undefined
+            ? $t(sentence.key, { name })
+            : $t(sentence.key, { name, count: sentence.count }, sentence.count)))
+        .join(' ')
+})
+
+const confirmDelete = () => {
+    if (!deleting.value || deletingInProgress.value) {
+        return
+    }
+    deletingInProgress.value = true
+    router.delete(route(deleteRouteName(deleting.value.kind), deleting.value.item.id), {
         preserveScroll: true,
-        onSuccess: () => {
-            showDeletePropertyModal.value = false
-            propertyToDelete.value = null
-            showSuccess($t('Deleted successfully'))
+        onFinish: () => {
+            deletingInProgress.value = false
+            deleting.value = null
         },
     })
 }

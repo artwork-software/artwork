@@ -3,6 +3,9 @@
         :title="$t('Rooms & areas')"
         :description="$t('Create areas and rooms and assign side rooms to individual rooms. Also define global properties for rooms.')"
     >
+        <template #actions>
+            <BaseUIButton variant="primary" icon="IconCirclePlus" label="Add area" @click="openAddAreaModal()" />
+        </template>
                         <SettingsGuideBanner
                             class="mb-6"
                             storage-key="settings-guide.rooms.areas"
@@ -29,165 +32,49 @@
                                 'Deleting a category or property removes its assignments from all rooms.',
                             ]"
                         />
-                        <div class="w-full grid grid-cols-1 md:grid-cols-2 gap-6 my-10">
-
-                            <!-- Raumkategorien -->
-                            <div class="space-y-3">
-                                <!-- Kopf: Titel + Counter -->
-                                <div class="flex items-center justify-between">
-      <span class="text-sm font-semibold text-text">
-        {{ $t('Room categories') }}
-      </span>
-                                    <span
-                                        class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] leading-none font-medium border border-text-inverse/30
-               bg-gradient-to-br from-text-inverse/10 to-transparent
-               text-accent-700 shadow-[inset_0_1px_0_rgba(255,255,255,0.45)] ring-1 ring-inset ring-white/40"
-                                        :title="$t('Total')"
+                        <div class="my-8 grid w-full grid-cols-1 items-start gap-4 md:grid-cols-2">
+                            <SettingsCard
+                                v-for="list in propertyLists"
+                                :key="list.kind"
+                                :title="$t(list.title)"
+                                :count="list.items.length"
+                            >
+                                <template #actions>
+                                    <BaseUIButton
+                                        variant="secondary"
+                                        size="sm"
+                                        icon="IconCirclePlus"
+                                        :label="list.addLabel"
+                                        @click="openNameModal(list.kind)"
+                                    />
+                                </template>
+                                <ul v-if="list.items.length > 0" class="divide-y divide-border-subtle border-y border-border-subtle">
+                                    <SettingsRow
+                                        v-for="item in list.items"
+                                        :key="item.id"
+                                        :name="item.name"
+                                        :icon="list.icon"
+                                        @open="openNameModal(list.kind, item)"
                                     >
-                                    <span class="tabular-nums">{{ room_categories?.length || 0 }}</span>
-                                    <span class="opacity-80">{{ $t('Total') }}</span>
-                                  </span>
-                                </div>
-
-                                <!-- Eingabe + Add -->
-                                <div class="flex items-center">
-                                    <div class="relative w-full md:w-80">
-                                        <BaseInput
-                                            id="roomCategory"
-                                            v-model="roomCategoryInput"
-                                            :label="$t('Enter room category')"
-                                            :error="roomCategoryError"
-                                            @update:model-value="roomCategoryError = ''"
-                                            v-on:keyup.enter="addRoomCategory"
-                                        />
-                                    </div>
-                                    <div class="flex items-center h-full ml-2">
-                                        <button
-                                            :class="[!roomCategoryInput.trim() ? 'bg-text-subtle cursor-not-allowed' : 'bg-accent-600 hover:bg-accent-700 focus:outline-none', 'rounded-full ml-1 inline-flex items-center p-2 border border-transparent shadow-sm text-white transition']"
-                                            @click="addRoomCategory"
-                                            :disabled="!roomCategoryInput.trim()"
-                                            :aria-disabled="!roomCategoryInput.trim()"
-                                            :title="$t('Add category')"
-                                        >
-                                            <PropertyIcon name="IconCheck" stroke-width="1.5" class="h-4 w-4"/>
-                                        </button>
-                                    </div>
-                                </div>
-
-                                <!-- Chips -->
-                                <TransitionGroup name="chip-fade" tag="div" class="mt-1 flex flex-wrap gap-2">
-      <span
-          v-for="(category, index) in room_categories"
-          :key="category.id ?? category.name ?? index"
-          class="inline-flex items-center gap-1.5 h-8 rounded-full px-3 text-sm font-medium border border-text-inverse/25
-               bg-gradient-to-br from-white to-text-inverse/5
-               text-text ring-1 ring-inset ring-white/40 shadow-sm"
-      >
-        <!-- kleiner Farbdot -->
-        <span class="inline-block h-2 w-2 rounded-full bg-accent-700/80"></span>
-        <span class="truncate max-w-[14rem]">{{ category.name }}</span>
-        <span class="rounded-full bg-surface-sunken px-1.5 py-0.5 text-[11px] leading-none tabular-nums text-text-subtle"
-              :title="$t('Used by {count} rooms', {count: categoryUsage[category.id] ?? 0})">{{ categoryUsage[category.id] ?? 0 }}</span>
-        <button
-            type="button"
-            class="ml-1 inline-flex h-6 w-6 items-center justify-center rounded-full text-text-subtle hover:text-text hover:bg-surface-sunken/70 transition"
-            @click="openRenameModal('category', category)"
-            :title="$t('Rename')"
-            :aria-label="$t('Rename')"
-        >
-          <PropertyIcon name="IconPencil" stroke-width="1.5" class="h-4 w-4"/>
-        </button>
-        <button
-            type="button"
-            class="inline-flex h-6 w-6 items-center justify-center rounded-full text-text-subtle hover:text-danger hover:bg-surface-sunken/70 transition"
-            @click="this.showRoomCategoryDeleteModal(category)"
-            :title="$t('Remove')"
-            :aria-label="$t('Remove')"
-        >
-          <PropertyIcon name="IconX" stroke-width="1.5" class="h-4 w-4"/>
-        </button>
-      </span>
-                                </TransitionGroup>
-                            </div>
-
-                            <!-- Raumattribute -->
-                            <div class="space-y-3">
-                                <!-- Kopf: Titel + Counter -->
-                                <div class="flex items-center justify-between">
-      <span class="text-sm font-semibold text-text">
-        {{ $t('Room properties') }}
-      </span>
-                                    <span
-                                        class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] leading-none font-medium border border-accent-200/60
-               bg-gradient-to-br from-accent-100/80 to-white
-               text-accent-700 shadow-[inset_0_1px_0_rgba(255,255,255,0.55)] ring-1 ring-inset ring-white/50"
-                                        :title="$t('Total')"
-                                    >
-        <span class="tabular-nums">{{ room_attributes?.length || 0 }}</span>
-        <span class="opacity-80">{{ $t('Total') }}</span>
-      </span>
-                                </div>
-
-                                <!-- Eingabe + Add -->
-                                <div class="flex items-center">
-                                    <div class="relative w-full md:w-80">
-                                        <BaseInput
-                                            id="roomAttribute"
-                                            v-model="roomAttributeInput"
-                                            :label="$t('Enter room property')"
-                                            :error="roomAttributeError"
-                                            @update:model-value="roomAttributeError = ''"
-                                            v-on:keyup.enter="addRoomAttribute"
-                                        />
-                                    </div>
-                                    <div class="flex items-center ml-2 h-full">
-                                        <button
-                                            :class="[!roomAttributeInput.trim() ? 'bg-text-subtle cursor-not-allowed' : 'bg-accent-600 hover:bg-accent-700 focus:outline-none', 'rounded-full ml-1 inline-flex items-center p-2 border border-transparent shadow-sm text-white transition']"
-                                            @click="addRoomAttribute"
-                                            :disabled="!roomAttributeInput.trim()"
-                                            :aria-disabled="!roomAttributeInput.trim()"
-                                            :title="$t('Add property')"
-                                        >
-                                            <PropertyIcon name="IconCheck" stroke-width="1.5" class="h-4 w-4" />
-                                        </button>
-                                    </div>
-                                </div>
-
-                                <!-- Chips -->
-                                <TransitionGroup name="chip-fade" tag="div" class="mt-1 flex flex-wrap gap-2">
-      <span
-          v-for="(attribute, index) in room_attributes"
-          :key="attribute.id ?? attribute.name ?? index"
-          class="inline-flex items-center gap-1.5 h-8 rounded-full px-3 text-sm font-medium border border-text-inverse/25
-               bg-gradient-to-br from-white to-text-inverse/5
-               text-text ring-1 ring-inset ring-white/40 shadow-sm"
-      >
-        <span class="inline-block h-2 w-2 rounded-full bg-accent-500/80"></span>
-        <span class="truncate max-w-[14rem]">{{ attribute.name }}</span>
-        <span class="rounded-full bg-surface-sunken px-1.5 py-0.5 text-[11px] leading-none tabular-nums text-text-subtle"
-              :title="$t('Used by {count} rooms', {count: attributeUsage[attribute.id] ?? 0})">{{ attributeUsage[attribute.id] ?? 0 }}</span>
-        <button
-            type="button"
-            class="ml-1 inline-flex h-6 w-6 items-center justify-center rounded-full text-text-subtle hover:text-text hover:bg-surface-sunken/70 transition"
-            @click="openRenameModal('attribute', attribute)"
-            :title="$t('Rename')"
-            :aria-label="$t('Rename')"
-        >
-          <PropertyIcon name="IconPencil" stroke-width="1.5" class="h-4 w-4"/>
-        </button>
-        <button
-            type="button"
-            class="inline-flex h-6 w-6 items-center justify-center rounded-full text-text-subtle hover:text-danger hover:bg-surface-sunken/70 transition"
-            @click="this.showRoomAttributeDeleteModal(attribute)"
-            :title="$t('Remove')"
-            :aria-label="$t('Remove')"
-        >
-          <PropertyIcon name="IconX" stroke-width="1.5" class="h-4 w-4"/>
-        </button>
-      </span>
-                                </TransitionGroup>
-                            </div>
-
+                                        <template #meta>
+                                            <span v-if="(list.usage[item.id] ?? 0) > 0">
+                                                {{ $t('Assigned to {count} rooms', {count: list.usage[item.id]}, list.usage[item.id]) }}
+                                            </span>
+                                            <span v-else>{{ $t('Not assigned to any room yet') }}</span>
+                                        </template>
+                                        <template #actions>
+                                            <SettingsRowAction icon="IconEdit" :label="$t('Rename')" :subject="item.name" @click="openNameModal(list.kind, item)" />
+                                            <SettingsRowAction icon="IconTrash" :label="$t('Delete')" :subject="item.name" danger @click="askDelete(list.kind, item)" />
+                                        </template>
+                                    </SettingsRow>
+                                </ul>
+                                <SettingsListEmpty
+                                    v-else
+                                    :text="$t(list.emptyText)"
+                                    :action-label="list.addLabel"
+                                    @action="openNameModal(list.kind)"
+                                />
+                            </SettingsCard>
                         </div>
 
                         <div class="flex w-full justify-between">
@@ -195,7 +82,6 @@
                         </div>
                         <div class="flex w-full justify-between mt-6">
                             <div class="flex flex-wrap items-center gap-3">
-                                <BaseUIButton @click="openAddAreaModal()" :label="$t('Add area')" is-add-button />
                                 <BaseUIButton
                                     v-if="areas.length > 1"
                                     variant="secondary"
@@ -362,9 +248,9 @@
                                         <BaseMenuItem :icon="IconCopy" title="Duplicate" white-menu-background
                                                       @click="duplicateArea(area)"/>
                                         <BaseMenuItem v-if="area.rooms?.length" :icon="IconRecycle" title="Remove all rooms" white-menu-background
-                                                      @click="openDeleteAllRoomsModal(area)"/>
+                                                      @click="askDelete('areaRooms', area)"/>
                                         <BaseMenuItem :icon="IconTrash" title="In the recycle bin" white-menu-background
-                                                      @click="openSoftDeleteAreaModal(area)"/>
+                                                      @click="askDelete('area', area)"/>
                                     </BaseMenu>
                                 </div>
                             </div>
@@ -456,39 +342,9 @@
 
                                                             <!-- Actions -->
                                                             <div class="flex items-center gap-1">
-                                                                <!-- Quick Actions (edit / duplicate) -->
-                                                                <button
-                                                                    type="button"
-                                                                    class="inline-flex items-center rounded-lg p-1.5 text-text-subtle hover:bg-surface-sunken hover:text-text focus-visible:visible focus:outline-none focus:ring-2 focus:ring-border"
-                                                                    @click="openEditRoomModal(element, area)"
-                                                                    :title="$t('Edit')"
-                                                                    :aria-label="$t('Edit')"
-                                                                >
-                                                                    <PropertyIcon name="IconEdit" class="h-4.5 w-4.5" stroke-width="1.75"/>
-                                                                </button>
-                                                                <button
-                                                                    type="button"
-                                                                    class="inline-flex items-center rounded-lg p-1.5 text-text-subtle hover:bg-surface-sunken hover:text-text focus-visible:visible focus:outline-none focus:ring-2 focus:ring-border"
-                                                                    @click="duplicateRoom(element)"
-                                                                    :title="$t('Duplicate')"
-                                                                    :aria-label="$t('Duplicate')"
-                                                                >
-                                                                    <PropertyIcon name="IconCopy" class="h-4.5 w-4.5" stroke-width="1.75"/>
-                                                                </button>
-
-                                                                <!-- Mehr (Kontextmenü) -->
-                                                                <BaseMenu white-menu-background has-no-offset>
-                                                                    <BaseMenuItem :icon="IconEdit" title="Edit"
-                                                                                  white-menu-background
-                                                                                  @click="openEditRoomModal(element, area)"/>
-                                                                    <BaseMenuItem :icon="IconCopy" title="Duplicate"
-                                                                                  white-menu-background
-                                                                                  @click="duplicateRoom(element)"/>
-                                                                    <BaseMenuItem :icon="IconTrash"
-                                                                                  title="In the recycle bin"
-                                                                                  white-menu-background
-                                                                                  @click="openSoftDeleteRoomModal(element)"/>
-                                                                </BaseMenu>
+                                                                <SettingsRowAction icon="IconEdit" :label="$t('Edit')" :subject="element.name" @click="openEditRoomModal(element, area)" />
+                                                                <SettingsRowAction icon="IconCopy" :label="$t('Duplicate')" :subject="element.name" :disabled="duplicating" @click="duplicateRoom(element)" />
+                                                                <SettingsRowAction icon="IconTrash" :label="$t('In the recycle bin')" :subject="element.name" danger @click="askDelete('room', element)" />
                                                             </div>
                                                         </div>
                                                     </div>
@@ -607,42 +463,9 @@
 
                                                                     <!-- Actions -->
                                                                     <div class="flex items-center gap-1">
-                                                                        <!-- Quick Actions -->
-                                                                        <button
-                                                                            type="button"
-                                                                            class="inline-flex items-center rounded-lg p-1.5 text-warning hover:bg-warning-surface hover:text-warning focus-visible:visible focus:outline-none focus:ring-2 focus:ring-warning-border"
-                                                                            @click="openEditRoomModal(element, area)"
-                                                                            :title="$t('Edit')"
-                                                                            :aria-label="$t('Edit')"
-                                                                        >
-                                                                            <PropertyIcon name="IconEdit" class="h-4.5 w-4.5"
-                                                                                      stroke-width="1.75"/>
-                                                                        </button>
-                                                                        <button
-                                                                            type="button"
-                                                                            class="inline-flex items-center rounded-lg p-1.5 text-warning hover:bg-warning-surface hover:text-warning focus-visible:visible focus:outline-none focus:ring-2 focus:ring-warning-border"
-                                                                            @click="duplicateRoom(element)"
-                                                                            :title="$t('Duplicate')"
-                                                                            :aria-label="$t('Duplicate')"
-                                                                        >
-                                                                            <PropertyIcon name="IconCopy" class="h-4.5 w-4.5"
-                                                                                      stroke-width="1.75"/>
-                                                                        </button>
-
-                                                                        <!-- Kontextmenü -->
-                                                                        <BaseMenu white-menu-background has-no-offset>
-                                                                            <BaseMenuItem :icon="IconEdit" title="Edit"
-                                                                                          white-menu-background
-                                                                                          @click="openEditRoomModal(element, area)"/>
-                                                                            <BaseMenuItem :icon="IconCopy"
-                                                                                          title="Duplicate"
-                                                                                          white-menu-background
-                                                                                          @click="duplicateRoom(element)"/>
-                                                                            <BaseMenuItem :icon="IconTrash"
-                                                                                          title="In the recycle bin"
-                                                                                          white-menu-background
-                                                                                          @click="openSoftDeleteRoomModal(element)"/>
-                                                                        </BaseMenu>
+                                                                        <SettingsRowAction icon="IconEdit" :label="$t('Edit')" :subject="element.name" @click="openEditRoomModal(element, area)" />
+                                                                        <SettingsRowAction icon="IconCopy" :label="$t('Duplicate')" :subject="element.name" :disabled="duplicating" @click="duplicateRoom(element)" />
+                                                                        <SettingsRowAction icon="IconTrash" :label="$t('In the recycle bin')" :subject="element.name" danger @click="askDelete('room', element)" />
                                                                     </div>
                                                                 </div>
                                                             </div>
@@ -657,7 +480,6 @@
                         </div>
 
                     </div>
-    </RoomSettingsHeader>
     <!-- Areal Hinzufügen-->
     <ArtworkBaseModal
         v-if="showAddAreaModal"
@@ -1002,82 +824,36 @@
             />
         </template>
     </ArtworkBaseModal>
-    <!-- Success Modal -->
-    <SuccessModal
-        :show="showSuccessModal"
-        :title="successHeading"
-        :description="successDescription"
-        @closed="closeSuccessModal"
+    <!-- Löschrückfrage für Areal, Raum, Sammelauswahl, Kategorie und Eigenschaft -->
+    <ConfirmDeleteModal
+        v-if="deleting"
+        :title="deleteTitle"
+        :description="deleteDescription"
+        :button="deleteButton"
+        :loading="deletingInProgress"
+        @delete="confirmDelete"
+        @closed="closeDelete"
     />
-    <!-- Delete Area Modal -->
-    <ConfirmationComponent v-if="showSoftDeleteAreaModal"
-                           :confirm="$t('In the recycle bin')"
-                           :titel="$t('Area in the trash')"
-                           :description="areaDeleteDescriptionText"
-                           @closed="afterSoftDeleteAreaConfirm"/>
-    <!-- Delete All Rooms from Area Modal -->
-    <ConfirmationComponent v-if="showDeleteAllRoomsModal"
-                           :confirm="$t('In the recycle bin')"
-                           :titel="$t('Remove all rooms')"
-                           :description="$t('Are you sure you want to put all the rooms in this area in the recycle bin?')"
-                           @closed="afterSoftDeleteAllRoomsConfirm"/>
-    <!-- Delete Room Modal -->
-    <ConfirmationComponent v-if="showSoftDeleteRoomModal"
-                           :confirm="$t('Delete room')"
-                           :titel="$t('Room in the recycle bin')"
-                           :description="roomDeleteDescriptionText"
-                           @closed="afterSoftDeleteRoomConfirm"/>
-    <!-- Delete Room Category Modal -->
-    <ConfirmationComponent v-if="roomCategoryDeleteModalVisible"
-                           :confirm="$t('Delete room category')"
-                           :titel="$t('Delete room category')"
-                           :description="$t('Are you sure you want to delete the room category? This irrevocably deletes all room assignments to this room category.') + ' ' + $t('Used by {count} rooms', {count: categoryUsage[roomCategoryToDelete?.id] ?? 0}) + '.'"
-                           @closed="afterDeleteRoomCategoryConfirm"/>
-    <!-- Delete Room Attribute Modal -->
-    <ConfirmationComponent v-if="roomAttributeDeleteModalVisible"
-                           :confirm="$t('Delete room property')"
-                           :titel="$t('Delete room property')"
-                           :description="$t('Are you sure you want to delete the room property? This irrevocably deletes all room assignments for this room property.') + ' ' + $t('Used by {count} rooms', {count: attributeUsage[roomAttributeToDelete?.id] ?? 0}) + '.'"
-                           @closed="afterDeleteRoomAttributeConfirm"/>
-    <!-- Kategorie oder Eigenschaft umbenennen -->
-    <ArtworkBaseModal
-        v-if="renameTarget"
-        :title="renameTarget.kind === 'category' ? $t('Rename room category') : $t('Rename room property')"
-        :description="$t('The assignments to rooms are kept.')"
-        modal-size="sm:max-w-lg"
-        @close="closeRenameModal"
-    >
-        <form id="renamePropertyForm" @submit.prevent="submitRename">
-            <BaseInput
-                id="renamePropertyName"
-                v-model="renameForm.name"
-                label="Name"
-                required
-                autofocus
-                :error="renameForm.errors.name"
-                @update:model-value="renameForm.clearErrors()"
-            />
-        </form>
-        <template #footer>
-            <BaseUIButton label="Cancel" is-cancel-button hide-icon :disabled="renameForm.processing" @click="closeRenameModal"/>
-            <BaseUIButton
-                type="submit"
-                form="renamePropertyForm"
-                label="Save"
-                variant="primary"
-                icon="IconDeviceFloppy"
-                :processing="renameForm.processing"
-                :disabled="renameForm.processing || renameForm.name.trim() === ''"
-            />
-        </template>
-    </ArtworkBaseModal>
+    <!-- Kategorie oder Eigenschaft anlegen und umbenennen -->
+    <SettingsNameModal
+        v-if="nameTarget"
+        :key="nameTarget.kind + '-' + (nameTarget.item?.id ?? 'new')"
+        :title="nameModalTitle"
+        :description="nameTarget.item ? 'The assignments to rooms are kept.' : ''"
+        :initial-name="nameTarget.item?.name ?? ''"
+        :other-names="nameModalOtherNames"
+        :error="nameForm.errors.name ?? ''"
+        :processing="nameForm.processing"
+        @save="saveName"
+        @close="closeNameModal"
+    />
     <!-- Mehrfachauswahl -->
     <RoomBulkBar
         :count="selectedRoomIds.length"
         :processing="bulkDeleting"
         @edit="bulkEditMode = $event"
         @export="exportRooms(selectedRoomIds)"
-        @delete="showBulkDeleteModal = true"
+        @delete="askDelete('bulk', null)"
         @clear="selectedRoomIds = []"
     />
     <RoomBulkEditModal
@@ -1090,11 +866,7 @@
         @close="bulkEditMode = null"
         @done="onBulkEditDone"
     />
-    <ConfirmationComponent v-if="showBulkDeleteModal"
-                           :confirm="$t('In the recycle bin')"
-                           :titel="$t('Rooms in the recycle bin')"
-                           :description="$t('Are you sure you want to put the {count} selected rooms in the recycle bin?', {count: selectedRoomIds.length})"
-                           @closed="afterBulkDeleteConfirm"/>
+    </RoomSettingsHeader>
 </template>
 
 <script>
@@ -1105,8 +877,14 @@ import {defineComponent} from 'vue'
 import {Link, router, useForm} from "@inertiajs/vue3";
 import Permissions from "@/Mixins/Permissions.vue";
 import UserPopoverTooltip from "@/Layouts/Components/UserPopoverTooltip.vue";
-import ConfirmationComponent from "@/Layouts/Components/ConfirmationComponent.vue";
-import SuccessModal from "@/Layouts/Components/General/SuccessModal.vue";
+import ConfirmDeleteModal from "@/Layouts/Components/ConfirmDeleteModal.vue";
+import SettingsCard from "@/Artwork/Settings/SettingsCard.vue";
+import SettingsRow from "@/Artwork/Settings/SettingsRow.vue";
+import SettingsRowAction from "@/Artwork/Settings/SettingsRowAction.vue";
+import SettingsListEmpty from "@/Artwork/Settings/SettingsListEmpty.vue";
+import SettingsNameModal from "@/Artwork/Settings/SettingsNameModal.vue";
+import {namesExcept, sortByName} from "@/Artwork/Settings/settingsList.js";
+import {showAppToast} from "@/Helper/appToast.js";
 import BaseMenu from "@/Components/Menu/BaseMenu.vue";
 import BaseInput from "@/Artwork/Inputs/BaseInput.vue";
 import RoomAddressFields from "@/Pages/Rooms/Components/RoomAddressFields.vue";
@@ -1128,9 +906,9 @@ import SelectionCheckbox from "@/Pages/Areas/Components/SelectionCheckbox.vue";
 import axios from "axios";
 import {
     allAreasOpened,
+    deleteDialogTexts,
     filterAreas,
     hasActiveRoomCriteria,
-    nameAlreadyExists,
     pruneSelection,
     roomIdsOf,
     roomRowFacts,
@@ -1159,39 +937,41 @@ export default defineComponent({
         BaseCheckbox,
         BaseInput,
         BaseMenu,
-        SuccessModal,
-        ConfirmationComponent,
+        ConfirmDeleteModal,
+        SettingsCard,
+        SettingsRow,
+        SettingsRowAction,
+        SettingsListEmpty,
+        SettingsNameModal,
         UserPopoverTooltip,
         SvgCollection,
         RoomSettingsHeader,
         Link,
     },
     name: 'Area Management',
-    props: ['areas', 'opened_areas', 'room_categories', 'room_attributes'],
+    props: {
+        areas: {type: Array, default: () => []},
+        opened_areas: {type: Array, default: () => []},
+        room_categories: {type: Array, default: () => []},
+        room_attributes: {type: Array, default: () => []},
+        /** Laufende und künftige Termine je Raum-ID; Räume ohne solche Termine fehlen (leer kommt als Liste an) */
+        room_event_counts: {type: [Object, Array], default: () => ({})},
+    },
     data() {
         return {
-            roomCategoryInput: '',
-            roomAttributeInput: '',
             showMenu: null,
             showAddAreaModal: false,
             showAddRoomModal: false,
             showEditAreaModal: false,
-            showSoftDeleteAreaModal: false,
-            showDeleteAllRoomsModal: false,
-            areaToDeleteRoomsFrom: null,
-            areaToSoftDelete: null,
-            roomToSoftDelete: null,
-            showSuccessModal: false,
-            showSoftDeleteRoomModal: false,
-            successHeading: "",
-            successDescription: "",
+            // Löschrückfrage: {kind: 'area'|'areaRooms'|'room'|'bulk'|'category'|'attribute', item}
+            deleting: null,
+            deletingInProgress: false,
+            duplicating: false,
             showTemporaryRooms: [],
             showEditRoomModal: false,
             roomFilterCategoryIds: [],
             roomFilterAttributeIds: [],
             roomSearch: '',
-            roomCategoryError: '',
-            roomAttributeError: '',
             newAreaForm: useForm({
                 name: ''
             }),
@@ -1203,7 +983,8 @@ export default defineComponent({
                 end_date: null,
                 area_id: null,
                 user_id: this.$page.props.auth.user.id,
-                relevant_for_disposition: false,
+                // neue Räume erscheinen standardmäßig in Kalendern und Dienstplan
+                relevant_for_disposition: true,
                 everyone_can_book: false,
                 capacity: null,
                 street: '',
@@ -1243,17 +1024,13 @@ export default defineComponent({
                 color: '#000000',
                 rooms: [],
             }),
-            roomCategoryDeleteModalVisible: false,
-            roomCategoryToDelete: null,
-            roomAttributeDeleteModalVisible: false,
-            roomAttributeToDelete: null,
             editRoomArea: null,
             editRoomOriginalAreaId: null,
-            renameTarget: null,
-            renameForm: useForm({name: ''}),
+            // Namensdialog für Kategorie oder Eigenschaft: {kind, item}; item null = neu anlegen
+            nameTarget: null,
+            nameForm: useForm({name: ''}),
             selectedRoomIds: [],
             bulkEditMode: null,
-            showBulkDeleteModal: false,
             bulkDeleting: false,
         }
     },
@@ -1271,11 +1048,63 @@ export default defineComponent({
         },
     },
     computed: {
-        roomDeleteDescriptionText() {
-            return this.$t('Are you sure you want to put the room {0} in the trash?', [this.roomToSoftDelete?.name ?? '']);
+        // Kategorien und Eigenschaften als zwei gleich aufgebaute Listen
+        propertyLists() {
+            return [
+                {
+                    kind: 'category',
+                    title: 'Room categories',
+                    addLabel: 'Add category',
+                    icon: 'IconTag',
+                    emptyText: 'No room categories created yet',
+                    items: sortByName(this.room_categories),
+                    usage: this.categoryUsage,
+                },
+                {
+                    kind: 'attribute',
+                    title: 'Room properties',
+                    addLabel: 'Add property',
+                    icon: 'IconListCheck',
+                    emptyText: 'No room properties created yet',
+                    items: sortByName(this.room_attributes),
+                    usage: this.attributeUsage,
+                },
+            ];
         },
-        areaDeleteDescriptionText() {
-            return this.$t('Are you sure you want to put the area {0} with all rooms in the recycle bin?', [this.areaToSoftDelete?.name ?? '']);
+        nameModalTitle() {
+            const isCategory = this.nameTarget?.kind === 'category';
+            if (this.nameTarget?.item) {
+                return isCategory ? 'Rename room category' : 'Rename room property';
+            }
+            return isCategory ? 'Create room category' : 'Create room property';
+        },
+        nameModalOtherNames() {
+            const items = this.nameTarget?.kind === 'category' ? this.room_categories : this.room_attributes;
+            return namesExcept(items, this.nameTarget?.item?.id ?? null);
+        },
+        deleteTexts() {
+            if (!this.deleting) {
+                return null;
+            }
+            return deleteDialogTexts(this.deleting.kind, this.deleting.item, {
+                selectedRoomIds: this.selectedRoomIds,
+                eventCounts: this.room_event_counts,
+                categoryUsage: this.categoryUsage,
+                attributeUsage: this.attributeUsage,
+            });
+        },
+        deleteTitle() {
+            return this.deleteTexts ? this.$t(this.deleteTexts.title) : '';
+        },
+        deleteDescription() {
+            return (this.deleteTexts?.sentences ?? [])
+                .map((sentence) => sentence.count === undefined
+                    ? this.$t(sentence.key, sentence.params ?? {})
+                    : this.$t(sentence.key, {...(sentence.params ?? {}), count: sentence.count}, sentence.count))
+                .join(' ');
+        },
+        deleteButton() {
+            return this.deleteTexts?.toTrash ? this.$t('In the recycle bin') : this.$t('Delete');
         },
         computedAreasAndRooms() {
             if (this.showEditRoomModal) {
@@ -1369,139 +1198,81 @@ export default defineComponent({
             this.bulkEditMode = null;
             this.reloadRooms();
         },
-        afterBulkDeleteConfirm(confirmed) {
-            this.showBulkDeleteModal = false;
-            if (confirmed) {
-                this.bulkDeleteRooms(
-                    [...this.selectedRoomIds],
-                    this.$t('The rooms have been successfully moved to the trash.')
-                );
+        // --- Löschen: eine Rückfrage für alle Arten; Erfolg und Fehler kommen als Toast ---------
+        askDelete(kind, item) {
+            this.deleting = {kind, item};
+        },
+        closeDelete() {
+            if (!this.deletingInProgress) {
+                this.deleting = null;
             }
         },
-        // ein Request für alle Räume; die Erfolgsmeldung kommt erst nach der Bestätigung des Servers
-        bulkDeleteRooms(roomIds, successDescription) {
-            if (this.bulkDeleting || roomIds.length === 0) {
+        finishDelete() {
+            this.deletingInProgress = false;
+            this.deleting = null;
+        },
+        confirmDelete() {
+            if (!this.deleting || this.deletingInProgress) {
                 return;
             }
+            const {kind, item} = this.deleting;
+            this.deletingInProgress = true;
+
+            if (kind === 'bulk' || kind === 'areaRooms') {
+                const roomIds = kind === 'bulk' ? [...this.selectedRoomIds] : (item?.rooms ?? []).map((room) => room.id);
+                this.bulkDeleteRooms(roomIds).finally(() => this.finishDelete());
+                return;
+            }
+
+            const urls = {
+                area: () => `/areas/${item.id}`,
+                room: () => `/rooms/${item.id}`,
+                category: () => route('room_categories.destroy', {roomCategory: item.id}),
+                attribute: () => route('room_attribute.destroy', {roomAttribute: item.id}),
+            };
+            // die Erfolgsmeldung flasht der Server erst nach dem Löschen
+            router.delete(urls[kind](), {preserveScroll: true, onFinish: () => this.finishDelete()});
+        },
+        // ein Request für alle Räume; die Erfolgsmeldung kommt erst nach der Bestätigung des Servers
+        bulkDeleteRooms(roomIds) {
+            if (this.bulkDeleting || roomIds.length === 0) {
+                return Promise.resolve();
+            }
             this.bulkDeleting = true;
-            axios.post(route('rooms.bulk-delete'), {ids: roomIds})
-                .then(() => this.reloadRooms(() => this.showSuccess(this.$t('Rooms in the recycle bin'), successDescription)))
+            return axios.post(route('rooms.bulk-delete'), {ids: roomIds})
+                .then(() => this.reloadRooms(() => showAppToast(
+                    'success',
+                    this.$t('The rooms have been successfully moved to the trash.')
+                )))
+                // den Fehler meldet der globale Hinweis; die Liste zeigt wieder den Stand des Servers
                 .catch(() => this.reloadRooms())
                 .finally(() => this.bulkDeleting = false);
         },
-        openRenameModal(kind, item) {
-            this.renameTarget = {kind, id: item.id};
-            this.renameForm.name = item.name;
-            this.renameForm.clearErrors();
+        // --- Kategorie oder Eigenschaft anlegen und umbenennen -------------------------------
+        openNameModal(kind, item = null) {
+            this.nameForm.clearErrors();
+            this.nameTarget = {kind, item};
         },
-        closeRenameModal() {
-            this.renameTarget = null;
-            this.renameForm.reset();
-            this.renameForm.clearErrors();
+        closeNameModal() {
+            this.nameTarget = null;
+            this.nameForm.reset();
+            this.nameForm.clearErrors();
         },
-        submitRename() {
-            const isCategory = this.renameTarget.kind === 'category';
-            const name = this.renameForm.name.trim();
-            const others = (isCategory ? this.room_categories : this.room_attributes)
-                .filter((item) => item.id !== this.renameTarget.id);
-            if (nameAlreadyExists(others, name)) {
-                this.renameForm.setError('name', this.$t('This name already exists.'));
+        saveName({name}) {
+            const {kind, item} = this.nameTarget;
+            const isCategory = kind === 'category';
+            const options = {preserveScroll: true, onSuccess: () => this.closeNameModal()};
+            this.nameForm.name = name;
+            if (item) {
+                this.nameForm.patch(
+                    isCategory
+                        ? route('room_categories.update', {roomCategory: item.id})
+                        : route('room_attribute.update', {roomAttribute: item.id}),
+                    options
+                );
                 return;
             }
-            this.renameForm.name = name;
-            this.renameForm.patch(
-                isCategory
-                    ? route('room_categories.update', {roomCategory: this.renameTarget.id})
-                    : route('room_attribute.update', {roomAttribute: this.renameTarget.id}),
-                {preserveScroll: true, onSuccess: () => this.closeRenameModal()}
-            );
-        },
-        showSuccess(heading, description) {
-            this.successHeading = heading;
-            this.successDescription = description;
-            this.showSuccessModal = true;
-            setTimeout(() => this.closeSuccessModal(), 2000);
-        },
-        afterSoftDeleteAllRoomsConfirm(confirmed) {
-            if (confirmed) {
-                this.softDeleteAllRooms()
-            } else {
-                this.closeDeleteAllRoomsModal()
-            }
-        },
-        afterSoftDeleteRoomConfirm(confirmed) {
-            if (confirmed) {
-                this.softDeleteRoom()
-            } else {
-                this.closeSoftDeleteRoomModal()
-            }
-        },
-        afterSoftDeleteAreaConfirm(confirmed) {
-            if (confirmed) {
-                this.softDeleteArea()
-            } else {
-                this.closeSoftDeleteAreaModal()
-            }
-        },
-        showRoomCategoryDeleteModal(roomCategory) {
-            this.roomCategoryToDelete = roomCategory;
-            this.roomCategoryDeleteModalVisible = true;
-        },
-        afterDeleteRoomCategoryConfirm(confirmed) {
-            if (confirmed) {
-                router.delete(route('room_categories.destroy', {roomCategory: this.roomCategoryToDelete.id}), {preserveScroll: true});
-                this.roomCategoryToDelete = null;
-            }
-            this.roomCategoryDeleteModalVisible = false;
-        },
-        showRoomAttributeDeleteModal(roomAttribute) {
-            this.roomAttributeToDelete = roomAttribute;
-            this.roomAttributeDeleteModalVisible = true;
-        },
-        afterDeleteRoomAttributeConfirm(confirmed) {
-            if (confirmed) {
-                router.delete(route('room_attribute.destroy', {roomAttribute: this.roomAttributeToDelete.id}), {preserveScroll: true});
-                this.roomAttributeToDelete = null;
-            }
-            this.roomAttributeDeleteModalVisible = false;
-        },
-        addRoomCategory() {
-            const name = this.roomCategoryInput.trim();
-            if (name === '') {
-                return;
-            }
-            if (nameAlreadyExists(this.room_categories, name)) {
-                this.roomCategoryError = this.$t('This name already exists.');
-                return;
-            }
-            router.post(route('room_categories.store'), {name}, {
-                preserveScroll: true,
-                preserveState: true,
-                onSuccess: () => {
-                    this.roomCategoryInput = '';
-                    this.roomCategoryError = '';
-                },
-                onError: (errors) => this.roomCategoryError = errors.name ?? '',
-            });
-        },
-        addRoomAttribute() {
-            const name = this.roomAttributeInput.trim();
-            if (name === '') {
-                return;
-            }
-            if (nameAlreadyExists(this.room_attributes, name)) {
-                this.roomAttributeError = this.$t('This name already exists.');
-                return;
-            }
-            router.post(route('room_attribute.store'), {name}, {
-                preserveScroll: true,
-                preserveState: true,
-                onSuccess: () => {
-                    this.roomAttributeInput = '';
-                    this.roomAttributeError = '';
-                },
-                onError: (errors) => this.roomAttributeError = errors.name ?? '',
-            });
+            this.nameForm.post(route(isCategory ? 'room_categories.store' : 'room_attribute.store'), options);
         },
         changeAreaStatus(area) {
             if (!this.opened_areas.includes(area.id)) {
@@ -1582,48 +1353,18 @@ export default defineComponent({
             });
         },
         duplicateArea(area) {
-            router.post(`/areas/${area.id}/duplicate`, {}, {preserveScroll: true});
+            this.duplicate(`/areas/${area.id}/duplicate`);
         },
         duplicateRoom(room) {
-            router.post(`/rooms/${room.id}/duplicate`, {}, {preserveScroll: true});
+            this.duplicate(`/rooms/${room.id}/duplicate`);
         },
-        openSoftDeleteAreaModal(area) {
-            this.areaToSoftDelete = area;
-            this.showSoftDeleteAreaModal = true;
-        },
-        closeSoftDeleteAreaModal() {
-            this.showSoftDeleteAreaModal = false;
-            this.areaToSoftDelete = null;
-        },
-        softDeleteArea() {
-            // Erfolgsmeldung erst, wenn der Server das Löschen bestätigt hat
-            router.delete(`/areas/${this.areaToSoftDelete.id}`, {
-                preserveScroll: true,
-                onSuccess: () => this.showSuccess(
-                    this.$t('Area in the recycle bin'),
-                    this.$t('The area and all associated rooms have been successfully trashed.')
-                ),
-            });
-            this.closeSoftDeleteAreaModal()
-        },
-        openDeleteAllRoomsModal(area) {
-            this.areaToDeleteRoomsFrom = area;
-            this.showDeleteAllRoomsModal = true;
-        },
-        closeDeleteAllRoomsModal() {
-            this.showDeleteAllRoomsModal = false;
-            this.areaToDeleteRoomsFrom = null;
-
-        },
-        closeSuccessModal() {
-            this.showSuccessModal = false;
-            this.successHeading = "";
-            this.successDescription = "";
-        },
-        softDeleteAllRooms() {
-            const roomIds = (this.areaToDeleteRoomsFrom?.rooms ?? []).map((room) => room.id);
-            this.closeDeleteAllRoomsModal();
-            this.bulkDeleteRooms(roomIds, this.$t('The rooms have been successfully moved to the trash.'));
+        // ein Duplikat nach dem anderen: ein Doppelklick legte sonst zwei Kopien an
+        duplicate(url) {
+            if (this.duplicating) {
+                return;
+            }
+            this.duplicating = true;
+            router.post(url, {}, {preserveScroll: true, onFinish: () => this.duplicating = false});
         },
         openEditRoomModal(room, area = null) {
             this.editRoomForm.id = room.id;
@@ -1654,24 +1395,6 @@ export default defineComponent({
             this.showEditRoomModal = false;
             this.editRoomForm.reset();
             this.editRoomForm.clearErrors();
-        },
-        openSoftDeleteRoomModal(room) {
-            this.roomToSoftDelete = room;
-            this.showSoftDeleteRoomModal = true;
-        },
-        closeSoftDeleteRoomModal() {
-            this.showSoftDeleteRoomModal = false;
-            this.roomToSoftDelete = null;
-        },
-        softDeleteRoom() {
-            router.delete(`/rooms/${this.roomToSoftDelete.id}`, {
-                preserveScroll: true,
-                onSuccess: () => this.showSuccess(
-                    this.$t('Room in the recycle bin'),
-                    this.$t('The room has been successfully moved to the trash.')
-                ),
-            });
-            this.closeSoftDeleteRoomModal();
         },
         switchVisibility(areaId) {
             if (this.showTemporaryRooms.includes(areaId)) {
@@ -1708,7 +1431,10 @@ export default defineComponent({
                 route('rooms.update', {room: this.editRoomForm.id}),
                 {
                     preserveScroll: true,
-                    onSuccess: this.closeEditRoomModal
+                    onSuccess: () => {
+                        this.closeEditRoomModal();
+                        showAppToast('success', this.$t('Room saved'));
+                    },
                 }
             );
         }

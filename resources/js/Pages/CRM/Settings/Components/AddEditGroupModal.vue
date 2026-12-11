@@ -1,23 +1,21 @@
 <template>
     <ArtworkBaseModal
-        :title="propertyGroup ? $t('Edit property group') : $t('New property group')"
-        :description="$t('Organize properties into groups.')"
+        :title="propertyGroup ? 'Edit property group' : 'New property group'"
+        description="Organize properties into groups."
         @close="$emit('close')"
     >
-        <div class="space-y-4 mt-4">
+        <div class="space-y-4">
             <div class="flex items-center gap-x-3">
                 <IconSelector
                     :current-icon="form.icon"
                     @update:modelValue="(icon) => form.icon = icon"
                 />
                 <div class="w-full">
-                    <BaseInput id="group_name" v-model="form.name" :label="$t('Name')" :error="form.errors.name" />
+                    <BaseInput id="group_name" v-model="form.name" label="Name" required :error="nameError" />
                 </div>
             </div>
-            <label class="flex items-center gap-2 cursor-pointer">
-                <input type="checkbox" v-model="form.is_confidential" class="rounded border-border text-accent-600" />
-                <span class="text-sm text-text-muted">{{ $t('Confidential') }}</span>
-            </label>
+            <BaseCheckbox id="group_confidential" v-model="form.is_confidential" :label="$t('Confidential')" />
+            <p v-if="form.errors.is_confidential" class="text-xs text-danger" role="alert">{{ form.errors.is_confidential }}</p>
 
             <!-- Effect of confidentiality -->
             <SettingsGuideBanner
@@ -91,29 +89,26 @@
                             <span class="text-sm font-medium text-text truncate">{{ perm._display.name }}</span>
                         </div>
                         <div class="flex items-center gap-4 flex-shrink-0">
-                            <label class="flex items-center gap-1 cursor-pointer">
-                                <input type="checkbox" v-model="permissions[idx].can_view" class="rounded border-border text-accent-600" />
-                                <span class="text-xs text-text-muted">{{ $t('Can view') }}</span>
-                            </label>
-                            <label class="flex items-center gap-1 cursor-pointer">
-                                <input type="checkbox" v-model="permissions[idx].can_edit" class="rounded border-border text-accent-600" />
-                                <span class="text-xs text-text-muted">{{ $t('Can edit') }}</span>
-                            </label>
-                            <button type="button" @click="removePermission(idx)" class="text-text-subtle hover:text-danger">
-                                <IconX class="h-5 w-5" />
-                            </button>
+                            <BaseCheckbox :id="`group_perm_view_${idx}`" v-model="permissions[idx].can_view" :label="$t('Can view')" />
+                            <BaseCheckbox :id="`group_perm_edit_${idx}`" v-model="permissions[idx].can_edit" :label="$t('Can edit')" />
+                            <SettingsRowAction icon="IconX" :label="$t('Remove')" :subject="perm._display.name" danger @click="removePermission(idx)" />
                         </div>
                     </div>
                 </div>
-            </div>
-
-            <div class="flex justify-end gap-3 mt-6">
-                <BaseUIButton variant="secondary" hide-icon @click="$emit('close')">{{ $t('Cancel') }}</BaseUIButton>
-                <BaseUIButton variant="primary" hide-icon @click="submit" :disabled="form.processing">
-                    {{ propertyGroup ? $t('Save') : $t('Create') }}
-                </BaseUIButton>
+                <p v-if="permissionsError" class="mt-3 text-xs text-danger" role="alert">{{ permissionsError }}</p>
             </div>
         </div>
+        <template #footer>
+            <BaseUIButton label="Cancel" is-cancel-button hide-icon :disabled="form.processing" @click="$emit('close')" />
+            <BaseUIButton
+                variant="primary"
+                :label="propertyGroup ? 'Save' : 'Create'"
+                icon="IconCheck"
+                :disabled="!canSave"
+                :processing="form.processing"
+                @click="submit"
+            />
+        </template>
     </ArtworkBaseModal>
 </template>
 
@@ -125,12 +120,19 @@ import ArtworkBaseModal from '@/Artwork/Modals/ArtworkBaseModal.vue'
 import SettingsGuideBanner from '@/Artwork/Guide/SettingsGuideBanner.vue'
 import BaseInput from '@/Artwork/Inputs/BaseInput.vue'
 import BaseUIButton from '@/Artwork/Buttons/BaseUIButton.vue'
+import BaseCheckbox from '@/Artwork/Inputs/BaseCheckbox.vue'
+import SettingsRowAction from '@/Artwork/Settings/SettingsRowAction.vue'
 import IconSelector from '@/Components/Icon/IconSelector.vue'
 import TeamIconCollection from '@/Layouts/Components/TeamIconCollection.vue'
-import { IconX } from '@tabler/icons-vue'
+import { useTranslation } from '@/Composeables/Translation.js'
+import { isNameTaken, succeededWithoutError } from '@/Pages/CRM/Settings/crmSettingsTools.js'
+
+const $t = useTranslation()
 
 const props = defineProps({
     propertyGroup: { type: Object, default: null },
+    /** Namen der übrigen Gruppen für die Dublettenprüfung */
+    otherNames: { type: Array, default: () => [] },
 })
 
 const emit = defineEmits(['close'])
@@ -149,6 +151,19 @@ const form = useForm({
     icon: props.propertyGroup?.icon ?? '',
     is_confidential: props.propertyGroup?.is_confidential ?? false,
 })
+
+const nameError = computed(() => (
+    isNameTaken(props.otherNames, form.name, props.propertyGroup?.name ?? '')
+        ? $t('An entry with this name already exists.')
+        : form.errors.name
+))
+const canSave = computed(() => form.name.trim() !== ''
+    && !isNameTaken(props.otherNames, form.name, props.propertyGroup?.name ?? '')
+    && !form.processing)
+
+// Fehler zu einzelnen Freigaben (permissions.0.permissionable_id …) gesammelt unter der Liste
+const permissionsError = computed(() => Object.entries(form.errors)
+    .find(([field]) => field === 'permissions' || field.startsWith('permissions.'))?.[1] ?? '')
 
 // Initialize permissions from existing data
 const permissions = ref(buildInitialPermissions())
@@ -246,23 +261,32 @@ function resetSearch() {
 }
 
 const submit = () => {
+    if (!canSave.value) {
+        return
+    }
     const permissionsData = form.is_confidential
         ? permissions.value.map(({ _display, ...rest }) => rest)
         : []
 
     const payload = {
         ...form.data(),
+        name: form.name.trim(),
         permissions: permissionsData,
+    }
+    // Abgelehnt mit Fehler-Flash (z. B. Systemgruppe): Dialog bleibt offen, die Meldung kommt als Toast
+    const options = {
+        preserveScroll: true,
+        onSuccess: (page) => {
+            if (succeededWithoutError(page)) {
+                emit('close')
+            }
+        },
     }
 
     if (props.propertyGroup) {
-        form.transform(() => payload).patch(route('crm.groups.update', props.propertyGroup.id), {
-            onSuccess: () => emit('close'),
-        })
+        form.transform(() => payload).patch(route('crm.groups.update', props.propertyGroup.id), options)
     } else {
-        form.transform(() => payload).post(route('crm.groups.store'), {
-            onSuccess: () => emit('close'),
-        })
+        form.transform(() => payload).post(route('crm.groups.store'), options)
     }
 }
 </script>

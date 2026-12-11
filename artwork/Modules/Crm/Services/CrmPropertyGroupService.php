@@ -103,14 +103,61 @@ readonly class CrmPropertyGroupService
         }
     }
 
-    public function destroy(CrmPropertyGroup $group): void
+    /**
+     * Die Gruppen der Einstellungsseite mit den Angaben für Liste und Löschrückfrage: je Eigenschaft
+     * `filled_contacts_count`, `can_delete` und `delete_blocked_reason`; je Gruppe `properties_count`,
+     * `filled_contacts_count` (Kontakte mit mindestens einem Wert in der Gruppe), `can_delete` und
+     * `delete_blocked_reason`.
+     *
+     * @param array<int, int> $filledContactCounts Kontakte mit Wert je Eigenschaft
+     * @return Collection<int, CrmPropertyGroup>
+     */
+    public function getAllForSettings(CrmPropertyService $propertyService, array $filledContactCounts): Collection
+    {
+        $groups = $this->repository->getAll();
+        $contactsPerGroup = $this->repository->filledContactCountsPerGroup();
+
+        foreach ($groups as $group) {
+            foreach ($group->properties as $property) {
+                $propertyBlockReason = $propertyService->deleteBlockReason($property);
+                $property->setAttribute('filled_contacts_count', $filledContactCounts[$property->id] ?? 0);
+                $property->setAttribute('can_delete', $propertyBlockReason === null);
+                $property->setAttribute('delete_blocked_reason', $propertyBlockReason);
+            }
+
+            $blockReason = $this->deleteBlockReason($group);
+            $group->setAttribute('properties_count', $group->properties->count());
+            $group->setAttribute('filled_contacts_count', $contactsPerGroup[$group->id] ?? 0);
+            $group->setAttribute('can_delete', $blockReason === null);
+            $group->setAttribute('delete_blocked_reason', $blockReason);
+        }
+
+        return $groups;
+    }
+
+    /**
+     * Grund, aus dem die Gruppe nicht gelöscht werden darf, oder null. Nutzt bereits geladene Eigenschaften,
+     * damit die Einstellungsseite keine Abfrage je Gruppe braucht.
+     */
+    public function deleteBlockReason(CrmPropertyGroup $group): ?string
     {
         if ($group->is_system) {
-            throw new CrmSettingLockedException(__('System property groups cannot be deleted.'));
+            return __('System property groups cannot be deleted.');
         }
-        // Eigenschaften hängen per FK-Cascade an der Gruppe – Systemeigenschaften würden mitgelöscht
-        if ($group->properties()->where('is_system', true)->exists()) {
-            throw new CrmSettingLockedException(__('Groups containing system properties cannot be deleted.'));
+
+        // Eigenschaften hängen per FK-Cascade an der Gruppe: Systemeigenschaften würden mitgelöscht
+        $holdsSystemProperties = $group->relationLoaded('properties')
+            ? $group->properties->contains(static fn (CrmProperty $property): bool => (bool) $property->is_system)
+            : $group->properties()->where('is_system', true)->exists();
+
+        return $holdsSystemProperties ? __('Groups containing system properties cannot be deleted.') : null;
+    }
+
+    public function destroy(CrmPropertyGroup $group): void
+    {
+        $blockReason = $this->deleteBlockReason($group);
+        if ($blockReason !== null) {
+            throw new CrmSettingLockedException($blockReason);
         }
 
         // Eigenschaften und Werte verschwinden per FK-Cascade; ihre Dateien würden sonst liegen bleiben.

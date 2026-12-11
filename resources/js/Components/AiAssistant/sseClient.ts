@@ -29,6 +29,8 @@ export interface AiChatRequest {
     clientTurnId: string
     conversationId?: string | null
     context?: AiTurnContext
+    /** Protokoll 1.4: Folge-Turn eines Plans nach `continue` (ai-plan-continue). */
+    continuePlan?: boolean
     signal?: AbortSignal
 }
 
@@ -148,6 +150,7 @@ export async function streamChat(request: AiChatRequest): Promise<AsyncGenerator
             message: request.message,
             client_turn_id: request.clientTurnId,
             context: request.context ?? {},
+            ...(request.continuePlan ? { continue_plan: true } : {}),
         }),
     })
 

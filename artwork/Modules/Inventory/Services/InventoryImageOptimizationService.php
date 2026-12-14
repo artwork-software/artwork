@@ -10,11 +10,11 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 /**
- * Einmaliges Verkleinern aller vorhandenen Artikelbilder als Hintergrundlauf.
+ * Optimieren aller vorhandenen Artikelbilder als Hintergrundlauf, gestartet von `artwork:update`.
  *
  * Der Lauf arbeitet in kleinen Blöcken, die sich über die Warteschlange selbst weiterreichen. Zwischen
  * zwei Blöcken kommen andere Aufträge (E-Mails, Vorschaubilder) an die Reihe. Jedes geprüfte Bild wird
- * in `optimized_at` vermerkt, ein abgebrochener Lauf setzt deshalb dort fort, wo er aufgehört hat.
+ * in `optimized_at` vermerkt; ein Lauf, der stehen blieb, wird beim nächsten Update dort fortgesetzt.
  */
 class InventoryImageOptimizationService
 {
@@ -25,8 +25,6 @@ class InventoryImageOptimizationService
     public const STATUS_RUNNING = 'running';
 
     public const STATUS_FINISHED = 'finished';
-
-    public const STATUS_CANCELLED = 'cancelled';
 
     public const STATUS_FAILED = 'failed';
 
@@ -84,9 +82,8 @@ class InventoryImageOptimizationService
                 return false;
             }
 
-            // Nach einem Absturz hinter dem Bild weitermachen, bei dem der Lauf hängen blieb.
-            $crashed = in_array($previous['status'], [self::STATUS_FAILED, self::STATUS_RUNNING], true);
-            $afterId = $crashed ? $previous['cursor'] : 0;
+            // Bereits geprüfte Bilder tragen optimized_at, der neue Lauf beginnt deshalb immer von vorn.
+            $afterId = 0;
 
             $runId = (string) Str::uuid();
             $this->putState([
@@ -111,23 +108,21 @@ class InventoryImageOptimizationService
         return true;
     }
 
-    public function cancel(): void
-    {
-        $state = $this->state();
-
-        if ($state['status'] !== self::STATUS_RUNNING) {
-            return;
-        }
-
-        $this->putState(['status' => self::STATUS_CANCELLED, 'finished_at' => now()->toIso8601String()] + $state);
-    }
-
+    /**
+     * Der Block ist abgestürzt (Speicher, Zeitlimit). Das Bild, an dem er arbeitete, gilt als geprüft und
+     * fehlgeschlagen, damit der nächste Lauf nicht wieder daran hängen bleibt.
+     */
     public function markFailed(string $runId): void
     {
         $state = $this->state();
 
         if ($state['run_id'] !== $runId || $state['status'] !== self::STATUS_RUNNING) {
             return;
+        }
+
+        if ($state['cursor'] > 0) {
+            $this->markChecked($state['cursor']);
+            $state['failed']++;
         }
 
         $this->putState(['status' => self::STATUS_FAILED, 'finished_at' => now()->toIso8601String()] + $state);
@@ -161,15 +156,15 @@ class InventoryImageOptimizationService
             $this->advance(['cursor' => $image->id]);
 
             $outcome = $image->image && $disk->exists($image->image)
-                ? $this->imageService->downscale($image->image)
+                ? $this->imageService->optimize($image->image)
                 : null;
 
             // Auch nicht lesbare Bilder gelten als geprüft, sonst bliebe der Lauf nie bei null offenen stehen.
             $this->markChecked($image->id);
             $this->advance([
                 'checked' => 1,
-                'shrunk' => ($outcome['status'] ?? null) === InventoryArticleImageService::DOWNSCALE_SHRUNK ? 1 : 0,
-                'failed' => ($outcome['status'] ?? null) === InventoryArticleImageService::DOWNSCALE_FAILED ? 1 : 0,
+                'shrunk' => ($outcome['status'] ?? null) === InventoryArticleImageService::OPTIMIZE_SHRUNK ? 1 : 0,
+                'failed' => ($outcome['status'] ?? null) === InventoryArticleImageService::OPTIMIZE_FAILED ? 1 : 0,
                 'bytes_saved' => $outcome === null ? 0 : $outcome['bytes_before'] - $outcome['bytes_after'],
             ]);
         }
@@ -186,59 +181,6 @@ class InventoryImageOptimizationService
         }
 
         return (int) $images->last()->id;
-    }
-
-    /**
-     * Beispielbilder aus dem eigenen Bestand für den Vergleich vor dem Start: Original und Verkleinerung.
-     *
-     * @return array<int, array{
-     *     original_url: string, preview: string, width: int, height: int, bytes_before: int, bytes_after: int
-     * }>
-     */
-    public function samples(int $limit = 3): array
-    {
-        $query = InventoryArticleImage::query()->whereNull('optimized_at');
-        $maxId = (int) $query->clone()->max('id');
-        $minId = (int) $query->clone()->min('id');
-
-        if ($maxId === 0) {
-            return [];
-        }
-
-        // Zufälliger Einstieg über die ID statt ORDER BY RAND(): bleibt auch bei großem Bestand schnell.
-        $candidates = $query->clone()
-            ->where('id', '>=', random_int($minId, $maxId))
-            ->orderBy('id')
-            ->limit(40)
-            ->get(['id', 'image']);
-        if ($candidates->count() < 40) {
-            $candidates = $candidates->concat(
-                $query->clone()->orderBy('id')->limit(40 - $candidates->count())->get(['id', 'image'])
-            )->unique('id');
-        }
-
-        $samples = [];
-        foreach ($candidates->unique('image') as $candidate) {
-            $preview = $candidate->image ? $this->imageService->downscalePreview($candidate->image) : null;
-            if ($preview === null) {
-                continue;
-            }
-
-            $samples[] = [
-                'original_url' => Storage::disk('public')->url($candidate->image),
-                'preview' => 'data:' . $preview['mime'] . ';base64,' . $preview['data'],
-                'width' => $preview['width'],
-                'height' => $preview['height'],
-                'bytes_before' => $preview['bytes_before'],
-                'bytes_after' => $preview['bytes_after'],
-            ];
-
-            if (count($samples) >= $limit) {
-                break;
-            }
-        }
-
-        return $samples;
     }
 
     private function markChecked(int $imageId): void

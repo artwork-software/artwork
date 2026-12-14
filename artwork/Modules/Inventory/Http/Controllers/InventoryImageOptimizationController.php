@@ -16,29 +16,4 @@ class InventoryImageOptimizationController extends Controller
     {
         return response()->json($this->optimizationService->status());
     }
-
-    public function preview(): JsonResponse
-    {
-        return response()->json(['samples' => $this->optimizationService->samples()]);
-    }
-
-    public function start(): JsonResponse
-    {
-        if (!$this->optimizationService->start()) {
-            return response()->json(
-                ['message' => __('The article images are already being reduced.')]
-                    + $this->optimizationService->status(),
-                409
-            );
-        }
-
-        return response()->json($this->optimizationService->status());
-    }
-
-    public function cancel(): JsonResponse
-    {
-        $this->optimizationService->cancel();
-
-        return response()->json($this->optimizationService->status());
-    }
 }

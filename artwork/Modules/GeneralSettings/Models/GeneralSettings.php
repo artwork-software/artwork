@@ -89,9 +89,6 @@ class GeneralSettings extends Settings
     // Maximum size per inventory article image in MB (frontend check + backend validation).
     public int $inventory_article_image_max_size_mb = 10;
 
-    // true: Artikelbilder bleiben wie hochgeladen; false: neue Bilder werden nach dem Hochladen verkleinert.
-    public bool $inventory_article_image_keep_original = true;
-
     public static function group(): string
     {
         return 'general';

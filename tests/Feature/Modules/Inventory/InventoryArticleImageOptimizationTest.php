@@ -4,15 +4,16 @@ namespace Tests\Feature\Modules\Inventory;
 
 use App\Jobs\GenerateInventoryArticleImageThumbnail;
 use App\Jobs\OptimizeInventoryArticleImages;
-use Artwork\Modules\GeneralSettings\Models\GeneralSettings;
 use Artwork\Modules\Inventory\Models\InventoryArticle;
 use Artwork\Modules\Inventory\Models\InventoryArticleImage;
 use Artwork\Modules\Inventory\Models\InventoryCategory;
 use Artwork\Modules\Inventory\Services\InventoryArticleImageService;
+use Artwork\Modules\Inventory\Services\InventoryImageCompressor;
 use Artwork\Modules\Inventory\Services\InventoryImageOptimizationService;
 use Artwork\Modules\Permission\Enums\PermissionEnum;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Feature\FeatureTestCase;
@@ -41,8 +42,13 @@ final class InventoryArticleImageOptimizationTest extends FeatureTestCase
     /**
      * Legt ein detailreiches Testfoto (Farbverlauf mit Rauschen und Kanten) auf der Bildablage ab.
      */
-    private function putPhoto(string $name, int $width, int $height, string $format = 'jpeg'): string
-    {
+    private function putPhoto(
+        string $name,
+        int $width,
+        int $height,
+        string $format = 'jpeg',
+        int $quality = 95
+    ): string {
         $image = new \Imagick();
         $image->newPseudoImage($width, $height, 'plasma:fractal');
         $draw = new \ImagickDraw();
@@ -54,13 +60,65 @@ final class InventoryArticleImageOptimizationTest extends FeatureTestCase
         $draw->circle($width * 0.7, $height * 0.7, $width * 0.8, $height * 0.7);
         $image->drawImage($draw);
         $image->setImageFormat($format);
-        $image->setImageCompressionQuality(95);
+        $image->setImageCompressionQuality($quality);
 
         $path = 'inventory_articles/' . $name;
         Storage::disk('public')->put($path, $image->getImageBlob());
         $image->clear();
 
         return $path;
+    }
+
+    /**
+     * JPEG mit Aufnahmedaten „um 90 Grad gedreht“ (Orientation 6), wie ein hochkant gehaltenes Handy sie schreibt.
+     */
+    private function putJpegTakenUpright(string $name, int $width, int $height): string
+    {
+        $image = new \Imagick();
+        $image->newPseudoImage($width, $height, 'plasma:fractal');
+        $image->setImageFormat('jpeg');
+        $image->setImageCompressionQuality(95);
+        $jpeg = $image->getImageBlob();
+        $exif = "Exif\0\0MM\x00\x2A\x00\x00\x00\x08\x00\x01"
+            . "\x01\x12\x00\x03\x00\x00\x00\x01\x00\x06\x00\x00\x00\x00\x00\x00";
+        $jpeg = substr($jpeg, 0, 2) . "\xFF\xE1" . pack('n', strlen($exif) + 2) . $exif . substr($jpeg, 2);
+        $path = 'inventory_articles/' . $name;
+        Storage::disk('public')->put($path, $jpeg);
+
+        return $path;
+    }
+
+    /**
+     * PNG mit durchsichtiger Ecke oben links (600 × 600).
+     */
+    private function putTransparentPng(string $name, int $width, int $height): string
+    {
+        $image = new \Imagick();
+        $image->newPseudoImage($width, $height, 'plasma:fractal');
+        $image->setImageAlphaChannel(\Imagick::ALPHACHANNEL_SET);
+        $hole = new \Imagick();
+        $hole->newImage(600, 600, new \ImagickPixel('black'));
+        $image->compositeImage($hole, \Imagick::COMPOSITE_DSTOUT, 0, 0);
+        $image->setImageFormat('png');
+        $path = 'inventory_articles/' . $name;
+        Storage::disk('public')->put($path, $image->getImageBlob());
+
+        return $path;
+    }
+
+    private function colourProfile(): string
+    {
+        $candidates = [
+            '/usr/share/color/icc/colord/DisplayP3Compat-v4.icc',
+            '/usr/share/color/icc/ghostscript/srgb.icc',
+        ];
+        foreach ($candidates as $candidate) {
+            if (is_readable($candidate)) {
+                return (string) file_get_contents($candidate);
+            }
+        }
+
+        $this->markTestSkipped('No colour profile available on this machine.');
     }
 
     private function imageRow(string $path, array $attributes = []): InventoryArticleImage
@@ -92,6 +150,61 @@ final class InventoryArticleImageOptimizationTest extends FeatureTestCase
         return app(InventoryImageOptimizationService::class);
     }
 
+    /**
+     * Die Verdichtung braucht jpegoptim, pngquant und optipng; ohne sie (z. B. in der CI) wird übersprungen.
+     */
+    private function requirePrograms(): void
+    {
+        if (!Process::run('command -v jpegoptim && command -v pngquant && command -v optipng')->successful()) {
+            $this->markTestSkipped('jpegoptim, pngquant and optipng are required to compress images.');
+        }
+    }
+
+    #[Test]
+    public function compressorShrinksAHighQualityJpegLossy(): void
+    {
+        $this->requirePrograms();
+        $path = $this->putPhoto('verdichten.jpg', 1200, 900);
+        $absolutePath = Storage::disk('public')->path($path);
+        $sizeBefore = filesize($absolutePath);
+
+        app(InventoryImageCompressor::class)->compressJpeg($absolutePath, true);
+
+        clearstatcache(true, $absolutePath);
+        $this->assertLessThan($sizeBefore, filesize($absolutePath));
+        $this->assertSame([1200, 900], $this->dimensions($path));
+    }
+
+    #[Test]
+    public function compressorKeepsPixelsWhenNotLossy(): void
+    {
+        $this->requirePrograms();
+        $path = $this->putPhoto('verlustfrei.jpg', 1200, 900, 'jpeg', 60);
+        $absolutePath = Storage::disk('public')->path($path);
+        $original = new \Imagick($absolutePath);
+
+        app(InventoryImageCompressor::class)->compressJpeg($absolutePath, false);
+
+        $compressed = new \Imagick($absolutePath);
+        $this->assertSame(0.0, (float) $original->compareImages($compressed, \Imagick::METRIC_ABSOLUTEERRORMETRIC)[1]);
+    }
+
+    #[Test]
+    public function compressorWithoutProgramsLeavesFilesUntouched(): void
+    {
+        $jpeg = Storage::disk('public')->path($this->putPhoto('ohne.jpg', 1200, 900));
+        $png = Storage::disk('public')->path($this->putPhoto('ohne.png', 600, 400, 'png'));
+        $jpegHash = md5_file($jpeg);
+        $pngHash = md5_file($png);
+        $compressor = new InventoryImageCompressor('/nonexistent/');
+
+        $compressor->compressJpeg($jpeg, true);
+        $compressor->compressPng($png);
+
+        $this->assertSame($jpegHash, md5_file($jpeg));
+        $this->assertSame($pngHash, md5_file($png));
+    }
+
     #[Test]
     public function largeImagesAreReducedToTheLongestEdgeAndKeepPathFormatAndProportions(): void
     {
@@ -99,59 +212,178 @@ final class InventoryArticleImageOptimizationTest extends FeatureTestCase
         $portrait = $this->putPhoto('hoch.jpg', 3000, 4000);
         $sizeBefore = Storage::disk('public')->size($landscape);
 
-        $outcome = $this->service()->downscale($landscape);
-        $this->service()->downscale($portrait);
+        $outcome = $this->service()->optimize($landscape);
+        $this->service()->optimize($portrait);
 
-        $this->assertSame(InventoryArticleImageService::DOWNSCALE_SHRUNK, $outcome['status']);
+        $this->assertSame(InventoryArticleImageService::OPTIMIZE_SHRUNK, $outcome['status']);
         $this->assertSame($sizeBefore, $outcome['bytes_before']);
         $this->assertSame(Storage::disk('public')->size($landscape), $outcome['bytes_after']);
         $this->assertLessThan($sizeBefore / 2, $outcome['bytes_after']);
         $this->assertSame([2400, 1800], $this->dimensions($landscape));
         $this->assertSame([1800, 2400], $this->dimensions($portrait));
         $this->assertSame('image/jpeg', Storage::disk('public')->mimeType($landscape));
-        $this->assertSame([], glob(Storage::disk('public')->path('inventory_articles') . '/*.optimizing'));
+        $this->assertSame([], glob(Storage::disk('public')->path('inventory_articles') . '/*.optimizing*'));
     }
 
     #[Test]
-    public function imagesUpToTheLongestEdgeStayByteForByteUnchanged(): void
+    public function smallHighQualityJpegsAreRecompressedAtTheirSize(): void
     {
+        $this->requirePrograms();
         $path = $this->putPhoto('klein.jpg', 2400, 1600);
-        $hashBefore = md5((string) Storage::disk('public')->get($path));
 
-        $outcome = $this->service()->downscale($path);
+        $outcome = $this->service()->optimize($path);
 
-        $this->assertSame(InventoryArticleImageService::DOWNSCALE_UNCHANGED, $outcome['status']);
-        $this->assertSame($hashBefore, md5((string) Storage::disk('public')->get($path)));
+        $this->assertSame(InventoryArticleImageService::OPTIMIZE_SHRUNK, $outcome['status']);
+        $this->assertLessThan($outcome['bytes_before'], $outcome['bytes_after']);
+        $this->assertSame([2400, 1600], $this->dimensions($path));
+        $this->assertSame([], glob(Storage::disk('public')->path('inventory_articles') . '/*.optimizing*'));
+    }
+
+    #[Test]
+    public function lowQualityJpegsKeepTheirPixels(): void
+    {
+        $this->requirePrograms();
+        $path = $this->putPhoto('schwach.jpg', 1200, 900, 'jpeg', 60);
+        $original = new \Imagick(Storage::disk('public')->path($path));
+
+        $outcome = $this->service()->optimize($path);
+
+        $this->assertContains(
+            $outcome['status'],
+            [InventoryArticleImageService::OPTIMIZE_SHRUNK, InventoryArticleImageService::OPTIMIZE_UNCHANGED]
+        );
+        $optimized = new \Imagick(Storage::disk('public')->path($path));
+        $this->assertSame(0.0, (float) $original->compareImages($optimized, \Imagick::METRIC_ABSOLUTEERRORMETRIC)[1]);
+    }
+
+    #[Test]
+    public function smallJpegsTakenUprightAreTurnedUpright(): void
+    {
+        $this->requirePrograms();
+        $path = $this->putJpegTakenUpright('hochkant-klein.jpg', 1200, 900);
+
+        $this->service()->optimize($path);
+
+        $optimized = new \Imagick(Storage::disk('public')->path($path));
+        $this->assertSame([900, 1200], [$optimized->getImageWidth(), $optimized->getImageHeight()]);
+        $this->assertContains(
+            $optimized->getImageOrientation(),
+            [\Imagick::ORIENTATION_TOPLEFT, \Imagick::ORIENTATION_UNDEFINED]
+        );
+        $this->assertSame([], $optimized->getImageProperties('exif:*'));
+    }
+
+    #[Test]
+    public function theColourProfileSurvivesOnSmallImages(): void
+    {
+        $this->requirePrograms();
+        $profile = $this->colourProfile();
+        $image = new \Imagick();
+        $image->newPseudoImage(1200, 800, 'plasma:fractal');
+        $image->setImageFormat('jpeg');
+        $image->setImageCompressionQuality(95);
+        $image->profileImage('icc', $profile);
+        Storage::disk('public')->put('inventory_articles/profil-klein.jpg', $image->getImageBlob());
+
+        $this->assertSame(
+            InventoryArticleImageService::OPTIMIZE_SHRUNK,
+            $this->service()->optimize('inventory_articles/profil-klein.jpg')['status']
+        );
+
+        $optimized = new \Imagick(Storage::disk('public')->path('inventory_articles/profil-klein.jpg'));
+        $this->assertSame($profile, $optimized->getImageProfiles('icc', true)['icc'] ?? null);
+    }
+
+    #[Test]
+    public function smallPngsAreCompressedAndKeepTransparency(): void
+    {
+        $this->requirePrograms();
+        $path = $this->putTransparentPng('frei-klein.png', 1200, 800);
+
+        $outcome = $this->service()->optimize($path);
+
+        $this->assertSame(InventoryArticleImageService::OPTIMIZE_SHRUNK, $outcome['status']);
+        $optimized = new \Imagick(Storage::disk('public')->path($path));
+        $this->assertSame('PNG', $optimized->getImageFormat());
+        $this->assertSame([1200, 800], [$optimized->getImageWidth(), $optimized->getImageHeight()]);
+        $this->assertEqualsWithDelta(
+            0.0,
+            $optimized->getImagePixelColor(5, 5)->getColorValue(\Imagick::COLOR_ALPHA),
+            0.01
+        );
+    }
+
+    #[Test]
+    public function cmykJpegsStayCmyk(): void
+    {
+        $this->requirePrograms();
+        $image = new \Imagick();
+        $image->newPseudoImage(1200, 900, 'plasma:fractal');
+        $image->transformImageColorspace(\Imagick::COLORSPACE_CMYK);
+        $image->setImageFormat('jpeg');
+        $image->setImageCompressionQuality(95);
+        Storage::disk('public')->put('inventory_articles/druck.jpg', $image->getImageBlob());
+
+        $this->service()->optimize('inventory_articles/druck.jpg');
+
+        $optimized = new \Imagick(Storage::disk('public')->path('inventory_articles/druck.jpg'));
+        $this->assertSame(\Imagick::COLORSPACE_CMYK, $optimized->getImageColorspace());
+    }
+
+    #[Test]
+    public function aPathSharedByTwoRowsIsOptimizedOnce(): void
+    {
+        $this->requirePrograms();
+        $path = $this->putPhoto('geteilt.jpg', 1200, 900);
+        $this->service()->optimize($path);
+        $hashAfterFirstRun = md5((string) Storage::disk('public')->get($path));
+
+        $outcome = $this->service()->optimize($path);
+
+        $this->assertSame(InventoryArticleImageService::OPTIMIZE_UNCHANGED, $outcome['status']);
+        $this->assertSame($hashAfterFirstRun, md5((string) Storage::disk('public')->get($path)));
+    }
+
+    #[Test]
+    public function photoPngsWithoutFittingPaletteStayIntact(): void
+    {
+        $this->requirePrograms();
+        $path = $this->putPhoto('foto.png', 1200, 800, 'png');
+        $original = new \Imagick(Storage::disk('public')->path($path));
+
+        $outcome = $this->service()->optimize($path);
+
+        $this->assertNotSame(InventoryArticleImageService::OPTIMIZE_FAILED, $outcome['status']);
+        $optimized = new \Imagick(Storage::disk('public')->path($path));
+        $this->assertSame([1200, 800], [$optimized->getImageWidth(), $optimized->getImageHeight()]);
+        // PSNR taugt hier nicht: für identische Bilder meldet Imagick 0 statt unendlich.
+        $this->assertLessThan(
+            0.02,
+            $original->compareImages($optimized, \Imagick::METRIC_ROOTMEANSQUAREDERROR)[1]
+        );
     }
 
     #[Test]
     public function reducingASecondTimeChangesNothing(): void
     {
         $path = $this->putPhoto('zweimal.jpg', 3600, 2400);
-        $this->service()->downscale($path);
+        $this->service()->optimize($path);
         $hashAfterFirstRun = md5((string) Storage::disk('public')->get($path));
 
-        $outcome = $this->service()->downscale($path);
+        $outcome = $this->service()->optimize($path);
 
-        $this->assertSame(InventoryArticleImageService::DOWNSCALE_UNCHANGED, $outcome['status']);
+        $this->assertSame(InventoryArticleImageService::OPTIMIZE_UNCHANGED, $outcome['status']);
         $this->assertSame($hashAfterFirstRun, md5((string) Storage::disk('public')->get($path)));
     }
 
     #[Test]
     public function transparentPngsStayPngWithTransparency(): void
     {
-        $image = new \Imagick();
-        $image->newPseudoImage(3000, 2000, 'plasma:fractal');
-        $image->setImageAlphaChannel(\Imagick::ALPHACHANNEL_SET);
-        $hole = new \Imagick();
-        $hole->newImage(600, 600, new \ImagickPixel('black'));
-        $image->compositeImage($hole, \Imagick::COMPOSITE_DSTOUT, 0, 0);
-        $image->setImageFormat('png');
-        Storage::disk('public')->put('inventory_articles/frei.png', $image->getImageBlob());
+        $this->putTransparentPng('frei.png', 3000, 2000);
 
-        $outcome = $this->service()->downscale('inventory_articles/frei.png');
+        $outcome = $this->service()->optimize('inventory_articles/frei.png');
 
-        $this->assertSame(InventoryArticleImageService::DOWNSCALE_SHRUNK, $outcome['status']);
+        $this->assertSame(InventoryArticleImageService::OPTIMIZE_SHRUNK, $outcome['status']);
         $reduced = new \Imagick(Storage::disk('public')->path('inventory_articles/frei.png'));
         $this->assertSame('PNG', $reduced->getImageFormat());
         $this->assertSame(2400, $reduced->getImageWidth());
@@ -166,18 +398,11 @@ final class InventoryArticleImageOptimizationTest extends FeatureTestCase
     #[Test]
     public function photosTakenUprightAreStillUprightAndLoseTheirCaptureData(): void
     {
-        $image = new \Imagick();
-        $image->newPseudoImage(4000, 3000, 'plasma:fractal');
-        $image->setImageFormat('jpeg');
-        $jpeg = $image->getImageBlob();
-        // Aufnahmedaten mit „um 90 Grad gedreht“ (Orientation 6), wie ein hochkant gehaltenes Handy sie schreibt.
-        $exif = "Exif\0\0MM\x00\x2A\x00\x00\x00\x08\x00\x01\x01\x12\x00\x03\x00\x00\x00\x01\x00\x06\x00\x00\x00\x00\x00\x00";
-        $jpeg = substr($jpeg, 0, 2) . "\xFF\xE1" . pack('n', strlen($exif) + 2) . $exif . substr($jpeg, 2);
-        Storage::disk('public')->put('inventory_articles/gedreht.jpg', $jpeg);
+        $this->putJpegTakenUpright('gedreht.jpg', 4000, 3000);
         $source = new \Imagick(Storage::disk('public')->path('inventory_articles/gedreht.jpg'));
         $this->assertSame(\Imagick::ORIENTATION_RIGHTTOP, $source->getImageOrientation());
 
-        $this->service()->downscale('inventory_articles/gedreht.jpg');
+        $this->service()->optimize('inventory_articles/gedreht.jpg');
 
         $reduced = new \Imagick(Storage::disk('public')->path('inventory_articles/gedreht.jpg'));
         $this->assertSame([1800, 2400], [$reduced->getImageWidth(), $reduced->getImageHeight()]);
@@ -191,19 +416,14 @@ final class InventoryArticleImageOptimizationTest extends FeatureTestCase
     #[Test]
     public function theColourProfileSurvivesReducing(): void
     {
-        $profile = @file_get_contents('/usr/share/color/icc/colord/DisplayP3Compat-v4.icc')
-            ?: @file_get_contents('/usr/share/color/icc/ghostscript/srgb.icc');
-        if (!$profile) {
-            $this->markTestSkipped('No colour profile available on this machine.');
-        }
-
+        $profile = $this->colourProfile();
         $image = new \Imagick();
         $image->newPseudoImage(3000, 2000, 'plasma:fractal');
         $image->setImageFormat('jpeg');
         $image->profileImage('icc', $profile);
         Storage::disk('public')->put('inventory_articles/profil.jpg', $image->getImageBlob());
 
-        $this->service()->downscale('inventory_articles/profil.jpg');
+        $this->service()->optimize('inventory_articles/profil.jpg');
 
         $reduced = new \Imagick(Storage::disk('public')->path('inventory_articles/profil.jpg'));
         $this->assertSame($profile, $reduced->getImageProfiles('icc', true)['icc'] ?? null);
@@ -216,12 +436,12 @@ final class InventoryArticleImageOptimizationTest extends FeatureTestCase
         Storage::disk('public')->put('inventory_articles/zeichnung.svg', '<svg xmlns="http://www.w3.org/2000/svg"/>');
 
         $this->assertSame(
-            InventoryArticleImageService::DOWNSCALE_UNCHANGED,
-            $this->service()->downscale('inventory_articles/kaputt.jpg')['status']
+            InventoryArticleImageService::OPTIMIZE_UNCHANGED,
+            $this->service()->optimize('inventory_articles/kaputt.jpg')['status']
         );
         $this->assertSame(
-            InventoryArticleImageService::DOWNSCALE_UNCHANGED,
-            $this->service()->downscale('inventory_articles/zeichnung.svg')['status']
+            InventoryArticleImageService::OPTIMIZE_UNCHANGED,
+            $this->service()->optimize('inventory_articles/zeichnung.svg')['status']
         );
         // Größer als das Pixelbudget: wird gar nicht erst dekodiert.
         $plain = new \Imagick();
@@ -230,11 +450,11 @@ final class InventoryArticleImageOptimizationTest extends FeatureTestCase
         $huge = 'inventory_articles/riesig.png';
         Storage::disk('public')->put($huge, $plain->getImageBlob());
         $hugeHash = md5((string) Storage::disk('public')->get($huge));
-        $this->assertSame(InventoryArticleImageService::DOWNSCALE_FAILED, $this->service()->downscale($huge)['status']);
+        $this->assertSame(InventoryArticleImageService::OPTIMIZE_FAILED, $this->service()->optimize($huge)['status']);
         $this->assertSame($hugeHash, md5((string) Storage::disk('public')->get($huge)));
         $this->assertSame(
-            InventoryArticleImageService::DOWNSCALE_FAILED,
-            $this->service()->downscale('inventory_articles/fehlt.jpg')['status']
+            InventoryArticleImageService::OPTIMIZE_FAILED,
+            $this->service()->optimize('inventory_articles/fehlt.jpg')['status']
         );
         $this->assertSame('kein bild', Storage::disk('public')->get('inventory_articles/kaputt.jpg'));
     }
@@ -250,7 +470,7 @@ final class InventoryArticleImageOptimizationTest extends FeatureTestCase
         $path = $this->putPhoto('qualitaet.jpg', 4000, 3000);
         $original = new \Imagick(Storage::disk('public')->path($path));
 
-        $this->service()->downscale($path);
+        $this->service()->optimize($path);
         $reduced = new \Imagick(Storage::disk('public')->path($path));
 
         $originalOnScreen = clone $original;
@@ -268,25 +488,8 @@ final class InventoryArticleImageOptimizationTest extends FeatureTestCase
     }
 
     #[Test]
-    public function newUploadsStayOriginalByDefault(): void
+    public function newUploadsAreAlwaysOptimized(): void
     {
-        $response = $this->post(route('inventory-management.articles.store'), $this->uploadPayload());
-        $response->assertSessionHasNoErrors();
-
-        $image = $this->processUpload();
-        $this->assertSame([3000, 2000], $this->dimensions($image->image));
-        $this->assertNull($image->optimized_at);
-        $this->assertNotNull($image->thumbnail);
-    }
-
-    #[Test]
-    public function newUploadsAreReducedWhenOriginalsAreSwitchedOff(): void
-    {
-        $this->patch(route('inventory-management.settings.general.update-article-image-keep-original'), [
-            'inventory_article_image_keep_original' => false,
-        ])->assertSessionHasNoErrors();
-        $this->assertFalse(app(GeneralSettings::class)->refresh()->inventory_article_image_keep_original);
-
         $this->post(route('inventory-management.articles.store'), $this->uploadPayload())
             ->assertSessionHasNoErrors();
 
@@ -297,31 +500,18 @@ final class InventoryArticleImageOptimizationTest extends FeatureTestCase
     }
 
     #[Test]
-    public function theSwitchNeedsABooleanAndTheSettingsPermission(): void
+    public function theProgressNeedsTheSettingsPermission(): void
     {
-        $this->patch(route('inventory-management.settings.general.update-article-image-keep-original'), [
-            'inventory_article_image_keep_original' => 'vielleicht',
-        ])->assertSessionHasErrors('inventory_article_image_keep_original');
-
         $this->actingAsUserWith(PermissionEnum::INVENTORY_CREATE_EDIT->value);
 
-        $this->patch(route('inventory-management.settings.general.update-article-image-keep-original'), [
-            'inventory_article_image_keep_original' => false,
-        ])->assertForbidden();
         $this->getJson(route('inventory-management.settings.general.article-image-optimization.status'))
             ->assertForbidden();
-        $this->getJson(route('inventory-management.settings.general.article-image-optimization.preview'))
-            ->assertForbidden();
-        $this->postJson(route('inventory-management.settings.general.article-image-optimization.start'))
-            ->assertForbidden();
-        $this->deleteJson(route('inventory-management.settings.general.article-image-optimization.cancel'))
-            ->assertForbidden();
-        $this->assertTrue(app(GeneralSettings::class)->refresh()->inventory_article_image_keep_original);
     }
 
     #[Test]
     public function theRunWorksThroughTheWholeStockInBlocks(): void
     {
+        $this->requirePrograms();
         $large = [];
         for ($i = 0; $i < InventoryImageOptimizationService::BLOCK_SIZE + 3; $i++) {
             $large[] = $this->imageRow($this->putPhoto("gross-$i.jpg", 2600, 200));
@@ -332,11 +522,13 @@ final class InventoryArticleImageOptimizationTest extends FeatureTestCase
         $trashed->delete();
         Storage::disk('public')->put('inventory_articles/kaputt.jpg', 'kein bild');
         $broken = $this->imageRow('inventory_articles/kaputt.jpg');
-        $smallHash = md5((string) Storage::disk('public')->get($small->image));
+        $smallSizeBefore = Storage::disk('public')->size($small->image);
 
-        $this->postJson(route('inventory-management.settings.general.article-image-optimization.start'))
-            ->assertOk()
-            ->assertJson(['status' => InventoryImageOptimizationService::STATUS_RUNNING]);
+        $this->artisan('artwork:inventory:optimize-article-images')->assertSuccessful();
+        $this->assertSame(
+            InventoryImageOptimizationService::STATUS_RUNNING,
+            $this->optimization()->status()['status']
+        );
 
         // Der erste Block reicht den Lauf an den nächsten weiter.
         $runId = $this->optimization()->status()['run_id'];
@@ -356,7 +548,7 @@ final class InventoryArticleImageOptimizationTest extends FeatureTestCase
         $response->assertJson([
             'status' => InventoryImageOptimizationService::STATUS_FINISHED,
             'checked' => count($large) + 4,
-            'shrunk' => count($large) + 1,
+            'shrunk' => count($large) + 2,
             'failed' => 0,
             'remaining' => 0,
             'total' => count($large) + 4,
@@ -366,33 +558,28 @@ final class InventoryArticleImageOptimizationTest extends FeatureTestCase
             $this->assertSame(2400, $this->dimensions($row->image)[0]);
         }
         $this->assertSame(2400, $this->dimensions($trashed->image)[0]);
-        $this->assertSame($smallHash, md5((string) Storage::disk('public')->get($small->image)));
+        $this->assertSame([800, 600], $this->dimensions($small->image));
+        $this->assertLessThan($smallSizeBefore, Storage::disk('public')->size($small->image));
         $this->assertSame('kein bild', Storage::disk('public')->get($broken->image));
         $this->assertNotNull($missing->refresh()->optimized_at);
         $this->assertSame(0, InventoryArticleImage::withTrashed()->whereNull('optimized_at')->count());
     }
 
     #[Test]
-    public function aRunCannotBeStartedTwiceAndCanBeCancelled(): void
+    public function theUpdateStartsTheRunOnlyWhenNeeded(): void
     {
-        $row = $this->imageRow($this->putPhoto('wartet.jpg', 2600, 200));
+        $this->artisan('artwork:inventory:optimize-article-images')->assertSuccessful();
+        Bus::assertNotDispatched(OptimizeInventoryArticleImages::class);
 
-        $this->postJson(route('inventory-management.settings.general.article-image-optimization.start'))
-            ->assertOk()
-            ->assertJson(['status' => InventoryImageOptimizationService::STATUS_RUNNING, 'remaining' => 1]);
-        $this->postJson(route('inventory-management.settings.general.article-image-optimization.start'))
-            ->assertStatus(409);
+        $this->imageRow($this->putPhoto('wartet.jpg', 2600, 200));
+        $this->artisan('artwork:inventory:optimize-article-images')->assertSuccessful();
+        $this->artisan('artwork:inventory:optimize-article-images')->assertSuccessful();
+
         Bus::assertDispatchedTimes(OptimizeInventoryArticleImages::class, 1);
-
-        $runId = $this->optimization()->status()['run_id'];
-        $this->deleteJson(route('inventory-management.settings.general.article-image-optimization.cancel'))
-            ->assertOk()
-            ->assertJson(['status' => InventoryImageOptimizationService::STATUS_CANCELLED]);
-
-        // Der bereits eingereihte Block eines abgebrochenen Laufs fasst nichts mehr an.
-        $this->assertNull($this->optimization()->processBlock($runId, 0));
-        $this->assertSame(2600, $this->dimensions($row->image)[0]);
-        $this->assertNull($row->refresh()->optimized_at);
+        $this->assertSame(
+            InventoryImageOptimizationService::STATUS_RUNNING,
+            $this->optimization()->status()['status']
+        );
     }
 
     #[Test]
@@ -403,7 +590,7 @@ final class InventoryArticleImageOptimizationTest extends FeatureTestCase
 
         $this->optimization()->start();
         $firstRun = $this->optimization()->status()['run_id'];
-        $this->optimization()->cancel();
+        $this->optimization()->markFailed($firstRun);
         $this->optimization()->start();
         $secondRun = $this->optimization()->status()['run_id'];
 
@@ -421,7 +608,7 @@ final class InventoryArticleImageOptimizationTest extends FeatureTestCase
     }
 
     #[Test]
-    public function aRunThatStoppedWithAnErrorContinuesBehindTheImageItStoppedAt(): void
+    public function anImageThatKilledTheWorkerIsMarkedAndSkipped(): void
     {
         $first = $this->imageRow($this->putPhoto('eins.jpg', 2600, 200));
         $second = $this->imageRow($this->putPhoto('zwei.jpg', 2600, 200));
@@ -432,53 +619,29 @@ final class InventoryArticleImageOptimizationTest extends FeatureTestCase
         $state = cache()->get('inventory:article-image-optimization');
         cache()->forever('inventory:article-image-optimization', ['cursor' => $first->id] + $state);
         (new OptimizeInventoryArticleImages($runId))->failed();
-        $this->assertSame(
-            InventoryImageOptimizationService::STATUS_FAILED,
-            $this->optimization()->status()['status']
-        );
+
+        $status = $this->optimization()->status();
+        $this->assertSame(InventoryImageOptimizationService::STATUS_FAILED, $status['status']);
+        $this->assertSame(1, $status['failed']);
+        $this->assertNotNull($first->refresh()->optimized_at);
 
         $this->assertTrue($this->optimization()->start());
+        $this->runQueuedBlocks();
 
-        Bus::assertDispatched(
-            OptimizeInventoryArticleImages::class,
-            static fn (OptimizeInventoryArticleImages $job): bool => $job->afterId === $first->id
-        );
-        $this->optimization()->processBlock($this->optimization()->status()['run_id'], $first->id);
         $this->assertSame(2600, $this->dimensions($first->image)[0]);
         $this->assertSame(2400, $this->dimensions($second->image)[0]);
+        $this->assertSame(0, $this->optimization()->status()['remaining']);
     }
 
     #[Test]
-    public function thePreviewShowsOwnImagesWithoutChangingThem(): void
-    {
-        $row = $this->imageRow($this->putPhoto('vorschau.jpg', 4000, 3000));
-        $this->imageRow($this->putPhoto('zu-klein.jpg', 800, 600));
-        $hashBefore = md5((string) Storage::disk('public')->get($row->image));
-
-        $response = $this->getJson(
-            route('inventory-management.settings.general.article-image-optimization.preview')
-        )->assertOk();
-
-        $response->assertJsonCount(1, 'samples');
-        $sample = $response->json('samples.0');
-        $this->assertSame([4000, 3000], [$sample['width'], $sample['height']]);
-        $this->assertLessThan($sample['bytes_before'], $sample['bytes_after']);
-        $this->assertStringStartsWith('data:image/jpeg;base64,', $sample['preview']);
-        $this->assertSame(2400, getimagesizefromstring(base64_decode(explode(',', $sample['preview'])[1]))[0]);
-        $this->assertSame($hashBefore, md5((string) Storage::disk('public')->get($row->image)));
-        $this->assertNull($row->refresh()->optimized_at);
-        $this->assertCount(2, Storage::disk('public')->files('inventory_articles'));
-    }
-
-    #[Test]
-    public function theSettingsPageCarriesSwitchAndRunState(): void
+    public function theSettingsPageCarriesTheRunState(): void
     {
         $this->imageRow($this->putPhoto('eins.jpg', 800, 600));
 
         $this->get(route('inventory-management.settings.general'))
             ->assertOk()
             ->assertInertia(fn ($page) => $page
-                ->where('inventoryArticleImageKeepOriginal', true)
+                ->missing('inventoryArticleImageKeepOriginal')
                 ->where('imageOptimization.status', InventoryImageOptimizationService::STATUS_IDLE)
                 ->where('imageOptimization.total', 1)
                 ->where('imageOptimization.remaining', 1)

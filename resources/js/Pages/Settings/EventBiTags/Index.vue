@@ -1,6 +1,9 @@
 <template>
     <AppLayout :title="$t('BI Tags')">
-        <EventSettingHeader>
+        <EventSettingHeader
+            title="BI Tags"
+            description="Group event types into tags that are counted as key figures in the BI module."
+        >
             <SettingsGuideBanner
                 class="mb-6"
                 storage-key="settings-guide.event.bi-tags"

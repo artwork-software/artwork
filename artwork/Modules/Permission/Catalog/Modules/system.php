@@ -75,6 +75,19 @@ return new PermissionModuleDefinition(
             note: 'Previously reserved for artwork admins.',
         ),
         new PermissionDefinition(
+            name: PermissionEnum::PROCESS_RULES_MANAGE,
+            title: 'Create, edit and delete processes',
+            effect: 'Gets access to the page "Process builder" and can manage its rules',
+            unlocks: ['Menu "System → Process builder"'],
+            allows: [
+                'Create, edit, duplicate, sort and delete rules',
+                'Activate and deactivate rules, for example event chains',
+                'Test a rule with a sample event',
+            ],
+            personas: [Persona::DISPOSITION, Persona::SYSADMIN],
+            note: 'Rules apply to all people. Offered event chains can be used by everyone who may create events, without this permission.',
+        ),
+        new PermissionDefinition(
             name: PermissionEnum::ROOM_UPDATE,
             title: 'Room administration',
             effect: 'Can manage rooms and areas',

@@ -1,12 +1,8 @@
 <template>
-    <div>
-        <h3 class="text-[11px] font-semibold uppercase tracking-wide text-text-subtle mb-2">{{ $t('General shift information') }}</h3>
-        <div class="text-sm" v-if="project.shift_description">
-            {{ project.shift_description }}
-        </div>
-        <div v-else class="text-sm text-text-subtle">
-            {{ $t('No shift information has been entered yet') }}
-        </div>
+    <div class="pl-field">
+        <div class="pl-label">{{ $t('General shift information') }}</div>
+        <div v-if="project.shift_description" class="pl-value">{{ project.shift_description }}</div>
+        <div v-else class="pl-empty">{{ $t('No shift information has been entered yet') }}</div>
     </div>
 </template>
 <script setup>

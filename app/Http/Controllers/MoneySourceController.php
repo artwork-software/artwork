@@ -77,7 +77,11 @@ class MoneySourceController extends Controller
         }
 
         return inertia('MoneySources/MoneySourceManagement', [
-            'moneySourceCategories' => MoneySourceCategory::all(),
+            // money_sources_count: Zahl der zugeordneten Finanzierungsquellen für Zeile und Löschdialog
+            'moneySourceCategories' => MoneySourceCategory::query()
+                ->withCount('moneySources')
+                ->orderBy('name')
+                ->get(),
             'moneySources' => $moneySources,
             'moneySourceGroups' => MoneySource::with(['categories', 'moneySourceTasks'])
                 ->where('is_group', true)
@@ -117,7 +121,11 @@ class MoneySourceController extends Controller
     public function showSettings(): Response|ResponseFactory
     {
         return inertia('MoneySources/MoneySourceSettings', [
-            'moneySourceCategories' => MoneySourceCategory::all(),
+            // money_sources_count: Zahl der zugeordneten Finanzierungsquellen für Zeile und Löschdialog
+            'moneySourceCategories' => MoneySourceCategory::query()
+                ->withCount('moneySources')
+                ->orderBy('name')
+                ->get(),
         ]);
     }
 
@@ -524,7 +532,11 @@ class MoneySourceController extends Controller
                     ->count() > 0
             ],
             'moneySourceGroups' => MoneySource::where('is_group', true)->get(),
-            'moneySourceCategories' => MoneySourceCategory::all(),
+            // money_sources_count: Zahl der zugeordneten Finanzierungsquellen für Zeile und Löschdialog
+            'moneySourceCategories' => MoneySourceCategory::query()
+                ->withCount('moneySources')
+                ->orderBy('name')
+                ->get(),
             'moneySources' => MoneySource::where('is_group', false)->get(),
             'linkedProjects' => $moneySource->projects()->get(),
             'first_project_budget_tab_id' => $projectTabService

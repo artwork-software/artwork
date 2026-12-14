@@ -57,6 +57,7 @@ final class SageBookingActionsTest extends FeatureTestCase
         $row = SubPositionRow::factory()->create([
             'sub_position_id' => $this->subPosition->id,
             'position' => $position,
+            'order' => $position,
         ]);
         $columns = $this->table->columns()->whereNot('type', 'sage')->orderBy('id')->get();
         foreach ($columns as $index => $column) {
@@ -257,6 +258,11 @@ final class SageBookingActionsTest extends FeatureTestCase
         $this->assertSame(1, (int) $newRow->position);
         $this->assertSame(0, (int) $first['row']->fresh()->position);
         $this->assertSame(2, (int) $second['row']->fresh()->position);
+        $this->assertSame([0, 1, 2], [
+            (int) $first['row']->fresh()->order,
+            (int) $newRow->order,
+            (int) $second['row']->fresh()->order,
+        ]);
 
         $values = $newRow->cells()->orderBy('column_id')->pluck('value')->all();
         $this->assertSame(['4000', '100', 'Buchung 0', '0,00', '0'], $values);
@@ -337,5 +343,172 @@ final class SageBookingActionsTest extends FeatureTestCase
         ]), ['multiple' => true])->assertUnprocessable()->assertJsonValidationErrors('selectedData');
 
         $this->assertSame($rowCountBefore, SubPositionRow::query()->count());
+    }
+
+    // ---------- nicht zugeordnete Buchungen auf eine Zeile ziehen ----------
+
+    /**
+     * @param array<string, mixed> $attributes
+     */
+    private function projectBooking(array $attributes): SageNotAssignedData
+    {
+        return SageNotAssignedData::factory()->create([
+            'project_id' => $this->table->project_id,
+            'buchungsbetrag' => 150.50,
+            ...$attributes,
+        ]);
+    }
+
+    #[Test]
+    public function a_project_booking_without_sa_kto_can_be_dropped_on_a_row_matching_its_kto_soll_and_kst(): void
+    {
+        // Die Liste zeigt ohne Sachkonto das Soll-Konto an; die Zeile passt also sichtbar zur Buchung
+        $this->actingAsAdmin();
+        $target = $this->createRowWithBookings('4000', '100', 0);
+        $booking = $this->projectBooking(['sa_kto' => '', 'kto_soll' => '4000', 'kst_stelle' => '100']);
+
+        $this->post(route('project.budget.move.sage', [
+            'sageNotAssignedData' => $booking->id,
+            'columnCell' => $target['sageCell']->id,
+        ]))->assertRedirect()->assertSessionMissing('error');
+
+        $this->assertDatabaseHas('sage_assigned_data', [
+            'column_cell_id' => $target['sageCell']->id,
+            'sage_id' => $booking->sage_id,
+        ]);
+        $this->assertDatabaseMissing('sage_not_assigned_data', ['id' => $booking->id]);
+    }
+
+    #[Test]
+    public function a_project_booking_matches_by_sa_kto_and_ignores_surrounding_whitespace(): void
+    {
+        $this->actingAsAdmin();
+        $target = $this->createRowWithBookings(' 4000', '100 ', 0);
+        $booking = $this->projectBooking(['sa_kto' => '4000', 'kto_soll' => '1200', 'kst_stelle' => '100']);
+
+        $this->post(route('project.budget.move.sage', [
+            'sageNotAssignedData' => $booking->id,
+            'columnCell' => $target['sageCell']->id,
+        ]))->assertRedirect()->assertSessionMissing('error');
+
+        $this->assertDatabaseHas('sage_assigned_data', ['column_cell_id' => $target['sageCell']->id]);
+    }
+
+    #[Test]
+    public function a_project_booking_is_rejected_on_a_row_with_another_kst(): void
+    {
+        $this->actingAsAdmin();
+        $target = $this->createRowWithBookings('4000', '200', 0);
+        $booking = $this->projectBooking(['sa_kto' => '4000', 'kto_soll' => '4000', 'kst_stelle' => '100']);
+
+        $this->post(route('project.budget.move.sage', [
+            'sageNotAssignedData' => $booking->id,
+            'columnCell' => $target['sageCell']->id,
+        ]))->assertRedirect()->assertSessionHas('error');
+
+        $this->assertDatabaseMissing('sage_assigned_data', ['column_cell_id' => $target['sageCell']->id]);
+        $this->assertDatabaseHas('sage_not_assigned_data', ['id' => $booking->id]);
+    }
+
+    #[Test]
+    public function a_value_that_only_appears_in_another_column_of_the_row_is_no_match(): void
+    {
+        // Vorher reichte es, dass irgendeine Zelle der Zeile den Wert trug (hier KTO und KST vertauscht)
+        $this->actingAsAdmin();
+        $target = $this->createRowWithBookings('100', '4000', 0);
+        $booking = $this->projectBooking(['sa_kto' => '4000', 'kto_soll' => '4000', 'kst_stelle' => '100']);
+
+        $this->post(route('project.budget.move.sage', [
+            'sageNotAssignedData' => $booking->id,
+            'columnCell' => $target['sageCell']->id,
+        ]))->assertSessionHas('error');
+
+        $this->assertDatabaseHas('sage_not_assigned_data', ['id' => $booking->id]);
+    }
+
+    #[Test]
+    public function dropping_a_project_booking_updates_a_sum_column_built_on_the_sage_column(): void
+    {
+        $this->actingAsAdmin();
+        $valueColumn = $this->table->columns()->where('position', 3)->firstOrFail();
+        $target = $this->createRowWithBookings('4000', '100', 0);
+        $sumColumn = Column::factory()->create([
+            'table_id' => $this->table->id,
+            'position' => 5,
+            'type' => 'sum',
+            'linked_first_column' => $valueColumn->id,
+            'linked_second_column' => $this->sageColumn->id,
+        ]);
+        $sumCell = ColumnCell::factory()->create([
+            'column_id' => $sumColumn->id,
+            'sub_position_row_id' => $target['row']->id,
+            'value' => '0.00',
+        ]);
+        $booking = $this->projectBooking(['sa_kto' => '4000', 'kto_soll' => '4000', 'kst_stelle' => '100']);
+
+        $this->post(route('project.budget.move.sage', [
+            'sageNotAssignedData' => $booking->id,
+            'columnCell' => $target['sageCell']->id,
+        ]))->assertSessionMissing('error');
+
+        $this->assertSame('150.50', $sumCell->fresh()->value);
+    }
+
+    // ---------- Kommentar an einer zugeordneten Buchung ----------
+
+    #[Test]
+    public function storing_a_comment_as_json_returns_the_comment_with_its_author(): void
+    {
+        $admin = $this->actingAsAdmin();
+        $booking = $this->createRowWithBookings('4000', '100', 1)['bookings'][0];
+
+        $this->postJson(route('sageAssignedDataComments.store'), [
+            'sageAssignedDataId' => $booking->id,
+            'comment' => 'Bitte prüfen',
+        ])
+            ->assertOk()
+            ->assertJsonPath('comment.comment', 'Bitte prüfen')
+            ->assertJsonPath('comment.user.id', $admin->id);
+    }
+
+    #[Test]
+    public function dropping_a_booking_between_rows_fills_kto_and_kst_by_column_position(): void
+    {
+        $this->actingAsAdmin();
+        $first = $this->createRowWithBookings('1000', '1', 0, 0);
+        $second = $this->createRowWithBookings('2000', '2', 0, 1);
+        // KTO und KST tauschen den Platz: maßgeblich ist die Position, nicht die Reihenfolge des Anlegens
+        $kto = $this->table->columns()->where('name', 'KTO')->sole();
+        $kst = $this->table->columns()->where('name', 'KST')->sole();
+        $kto->update(['position' => 1]);
+        $kst->update(['position' => 0]);
+        $booking = $this->projectBooking(['sa_kto' => '', 'kto_soll' => '4400', 'kst_stelle' => '10']);
+
+        $this->post(route('project.budget.drop.sage'), [
+            'table_id' => $this->table->id,
+            'sub_position_id' => $this->subPosition->id,
+            'positionBefore' => $second['row']->position,
+            'sage_data_id' => $booking->id,
+        ])->assertSuccessful();
+
+        $newRow = SubPositionRow::query()
+            ->where('sub_position_id', $this->subPosition->id)
+            ->whereNotIn('id', [$first['row']->id, $second['row']->id])
+            ->sole();
+        // Angezeigt wird nach `order`: die neue Zeile steht hinter der zweiten, nicht oben
+        $this->assertSame(2, (int) $newRow->position);
+        $this->assertSame(2, (int) $newRow->order);
+        $this->assertSame(1, (int) $second['row']->fresh()->order);
+        $this->assertSame(
+            [$first['row']->id, $second['row']->id, $newRow->id],
+            SubPositionRow::query()
+                ->where('sub_position_id', $this->subPosition->id)
+                ->orderBy('order')
+                ->orderBy('id')
+                ->pluck('id')
+                ->all()
+        );
+        $this->assertSame('4400', $newRow->cells()->where('column_id', $kst->id)->value('value'));
+        $this->assertSame('10', $newRow->cells()->where('column_id', $kto->id)->value('value'));
     }
 }

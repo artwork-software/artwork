@@ -142,4 +142,60 @@ final class EventExportDisplaySettingsTest extends TestCase
         ], null);
         $this->assertSame([], $artistTitle->extraContentLines($event));
     }
+
+    #[Test]
+    public function event_time_is_shown_by_default_and_can_be_switched_off_per_export(): void
+    {
+        $this->assertTrue(EventExportDisplaySettings::fromRequest(null, null)->shows('show_event_time'));
+        $this->assertFalse(
+            EventExportDisplaySettings::fromRequest(['show_event_time' => '0'], null)->shows('show_event_time')
+        );
+    }
+
+    #[Test]
+    public function only_highlighted_event_types_keep_their_colour(): void
+    {
+        $marked = (object) ['id' => 4, 'hex_code' => '#112233'];
+        $other = (object) ['id' => 5, 'hex_code' => '#445566'];
+
+        $unrestricted = EventExportDisplaySettings::fromRequest(null, null)->highlightOnlyEventTypes([]);
+        $this->assertSame('#445566', $unrestricted->resolveColor($other, null, false, null));
+
+        $restricted = EventExportDisplaySettings::fromRequest(
+            ['use_main_category_color' => true],
+            null
+        )->highlightOnlyEventTypes([4]);
+        $this->assertSame('#ABCDEF', $restricted->resolveColor($marked, null, true, '#ABCDEF'));
+        $this->assertSame(
+            EventExportDisplaySettings::NEUTRAL_COLOR,
+            $restricted->resolveColor($other, null, true, '#ABCDEF')
+        );
+        $this->assertFalse($restricted->isHighlighted(null));
+    }
+
+    #[Test]
+    public function monthly_title_puts_artists_first_then_project_and_keeps_event_name_separate(): void
+    {
+        $event = (object) [
+            'artistNames' => 'Compagnie Nord',
+            'project' => (object) ['name' => 'Hamlet'],
+            'eventName' => 'Einführung',
+        ];
+
+        $withArtists = EventExportDisplaySettings::fromRequest(['project_artists' => true], null);
+        $this->assertSame(
+            ['strong' => 'Compagnie Nord, Hamlet', 'rest' => 'Einführung'],
+            $withArtists->monthlyTitleParts($event)
+        );
+
+        $withoutArtists = EventExportDisplaySettings::fromRequest(null, null);
+        $this->assertSame(
+            ['strong' => 'Hamlet', 'rest' => 'Einführung'],
+            $withoutArtists->monthlyTitleParts($event)
+        );
+
+        // Terminname = Projektname wird nicht doppelt ausgegeben
+        $event->eventName = 'hamlet';
+        $this->assertSame(['strong' => 'Hamlet', 'rest' => ''], $withoutArtists->monthlyTitleParts($event));
+    }
 }

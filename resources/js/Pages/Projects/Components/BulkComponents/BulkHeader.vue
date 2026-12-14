@@ -15,6 +15,9 @@
 
                 <!-- columns -->
                 <div class="flex items-center gap-3 sm:gap-4 w-full overflow-x-auto">
+                    <!-- Platz für das Terminketten-Symbol am Zeilenanfang (Spiegel: BulkSingleEvent) -->
+                    <div v-if="showChainColumn" class="w-5 shrink-0 print:hidden" aria-hidden="true"></div>
+
                     <!-- Status -->
                     <div
                         v-if="usePage().props.event_status_module"
@@ -108,7 +111,7 @@
                     <!-- Spacer in Breite der Aktionsspalte der Zeilen: Header und Zeilen sind
                          getrennte Flex-Container — nur mit identischem Fixanteil verteilt
                          flex-grow den Restplatz in beiden gleich und die Spalten bleiben bündig. -->
-                    <div v-if="showActionsSpacer" :class="isInModal ? 'w-16' : 'w-56'" class="shrink-0" aria-hidden="true"></div>
+                    <div v-if="showActionsSpacer" :class="isInModal ? ($page.props.event_chains_active ? 'w-28' : 'w-16') : ($page.props.event_chains_active ? 'w-64' : 'w-56')" class="shrink-0" aria-hidden="true"></div>
                 </div>
             </div>
 
@@ -147,6 +150,11 @@ const props = defineProps({
         default: false
     },
     multiEdit: {
+        type: Boolean,
+        required: false,
+        default: false
+    },
+    showChainColumn: {
         type: Boolean,
         required: false,
         default: false

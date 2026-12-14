@@ -427,6 +427,31 @@ class Shift extends Model
     }
 
     /**
+     * The working window on the shift, or on an assignment of it whose individual times come first;
+     * running past midnight when the end is not after the start. Null without a date or times.
+     *
+     * @return array{0: Carbon, 1: Carbon}|null
+     */
+    public function workWindow(?ShiftWorker $assignment = null): ?array
+    {
+        $startDate = $assignment?->start_date ?? $this->start_date;
+        $endDate = $assignment?->end_date ?? $this->end_date ?? $startDate;
+        $startTime = $assignment?->start_time ?? $this->start;
+        $endTime = $assignment?->end_time ?? $this->end;
+        if ($startDate === null || $startTime === null || $endTime === null) {
+            return null;
+        }
+
+        $start = Carbon::parse(Carbon::parse($startDate)->toDateString() . ' ' . $startTime);
+        $end = Carbon::parse(Carbon::parse($endDate)->toDateString() . ' ' . $endTime);
+        if ($end->lessThanOrEqualTo($start)) {
+            $end->addDay();
+        }
+
+        return [$start, $end];
+    }
+
+    /**
      * @return array<string, mixed>
      */
     public function getFormattedDatesAttribute(): array

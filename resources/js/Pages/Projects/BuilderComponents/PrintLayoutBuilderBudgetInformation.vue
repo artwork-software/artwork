@@ -1,13 +1,17 @@
 <template>
-    <div class="text-sm">
-        <h3 class="text-[11px] font-semibold uppercase tracking-wide text-text-subtle mb-2">{{ $t('Budget Informations') }}</h3>
-        <div class="space-y-1">
-            <div>{{ $t('Cost unit:') }} {{ project?.cost_center?.name || '-' }}</div>
-            <div>{{ $t('GEMA') }}: {{ project.gema ? $t('Yes') : $t('No') }}</div>
-            <div v-if="project.cost_center_description">
-                {{ project.cost_center_description }}
+    <div>
+        <div class="pl-label">{{ $t('Budget Informations') }}</div>
+        <dl class="pl-kv">
+            <div>
+                <dt>{{ $t('cost unit') }}</dt>
+                <dd>{{ project?.cost_center?.name || '–' }}</dd>
             </div>
-        </div>
+            <div>
+                <dt>{{ $t('GEMA') }}</dt>
+                <dd>{{ project.gema ? $t('Yes') : $t('No') }}</dd>
+            </div>
+        </dl>
+        <div v-if="project.cost_center_description" class="pl-value pl-muted" style="margin-top: 1.5mm">{{ project.cost_center_description }}</div>
     </div>
 </template>
 <script setup>

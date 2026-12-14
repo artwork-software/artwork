@@ -22,12 +22,16 @@ final class ProjectHistoryChangersTest extends FeatureTestCase
         $authors = User::factory()->count(6)->create();
         foreach ($authors as $author) {
             foreach (range(1, 3) as $entry) {
-                activity()->performedOn($project)->causedBy($author)->log('Eintrag ' . $entry);
+                activity()->performedOn($project)->causedBy($author)->withProperties([[
+                    'type' => 'project',
+                    'translationKey' => 'Eintrag ' . $entry,
+                    'translationKeyPlaceholderValues' => [],
+                ]])->log('Eintrag ' . $entry);
             }
         }
 
         DB::enableQueryLog();
-        $history = $this->getJson(route('projects.history', $project))->assertOk()->json('history');
+        $history = $this->getJson(route('projects.history', $project))->assertOk()->json('groups');
         $userQueries = collect(DB::getQueryLog())
             ->filter(fn (array $query): bool => str_starts_with($query['query'], 'select * from `users` where `id`'))
             ->count();
@@ -35,14 +39,16 @@ final class ProjectHistoryChangersTest extends FeatureTestCase
 
         // eine Abfrage für alle Verursacher (früher eine je Eintrag)
         $this->assertSame(1, $userQueries);
+        // je Person ein Bündel mit ihren drei Einträgen
         $changers = collect($history)->pluck('changer')->filter()->values();
-        $this->assertGreaterThanOrEqual(18, $changers->count());
+        $this->assertCount(6, $changers);
+        $this->assertSame(18, collect($history)->sum(fn (array $group): int => count($group['entries'])));
         $this->assertEqualsCanonicalizing(
             ['id', 'first_name', 'last_name', 'full_name', 'profile_photo_url', 'deactivated_at'],
             array_keys($changers->first())
         );
         foreach ($authors as $author) {
-            $this->assertSame(3, $changers->where('id', $author->id)->count());
+            $this->assertSame(1, $changers->where('id', $author->id)->count());
         }
     }
 }

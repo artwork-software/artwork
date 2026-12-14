@@ -26,6 +26,26 @@ class OptimizeInventoryArticleImagesCommand extends Command
             return self::SUCCESS;
         }
 
+        $blocker = $optimizationService->blocker();
+
+        if ($blocker === 'tools') {
+            $this->warn(
+                "{$remaining} article images are waiting to be optimized, but Imagick or one of the programs "
+                . 'jpegoptim, pngquant and optipng is missing. Install them; the next update starts the run.'
+            );
+
+            return self::SUCCESS;
+        }
+
+        if ($blocker === 'sync') {
+            $this->warn(
+                "{$remaining} article images are waiting to be optimized, but QUEUE_CONNECTION is \"sync\". "
+                . 'The run needs a queue worker (e.g. "database" or "redis"); the next update starts it.'
+            );
+
+            return self::SUCCESS;
+        }
+
         if (!$optimizationService->start()) {
             $this->info('The article image optimization is already running.');
 

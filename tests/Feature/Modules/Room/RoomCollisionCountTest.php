@@ -85,6 +85,26 @@ final class RoomCollisionCountTest extends FeatureTestCase
             ->assertStatus(422);
     }
 
+    /**
+     * Halb getippte Uhrzeit im Dialog: ohne Start lieferte Carbon::parse(null) „jetzt“ und zählte alle Termine
+     * bis zum Ende als Konflikt (118 statt 5).
+     */
+    #[Test]
+    public function a_missing_start_or_end_is_rejected_instead_of_counting_from_now(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $room = Room::factory()->create();
+        $this->event($room, now()->addDay()->format('Y-m-d 10:00:00'), now()->addDay()->format('Y-m-d 11:00:00'));
+
+        $end = now()->addWeek()->format('Y-m-d 12:00:00');
+        $this->postJson(route('collisions.room'), ['params' => ['start' => null, 'end' => $end]])
+            ->assertStatus(422);
+        $this->postJson(route('collisions.room'), ['params' => ['end' => $end]])
+            ->assertStatus(422);
+        $this->postJson(route('collisions.room'), ['params' => ['start' => $end]])
+            ->assertStatus(422);
+    }
+
     private function event(Room $room, string $start, string $end): Event
     {
         return Event::factory()->create(['room_id' => $room->id, 'start_time' => $start, 'end_time' => $end]);

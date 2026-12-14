@@ -1,59 +1,89 @@
 <template>
-    <th class="p-0 w-full rounded-t-lg"
-        :id="'budget-main-' + mainPosition.id"
-        :class="[mainPosition.verified?.requested === this.$page.props.auth.user.id && mainPosition.is_verified !== 'BUDGET_VERIFIED_TYPE_CLOSED' ? 'bg-accent-600' : 'bg-surface-inverse', pendingDeleteKeys['main:' + mainPosition.id] ? 'opacity-40 pointer-events-none' : '']">
-        <div class="flex" @mouseover="showMenu = 'MainPosition' + mainPosition.id" @mouseout="showMenu = null">
-            <div class="w-full flex">
-            <div class="pl-2 text-sm/5 font-bold text-white flex items-center h-10 sticky left-0 lg:left-20">
-                <input v-if="isEditingName"
-                       ref="nameInput"
-                       class="w-72 max-w-full text-sm/5 font-semibold text-text bg-white rounded-md border border-border px-1 focus:border-accent-600 focus:ring-1 focus:ring-accent-600 focus:outline-none"
-                       type="text" v-model="editedName"
-                       @keydown.enter.prevent="$event.target.blur()"
-                       @keydown.esc.prevent="cancelNameEdit"
-                       @blur="saveName">
-                <div v-else-if="canEditStructure"
-                     class="cursor-text rounded px-1 -ml-1 hover:bg-white/15"
-                     :class="[mainPosition.name ? '' : 'italic font-normal opacity-70', searchHighlightClass]"
-                     :title="$t('Rename')"
-                     @click="startNameEdit">
-                    {{ mainPosition.name || $t('No name') }}
+    <div class="block w-full text-left font-normal"
+         :id="'budget-main-' + mainPosition.id"
+         :class="pendingDeleteKeys['main:' + mainPosition.id] ? 'opacity-40 pointer-events-none' : ''">
+        <!-- Kopf der Hauptposition: Name links (bleibt beim Querscrollen stehen), Summen in den Wertspalten -->
+        <div class="flex h-10 items-center justify-between rounded-t-lg text-sm font-semibold text-white"
+             :class="[headerBackgroundClass, isNewEntry ? 'outline-2 outline-offset-1 outline-accent-600' : '']">
+            <div class="flex h-full items-center">
+                <div class="sticky left-0 lg:left-20 z-10 flex h-full w-72 shrink-0 items-center gap-x-1 rounded-tl-lg px-2"
+                     :class="headerBackgroundClass">
+                    <button type="button" class="shrink-0 rounded hover:bg-white/15"
+                            :title="isClosed ? $t('Expand') : $t('Collapse')"
+                            :aria-expanded="!isClosed"
+                            @click="openCloseMainPosition">
+                        <PropertyIcon :name="isClosed ? 'IconChevronRight' : 'IconChevronDown'" class="h-5 w-5 text-white" stroke-width="1.5"/>
+                    </button>
+                    <input v-if="isEditingName"
+                           ref="nameInput"
+                           class="h-7 min-w-0 flex-1 rounded-md border border-border bg-white px-1 text-sm font-normal text-text focus:border-accent-600 focus:ring-1 focus:ring-accent-600 focus:outline-none"
+                           type="text" v-model="editedName"
+                           :placeholder="$t('Main position')"
+                           @keydown.enter.prevent="$event.target.blur()"
+                           @keydown.esc.prevent="cancelNameEdit"
+                           @blur="saveName">
+                    <div v-else-if="canEditStructure"
+                         class="min-w-0 cursor-text truncate rounded px-1 hover:bg-white/15"
+                         :class="[mainPosition.name ? '' : 'italic font-normal opacity-70', searchHighlightClass]"
+                         :title="mainPosition.name || $t('Rename')"
+                         @click="startNameEdit">
+                        {{ mainPosition.name || $t('No name') }}
+                    </div>
+                    <div v-else class="min-w-0 truncate rounded px-1" :class="searchHighlightClass" :title="mainPosition.name">
+                        {{ mainPosition.name }}
+                    </div>
+                    <span v-if="!isEditingName" class="shrink-0 text-xs font-normal tabular-nums text-white/60">{{ subPositions.length }}</span>
                 </div>
-                <div v-else class="rounded px-1 -ml-1" :class="searchHighlightClass">
-                    {{ mainPosition.name }}
-                </div>
-                <button type="button" class="my-auto w-6 ml-3"
-                        :title="isClosed ? $t('Expand') : $t('Collapse')"
-                        :aria-expanded="!isClosed"
-                        @click="openCloseMainPosition">
-                    <PropertyIcon name="IconChevronUp" v-if="!isClosed" class="h-6 w-6 text-white my-auto" stroke-width="1.5" />
-                    <PropertyIcon name="IconChevronDown" v-else class="h-6 w-6 text-white my-auto" stroke-width="1.5" />
-                </button>
+                <div class="w-64 shrink-0"></div>
+                <template v-if="subPositions.length > 0">
+                    <BudgetSumCell v-for="column in valueColumns"
+                                   :key="column.id"
+                                   v-show="!isColumnHidden(column)"
+                                   inverse
+                                   :value="sumDisplay(column)"
+                                   :negative="sumIsNegative(column)"
+                                   :has-comments="!!mainPosition.columnSums?.[column.id]?.hasComments"
+                                   :has-money-source="!!mainPosition.columnSums?.[column.id]?.hasMoneySource"
+                                   :can-open-detail="!!hasBudgetAccess"
+                                   @open="openMainPositionSumDetailModal(mainPosition, column, $event ?? 'comment')"/>
+                </template>
             </div>
-            </div>
-            <div class="flex items-center justify-end">
-                <div class="text-white items-center text-sm/5 font-bold text-white flex w-44 justify-end mr-2" v-if="mainPosition.is_verified === 'BUDGET_VERIFIED_TYPE_REQUESTED' && mainPosition.verified?.requested !== this.$page.props.auth.user.id">
+            <div class="flex shrink-0 items-center justify-end">
+                <div class="flex items-center justify-end whitespace-nowrap text-xs font-medium text-white mr-2" v-if="mainPosition.is_verified === 'BUDGET_VERIFIED_TYPE_REQUESTED' && mainPosition.verified?.requested !== this.$page.props.auth.user.id">
                     <PropertyIcon name="IconLockCog" class="w-5 h-5" stroke-width="1.5"/>
                     <p class="ml-2">{{ $t('requested to be verified') }}</p>
                 </div>
-                <div v-show="this.$can('can add and remove verified states') || this.hasAdminRole()" class="text-white w-44 flex items-center text-center cursor-pointer justify-end mr-2" @click="verifiedMainPosition(mainPosition.verified?.main_position_id)" v-if="mainPosition.verified?.requested === this.$page.props.auth.user.id && mainPosition.is_verified !== 'BUDGET_VERIFIED_TYPE_CLOSED'">
-                    <p class="text-xs/[18px] text-text-subtle">{{ $t('Mark as verified') }}</p>
+                <div v-show="this.$can('can add and remove verified states') || this.hasAdminRole()" class="flex items-center justify-end whitespace-nowrap cursor-pointer text-white mr-2" @click="verifiedMainPosition(mainPosition.verified?.main_position_id)" v-if="mainPosition.verified?.requested === this.$page.props.auth.user.id && mainPosition.is_verified !== 'BUDGET_VERIFIED_TYPE_CLOSED'">
+                    <p class="text-xs font-medium text-white">{{ $t('Mark as verified') }}</p>
                     <PropertyIcon name="IconCircleCheck" class="ml-1 h-5 w-5" stroke-width="1.5"/>
                 </div>
-                <div class="text-white w-44 flex items-center text-center justify-end mr-2" v-if="mainPosition.is_verified === 'BUDGET_VERIFIED_TYPE_CLOSED' && !mainPosition.columnVerifiedChanges">
-                    <p class="text-sm/5 font-bold text-white mr-1">{{ $t('verified') }}</p>
+                <div class="flex items-center justify-end whitespace-nowrap text-white mr-2" v-if="mainPosition.is_verified === 'BUDGET_VERIFIED_TYPE_CLOSED' && !mainPosition.columnVerifiedChanges">
+                    <p class="text-xs font-medium text-white mr-1">{{ $t('verified') }}</p>
                     <PropertyIcon name="IconLock" class="w-5 h-5" stroke-width="1.5"/>
                 </div>
-                <div class="text-white w-44 flex items-center text-center justify-end mr-2" v-if="mainPosition.is_verified === 'BUDGET_VERIFIED_TYPE_CLOSED' && mainPosition.columnVerifiedChanges">
+                <div class="flex items-center justify-end whitespace-nowrap text-white mr-2" v-if="mainPosition.is_verified === 'BUDGET_VERIFIED_TYPE_CLOSED' && mainPosition.columnVerifiedChanges">
                     <PropertyIcon name="IconLockExclamation"  class="w-5 h-5" stroke-width="1.5" />
                 </div>
-                <div class="flex flex-wrap w-8">
-                    <div class="flex w-full">
-                        <BaseMenu
-                            v-if="hasBudgetAccess || $can('edit budget templates')"
-                            dots-color="text-border-subtle"
+                <div class="flex w-8 justify-center">
+                    <BaseMenu
+                        v-if="hasBudgetAccess || $can('edit budget templates')"
+                        dots-color="text-border-subtle"
+                        white-menu-background
+                    >
+                        <BaseMenuItem
+                            :title="$t('Add sub position')"
+                            icon="IconPlus"
                             white-menu-background
-                        >
+                            @click="addSubPositionAtEnd"
+                        />
+
+                        <BaseMenuItem
+                            :title="$t('Insert main position below')"
+                            icon="IconRowInsertBottom"
+                            white-menu-background
+                            @click="addMainPosition(mainPosition)"
+                        />
+
                             <!-- Get verified by user -->
                             <BaseMenuItem
                                 v-show="$can('can add and remove verified states') || hasAdminRole()"
@@ -123,21 +153,16 @@
                                 white-menu-background
                                 @click="openDeleteMainPositionModal(mainPosition)"
                             />
-                        </BaseMenu>
-
-                    </div>
+                    </BaseMenu>
                 </div>
             </div>
         </div>
-        <div @click="addSubPosition(mainPosition.id)" v-if="!isClosed && canEditStructure" class="group relative  cursor-pointer h-1 flex justify-center border-dashed hover:border-t-2 hover:border-accent-600 before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-['']">
-            <div class="group-hover:flex hidden items-center gap-x-1 -mt-3 h-6 pl-3 pr-1 rounded-full bg-accent-600 text-white text-xs font-semibold uppercase shadow-md relative z-20 whitespace-nowrap">
-                {{ $t('Sub position') }}
-                <PropertyIcon name="IconCirclePlus" stroke-width="1.5" class="h-4 w-4"/>
-            </div>
-        </div>
-        <div class="w-full">
+        <div v-if="!isClosed" class="w-full rounded-b-lg border-x border-b border-border-subtle bg-surface">
+            <BudgetInsertStrip v-if="canEditStructure && subPositions.length > 0"
+                               label="Sub position"
+                               level="sub"
+                               @insert="addSubPosition(mainPosition.id)"/>
             <draggable
-                v-if="!isClosed"
                 v-model="localSubPositions"
                 item-key="id"
                 handle=".sub-position-drag-handle"
@@ -147,12 +172,11 @@
                 @change="persistSubPositionOrder($event)"
             >
                 <template #item="{ element: subPosition }">
-                    <div class="mb-1">
-                        <div class="relative">
-                            <div v-if="canReorderSubPositions"
-                                 class="sub-position-drag-handle absolute left-[-16px] top-3 z-10 cursor-grab text-text-subtle hover:text-primaryText">
-                                <PropertyIcon name="IconGripVertical" class="h-4 w-4" aria-hidden="true" />
-                            </div>
+                    <div class="relative">
+                        <div v-if="canReorderSubPositions"
+                             class="sub-position-drag-handle absolute left-1 top-2.5 z-20 cursor-grab text-text-subtle hover:text-text">
+                            <PropertyIcon name="IconGripVertical" class="h-4 w-4" aria-hidden="true" />
+                        </div>
                             <SubPositionComponent @openSubPositionSumDetailModal="openSubPositionSumDetailModal"
                                                   @openVerifiedModal="openVerifiedModal"
                                                   @openCellDetailModal="openCellDetailModal"
@@ -171,49 +195,27 @@
                                                   :project-managers="projectManagers"
                                                   :hasBudgetAccess="this.hasBudgetAccess"
                             />
-                        </div>
                     </div>
                 </template>
             </draggable>
-            <table class="w-full">
-            <thead class="">
-            <tr class=" text-sm/5 font-bold text-white flex h-10 w-full text-right text-lg items-center" :class="mainPosition.verified?.requested === this.$page.props.auth.user.id && mainPosition.is_verified !== 'BUDGET_VERIFIED_TYPE_CLOSED' ? 'bg-accent-600' : 'bg-surface-inverse'">
-                <td class="w-48"></td>
-                <td class="w-48"></td>
-                <td class="w-72 py-2 bg-inherit sticky left-0 lg:left-20 z-10">{{ $t('SUM') }}</td>
-                <td v-if="mainPosition.sub_positions.length > 0" class="w-48 flex items-center" v-for="column in valueColumns" :key="column.id" v-show="!(column.commented && this.$page.props.auth.user.commented_budget_items_setting?.exclude === 1)">
-                    <div class="w-48 my-4 p-1 flex group relative justify-end items-center" :class="[
-                        mainPosition.columnSums?.[column.id]?.sum < 0 ? 'text-danger' : '',
-                        column.color !== 'whiteColumn' ? column.color : ''
-                    ]">
-                        <img @click="openMainPositionSumDetailModal(mainPosition, column, 'comment')" v-if="mainPosition.columnSums?.[column.id]?.hasComments && mainPosition.columnSums?.[column.id]?.hasMoneySource" src="/Svgs/IconSvgs/icon_linked_and_adjustments_white.svg" class="h-6 w-6 mr-1 cursor-pointer"/>
-                        <img @click="openMainPositionSumDetailModal(mainPosition, column, 'comment')" v-else-if="mainPosition.columnSums?.[column.id]?.hasComments" src="/Svgs/IconSvgs/icon_linked_adjustments_white.svg" class="h-5 w-5 mr-1 cursor-pointer"/>
-                        <img @click="openMainPositionSumDetailModal(mainPosition, column, 'moneySource')" v-else-if="mainPosition.columnSums?.[column.id]?.hasMoneySource" src="/Svgs/IconSvgs/icon_linked_money_source_white.svg" class="h-6 w-6 mr-1 cursor-pointer"/>
-                        <span v-if="column.type !== 'sage' && column.type !== 'subprojects_column_for_group'">
-                            {{ this.toCurrencyString(mainPosition.columnSums?.[column.id]?.sum) }}
-                        </span>
-                        <span v-if="column.type === 'sage'">
-                            {{ toCurrencyString(calculateSageColumnWithCellSageDataValue) }}
-                        </span>
-                        <span v-if="column.type === 'subprojects_column_for_group'">
-                            {{ calculateRelevantBudgetDataSumFormProjectsInGroupMainPosition() }}
-                        </span>
-                        <div v-if="this.hasBudgetAccess" class="hidden group-hover:block absolute right-0 z-50 -mr-6" @click="openMainPositionSumDetailModal(mainPosition, column)">
-                            <PropertyIcon name="IconCirclePlus" stroke-width="1.5" class="h-6 w-6 flex-shrink-0 cursor-pointer text-white bg-accent-600 rounded-full " />
-                        </div>
-                    </div>
-                </td>
-            </tr>
-            </thead>
-            </table>
-            <div @click="addMainPosition(mainPosition)" v-if="canEditStructure" class="group relative  cursor-pointer h-1 flex justify-center border-dashed hover:border-t-2 hover:border-accent-600 before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-['']">
-                <div class="group-hover:flex hidden items-center gap-x-1 -mt-3 h-6 pl-3 pr-1 rounded-full bg-accent-600 text-white text-xs font-semibold uppercase shadow-md relative z-20 whitespace-nowrap">
-                    {{ $t('Main position') }}
-                    <PropertyIcon name="IconCirclePlus" stroke-width="1.5" class="h-4 w-4"/>
+            <!-- Feste Aktion der Ebene: neue Unterposition ans Ende -->
+            <div v-if="canEditStructure" class="flex border-t border-border-subtle">
+                <div class="sticky left-0 lg:left-20 flex items-center gap-x-3 py-1 pl-5">
+                    <button type="button"
+                            class="inline-flex items-center gap-x-1 rounded-md px-2 py-0.5 text-xs font-medium text-accent-600 hover:bg-accent-50"
+                            @click="addSubPositionAtEnd">
+                        <PropertyIcon name="IconPlus" class="h-3.5 w-3.5" stroke-width="2" aria-hidden="true"/>
+                        {{ $t('Sub position') }}
+                    </button>
+                    <span v-if="subPositions.length === 0" class="text-xs text-text-subtle">{{ $t('No sub positions in this main position yet.') }}</span>
                 </div>
             </div>
         </div>
-    </th>
+        <BudgetInsertStrip v-if="canEditStructure && !isLastMainPosition"
+                           label="Main position"
+                           level="main"
+                           @insert="addMainPosition(mainPosition)"/>
+    </div>
     <sage-assigned-data-modal v-if="this.showSageAssignedDataModal"
                               :show="this.showSageAssignedDataModal"
                               :cell="this.showSageAssignedDataModalCell"
@@ -234,14 +236,29 @@ import PropertyIcon from "@/Artwork/Icon/PropertyIcon.vue";
 import BaseMenuItem from "@/Components/Menu/BaseMenuItem.vue";
 import draggable from 'vuedraggable';
 import {nextTick} from 'vue';
-import {isBudgetEntryClosed, toggleBudgetEntryClosed} from "@/Layouts/Components/Budget/budgetCollapseState.js";
-import {budgetPendingDeletes, budgetSearchState} from "@/Layouts/Components/Budget/budgetTableState.js";
+import {
+    isBudgetEntryClosed,
+    setBudgetEntryClosed,
+    toggleBudgetEntryClosed
+} from "@/Layouts/Components/Budget/budgetCollapseState.js";
+import {
+    budgetNewEntry,
+    budgetPendingDeletes,
+    budgetSearchState,
+    claimNewBudgetEntry,
+    expectBudgetEntry
+} from "@/Layouts/Components/Budget/budgetTableState.js";
+import {scrollBudgetElementIntoView} from "@/Layouts/Components/Budget/budgetTableTools.js";
+import BudgetInsertStrip from "@/Layouts/Components/Budget/BudgetInsertStrip.vue";
+import BudgetSumCell from "@/Layouts/Components/Budget/BudgetSumCell.vue";
 
 
 export default {
     mixins: [Permissions, CurrencyFloatToStringFormatter],
     name: "MainPositionComponent",
     components: {
+        BudgetSumCell,
+        BudgetInsertStrip,
         draggable,
         BaseMenuItem,
         PropertyIcon,
@@ -258,6 +275,9 @@ export default {
         'type',
         'hasBudgetAccess',
     ],
+    inject: {
+        budgetGroupData: {default: null},
+    },
     emits:[
         'openDeleteModal',
         'openErrorModal',
@@ -321,11 +341,43 @@ export default {
             handler(positions) {
                 if (!positions) return;
                 this.localSubPositions = [...positions];
+                const newSubPosition = claimNewBudgetEntry('sub', this.mainPosition.id, positions);
+                if (newSubPosition) {
+                    // Namensfeld öffnet die neue Unterposition selbst, sobald sie eingehängt ist
+                    setBudgetEntryClosed('main', this.table?.id, this.mainPosition.id, false);
+                    budgetNewEntry.editKey = 'sub:' + newSubPosition.id;
+                }
             },
             immediate: true,
         },
     },
+    mounted() {
+        if (budgetNewEntry.editKey === 'main:' + this.mainPosition.id) {
+            budgetNewEntry.editKey = null;
+            this.startNameEdit();
+            nextTick(() => scrollBudgetElementIntoView('budget-main-' + this.mainPosition.id));
+        }
+    },
     computed: {
+        subPositions() {
+            return this.mainPosition.sub_positions ?? [];
+        },
+        mainPositionsOfType() {
+            return (this.table?.main_positions ?? []).filter(mainPosition => mainPosition.type === this.type);
+        },
+        isLastMainPosition() {
+            return this.mainPositionsOfType.at(-1)?.id === this.mainPosition.id;
+        },
+        isNewEntry() {
+            return budgetNewEntry.highlightKey === 'main:' + this.mainPosition.id;
+        },
+        headerBackgroundClass() {
+            // Akzentfarbe, solange die Verifizierung bei der angemeldeten Person liegt
+            return this.mainPosition.verified?.requested === this.$page.props.auth.user.id
+                && this.mainPosition.is_verified !== 'BUDGET_VERIFIED_TYPE_CLOSED'
+                ? 'bg-accent-600'
+                : 'bg-surface-inverse';
+        },
         valueColumns() {
             return (this.table?.columns ?? []).slice(3);
         },
@@ -371,6 +423,27 @@ export default {
         },
     },
     methods: {
+        isColumnHidden(column) {
+            return !!(column.commented && this.$page.props.auth.user.commented_budget_items_setting?.exclude === 1);
+        },
+        sumDisplay(column) {
+            if (column.type === 'sage') {
+                return this.toCurrencyString(this.calculateSageColumnWithCellSageDataValue);
+            }
+            if (column.type === 'subprojects_column_for_group') {
+                return this.calculateRelevantBudgetDataSumFormProjectsInGroupMainPosition();
+            }
+            return this.toCurrencyString(this.mainPosition.columnSums?.[column.id]?.sum);
+        },
+        sumIsNegative(column) {
+            return column.type !== 'sage'
+                && column.type !== 'subprojects_column_for_group'
+                && this.mainPosition.columnSums?.[column.id]?.sum < 0;
+        },
+        addSubPositionAtEnd() {
+            setBudgetEntryClosed('main', this.table?.id, this.mainPosition.id, false);
+            this.addSubPosition(this.mainPosition.id, this.subPositions.at(-1) ?? null);
+        },
         persistSubPositionOrder(evt = null) {
             if (!this.canReorderSubPositions) return;
 
@@ -400,7 +473,7 @@ export default {
             }, 150);
         },
         calculateRelevantBudgetDataSumFormProjectsInGroupMainPosition() {
-            const data = this.$page.props.loadedProjectInformation?.BudgetTab?.projectGroupRelevantBudgetData;
+            const data = this.budgetGroupData;
             if (!data || !Array.isArray(data[this.mainPosition?.type])) return this.toCurrencyString(0);
             const relevantData = data[this.mainPosition.type].filter(item =>
                 item?.mainPositionId === this.mainPosition?.id && item?.type === this.mainPosition?.type
@@ -527,6 +600,7 @@ export default {
                 }
             }
 
+            expectBudgetEntry('sub', mainPositionId, this.mainPosition.sub_positions);
             this.$inertia.post(route('project.budget.sub-position.add'), {
                 table_id: this.table.id,
                 main_position_id: mainPositionId,
@@ -538,6 +612,7 @@ export default {
             });
         },
         addMainPosition(mainPosition) {
+            expectBudgetEntry('main', this.type, this.mainPositionsOfType);
             this.$inertia.post(route('project.budget.main-position.add'), {
                 table_id: this.table.id,
                 type: this.type,

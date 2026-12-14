@@ -14,7 +14,7 @@ use Illuminate\Validation\Validator;
 class AppDateRangeRequest extends FormRequest
 {
     // The app aborts requests after 10s — keep the range small enough to stay fast.
-    private const MAX_RANGE_DAYS = 62;
+    protected const MAX_RANGE_DAYS = 62;
 
     /**
      * @return array<string, array<int, string>>
@@ -39,10 +39,10 @@ class AppDateRangeRequest extends FormRequest
                 }
 
                 $rangeDays = $this->startDate()->diffInDays($this->endDate()->startOfDay()) + 1;
-                if ($rangeDays > self::MAX_RANGE_DAYS) {
+                if ($rangeDays > static::MAX_RANGE_DAYS) {
                     $validator->errors()->add(
                         'end',
-                        sprintf('The requested range must not exceed %d days.', self::MAX_RANGE_DAYS),
+                        __('The requested range must not exceed :days days.', ['days' => static::MAX_RANGE_DAYS]),
                     );
                 }
             },

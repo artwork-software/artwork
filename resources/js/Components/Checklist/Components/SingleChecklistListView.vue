@@ -22,7 +22,7 @@
                             {{ checklist.tasks.length }}
                         </span>
                     <IconCirclePlus v-if="canEditComponent || isInOwnTaskManagement" class="h-6 w-6 cursor-pointer hover:text-accent-700 transition-all duration-150 ease-in-out print:hidden" @click.stop="openAddTaskModal = true"/>
-                    <BaseMenu has-no-offset white-menu-background v-if="(canEditComponent && (isAdmin || projectCanWriteIds?.includes($page.props.auth.user.id) || projectManagerIds.includes($page.props.auth.user.id))) || isInOwnTaskManagement">
+                    <BaseMenu has-no-offset white-menu-background v-if="canEditComponent || isInOwnTaskManagement">
                         <BaseMenuItem icon="IconUserPlus" title="Assign users" white-menu-background v-if="!checklist.private" @click="openEditChecklistTeamsModal = true"/>
                         <BaseMenuItem icon="IconEdit" title="Edit" white-menu-background v-if="checklist" @click="showChecklistEditModal = true"/>
                         <BaseMenuItem icon="IconListCheck" title="Mark all tasks as completed" white-menu-background v-if="!checkIfAllTasksChecked && checklist.tasks.length > 0" @click="doneOrUndoneAllTasks(true)"/>
@@ -42,8 +42,6 @@
                         v-for="element in orderTasksByDeadline"
                         :key="`task-${element.id}`"
                         :can-edit-component="canEditComponent"
-                        :project-manager-ids="projectManagerIds"
-                        :project-can-write-ids="projectCanWriteIds"
                         :is-admin="isAdmin"
                         :task="element"
                         :project="project ?? checklist?.project"
@@ -132,16 +130,6 @@ const props = defineProps({
         type: Boolean,
         required: false,
         default: false
-    },
-    projectCanWriteIds: {
-        type: Array,
-        required: false,
-        default: []
-    },
-    projectManagerIds: {
-        type: Array,
-        required: false,
-        default: []
     },
     isAdmin: {
         type: Boolean,

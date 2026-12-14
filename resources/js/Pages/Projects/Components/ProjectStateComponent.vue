@@ -109,7 +109,6 @@ import ArtworkBaseModal from "@/Artwork/Modals/ArtworkBaseModal.vue";
 import {Listbox, ListboxButton, ListboxOption, ListboxOptions} from "@headlessui/vue";
 import {IconCalendarMonth, IconCheck, IconChevronDown, IconCircleX} from "@tabler/icons-vue";
 import {router, usePage} from "@inertiajs/vue3";
-import {can} from "laravel-permission-to-vuejs";
 
 export default defineComponent({
     components: {
@@ -143,7 +142,8 @@ export default defineComponent({
     },
     computed: {
         canEdit() {
-            return this.canEditComponent && this.projectMembersWriteAccess();
+            // canEditComponent spiegelt ProjectPolicy::writeComponent
+            return !!this.canEditComponent;
         },
         availableStates() {
             return this.headerObject?.states ?? [];
@@ -156,16 +156,6 @@ export default defineComponent({
         this.ensureStatusData();
     },
     methods: {
-        projectMembersWriteAccess() {
-            if (can('write projects')) {
-                return true;
-            }
-            const writeAuth = this.project?.write_auth ?? [];
-            if (writeAuth.length === 0) {
-                return false;
-            }
-            return writeAuth.map(w => w.id).includes(usePage().props.auth.user.id);
-        },
         openEditModal() {
             this.selectedState = this.projectState
                 ? this.availableStates.find(s => s.id === this.projectState.id) ?? null

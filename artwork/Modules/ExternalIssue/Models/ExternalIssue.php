@@ -52,7 +52,7 @@ class ExternalIssue extends Model
         'name', 'price_mode', 'discount_name', 'discount_type', 'discount_value',
         'is_rental', 'paid_at', 'payment_method', 'paid_amount',
         'crm_contact_id', 'customer_reminder_sent_at', 'customer_overdue_notice_sent_at',
-        'signature_path', 'signed_name', 'signed_at',
+        'signature_path', 'signed_name', 'signed_at', 'return_conditions_applied_at',
     ];
 
     /** Der Dateipfad der Unterschrift bleibt intern; nach außen geht nur, dass und wann unterschrieben wurde. */
@@ -72,6 +72,7 @@ class ExternalIssue extends Model
         'customer_reminder_sent_at' => 'datetime',
         'customer_overdue_notice_sent_at' => 'datetime',
         'signed_at' => 'datetime',
+        'return_conditions_applied_at' => 'datetime',
         'issue_date' => 'date:Y-m-d',
         'return_date' => 'date:Y-m-d',
         'return_notification_sent_at' => 'datetime',

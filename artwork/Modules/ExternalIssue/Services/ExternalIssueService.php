@@ -173,6 +173,13 @@ class ExternalIssueService
         return $issue->fresh(['files', 'articles']);
     }
 
+    public function markSpecialItemsDone(ExternalIssue $issue): ExternalIssue
+    {
+        $issue->update(['special_items_done' => true]);
+
+        return $issue;
+    }
+
     public function delete(ExternalIssue $issue): void
     {
         $issueName = $issue->name;
@@ -575,6 +582,35 @@ class ExternalIssueService
         }
 
         return $conflicts;
+    }
+
+    /**
+     * Rückgabe mit Zustand je Position: bucht den Zustand höchstens einmal je Ausleihe in den Bestand und
+     * bestätigt dann die Rückgabe. Die Ausleihe wird dafür gesperrt: zwei gleichzeitige Bestätigungen, eine
+     * wiederholte Bestätigung oder eine zurückgenommene und erneut bestätigte Rückgabe buchen nicht doppelt.
+     *
+     * @param array<int, array<string, mixed>> $conditions wie in applyReturnConditions()
+     */
+    public function confirmReturnWithConditions(
+        ExternalIssue $issue,
+        array $conditions,
+        ?string $remarks,
+        bool $remarksProvided = false
+    ): ExternalIssue {
+        return DB::transaction(function () use ($issue, $conditions, $remarks, $remarksProvided): ExternalIssue {
+            $locked = ExternalIssue::query()->whereKey($issue->getKey())->lockForUpdate()->firstOrFail();
+
+            if (
+                $conditions !== []
+                && $locked->return_conditions_applied_at === null
+                && $locked->return_status !== ExternalIssue::RETURN_STATUS_RETURNED
+            ) {
+                $this->applyReturnConditions($locked, $conditions);
+                $locked->forceFill(['return_conditions_applied_at' => now()])->saveQuietly();
+            }
+
+            return $this->confirmReturn($locked, $remarks, $remarksProvided);
+        });
     }
 
     public function confirmReturn(ExternalIssue $issue, ?string $remarks, bool $remarksProvided = false): ExternalIssue

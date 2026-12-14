@@ -109,7 +109,7 @@ return [
     'foreign_tax_city' => 'Auslandssteuer-Stadt',
     'foreign_tax_country' => 'Auslandssteuer-Land',
     'reverse_charge_amount' => 'Reverse-Charge-Betrag',
-    'deadline_date' => 'Stichtag',
+    'deadline_date' => 'Letzte Bearbeitung',
     'is_freed' => 'Freigegeben',
     'has_power_of_attorney' => 'Vollmacht vorhanden',
     'creator' => 'Ersteller',

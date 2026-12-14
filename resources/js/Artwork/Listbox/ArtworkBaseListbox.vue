@@ -124,7 +124,10 @@
                                                 class="inline-block size-3 rounded-full flex-shrink-0"
                                                 :style="{ backgroundColor: getColor(item) }"
                                             ></span>
-                                            <span :class="[selected ? 'font-semibold' : 'font-normal', 'block truncate']">
+                                            <span
+                                                :class="[selected ? 'font-semibold' : 'font-normal', wrapOptionLabels ? 'block whitespace-normal break-words' : 'block truncate']"
+                                                :title="useTranslations ? $t(getLabel(item)) : getLabel(item)"
+                                            >
                                               {{ useTranslations ? $t(getLabel(item)) : getLabel(item) }}
                                             </span>
                                         </div>
@@ -220,6 +223,9 @@ const props = defineProps({
 
     /** Kompakte Variante (analog BaseInput isSmall): kleinerer Button + Optionen */
     isSmall: { type: Boolean, default: false },
+
+    /** Lange Options-Namen umbrechen statt abschneiden (abgeschnittene zeigen den vollen Namen beim Überfahren) */
+    wrapOptionLabels: { type: Boolean, default: false },
 
     /** Color indicator options */
     showColorIndicator: { type: Boolean, default: false },

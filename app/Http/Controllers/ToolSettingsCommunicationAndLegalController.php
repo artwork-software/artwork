@@ -38,20 +38,24 @@ class ToolSettingsCommunicationAndLegalController extends Controller
             'emailFooter' => ['nullable', 'string', 'max:5000'],
             'invitationEmail' => ['nullable', 'email', 'max:255'],
             'businessEmail' => ['nullable', 'email', 'max:255'],
-            'playingTimeWindowStart' => ['nullable', 'string', 'max:255'],
-            'playingTimeWindowEnd' => ['nullable', 'string', 'max:255'],
+            'playingTimeWindowStart' => ['nullable', 'date'],
+            'playingTimeWindowEnd' => $request->filled('playingTimeWindowStart')
+                ? ['nullable', 'date', 'after:playingTimeWindowStart']
+                : ['nullable', 'date'],
             'letterheadName' => ['nullable', 'string', 'max:255'],
             'letterheadStreet' => ['nullable', 'string', 'max:255'],
             'letterheadZipCode' => ['nullable', 'string', 'max:255'],
             'letterheadCity' => ['nullable', 'string', 'max:255'],
             'letterheadEmail' => ['nullable', 'email', 'max:255'],
+        ], [
+            'playingTimeWindowEnd.after' => __('The playing time window start must be before its end.'),
         ]);
 
         $generalSettings->business_name = $request->get('businessName') ?? '';
         $generalSettings->page_title = $request->get('page_title') ?? '';
         $generalSettings->impressum_link = $request->get('impressumLink') ?? '';
         $generalSettings->privacy_link = $request->get('privacyLink') ?? '';
-        $generalSettings->email_footer = $request->get('emailFooter') ?? '';
+        $generalSettings->email_footer = $this->normalizeLineBreaks($request->get('emailFooter') ?? '');
         $generalSettings->invitation_email = $request->get('invitationEmail') ?? '';
         $generalSettings->business_email = $request->get('businessEmail') ?? '';
         $generalSettings->playing_time_window_start = $request->get('playingTimeWindowStart') ?? '';
@@ -64,5 +68,14 @@ class ToolSettingsCommunicationAndLegalController extends Controller
         $generalSettings->save();
 
         return Redirect::back()->with('success', __('flash-messages.communication_and_legal.update'));
+    }
+
+    /**
+     * Der Mail-Fuß ist mehrzeilig: Zeilenumbrüche einheitlich als \n speichern, die Mail-Layouts setzen sie
+     * maskiert um (HTML: nl2br(e(…)), Text: unverändert).
+     */
+    private function normalizeLineBreaks(string $text): string
+    {
+        return str_replace(["\r\n", "\r"], "\n", $text);
     }
 }

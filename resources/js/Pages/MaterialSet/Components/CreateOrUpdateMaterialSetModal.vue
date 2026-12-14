@@ -19,12 +19,14 @@
                         id="material-set-name"
                         :label="$t('Name')"
                         required
+                        :error="materialSetForm.errors.name ?? ''"
                     />
                     <BaseTextarea
                         v-model="materialSetForm.description"
                         id="material-set-description"
                         :label="$t('Description')"
                         :rows="4"
+                        :error="materialSetForm.errors.description ?? ''"
                     />
                 </div>
             </section>
@@ -270,6 +272,11 @@
                             <div v-else class="p-5">
                                 <BaseAlertComponent :message="$t('No items selected')" type="info" class="text-center" />
                             </div>
+
+                            <!-- Vom Server abgelehnte Positionen (z. B. inzwischen gelöschter Artikel) -->
+                            <p v-if="itemsError" class="px-5 pb-4 text-xs text-danger" data-material-set-items-error>
+                                {{ itemsError }}
+                            </p>
                         </div>
 
                     </div>
@@ -303,7 +310,13 @@
             <!-- Sticky Actions -->
             <div class="sticky bottom-2 z-10 flex justify-end">
                 <div>
-                    <BaseUIButton is-add-button :label="materialSet?.id ? $t('Update Material Set') : $t('Create Material Set')" type="submit" :disabled="!canSubmit"/>
+                    <BaseUIButton
+                        is-add-button
+                        :label="materialSet?.id ? $t('Update Material Set') : $t('Create Material Set')"
+                        type="submit"
+                        :disabled="!canSubmit"
+                        :processing="materialSetForm.processing"
+                    />
                 </div>
             </div>
         </form>
@@ -379,6 +392,12 @@ const materialSetForm = useForm<{ id: number | string | null; name: string; desc
 const itemsCount = computed(() => materialSetForm.items.length);
 const totalQuantity = computed(() => materialSetForm.items.reduce((s, i) => s + (Number(i.quantity) || 0), 0));
 const canSubmit = computed(() => materialSetForm.name.trim().length > 0 && materialSetForm.items.length > 0);
+// Erste Fehlermeldung des Servers zu den Positionen (items, items.0.id, items.0.quantity, …)
+const itemsError = computed(() => {
+    const errors = materialSetForm.errors as Record<string, string>;
+    const key = Object.keys(errors).find((name) => name === 'items' || name.startsWith('items.'));
+    return key ? errors[key] : '';
+});
 
 // Artikel-Liste & Infinite Scroll
 const articles = ref<Article[]>([]);
@@ -602,6 +621,7 @@ function qtyOf(id: number | string) {
 
 // Submit
 function submit() {
+    if (!canSubmit.value || materialSetForm.processing) return;
     if (props.materialSet?.id && materialSetForm.id) {
         materialSetForm.patch(route('material-sets.update', props.materialSet.id), { onSuccess: () => emit('close') });
     } else {

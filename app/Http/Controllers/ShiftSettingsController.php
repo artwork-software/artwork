@@ -4,7 +4,6 @@ namespace App\Http\Controllers;
 
 use App\Settings\ShiftSettings;
 use Artwork\Modules\Craft\Models\Craft;
-use Artwork\Modules\EventType\Models\EventType;
 use Artwork\Modules\GeneralSettings\Models\GeneralSettings;
 use Artwork\Modules\GeneralSettings\Services\GeneralSettingsService;
 use Artwork\Modules\Permission\Enums\PermissionEnum;
@@ -12,7 +11,6 @@ use Artwork\Modules\Permission\Services\ShiftSettingsPermissionService;
 use Artwork\Modules\Shift\Models\ShiftCommitWorkflowUser;
 use Artwork\Modules\Shift\Services\GlobalQualificationService;
 use Artwork\Modules\Shift\Services\ShiftQualificationService;
-use Artwork\Modules\Shift\Models\ShiftTimePreset;
 use Artwork\Modules\User\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -43,12 +41,12 @@ class ShiftSettingsController extends Controller
                 'end_night_time' => substr((string) $generalSettings->end_night_time, 0, 5),
             ],
             'crafts' => $this->craftsForSettings(),
-            'eventTypes' => EventType::all(),
             // Auswahlliste der Planer:innen (AddCraftsModal): Name, Bild — keine vollen User-Modelle
             'usersWithPermission' => User::permission(PermissionEnum::SHIFT_PLANNER->value)->get()
                 ->each->setVisible(User::AVATAR_FIELDS),
-            'shiftQualifications' => $shiftQualificationService->getAllOrderedByPosition(),
-            'shiftTimePresets' => ShiftTimePreset::all(),
+            // Verwendungszahl für die Rückfrage beim Löschen (Besetzungszeilen in Schichten)
+            'shiftQualifications' => $shiftQualificationService->getAllOrderedByPosition()
+                ->loadCount('shiftsQualifications'),
             'shiftSettings' => $shiftSettings,
             'shiftCommitWorkflowUsers' => ShiftCommitWorkflowUser::with('user')
                 ->orderBy('user_id')
@@ -62,6 +60,7 @@ class ShiftSettingsController extends Controller
     /**
      * Gewerke für die Einstellungen: Planer:innen schlank (CraftService::PLANER_VISIBLE), Gewerksleitungen
      * mit Pivot (AddCraftsModal baut daraus manager_id/manager_type) — keine vollen User-Modelle.
+     * `shifts_count` nennt die Rückfrage beim Löschen eines Gewerks.
      *
      * @return \Illuminate\Database\Eloquent\Collection<int, Craft>
      */
@@ -69,6 +68,7 @@ class ShiftSettingsController extends Controller
     {
         $crafts = Craft::query()
             ->with('managingUsers', 'managingFreelancers', 'managingServiceProviders', 'qualifications')
+            ->withCount('shifts')
             ->orderBy('position')
             ->get();
 

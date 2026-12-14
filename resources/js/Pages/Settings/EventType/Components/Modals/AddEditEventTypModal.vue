@@ -16,7 +16,7 @@
                         v-model="eventTypeForm.name"
                         label="Name"
                         required
-                        :error="eventTypeForm.errors.name"
+                        :error="nameError"
                         autofocus
                     />
                 </div>
@@ -29,6 +29,8 @@
                 :maxlength="4"
                 :error="eventTypeForm.errors.abbreviation"
             />
+
+            <p v-if="eventTypeForm.errors.hex_code" class="text-xs text-danger">{{ eventTypeForm.errors.hex_code }}</p>
 
             <div class="space-y-3">
                 <BaseCheckbox
@@ -54,6 +56,38 @@
                         :paragraphs="[
                             'Only events of types marked as relevant define the start and end of the project period — shown on the project page, in print layouts and for day assignments.',
                             'If no type is marked as relevant, all events of the project count instead.',
+                        ]"
+                    />
+                </div>
+                <div>
+                    <BaseCheckbox
+                        id="eventTypeHighlightColor"
+                        v-model="eventTypeForm.highlight_color"
+                        :label="$t('Highlight in colour')"
+                    />
+                    <SettingsGuideBanner
+                        class="mt-2"
+                        variant="static"
+                        title="Effect on colours in calendar and exports"
+                        :paragraphs="[
+                            'As soon as at least one event type is marked, only events of marked types are shown in colour in the calendar and in the calendar exports. All other events appear in neutral grey.',
+                            'If no type is marked, all events keep their colour as before.',
+                        ]"
+                    />
+                </div>
+                <div v-if="$page.props.createSettings?.budget_deadline ?? true">
+                    <BaseCheckbox
+                        id="eventTypeUseAsBudgetDeadline"
+                        v-model="eventTypeForm.use_as_budget_deadline"
+                        :label="$t('Use as budget deadline by default')"
+                    />
+                    <SettingsGuideBanner
+                        class="mt-2"
+                        variant="static"
+                        title="Effect on the budget deadline"
+                        :paragraphs="[
+                            'The date of the earliest event of this type in a project is entered automatically as the budget deadline of the project and follows when the event is moved.',
+                            'While such an event exists, the budget deadline cannot be changed by hand. Planned events do not count.',
                         ]"
                     />
                 </div>
@@ -173,6 +207,7 @@
                     />
                 </div>
             </div>
+            <p v-for="(error, field) in otherErrors" :key="field" class="text-xs text-danger">{{ error }}</p>
         </form>
         <template #footer>
             <BaseUIButton
@@ -198,6 +233,7 @@
 <script setup>
 import {computed} from 'vue'
 import {useForm, usePage} from '@inertiajs/vue3'
+import {useI18n} from 'vue-i18n'
 import ArtworkBaseModal from '@/Artwork/Modals/ArtworkBaseModal.vue'
 import BaseInput from '@/Artwork/Inputs/BaseInput.vue'
 import BaseCheckbox from '@/Artwork/Inputs/BaseCheckbox.vue'
@@ -207,6 +243,7 @@ import SettingsGuideBanner from '@/Artwork/Guide/SettingsGuideBanner.vue'
 import ColorPickerComponent from '@/Components/Globale/ColorPickerComponent.vue'
 import UserSearch from '@/Components/SearchBars/UserSearch.vue'
 import BaseAlertComponent from '@/Components/Alerts/BaseAlertComponent.vue'
+import {isNewDuplicateName} from '@/Pages/Settings/EventType/eventSettingsLists.js'
 
 defineOptions({name: 'AddEditEventTypeModal'})
 
@@ -216,9 +253,16 @@ const props = defineProps({
         required: false,
         default: null,
     },
+    /** Namen der übrigen Termintypen für die Dublettenprüfung */
+    otherNames: {
+        type: Array,
+        default: () => [],
+    },
 })
 
 const emit = defineEmits(['close'])
+
+const {t} = useI18n()
 
 const isEditing = computed(() => Boolean(props.eventType?.id))
 
@@ -241,14 +285,29 @@ const eventTypeForm = useForm({
     hex_code: props.eventType?.hex_code ?? '#EC7A3D',
     relevant_for_project_period: props.eventType?.relevant_for_project_period ?? false,
     relevant_for_ticketing: props.eventType?.relevant_for_ticketing ?? false,
+    highlight_color: props.eventType?.highlight_color ?? false,
+    use_as_budget_deadline: props.eventType?.use_as_budget_deadline ?? false,
     svg_name: props.eventType?.svg_name ?? 'IconPhoto',
     users: [...(props.eventType?.users ?? [])],
     verification_mode: props.eventType?.verification_mode ?? 'none',
     specific_verifier_id: props.eventType?.specific_verifier_id ?? null,
 })
 
+const isDuplicate = computed(() => isNewDuplicateName(props.otherNames, eventTypeForm.name, props.eventType?.name ?? ''))
+
+const nameError = computed(() => (
+    isDuplicate.value ? t('An event type with this name already exists.') : eventTypeForm.errors.name
+))
+
+// Serverfehler ohne eigenes Feld im Dialog (z. B. Verifizierung) stehen gesammelt unter dem Formular
+const otherErrors = computed(() => Object.fromEntries(
+    Object.entries(eventTypeForm.errors).filter(([field]) => !['name', 'abbreviation', 'hex_code'].includes(field))
+))
+
 const canSubmit = computed(() => (
     String(eventTypeForm.name ?? '').trim() !== ''
+    && String(eventTypeForm.abbreviation ?? '').trim() !== ''
+    && !isDuplicate.value
     && eventTypeForm.svg_name !== ''
     && !eventTypeForm.processing
     && !(eventTypeForm.verification_mode === 'specific' && eventTypeForm.specific_verifier_id === null)
@@ -263,6 +322,7 @@ function addOrUpdateEventType() {
         return
     }
     const options = {
+        preserveScroll: true,
         onSuccess: () => {
             eventTypeForm.reset()
             closeModal()

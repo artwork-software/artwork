@@ -17,7 +17,7 @@ class HolidayRequest extends FormRequest
         return [
             'name' => ['required', 'string', 'max:255'],
             'date' => ['required', 'date'],
-            'end_date' => ['nullable', 'date'],
+            'end_date' => ['nullable', 'date', 'after_or_equal:date'],
             'rota' => ['nullable', 'integer'],
             'selectedSubdivisions' => ['nullable', 'array'],
             'selectedSubdivisions.*.id' => ['integer', 'exists:subdivisions,id'],

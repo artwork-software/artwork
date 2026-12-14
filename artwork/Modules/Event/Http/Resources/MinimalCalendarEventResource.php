@@ -55,6 +55,10 @@ class MinimalCalendarEventResource extends JsonResource
             'series'      => $this->aggregateSeriesEvents(),
             'option_string'    => $this->getAttribute('option_string'),
             'occupancy_option' => $this->getAttribute('occupancy_option'),
+            // Herkunft aus einer Terminkette (Prozessbaukasten): Position 0 = Ausgangstermin
+            'processRuleName'  => $this->getAttribute('process_rule_name'),
+            'processChainId'   => $this->getAttribute('process_chain_id'),
+            'processChainPosition' => $this->getAttribute('process_chain_position'),
             'alwaysEventName'  => $eventName,
             'eventName'        => $eventName,
             'title'            => $projectName ?: $eventName ?: $eventType?->getAttribute('name'),

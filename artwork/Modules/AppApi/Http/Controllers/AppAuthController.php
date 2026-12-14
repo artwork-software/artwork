@@ -5,13 +5,17 @@ namespace Artwork\Modules\AppApi\Http\Controllers;
 use App\Http\Controllers\Controller;
 use Artwork\Modules\AppApi\Http\Requests\AppDiscoverRequest;
 use Artwork\Modules\AppApi\Http\Requests\AppLoginRequest;
+use Artwork\Modules\AppApi\Services\AppCrmService;
 use Artwork\Modules\AppApi\Services\AppInventoryService;
 use Artwork\Modules\AppApi\Services\AppShiftPlanService;
+use Artwork\Modules\AppApi\Services\AppSystemComponentService;
 use Artwork\Modules\AppApi\Services\AppTokenService;
 use Artwork\Modules\AppApi\Services\AppTwoFactorAuthenticationService;
+use Artwork\Modules\AppApi\Support\PublicFileUrl;
 use Artwork\Modules\ExternalUserManagement\Service\CredentialLoginService;
 use Artwork\Modules\ExternalUserManagement\Service\TrustedLoginSources;
 use Artwork\Modules\GeneralSettings\Models\GeneralSettings;
+use Artwork\Modules\ModuleSettings\Services\ModuleSettingsService;
 use Artwork\Modules\Ticketing\Services\TicketingDoorService;
 use Artwork\Modules\User\Models\User;
 use Artwork\Modules\User\Repositories\UserRepository;
@@ -32,6 +36,9 @@ class AppAuthController extends Controller
         private readonly TicketingDoorService $door,
         private readonly AppInventoryService $inventory,
         private readonly TrustedLoginSources $trustedLoginSources,
+        private readonly AppSystemComponentService $systemComponents,
+        private readonly AppCrmService $crm,
+        private readonly ModuleSettingsService $moduleSettingsService,
     ) {
     }
 
@@ -91,9 +98,21 @@ class AppAuthController extends Controller
         ]);
     }
 
-    public function me(Request $request): JsonResponse
+    /**
+     * The instance block: the house's big logo stands in for missing photos as in the web (big_logo); the
+     * time zone is the one core keeps venue clock times in.
+     */
+    public function me(Request $request, GeneralSettings $generalSettings): JsonResponse
     {
-        return response()->json(['user' => $this->userPayload($request->user())]);
+        $logoPath = $generalSettings->big_logo_path;
+
+        return response()->json([
+            'user' => $this->userPayload($request->user()),
+            'instance' => [
+                'logo_url' => $logoPath ? PublicFileUrl::for($logoPath) : null,
+                'timezone' => config('app.timezone'),
+            ],
+        ]);
     }
 
     public function logout(Request $request): Response
@@ -112,8 +131,8 @@ class AppAuthController extends Controller
      * device — removing or renaming fields breaks logins there. The permissions
      * block drives menu visibility in the app: can_view_shift_plan follows the
      * shift-plan endpoints (own roster permission + shift plan module), so the
-     * app never shows a Dienstplan that answers 403; can_run_ticket_admission
-     * and can_view_inventory follow their endpoints the same way.
+     * app never shows a Dienstplan that answers 403; can_run_ticket_admission,
+     * can_view_inventory, can_view_crm and can_view_tasks follow their endpoints the same way.
      *
      * @return array{
      *     id: int,
@@ -123,6 +142,9 @@ class AppAuthController extends Controller
      *         can_view_shift_plan: bool,
      *         can_run_ticket_admission: bool,
      *         can_view_inventory: bool,
+     *         can_create_events: bool,
+     *         can_view_crm: bool,
+     *         can_view_tasks: bool,
      *     },
      * }
      */
@@ -136,6 +158,9 @@ class AppAuthController extends Controller
                 'can_view_shift_plan' => $this->shiftPlanService->canViewOwnShiftPlan($user),
                 'can_run_ticket_admission' => $this->door->mayRunDoor($user),
                 'can_view_inventory' => $this->inventory->canViewInventory($user),
+                'can_create_events' => $this->systemComponents->canCreateEvents($user),
+                'can_view_crm' => $this->crm->canViewCrm($user),
+                'can_view_tasks' => $this->moduleSettingsService->isModuleOpenFor($user, 'tasks'),
             ],
         ];
     }

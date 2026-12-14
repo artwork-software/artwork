@@ -50,6 +50,8 @@ class SageApiSettingsService
         }
 
         if (!$sageApiSettings = $this->getFirst()) {
+            // Die Spalte hat keinen Vorgabewert: ohne das Feld im Request bliebe das Anlegen hängen.
+            $attributes['enabled'] = (bool) ($attributes['enabled'] ?? false);
             $sageApiSettings = new SageApiSettings($attributes);
 
             $this->sageApiSettingsRepository->saveOrFail($sageApiSettings);

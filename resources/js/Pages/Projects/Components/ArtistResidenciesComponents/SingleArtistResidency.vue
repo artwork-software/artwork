@@ -191,7 +191,7 @@ const sendDelete = () => {
 
 const calculateTotalCost = (artist_residency) => {
     const accommodationCost = artist_residency.cost_per_night * artist_residency.days;
-    const dailyAllowanceTotal = artist_residency.daily_allowance * (artist_residency.days + Math.floor(artist_residency.additional_daily_allowance));
+    const dailyAllowanceTotal = artist_residency.daily_allowance * (artist_residency.days + (Number(artist_residency.additional_daily_allowance) || 0));
     const breakfastDeduction = (artist_residency.breakfast_count || 0) * (artist_residency.breakfast_deduction_per_day || 0);
     const payoutPerDiem = dailyAllowanceTotal - breakfastDeduction;
     const totalCost = accommodationCost + payoutPerDiem;

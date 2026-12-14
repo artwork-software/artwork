@@ -7,33 +7,28 @@ use App\Settings\ShiftSettings;
 use Artwork\Modules\AppApi\Enums\WorkerType;
 use Artwork\Modules\AppApi\Http\Requests\AppAssignWorkerRequest;
 use Artwork\Modules\AppApi\Http\Requests\AppRemoveWorkerRequest;
+use Artwork\Modules\AppApi\Http\Requests\AppShiftWorkersRequest;
+use Artwork\Modules\AppApi\Services\AppShiftCandidateService;
 use Artwork\Modules\AppApi\Services\AppSystemComponentService;
 use Artwork\Modules\Availability\Services\AvailabilityConflictService;
 use Artwork\Modules\Change\Services\ChangeService;
 use Artwork\Modules\Craft\Services\CraftScopeService;
-use Artwork\Modules\Freelancer\Models\Freelancer;
 use Artwork\Modules\Notification\Services\NotificationService;
 use Artwork\Modules\Project\Models\Project;
-use Artwork\Modules\ServiceProvider\Models\ServiceProvider;
 use Artwork\Modules\Shift\Models\Shift;
 use Artwork\Modules\Shift\Services\ShiftCountService;
 use Artwork\Modules\Shift\Services\ShiftFreelancerService;
 use Artwork\Modules\Shift\Services\ShiftServiceProviderService;
 use Artwork\Modules\Shift\Services\ShiftsQualificationsService;
 use Artwork\Modules\Shift\Services\ShiftUserService;
-use Artwork\Modules\User\Models\User;
 use Artwork\Modules\Vacation\Services\VacationConflictService;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
 
 class AppProjectShiftWorkerController extends Controller
 {
-    // Maximum picker entries per response — the app narrows via ?q= instead
-    // of receiving (and silently truncating) the whole directory.
-    private const PICKER_LIMIT = 30;
-
     public function __construct(
         private readonly AppSystemComponentService $systemComponentService,
+        private readonly AppShiftCandidateService $candidateService,
         private readonly ShiftUserService $shiftUserService,
         private readonly ShiftFreelancerService $shiftFreelancerService,
         private readonly ShiftServiceProviderService $shiftServiceProviderService,
@@ -49,39 +44,19 @@ class AppProjectShiftWorkerController extends Controller
     }
 
     /**
-     * Candidates for the assignment picker: the shift craft's assigned
-     * workers, or everyone when the craft is universally applicable / unset
-     * (mirrors the web planner's sidebar scoping). Search happens server-side;
-     * the app renders exactly what it gets.
+     * Candidates for the assignment picker (AppShiftCandidateService); search
+     * and filters happen server-side, the app renders exactly what it gets.
      */
-    public function index(Request $request, Project $project, Shift $shift): JsonResponse
+    public function index(AppShiftWorkersRequest $request, Project $project, Shift $shift): JsonResponse
     {
         $this->authorizePlanning($project);
 
-        $craft = $shift->craft;
-        $craftScoped = $craft !== null && !$craft->universally_applicable;
-
-        $workers = collect([
-            ...($craftScoped ? $craft->users : User::query()->orderBy('last_name')->get()),
-            ...($craftScoped ? $craft->freelancers : Freelancer::query()->orderBy('last_name')->get()),
-            ...($craftScoped ? $craft->serviceProviders : ServiceProvider::query()->orderBy('provider_name')->get()),
-        ])->map(static fn (User|Freelancer|ServiceProvider $worker): array => [
-            'id' => $worker->id,
-            'type' => WorkerType::of($worker)->value,
-            'name' => WorkerType::displayName($worker),
-        ]);
-
-        $query = trim((string) $request->query('q', ''));
-        if ($query !== '') {
-            $workers = $workers->filter(
-                static fn (array $worker): bool => mb_stripos($worker['name'], $query) !== false,
-            )->values();
-        }
-
-        return response()->json([
-            'workers' => $workers->take(self::PICKER_LIMIT)->values()->all(),
-            'has_more' => $workers->count() > self::PICKER_LIMIT,
-        ]);
+        return response()->json($this->candidateService->candidates(
+            $shift,
+            $request->search(),
+            $request->qualificationId(),
+            $request->freeOnly(),
+        ));
     }
 
     public function store(AppAssignWorkerRequest $request, Project $project, Shift $shift): JsonResponse
@@ -134,7 +109,10 @@ class AppProjectShiftWorkerController extends Controller
             ),
         };
 
-        return response()->json(['shift' => $this->systemComponentService->shiftPayload($shift)], 201);
+        return response()->json(
+            ['shift' => $this->systemComponentService->shiftPayload($request->user(), $shift)],
+            201,
+        );
     }
 
     public function destroy(AppRemoveWorkerRequest $request, Project $project, Shift $shift): JsonResponse
@@ -171,7 +149,7 @@ class AppProjectShiftWorkerController extends Controller
             ),
         };
 
-        return response()->json(['shift' => $this->systemComponentService->shiftPayload($shift)]);
+        return response()->json(['shift' => $this->systemComponentService->shiftPayload($request->user(), $shift)]);
     }
 
     /**

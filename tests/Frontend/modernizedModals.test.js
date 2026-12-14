@@ -24,9 +24,7 @@ const modernizedModals = [
     'Layouts/Components/SageAssignedDataModal.vue',
     'Layouts/Components/RoomAttributeEditModal.vue',
     'Layouts/Components/ProjectDataEditModal.vue',
-    'Pages/Settings/EventType/Components/Modals/DeleteStandardEventTypeModal.vue',
     'Pages/Settings/EventType/Components/Modals/DeleteBiTagConfirmationModal.vue',
-    'Pages/Settings/EventType/Components/Modals/DeleteEventTypeConfirmationModal.vue',
     'Pages/Events/Components/GeneralCalendarAboSettingModal.vue',
     'Pages/Updates/Components/ShowUpdateDetailModal.vue',
 ];

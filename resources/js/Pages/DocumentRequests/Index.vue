@@ -222,8 +222,8 @@
                         </span>
                     </template>
 
-                    <template #cell-deadline="{ row }">
-                        <span v-if="row.deadline_date" class="text-sm text-text">{{ formatDate(row.deadline_date) }}</span>
+                    <template #cell-projectDeadline="{ row }">
+                        <span v-if="row.project?.budget_deadline" class="text-sm text-text">{{ formatDate(row.project.budget_deadline) }}</span>
                         <span v-else class="text-sm text-text-subtle">-</span>
                     </template>
 
@@ -476,6 +476,10 @@ const props = defineProps({
         type: Number,
         default: null
     },
+    budgetDeadlineFollowsEvents: {
+        type: Boolean,
+        default: false
+    },
     crmContactTypes: {
         type: Array,
         default: () => []
@@ -564,11 +568,16 @@ const colsCompleted = ref([
     { key: 'file', label: 'File', sortable: false },
 ])
 
-const colsUnassigned = ref([
+// „Nicht zugewiesen“ zeigt den Stichtag des Projekts; folgt er einem Stichtag-Termintyp, ist das die erste Vorstellung
+const colsUnassigned = computed(() => [
     { key: 'requester', label: 'Requested by', sortable: false },
     { key: 'project', label: 'Project', sortable: false },
     { key: 'status', label: 'Status', sortable: false },
-    { key: 'deadline', label: 'Deadline', sortable: false },
+    {
+        key: 'projectDeadline',
+        label: props.budgetDeadlineFollowsEvents ? 'First performance' : 'Deadline',
+        sortable: false,
+    },
 ])
 
 const colsAssignedToOthers = ref([

@@ -3,7 +3,7 @@
 namespace Artwork\Modules\AppApi\Http\Middleware;
 
 use Artwork\Modules\ModuleSettings\Services\ModuleSettingsService;
-use Artwork\Modules\Role\Enums\RoleEnum;
+use Artwork\Modules\User\Models\User;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -22,14 +22,13 @@ class EnsureAppModuleEnabled
 
     public function handle(Request $request, Closure $next, string $moduleSetting): Response
     {
-        if ($this->moduleSettingsService->isModuleVisible($moduleSetting)) {
-            return $next($request);
-        }
+        $user = $request->user();
+        abort_unless(
+            $user instanceof User && $this->moduleSettingsService->isModuleOpenFor($user, $moduleSetting),
+            403,
+            'This module is disabled.',
+        );
 
-        if ($request->user()?->hasRole(RoleEnum::ARTWORK_ADMIN->value)) {
-            return $next($request);
-        }
-
-        abort(403, 'This module is disabled.');
+        return $next($request);
     }
 }

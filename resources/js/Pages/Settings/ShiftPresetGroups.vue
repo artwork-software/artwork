@@ -1,20 +1,22 @@
 <template>
     <ShiftSettingsHeader
-        :title="$t('Shift preset groups')"
-        :description="$t('Groups that bundle several shift templates so they can be applied together')"
+        title="Templates"
+        description="Shift templates, template groups and time presets for quick planning."
     >
         <template #actions>
             <BaseUIButton
-                @click="openCreateModal"
-                :label="$t('New group')"
-                is-add-button
+                v-if="canEditTemplates"
+                variant="primary"
+                icon="IconCirclePlus"
+                label="New group"
+                @click="editing = {group: null}"
             />
         </template>
 
         <SettingsGuideBanner
             storage-key="settings-guide.shift.preset-groups"
             title="How shift preset groups work"
-            class="mb-6"
+            class="mb-4"
             :paragraphs="[
                 'Groups bundle templates that belong together — for example all shifts of one event type. In the shift plan you can then apply a whole group at once instead of picking each template individually.',
                 'Groups also keep the template list manageable when many templates exist.'
@@ -22,216 +24,173 @@
             footnote="Deleting a group only removes the grouping — the templates themselves are kept."
         />
 
-        <div class="rounded-2xl border border-border-subtle/70 bg-white/85 backdrop-blur px-5 py-5 shadow-sm">
-            <div>
-                <TransitionGroup v-if="groups?.length" name="list" tag="ul" class="space-y-2">
-                    <li
-                        v-for="g in groups"
-                        :key="g.id"
-                        class="group flex items-center justify-between gap-4 rounded-2xl border border-border-subtle/70 bg-white/70 px-4 py-3 hover:bg-surface-sunken hover:shadow-sm transition active:scale-[0.995]"
-                    >
-                        <div class="min-w-0">
-                            <div class="truncate text-sm font-extrabold text-text">
-                                {{ g.name }}
-                            </div>
+        <ShiftTemplateSubTabs class="mb-4" active="groups" />
 
-                            <div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-text-subtle">
-                                <span class="inline-flex items-center gap-1">
-                                  <span class="font-semibold text-text-muted">{{ groupSummary(g).total }}</span>
-                                  {{ $t('presets') }}
-                                </span>
+        <SettingsCard
+            :title="$t('Shift preset groups')"
+            :description="$t('Groups that bundle several shift templates so they can be applied together')"
+            :count="groups.length"
+        >
+            <ul
+                v-if="groups.length > 0"
+                class="divide-y divide-border-subtle border-y border-border-subtle"
+            >
+                <SettingsRow
+                    v-for="group in groups"
+                    :key="group.id"
+                    :name="group.name"
+                    icon="IconFolders"
+                    :clickable="canEditTemplates"
+                    @open="editing = {group}"
+                >
+                    <template #chips>
+                        <BaseChip v-for="craft in presetGroupSummary(group).crafts.slice(0, 4)" :key="craft">
+                            {{ craft }}
+                        </BaseChip>
+                    </template>
+                    <template #meta>
+                        <span>{{ presetCountText(group) }}</span>
+                        <template v-if="presetGroupSummary(group).timeRange">
+                            <span aria-hidden="true">·</span>
+                            <span class="tabular-nums">{{ presetGroupSummary(group).timeRange }}</span>
+                        </template>
+                        <template v-if="presetNames(group)">
+                            <span aria-hidden="true">·</span>
+                            <span class="truncate">{{ presetNames(group) }}</span>
+                        </template>
+                    </template>
+                    <template v-if="canEditTemplates" #actions>
+                        <SettingsRowAction
+                            icon="IconEdit"
+                            :label="$t('Edit')"
+                            :subject="group.name"
+                            @click="editing = {group}"
+                        />
+                        <SettingsRowAction
+                            icon="IconTrash"
+                            :label="$t('Delete')"
+                            :subject="group.name"
+                            danger
+                            @click="deleting = group"
+                        />
+                    </template>
+                </SettingsRow>
+            </ul>
 
-                                <span class="text-text-subtle">•</span>
+            <SettingsListEmpty
+                v-else
+                :text="$t('No groups yet.')"
+                :action-label="canEditTemplates ? 'New group' : ''"
+                @action="editing = {group: null}"
+            />
+        </SettingsCard>
 
-                                <span class="inline-flex items-center gap-1">
-                                  {{ $t('Time range') }}:
-                                  <span class="font-semibold text-text-muted">{{ groupSummary(g).timeRange }}</span>
-                                </span>
-
-                                <span v-if="groupSummary(g).crafts.length" class="text-text-subtle">•</span>
-
-                                <div v-if="groupSummary(g).crafts.length" class="flex flex-wrap gap-1.5">
-                                  <span
-                                      v-for="c in groupSummary(g).crafts"
-                                      :key="c"
-                                      class="inline-flex items-center rounded-full bg-surface-sunken text-text px-2 py-0.5 text-[11px] font-semibold ring-1 ring-border-subtle/70"
-                                  >
-                                    {{ c }}
-                                  </span>
-                                </div>
-                            </div>
-
-                            <div v-if="g.presets?.length" class="mt-2 flex flex-wrap gap-1.5">
-                                <span
-                                    v-for="p in g.presets.slice(0,2)"
-                                    :key="p.id"
-                                    class="inline-flex items-center gap-2 rounded-full bg-white text-text px-2.5 py-1 text-[11px] font-semibold ring-1 ring-border-subtle/70 shadow-sm"
-                                >
-                                  <span class="text-text-subtle tabular-nums">{{
-                                          fmtTime(p.start_time)
-                                      }}–{{ fmtTime(p.end_time) }}</span>
-                                  <span class="text-text-subtle">•</span>
-                                  <span class="truncate max-w-[160px]">{{ p.name ?? `#${p.id}` }}</span>
-                                </span>
-
-                                <span v-if="g.presets.length > 2" class="text-[11px] font-semibold text-text-subtle">
-                                  +{{ g.presets.length - 2 }}
-                                </span>
-                            </div>
-                        </div>
-
-                        <div class="flex shrink-0 items-center gap-2">
-                            <button
-                                type="button"
-                                class="inline-flex items-center justify-center rounded-xl px-2.5 py-2 ring-1 ring-border-subtle/80 bg-white/60 hover:bg-white transition active:scale-[0.99]"
-                                @click="openEditModal(g)"
-                                :aria-label="$t('Edit')"
-                            >
-                                <PropertyIcon name="IconEdit" class="text-text-muted"/>
-                            </button>
-
-                            <button
-                                type="button"
-                                class="inline-flex items-center justify-center rounded-xl px-2.5 py-2 ring-1 ring-border-subtle/80 bg-white/60 hover:bg-danger-surface transition active:scale-[0.99]"
-                                @click="confirmDelete(g)"
-                                :aria-label="$t('Delete')"
-                            >
-                                <PropertyIcon name="IconTrash" class="text-danger"/>
-                            </button>
-                        </div>
-                    </li>
-                </TransitionGroup>
-
-                <div v-else class="flex flex-col items-center justify-center py-12 text-center">
-                    <PropertyIcon name="IconFolders" class="h-10 w-10 text-text-subtle mb-3" stroke-width="1.5" />
-                    <p class="text-sm font-medium text-text">{{ $t('No groups yet.') }}</p>
-                    <p class="mt-1 text-xs text-text-subtle max-w-md">
-                        {{ $t('A group bundles several shift templates, e.g. all shifts of a typical performance day, so you can apply them in one go.') }}
-                    </p>
-                    <BaseUIButton class="mt-4" :label="$t('New group')" is-add-button @click="openCreateModal" />
-                </div>
-            </div>
-        </div>
-        <ConfirmDeleteModal
-            v-if="toDelete"
-            :title="$t('Delete group')"
-            :description="$t('Delete group and unassign its presets?')"
-            @closed="toDelete = null"
-            @delete="deleteGroup"
-        />
         <ShiftPresetGroupAddEditModal
-            v-if="modalOpen"
+            v-if="editing"
+            :key="editing.group?.id ?? 'new'"
             :single-shift-presets="presets"
-            :preset-group="editGroupModel"
-            @close="closeModal"
-            @saved="closeModal"
+            :preset-group="editing.group"
+            :other-names="namesExcept(groups, editing.group?.id ?? null)"
+            @close="editing = null"
+            @saved="editing = null"
+        />
+
+        <ConfirmDeleteModal
+            v-if="deleting"
+            :title="$t('Delete group')"
+            :description="deleteDescription"
+            :loading="deletingInProgress"
+            @delete="deleteGroup"
+            @closed="deleting = null"
         />
     </ShiftSettingsHeader>
 </template>
 
 <script setup>
-import {computed, ref} from "vue";
-import {router} from "@inertiajs/vue3";
+import {computed, ref} from 'vue'
+import {router} from '@inertiajs/vue3'
+import {useI18n} from 'vue-i18n'
+import ShiftSettingsHeader from '@/Pages/Settings/Components/ShiftSettingsHeader.vue'
+import ShiftTemplateSubTabs from '@/Pages/Settings/ShiftTemplates/ShiftTemplateSubTabs.vue'
+import ShiftPresetGroupAddEditModal from '@/Pages/Settings/ShiftPresetGroupAddEditModal.vue'
+import SettingsGuideBanner from '@/Artwork/Guide/SettingsGuideBanner.vue'
+import SettingsCard from '@/Artwork/Settings/SettingsCard.vue'
+import SettingsRow from '@/Artwork/Settings/SettingsRow.vue'
+import SettingsRowAction from '@/Artwork/Settings/SettingsRowAction.vue'
+import SettingsListEmpty from '@/Artwork/Settings/SettingsListEmpty.vue'
+import BaseUIButton from '@/Artwork/Buttons/BaseUIButton.vue'
+import BaseChip from '@/Artwork/Chips/BaseChip.vue'
+import ConfirmDeleteModal from '@/Layouts/Components/ConfirmDeleteModal.vue'
+import {useShiftSettingsAccess} from '@/Composeables/useShiftSettingsAccess.js'
+import {useFlashToasts} from '@/Composeables/useShiftSettingsFeedback.js'
+import {namesExcept} from '@/Artwork/Settings/settingsList.js'
+import {presetGroupSummary} from '@/Pages/Settings/ShiftSettingsComponents/shiftSettingsLists.js'
 
-import ShiftSettingsHeader from "@/Pages/Settings/Components/ShiftSettingsHeader.vue";
-import BaseUIButton from "@/Artwork/Buttons/BaseUIButton.vue";
-import ConfirmDeleteModal from "@/Layouts/Components/ConfirmDeleteModal.vue";
-import PropertyIcon from "@/Artwork/Icon/PropertyIcon.vue";
-import ShiftPresetGroupAddEditModal from "@/Pages/Settings/ShiftPresetGroupAddEditModal.vue";
-import SettingsGuideBanner from "@/Artwork/Guide/SettingsGuideBanner.vue";
+/**
+ * Reiter „Vorlagen“, Ansicht „Vorlagengruppen“ (Route shift-preset-groups.index).
+ */
+defineOptions({name: 'ShiftPresetGroups'})
 
 defineProps({
-    groups: {type: Array, required: true},
-    presets: {type: Array, required: true},
-});
+    /** Gruppen mit presets_count und ihren Vorlagen */
+    groups: {type: Array, default: () => []},
+    /** Alle Schichtvorlagen für die Auswahl im Dialog */
+    presets: {type: Array, default: () => []},
+})
 
-const modalOpen = ref(false);
-const edit = ref(null);
-const toDelete = ref(null);
+const {t} = useI18n()
+const {canEdit} = useShiftSettingsAccess()
 
-const editGroupModel = computed(() => edit.value);
+// Erfolg meldet der Server als Objekt-Flash (shift_preset_group), den der globale Toast nicht zeigt
+useFlashToasts()
 
-function openCreateModal() {
-    edit.value = null;
-    modalOpen.value = true;
+const canEditTemplates = computed(() => canEdit('shift_templates'))
+
+function presetCount(group) {
+    return group.presets_count ?? group.presets?.length ?? 0
 }
 
-function openEditModal(group) {
-    edit.value = group;
-    modalOpen.value = true;
+function presetCountText(group) {
+    const count = presetCount(group)
+
+    return count > 0 ? t('{count} shift templates', {count}, count) : t('No shift templates assigned')
 }
 
-function closeModal() {
-    modalOpen.value = false;
-    edit.value = null;
+/** Die ersten Vorlagen der Gruppe mit Namen, der Rest als Zahl */
+function presetNames(group) {
+    const names = (group.presets ?? []).map((preset) => preset.name).filter(Boolean)
+    if (names.length <= 3) return names.join(', ')
+
+    return names.slice(0, 3).join(', ') + ' ' + t('and {count} more', {count: names.length - 3})
 }
 
-function confirmDelete(group) {
-    toDelete.value = group;
-}
+const editing = ref(null)
+const deleting = ref(null)
+const deletingInProgress = ref(false)
+
+const deleteDescription = computed(() => {
+    if (!deleting.value) return ''
+    const count = presetCount(deleting.value)
+    const text = t('The group “{name}” is deleted permanently.', {name: deleting.value.name})
+    if (count === 0) {
+        return text + ' ' + t('It contains no shift templates.')
+    }
+
+    return text + ' ' + t('Its {count} shift templates are kept and only lose this grouping.', {count}, count)
+})
 
 function deleteGroup() {
-    if (!toDelete.value?.id) return;
-
-    router.delete(route("shift-preset-groups.destroy", toDelete.value.id), {
+    if (!deleting.value || deletingInProgress.value) return
+    router.delete(route('shift-preset-groups.destroy', deleting.value.id), {
         preserveScroll: true,
-        onFinish: () => {
-            toDelete.value = null;
+        preserveState: true,
+        onStart: () => {
+            deletingInProgress.value = true
         },
-    });
-}
-
-function toMinutes(hhmm) {
-    if (!hhmm) return null;
-    const [h, m] = String(hhmm).slice(0, 5).split(":").map(Number);
-    if (Number.isNaN(h) || Number.isNaN(m)) return null;
-    return h * 60 + m;
-}
-
-function fmtTime(hhmm) {
-    if (!hhmm) return "—";
-    return String(hhmm).slice(0, 5);
-}
-
-function presetCraft(p) {
-    return p?.craft ?? null;
-}
-function groupSummary(g) {
-    const ps = g?.presets ?? [];
-    if (!ps.length) return {timeRange: "—", crafts: [], total: 0};
-
-    const starts = ps.map(p => toMinutes(p?.start_time)).filter(v => v != null);
-    const ends = ps.map(p => toMinutes(p?.end_time)).filter(v => v != null);
-
-    const minStart = starts.length ? Math.min(...starts) : null;
-    const maxEnd = ends.length ? Math.max(...ends) : null;
-
-    const timeRange =
-        minStart == null || maxEnd == null
-            ? "—"
-            : `${String(Math.floor(minStart / 60)).padStart(2, "0")}:${String(minStart % 60).padStart(2, "0")}–${String(Math.floor(maxEnd / 60)).padStart(2, "0")}:${String(maxEnd % 60).padStart(2, "0")}`;
-
-    const crafts = Array.from(new Set(
-        ps.map(p => presetCraft(p)?.abbreviation ?? presetCraft(p)?.name).filter(Boolean)
-    )).slice(0, 4);
-
-    return {timeRange, crafts, total: ps.length};
+        onFinish: () => {
+            deletingInProgress.value = false
+            deleting.value = null
+        },
+    })
 }
 </script>
-
-<style scoped>
-.list-enter-active,
-.list-leave-active {
-    transition: all 0.16s ease;
-}
-
-.list-enter-from {
-    opacity: 0;
-    transform: translateY(6px);
-}
-
-.list-leave-to {
-    opacity: 0;
-    transform: translateY(-6px);
-}
-</style>

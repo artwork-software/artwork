@@ -88,17 +88,54 @@ readonly class CrmContactTypeService
         return $this->repository->update($type, $data);
     }
 
-    public function destroy(CrmContactType $type): void
+    /**
+     * Die Kontakttypen der Einstellungsseite mit `contacts_count`, `trashed_contacts_count`, `can_delete`
+     * und `delete_blocked_reason`.
+     *
+     * @return Collection<int, CrmContactType>
+     */
+    public function getAllForSettings(): Collection
+    {
+        $types = $this->repository->getAllWithPropertiesAndContactCounts();
+
+        foreach ($types as $type) {
+            $blockReason = $this->deleteBlockReason(
+                $type,
+                (int) $type->getAttribute('contacts_count') + (int) $type->getAttribute('trashed_contacts_count')
+            );
+            $type->setAttribute('can_delete', $blockReason === null);
+            $type->setAttribute('delete_blocked_reason', $blockReason);
+        }
+
+        return $types;
+    }
+
+    /**
+     * Grund, aus dem der Typ nicht gelöscht werden darf, oder null.
+     *
+     * @param int|null $contactCount bereits gezählte Kontakte samt Papierkorb; ohne Angabe wird nachgesehen
+     */
+    public function deleteBlockReason(CrmContactType $type, ?int $contactCount = null): ?string
     {
         if ($type->is_system) {
-            throw new CrmSettingLockedException(__('System contact types cannot be deleted.'));
+            return __('System contact types cannot be deleted.');
         }
 
         // Verhindert verwaiste/unsichtbare Kontakte: ein Typ mit zugeordneten Kontakten
         // darf nicht (soft-)gelöscht werden, sonst verschwinden die Kontakte aus der UI.
         // Auch Kontakte im Papierkorb zählen: nach dem Wiederherstellen hingen sie sonst an keinem Typ.
-        if ($type->contacts()->withTrashed()->exists()) {
-            throw new CrmSettingLockedException(__('Contact types with assigned contacts cannot be deleted.'));
+        $hasContacts = $contactCount !== null
+            ? $contactCount > 0
+            : $type->contacts()->withTrashed()->exists();
+
+        return $hasContacts ? __('Contact types with assigned contacts cannot be deleted.') : null;
+    }
+
+    public function destroy(CrmContactType $type): void
+    {
+        $blockReason = $this->deleteBlockReason($type);
+        if ($blockReason !== null) {
+            throw new CrmSettingLockedException($blockReason);
         }
 
         $this->repository->delete($type);

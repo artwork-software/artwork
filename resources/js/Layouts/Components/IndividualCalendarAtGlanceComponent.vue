@@ -21,7 +21,12 @@
                     </div>
 
                     <div v-for="(dayData, dateKey) in getDaysFromRoomData(roomData)" :key="dateKey">
-                        <template v-for="event in dayData.events" :key="event.id">
+                        <!-- Konfliktgruppe: sich überschneidende Termine mit gemeinsamem roten Rahmen -->
+                        <div v-for="segment in groupCellItemsByConflicts((dayData.events ?? []).map((data) => ({ type: 'event', data })), highlightEventConflicts)"
+                             :key="segment.key"
+                             :class="segment.conflict ? 'event-conflict-group mr-1' : 'contents'"
+                             :title="segment.conflict ? $t('Event conflict: {0} events overlap in this room', [segment.items.length]) : undefined">
+                        <template v-for="{ data: event } in segment.items" :key="event.id">
                             <div class="min-h-[46px]">
                                 <div class="at-a-glance-event-container py-0.5 pr-1"
                                      :data-event-id="event.id">
@@ -38,6 +43,7 @@
                                 </div>
                             </div>
                         </template>
+                        </div>
                     </div>
                 </div>
             </template>
@@ -109,6 +115,11 @@ import FunctionBarCalendar from "@/Components/FunctionBars/FunctionBarCalendar.v
 import {usePermission} from "@/Composeables/Permission.js";
 import {router, usePage} from "@inertiajs/vue3";
 import {inject, provide} from "vue";
+import { groupCellItemsByConflicts } from "@/Components/Calendar/calendarConflicts.js";
+import { useEventConflictHighlighting } from "@/Composeables/useEventConflictHighlighting.js";
+
+// Kalender-Einstellung „Terminkonflikte im Kalender highlighten“
+const highlightEventConflicts = useEventConflictHighlighting();
 
 provide('event_properties', inject('event_properties'));
 

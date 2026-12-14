@@ -67,6 +67,7 @@ export default defineComponent({
             return (
                 can('write projects') ||
                 is('artwork admin') ||
+                this.headerObject?.canWriteProject === true ||
                 this.headerObject.projectManagerIds?.includes(userId) ||
                 this.headerObject.projectWriteIds?.includes(userId)
             );

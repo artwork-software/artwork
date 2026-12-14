@@ -34,6 +34,7 @@ export const COMPONENT_ICONS = {
     CheckboxList: 'IconListCheck',
     Link: 'IconLink',
     LinkList: 'IconLink',
+    PositionTable: 'IconTable',
     ProjectStateComponent: 'IconPlaystationCircle',
     ProjectGroupComponent: 'IconUsersGroup',
     ProjectTeamComponent: 'IconUserShield',

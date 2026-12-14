@@ -1,0 +1,58 @@
+<?php
+
+namespace Artwork\Modules\AiAssistant\Http\Requests;
+
+use Carbon\CarbonImmutable;
+
+/**
+ * POST /api/v1/ai/projects (ai-project-create; Werkzeug `create_project`).
+ *
+ * Name Pflicht; optional Projektstatus (`state_id`), Budget-Deadline (`budget_deadline`, `Y-m-d`) und
+ * weitere Projektleitungen (`manager_ids`). Alles Weitere (Kategorien, Gruppen, Kostenstelle) bleibt der
+ * Oberflaeche ueberlassen.
+ */
+class StoreAiProjectRequest extends AiWriteRequest
+{
+    public const MAX_MANAGERS = 10;
+
+    /**
+     * @return array<string, array<int, mixed>>
+     */
+    public function rules(): array
+    {
+        return array_merge($this->writeRules(), [
+            'name' => ['required', 'string', 'max:255'],
+            'state_id' => ['nullable', 'integer', 'exists:project_states,id'],
+            'budget_deadline' => ['nullable', 'date_format:Y-m-d'],
+            'manager_ids' => ['nullable', 'array', 'max:' . self::MAX_MANAGERS],
+            'manager_ids.*' => ['integer', 'distinct', 'exists:users,id'],
+        ]);
+    }
+
+    public function name(): string
+    {
+        return trim((string) $this->validated('name'));
+    }
+
+    public function stateId(): ?int
+    {
+        $value = $this->validated('state_id');
+
+        return $value === null ? null : (int) $value;
+    }
+
+    public function budgetDeadline(): ?string
+    {
+        $value = $this->validated('budget_deadline');
+
+        return is_string($value) && $value !== '' ? CarbonImmutable::parse($value)->toDateString() : null;
+    }
+
+    /**
+     * @return list<int>
+     */
+    public function managerIds(): array
+    {
+        return array_values(array_map('intval', (array) $this->validated('manager_ids', [])));
+    }
+}

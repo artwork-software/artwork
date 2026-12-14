@@ -2,10 +2,15 @@
 
 namespace Artwork\Modules\Inventory\Http\Requests;
 
+use Artwork\Modules\Inventory\Models\InventoryArticleProperties;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 
 class StoreInventoryArticlePropertiesRequest extends FormRequest
 {
+    use InventoryPropertyDefinitionRules;
+
     /**
      * Determine if the user is authorized to make this request.
      */
@@ -22,23 +27,23 @@ class StoreInventoryArticlePropertiesRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'name' => ['string', 'max:255', 'required'],
-            'tooltip_text' => ['string', 'nullable', 'max:255'],
-            'type' => ['string', 'max:255', 'required'],
-            'is_filterable' => ['boolean', 'required'],
-            'show_in_list' => ['boolean', 'required'],
-            'is_required' => ['boolean', 'required'],
-            // Eigenschaft in der Außensicht (öffentlicher Shop) zeigen
-            'show_in_shop' => ['sometimes', 'boolean'],
-            'shop_quick_filter' => ['sometimes', 'boolean'],
-            'select_values' => ['array', 'nullable'],
-            // Preise je Antwort (Auswahlbox) bzw. für "angehakt" (Checkbox)
-            'value_prices' => ['array', 'nullable', 'max:200'],
-            'value_prices.*.value' => ['required', 'string', 'max:255'],
-            'value_prices.*.type' => ['required', \Illuminate\Validation\Rule::in(['amount', 'percent'])],
-            'value_prices.*.amount' => ['required', 'numeric', 'min:-999999.99', 'max:999999.99'],
-            'across_articles' => ['boolean', 'required'],
-            'individual_value' => ['boolean', 'required'],
+            'name' => ['required', 'string', 'max:255', Rule::unique('inventory_article_properties', 'name')],
+            // Raum und Hersteller sind Systemtypen und lassen sich nicht anlegen
+            'type' => ['required', 'string', Rule::in(InventoryArticleProperties::CREATABLE_TYPES)],
+            ...$this->definitionRules(),
+            // Die neue Eigenschaft gleich in Kategorien und Unterkategorien verwenden
+            'category_ids' => ['sometimes', 'array'],
+            'category_ids.*' => ['integer', 'exists:inventory_categories,id'],
+            'sub_category_ids' => ['sometimes', 'array'],
+            'sub_category_ids.*' => ['integer', 'exists:inventory_sub_categories,id'],
         ];
+    }
+
+    /**
+     * @return array<int, callable>
+     */
+    public function after(): array
+    {
+        return [fn (Validator $validator) => $this->ensureFlagsAreConsistent($validator)];
     }
 }

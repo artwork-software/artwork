@@ -37,14 +37,14 @@ class AppProjectShiftController extends Controller
      * One shift with everything the editor needs — deeplinks do not have to
      * load the whole tab payload to edit a single shift.
      */
-    public function show(Project $project, Shift $shift): JsonResponse
+    public function show(Request $request, Project $project, Shift $shift): JsonResponse
     {
         $this->authorizePlanning($project);
 
         return response()->json([
-            'shift' => $this->systemComponentService->shiftPayload($shift),
+            'shift' => $this->systemComponentService->shiftPayload($request->user(), $shift),
             'overbooking_allowed' => $this->shiftSettings->allow_shift_overbooking,
-            ...$this->systemComponentService->shiftEditorOptions(),
+            ...$this->systemComponentService->shiftEditorOptions($request->user()),
         ]);
     }
 
@@ -75,18 +75,26 @@ class AppProjectShiftController extends Controller
             return $shift;
         });
 
-        return response()->json(['shift' => $this->systemComponentService->shiftPayload($shift)], 201);
+        return response()->json(
+            ['shift' => $this->systemComponentService->shiftPayload($request->user(), $shift)],
+            201,
+        );
     }
 
     /**
      * The web's update path (ShiftUpdateService): craft change removes the
      * booked people, rules and conflicts are re-checked, committed shifts
      * notify their people and planners, project days resync and the shift
-     * plan receives the live update.
+     * plan receives the live update. A `project_id` moves the shift like the
+     * web's project field; the app also needs to see the target project.
      */
     public function update(AppShiftRequest $request, Project $project, Shift $shift): JsonResponse
     {
         $this->authorizePlanning($project);
+        $targetProject = $request->has('project_id')
+            ? Project::query()->findOrFail($request->integer('project_id'))
+            : $project;
+        $this->authorize('view', $targetProject);
         // Current AND target craft must be plannable (ShiftController::updateShift)
         $this->craftScopeService->assertCanPlan(
             $request->user(),
@@ -108,11 +116,14 @@ class AppProjectShiftController extends Controller
                 'description' => $request->validated('description'),
                 'craft_id' => $request->validated('craft_id'),
                 'room_id' => $request->validated('room_id'),
+                'project_id' => $targetProject->id,
             ],
             $request->validated('qualifications'),
         );
 
-        return response()->json(['shift' => $this->systemComponentService->shiftPayload($shift->refresh())]);
+        return response()->json([
+            'shift' => $this->systemComponentService->shiftPayload($request->user(), $shift->refresh()),
+        ]);
     }
 
     public function destroy(

@@ -18,6 +18,7 @@ use Artwork\Modules\Budget\Models\SubPosition;
 use Artwork\Modules\Budget\Models\SubPositionRow;
 use Artwork\Modules\Budget\Models\SageNotAssignedData;
 use Artwork\Modules\Budget\Models\Table;
+use Artwork\Modules\Budget\Services\BudgetHistoryRecorder;
 use Artwork\Modules\Budget\Services\BudgetCacheService;
 use Artwork\Modules\Budget\Services\BudgetService;
 use Artwork\Modules\Budget\Services\BudgetSumDetailsService;
@@ -100,12 +101,15 @@ use Artwork\Modules\Project\Models\ProjectCreateSettings;
 use Artwork\Modules\Project\Models\ProjectRole;
 use Artwork\Modules\Project\Models\ProjectComponentValue;
 use Artwork\Modules\Project\Models\ProjectState;
+use Artwork\Modules\Project\Services\ProjectComponentContentCopyService;
 use Artwork\Modules\Project\Services\ProjectComponentVisibilityService;
 use Artwork\Modules\Project\Services\CommentService;
 use Artwork\Modules\Project\Services\ProjectFileService;
+use Artwork\Modules\Project\Services\ProjectHistoryService;
 use Artwork\Modules\Project\Services\ProjectService;
 use Artwork\Modules\Project\Services\ProjectSettingsService;
 use Artwork\Modules\Project\Services\ProjectStateService;
+use Artwork\Modules\Project\Services\ProjectBudgetDeadlineService;
 use Artwork\Modules\Project\Services\ProjectTeamService;
 use Artwork\Modules\Project\Services\ProjectManagementBuilderService;
 use Artwork\Modules\Project\Services\ProjectPrintLayoutService;
@@ -699,49 +703,17 @@ class ProjectController extends Controller
     }
 
     /**
-     * Batch-Ersatz für Project::getFirstAndLastEventDateAttribute(): zwei Aggregat-Queries
-     * für die ganze Seite statt bis zu vier Queries pro Projekt. Gleiche Semantik: Termine
-     * mit event_types.relevant_for_project_period, sonst Fallback auf alle Termine;
-     * Soft-Deletes sind über den Event-Global-Scope ausgeschlossen.
-     *
      * @return array<int, array{first_event_date: string, last_event_date: string}|null>
      */
     private function getProjectPeriods($projects): array
     {
-        $projectIds = $projects->pluck('id')->all();
-
-        if ($projectIds === []) {
-            return [];
-        }
-
-        $relevantPeriods = Event::query()
-            ->join('event_types', 'events.event_type_id', '=', 'event_types.id')
-            ->where('event_types.relevant_for_project_period', true)
-            ->whereIn('events.project_id', $projectIds)
-            ->groupBy('events.project_id')
-            ->selectRaw('events.project_id, MIN(events.start_time) as first_start, MAX(events.end_time) as last_end')
-            ->get()
-            ->keyBy('project_id');
-
-        $fallbackPeriods = Event::query()
-            ->whereIn('events.project_id', $projectIds)
-            ->groupBy('events.project_id')
-            ->selectRaw('events.project_id, MIN(events.start_time) as first_start, MAX(events.end_time) as last_end')
-            ->get()
-            ->keyBy('project_id');
-
-        $periods = [];
-        foreach ($projectIds as $projectId) {
-            $period = $relevantPeriods->get($projectId) ?? $fallbackPeriods->get($projectId);
-            $periods[$projectId] = $period && $period->first_start && $period->last_end
-                ? [
-                    'first_event_date' => Carbon::parse($period->first_start)->translatedFormat('d.m.Y'),
-                    'last_event_date' => Carbon::parse($period->last_end)->translatedFormat('d.m.Y'),
-                ]
-                : null;
-        }
-
-        return $periods;
+        return array_map(
+            static fn (?array $period): ?array => $period === null ? null : [
+                'first_event_date' => $period[0]->translatedFormat('d.m.Y'),
+                'last_event_date' => $period[1]->translatedFormat('d.m.Y'),
+            ],
+            Project::eventPeriodsFor($projects->pluck('id')->all()),
+        );
     }
 
 
@@ -778,7 +750,7 @@ class ProjectController extends Controller
         );
         $settings->save();
 
-        return Redirect::back();
+        return Redirect::back()->with('success', __('Default values saved'));
     }
 
     /**
@@ -847,6 +819,8 @@ class ProjectController extends Controller
             'id' => $project->id,
             'name' => $project->name,
             'budget_deadline' => $budgetDeadline,
+            // Ein Termin eines Stichtag-Termintyps gibt den Stichtag vor: Feld gesperrt
+            'budget_deadline_locked' => app(ProjectBudgetDeadlineService::class)->isDeterminedByEvents($project),
         ]);
     }
 
@@ -921,6 +895,7 @@ class ProjectController extends Controller
             $group = $this->resolveSelectedProjectGroup($request->selectedGroup['id'] ?? null);
             if ($group !== null && !$group->is($project)) {
                 $group->projectsOfGroup()->syncWithoutDetaching($project->id);
+                app(BudgetCacheService::class)->forgetAfterGroupMembershipChange([$group->id], [$project->id]);
             }
         }
 
@@ -2113,7 +2088,7 @@ class ProjectController extends Controller
         if ($request->column_type === 'empty') {
             /** @var Column $column */
             $column = $table->columns()->create([
-                'name' => 'empty',
+                'name' => __('Empty'),
                 'subName' => '-',
                 'type' => 'empty',
                 'linked_first_column' => null,
@@ -2174,7 +2149,7 @@ class ProjectController extends Controller
         }
         if (in_array($request->column_type, ['sum', 'difference'], true)) {
             $column = $table->columns()->create([
-                'name' => $request->column_type,
+                'name' => $request->column_type === 'sum' ? __('Sum') : __('Difference'),
                 'subName' => '-',
                 'type' => $request->column_type,
                 'linked_first_column' => $request->first_column_id,
@@ -2206,21 +2181,6 @@ class ProjectController extends Controller
 
         if ($cell === null) {
             return response()->json(['message' => 'Cell not found.'], 404);
-        }
-
-        if ($request->is_verified) {
-            $this->changeService->saveFromBuilder(
-                $this->changeService
-                    ->createBuilder()
-                    ->setType('budget')
-                    ->setModelClass(Project::class)
-                    ->setModelId($project->id)
-                    ->setTranslationKey('Cell value changed')
-                    ->setTranslationKeyPlaceholderValues([
-                        $cell->value,
-                        $request->value
-                    ])
-            );
         }
 
         $cell->update(['value' => $request->value]);
@@ -2256,9 +2216,14 @@ class ProjectController extends Controller
 
         // Schlanker Patch statt Client-Full-Refetch: frische Zellen der Zeile
         // + neu berechnete Summen. Waermt zugleich den Budget-Cache auf.
-        return response()->json(
-            $this->budgetService->buildCellUpdatePatchForRow($project, (int) $request->sub_position_row_id)
-        );
+        // Der Patch ersetzt das Nachladen: "zuletzt geändert" im Projektkopf reist deshalb mit.
+        // Dafür muss der Verlaufseintrag dieser Änderung schon geschrieben sein.
+        app(BudgetHistoryRecorder::class)->flush();
+
+        return response()->json([
+            ...$this->budgetService->buildCellUpdatePatchForRow($project, (int) $request->sub_position_row_id),
+            'latestChange' => app(ProjectHistoryService::class)->latestChange($project, Auth::user()),
+        ]);
     }
 
     public function changeColumnColor(Request $request): void
@@ -2381,6 +2346,10 @@ class ProjectController extends Controller
         if ($firstSubPositionId) {
             $subPosition = SubPosition::find($firstSubPositionId);
             if ($subPosition) {
+                $rowsProjectId = $subPosition->mainPosition?->table?->project_id;
+                if ($rowsProjectId) {
+                    app(BudgetHistoryRecorder::class)->note((int) $rowsProjectId, 'Budget rows reordered');
+                }
                 $mainPosition = MainPosition::find($subPosition->main_position_id);
                 if ($mainPosition) {
                     $table = Table::find($mainPosition->table_id);
@@ -2429,6 +2398,7 @@ class ProjectController extends Controller
 
         $table = Table::find($validated['table_id']);
         if ($table && $table->project_id) {
+            app(BudgetHistoryRecorder::class)->note((int) $table->project_id, 'Main positions reordered');
             $project = Project::find($table->project_id);
             if ($project) {
                 $budgetCacheService->forgetForProjectGroup($project);
@@ -2493,6 +2463,7 @@ class ProjectController extends Controller
 
         $table = Table::find($validated['table_id']);
         if ($table && $table->project_id) {
+            app(BudgetHistoryRecorder::class)->note((int) $table->project_id, 'Budget columns reordered');
             $project = Project::find($table->project_id);
             if ($project) {
                 $budgetCacheService->forgetForProjectGroup($project);
@@ -2541,6 +2512,7 @@ class ProjectController extends Controller
         if ($mainPosition) {
             $table = Table::find($mainPosition->table_id);
             if ($table && $table->project_id) {
+                app(BudgetHistoryRecorder::class)->note((int) $table->project_id, 'Sub positions reordered');
                 $project = Project::find($table->project_id);
                 if ($project) {
                     $budgetCacheService->forgetForProjectGroup($project);
@@ -2666,9 +2638,13 @@ class ProjectController extends Controller
      * Speichert die Kalkulationen einer Zelle. Die cell_id muss eine einzelne Ganzzahl sein und auf eine
      * vorhandene Zelle zeigen; die Budget-Middleware hat deren Projekt bereits geprüft.
      */
-    public function updateCellCalculation(Request $request)
+    public function updateCellCalculation(Request $request, ColumnCellService $columnCellService)
     {
-        $request->validate(['cell_id' => ['nullable', 'integer']]);
+        $request->validate([
+            'cell_id' => ['nullable', 'integer'],
+            'calculations' => ['nullable', 'array'],
+            'calculations.*.value' => ['nullable', 'numeric'],
+        ]);
         $cellId = $request->filled('cell_id') ? $request->integer('cell_id') : null;
         $cell = $cellId !== null ? ColumnCell::find($cellId) : null;
         abort_if($cellId !== null && $cell === null, 404);
@@ -2719,8 +2695,18 @@ class ProjectController extends Controller
                 CellCalculation::where('cell_id', $cellId)->delete();
             }
 
-            // Aktualisiere den Cell-Value auf die Summe aller Kalkulationen
-            $cell->update(['value' => $cell->calculations()->sum('value')]);
+            // Zellwert = Summe aller Kalkulationen, mit zwei Nachkommastellen wie bei den Rechenspalten
+            $cell->update([
+                'value' => number_format((float) $cell->calculations()->sum('value'), 2, '.', ''),
+            ]);
+
+            // Summen- und Differenzspalten der Zeile hängen am Zellwert und müssen mitziehen,
+            // sonst zeigen sie bis zur nächsten direkten Eingabe den alten Stand.
+            $columnCellService->recalculateAutomaticColumns($cell->sub_position_row_id);
+
+            if ($projectId = $cell->column?->table?->project_id) {
+                SafeBroadcast::send(new UpdateBudget($projectId), true);
+            }
         }
 
         // Wenn AJAX-Request: JSON-Response — auch ohne cell_id, sonst folgt der Browser dem 302 mit PATCH (405)
@@ -3166,36 +3152,8 @@ class ProjectController extends Controller
 
         $headerObject->project->project_managers = $project->managerUsers;
 
-        // Exporte (Projektinhalte-Export) stehen im Verlauf, sind aber keine Änderung am Projekt.
-        // Budget-Einträge (alte/neue Zellwerte) wie in history() nur für Personen mit Budgetzugriff.
-        // Der Typ steht unter properties[0] (Liste) oder properties."0" (Objekt mit Herkunft "via").
-        $latestActivity = $project->activities()
-            ->where(fn ($query) => $query->whereNull('event')->orWhere('event', '!=', 'exported'))
-            ->when(
-                !EnsureUserCanAccessProjectBudget::canAccessProjectBudget($authUser, $project),
-                function ($query): void {
-                    foreach (['properties->[0]->type', 'properties->0->type'] as $typePath) {
-                        $query->where(
-                            fn ($typeQuery) => $typeQuery->whereNull($typePath)->orWhere($typePath, '!=', 'budget')
-                        );
-                    }
-                }
-            )
-            ->latest()
-            ->first();
-        $latestChange  = [];
-        if ($latestActivity !== null) {
-            $properties = $latestActivity->properties;
-            $latestChange = [[
-                'changes'    => $properties instanceof \Illuminate\Support\Collection
-                    ? $properties->all()
-                    : ($properties ?? null),
-                'created_at' => $latestActivity->created_at->diffInHours() < 24
-                    ? $latestActivity->created_at->diffForHumans()
-                    : $latestActivity->created_at->format('d.m.Y, H:i'),
-                'changer'    => $this->resolveHistoryChanger($latestActivity),
-            ]];
-        }
+        $latestChange = app(ProjectHistoryService::class)->latestChange($project, $authUser);
+        $latestChange = $latestChange !== null ? [$latestChange] : [];
         $headerObject->project_history = $latestChange;
 
         /** @var User $user */
@@ -3339,36 +3297,22 @@ class ProjectController extends Controller
     }
 
 
-    public function history(Project $project): JsonResponse
+    /**
+     * Verlaufsfenster: eine Seite Einträge je Reiter (Projekt, Budget), dichte Folgen gebündelt.
+     */
+    public function history(Request $request, Project $project, ProjectHistoryService $historyService): JsonResponse
     {
-        $activities = $project->activities()->latest()->get();
-        $changers = $this->preloadHistoryChangers($activities);
-        $history = $activities->map(function ($activity) use ($changers) {
-            $properties = $activity->properties;
-            $changerKey = $activity->getAttribute('causer_type') . ':' . $activity->getAttribute('causer_id');
-
-            return [
-                'changes'    => $properties instanceof \Illuminate\Support\Collection
-                    ? $properties->all()
-                    : ($properties ?? null),
-                'created_at' => $activity->created_at->diffInHours() < 24
-                    ? $activity->created_at->diffForHumans()
-                    : $activity->created_at->format('d.m.Y, H:i'),
-                'changer'    => $changers[$changerKey]
-                    ?? $this->resolveHistoryChanger($activity),
-            ];
-        })->all();
-
-        if (!EnsureUserCanAccessProjectBudget::canAccessProjectBudget(Auth::user(), $project)) {
-            $history = app(ChangeService::class)->withoutBudgetEntries($history);
-        }
-
-         $access_budget = $project->access_budget;
-
-        return response()->json([
-            'history' => $history,
-            'access_budget' => $access_budget,
+        $validated = $request->validate([
+            'tab' => ['nullable', 'string', 'in:project,budget'],
+            'before' => ['nullable', 'integer', 'min:1'],
         ]);
+
+        return response()->json($historyService->page(
+            $project,
+            Auth::user(),
+            $validated['tab'] ?? ProjectHistoryService::TAB_PROJECT,
+            isset($validated['before']) ? (int) $validated['before'] : null,
+        ));
     }
 
     /**
@@ -3522,6 +3466,7 @@ class ProjectController extends Controller
                     'is_freed' => $contract->is_freed,
                     // Kalenderdatum (Y-m-d) – ein Carbon-Objekt würde als UTC-Zeitpunkt des Vortags serialisiert
                     'deadline_date' => $contract->deadline_date?->format('Y-m-d'),
+                    'has_file' => (bool) $contract->basename,
                     'amount' => $contract->amount,
                     'description' => $contract->description,
                     'currency_id' => $contract->currency_id,
@@ -3598,6 +3543,7 @@ class ProjectController extends Controller
             'companyTypes' => $companyTypeService->getAll(),
             'currencies' => $currencyService->getAll(),
             'crmContactTypes' => app(\Artwork\Modules\Crm\Services\CrmContactTypeService::class)->getActive(),
+            'budgetDeadlineFollowsEvents' => EventType::query()->where('use_as_budget_deadline', true)->exists(),
         ];
     }
 
@@ -3653,6 +3599,9 @@ class ProjectController extends Controller
             'project' => $request->project ? [
                 'id' => $request->project->id,
                 'name' => $request->project->name,
+                'budget_deadline' => $request->project->budget_deadline
+                    ? Carbon::parse($request->project->budget_deadline)->format('Y-m-d')
+                    : null,
             ] : null,
             'contract' => $request->contract ? [
                 'id' => $request->contract->id,
@@ -3749,9 +3698,11 @@ class ProjectController extends Controller
             ? $this->resolveSelectedProjectGroup($request->get('selectedGroup')['id'] ?? null, $currentGroupIds)
             : null;
         DB::table('project_groups')->where('project_id', '=', $project->id)->delete();
+        $newGroupIds = [];
         if ($request->get('selectedGroup') !== null) {
             if ($group !== null && !$group->is($project)) {
                 $group->projectsOfGroup()->syncWithoutDetaching($project->id);
+                $newGroupIds[] = (int) $group->id;
             }
 
             // Ensure the project has exactly one budget-relevant column
@@ -3759,6 +3710,13 @@ class ProjectController extends Controller
             if ($table) {
                 app(ColumnRelevanceService::class)->ensureSingleRelevantColumn($table);
             }
+        }
+        // Gruppenwechsel: alte und neue Gruppe rechnen ihre Unterprojekt-Beträge neu
+        if ($currentGroupIds !== $newGroupIds) {
+            app(BudgetCacheService::class)->forgetAfterGroupMembershipChange(
+                [...$currentGroupIds, ...$newGroupIds],
+                [$project->id]
+            );
         }
 
         $oldProjectName = $project->name;
@@ -3768,7 +3726,10 @@ class ProjectController extends Controller
         $this->projectService->updateProject($project, [
             'name' => $request->string('name'),
             'artists' => $request->string('artists'),
-            'budget_deadline' => $request->get('budget_deadline'),
+            // Gibt ein Termin den Stichtag vor, bleibt der gespeicherte Wert stehen
+            'budget_deadline' => app(ProjectBudgetDeadlineService::class)->isDeterminedByEvents($project)
+                ? $project->budget_deadline
+                : $request->get('budget_deadline'),
             //'state' => $request->integer('state'),
             'cost_center_id' => $request->string('cost_center') !== null ?
                 $this->costCenterService->findOrCreateCostCenter($request->string('cost_center'))?->id : null,
@@ -3939,6 +3900,14 @@ class ProjectController extends Controller
                     $pivotData,
                     $currentPivots->get((int) $memberId)
                 );
+                $pivotData = $projectTeamService->restrictToOwnRoles(
+                    $project,
+                    $actor,
+                    (int) $memberId,
+                    $pivotData,
+                    $currentPivots->get((int) $memberId),
+                    $currentPivots->get($actor->id)
+                );
 
                 return ProjectTeamService::withManagerWriteRight($pivotData);
             }
@@ -4099,7 +4068,11 @@ class ProjectController extends Controller
         Project::query()->whereIn('id', $projectIdsToAdd)->get()
             ->each(fn (Project $project) => $this->authorize('view', $project));
 
-        $projectGroup->projectsOfGroup()->sync($projectIdsToAdd);
+        $changes = $projectGroup->projectsOfGroup()->sync($projectIdsToAdd);
+        app(BudgetCacheService::class)->forgetAfterGroupMembershipChange(
+            [$projectGroup->id],
+            [...$changes['attached'], ...$changes['detached']]
+        );
 
         // Ensure the project group's is_group flag is set to true if there are projects to add
         if (!$projectGroup->is_group && count($projectIdsToAdd) > 0) {
@@ -4263,11 +4236,7 @@ class ProjectController extends Controller
 
     public function setPublicChangesNotification($projectId): void
     {
-        $project = Project::find($projectId);
-        $projectUsers = $project->users()->get();
-        foreach ($projectUsers as $projectUser) {
-            $this->schedulingService->create($projectUser->id, 'PUBLIC_CHANGES', 'PROJECTS', $project->id);
-        }
+        $this->schedulingService->schedulePublicChangesForTeam(Project::find($projectId));
     }
 
 
@@ -4325,8 +4294,18 @@ class ProjectController extends Controller
             $project->departments->map(fn($department) => $this->authorize('update', $department));
         }
 
+        // Zwei Modi: nur Stammdaten (wie bisher) oder zusätzlich die Inhalte der Komponenten
+        $withComponentContents = $request->boolean('with_component_contents');
+
         // Alles oder nichts: ein Fehler beim Budget oder einem Sync ließ sonst eine halbe „(Kopie)“ ohne Team stehen
-        $newProject = DB::transaction(fn (): Project => $this->createProjectCopy($project));
+        $newProject = DB::transaction(function () use ($project, $withComponentContents): Project {
+            $newProject = $this->createProjectCopy($project);
+            if ($withComponentContents) {
+                app(ProjectComponentContentCopyService::class)->copy($project, $newProject, Auth::user());
+            }
+
+            return $newProject;
+        });
 
         if ($projectTab = $this->projectTabService->findFirstProjectTabWithShiftsComponent()) {
             return Redirect::route('projects.tab', [$newProject->id, $projectTab->id]);
@@ -5507,7 +5486,11 @@ class ProjectController extends Controller
         Project::query()->whereIn('id', $projectIds->diff($currentIds))->get()
             ->each(fn (Project $project) => $this->authorize('view', $project));
 
-        $group->projectsOfGroup()->sync($projectIds->all());
+        $changes = $group->projectsOfGroup()->sync($projectIds->all());
+        app(BudgetCacheService::class)->forgetAfterGroupMembershipChange(
+            [$group->id],
+            [...$changes['attached'], ...$changes['detached']]
+        );
     }
 
     public function projectGroupNames(Project $project): array
@@ -5525,92 +5508,5 @@ class ProjectController extends Controller
     {
         $this->authorizeTimelineEdit($timeline->event);
         $this->timelineService->updateTimeline($timeline, collect($request->all()));
-    }
-
-    /**
-     * Verursacher eines Verlaufseintrags fürs Frontend (UserPopoverTooltip). Aktivitäten ohne
-     * Verursacher (System/Konsole) liefern null (morphTo-Query wäre kaputtes SQL). Externe Zugänge
-     * (Magic-Link-Personen) werden mit E-Mail bzw. CRM-Namen als Pseudo-User dargestellt.
-     *
-     * @return User|array<string, mixed>|null
-     */
-    /**
-     * Verursacher aller Verlaufseinträge vorab mit je einer Abfrage pro Typ laden (vorher eine Abfrage samt
-     * vollem User-Modell je Eintrag – bei großen Projekten über tausend). Personen nur mit Avatar-Feldern;
-     * die Kontaktdaten lädt der UserPopoverTooltip beim Hovern nach (lazy-load).
-     *
-     * @param \Illuminate\Support\Collection<int, \Spatie\Activitylog\Models\Activity> $activities
-     * @return array<string, User|array<string, mixed>>
-     */
-    private function preloadHistoryChangers(\Illuminate\Support\Collection $activities): array
-    {
-        $userMorph = (new User())->getMorphClass();
-        $externalMorph = (new \Artwork\Modules\ExternalAccess\Models\ExternalAccess())->getMorphClass();
-        $causerIds = fn (string $morph) => $activities->where('causer_type', $morph)
-            ->pluck('causer_id')
-            ->filter()
-            ->unique()
-            ->values();
-
-        $changers = [];
-        User::query()
-            ->without(['roles', 'departments', 'calendar_settings', 'calendarAbo', 'shiftCalendarAbo'])
-            ->whereIn('id', $causerIds($userMorph))
-            ->get()
-            ->each(function (User $user) use (&$changers, $userMorph): void {
-                $changers[$userMorph . ':' . $user->id] = $user->setVisible(User::AVATAR_FIELDS);
-            });
-
-        \Artwork\Modules\ExternalAccess\Models\ExternalAccess::query()
-            ->with('crmContact:id,display_name')
-            ->whereIn('id', $causerIds($externalMorph))
-            ->get()
-            ->each(function ($external) use (&$changers, $externalMorph): void {
-                $changers[$externalMorph . ':' . $external->id] = $this->externalHistoryChanger($external);
-            });
-
-        return $changers;
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    private function externalHistoryChanger(\Artwork\Modules\ExternalAccess\Models\ExternalAccess $external): array
-    {
-        $name = $external->displayName();
-
-        return [
-            'id' => 'external-' . $external->id,
-            'type' => 'external',
-            'is_external' => true,
-            'first_name' => $name,
-            'last_name' => '',
-            'email' => $external->email,
-            'position' => __('External access'),
-            'profile_photo_url' => route('generate-avatar-image', ['letters' => mb_substr($name, 0, 1)]),
-        ];
-    }
-
-    private function resolveHistoryChanger(\Spatie\Activitylog\Models\Activity $activity): User|array|null
-    {
-        if ($activity->causer_type === null || $activity->causer_id === null) {
-            return null;
-        }
-
-        if ($activity->causer_type === (new \Artwork\Modules\ExternalAccess\Models\ExternalAccess())->getMorphClass()) {
-            /** @var \Artwork\Modules\ExternalAccess\Models\ExternalAccess|null $external */
-            $external = \Artwork\Modules\ExternalAccess\Models\ExternalAccess::query()
-                ->with('crmContact:id,display_name')
-                ->find($activity->causer_id);
-            if ($external === null) {
-                return null;
-            }
-
-            return $this->externalHistoryChanger($external);
-        }
-
-        return $activity->causer()
-            ->without(['roles', 'departments', 'calendar_settings', 'calendarAbo', 'shiftCalendarAbo'])
-            ->first();
     }
 }

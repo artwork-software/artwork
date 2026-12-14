@@ -7,12 +7,14 @@ use Spatie\ImageOptimizer\Optimizers\BaseOptimizer;
 use Spatie\ImageOptimizer\Optimizers\Jpegoptim;
 use Spatie\ImageOptimizer\Optimizers\Optipng;
 use Spatie\ImageOptimizer\Optimizers\Pngquant;
+use Symfony\Component\Process\ExecutableFinder;
 use Throwable;
 
 /**
  * Verdichtet Artikelbilder mit jpegoptim, pngquant und optipng (spatie/image-optimizer). Die Datei wird an
- * Ort und Stelle überschrieben. Fehlt ein Programm oder scheitert es, bleibt die Datei, wie sie war: spatie
- * protokolliert den Fehler und macht mit dem nächsten Programm weiter.
+ * Ort und Stelle überschrieben. Fehlt ein Programm oder scheitert es, bleibt die Datei, wie sie war, und
+ * das nächste Programm kommt an die Reihe. Ob die Programme da sind, sagt `isAvailable()`: ohne sie gilt
+ * ein Bild nicht als geprüft, damit es nach dem Nachinstallieren noch verdichtet wird.
  */
 class InventoryImageCompressor
 {
@@ -36,11 +38,25 @@ class InventoryImageCompressor
      */
     private const string JPEG_MAX_QUALITY = '-m85';
 
+    private const array PROGRAMS = ['jpegoptim', 'pngquant', 'optipng'];
+
+    private ?bool $available = null;
+
     /**
      * @param string|null $binaryPath Verzeichnis der Programme; null sucht sie im PATH.
      */
     public function __construct(private readonly ?string $binaryPath = null)
     {
+    }
+
+    /**
+     * Sind jpegoptim, pngquant und optipng auf diesem Rechner ausführbar?
+     */
+    public function isAvailable(): bool
+    {
+        return $this->available ??= collect(self::PROGRAMS)->every(fn (string $program): bool => $this->binaryPath !== null
+            ? is_executable(rtrim($this->binaryPath, '/') . '/' . $program)
+            : (new ExecutableFinder())->find($program) !== null);
     }
 
     public function compressJpeg(string $absolutePath, bool $allowLossy): void

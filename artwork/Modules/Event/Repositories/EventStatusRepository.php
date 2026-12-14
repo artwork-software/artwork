@@ -31,6 +31,11 @@ class EventStatusRepository extends BaseRepository
         return $builder;
     }
 
+    public function hasDefaultStatus(): bool
+    {
+        return EventStatus::query()->where('default', true)->exists();
+    }
+
     public function removeDefaultStatus(): void
     {
         EventStatus::where('default', true)->update(['default' => false]);

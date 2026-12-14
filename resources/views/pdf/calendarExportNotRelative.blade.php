@@ -331,9 +331,13 @@
                 $startHuman = $startCarbon->format('d.m. H:i');
                 $endHuman   = $endCarbon->format('d.m. H:i');
 
-                echo e($startHuman).' – '.e($endHuman).e($admissionSuffix);
+                echo $display->shows('show_event_time')
+                    ? e($startHuman).' – '.e($endHuman).e($admissionSuffix)
+                    : e(ltrim($admissionSuffix, ' ·'));
             } else {
-                echo e($timeString.$admissionSuffix);
+                echo $display->shows('show_event_time')
+                    ? e($timeString.$admissionSuffix)
+                    : e(ltrim($admissionSuffix, ' ·'));
             }
 
             echo        '</div>'; // .event-time

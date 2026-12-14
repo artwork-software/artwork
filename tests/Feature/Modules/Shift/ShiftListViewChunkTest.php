@@ -7,6 +7,7 @@ use Artwork\Modules\Craft\Models\Craft;
 use Artwork\Modules\Event\Models\Event;
 use Artwork\Modules\Permission\Enums\PermissionEnum;
 use Artwork\Modules\Shift\Models\Shift;
+use Artwork\Modules\Shift\Models\ShiftPresetGroup;
 use Artwork\Modules\Shift\Models\SingleShiftPreset;
 use Artwork\Modules\Shift\Services\ShiftListViewService;
 use Artwork\Modules\User\Enums\UserFilterTypes;
@@ -157,6 +158,34 @@ final class ShiftListViewChunkTest extends FeatureTestCase
         $this->assertSame('Ton Abenddienst', $delivered['name']);
         $this->assertSame($craft->id, $delivered['craft']['id']);
         $this->assertArrayHasKey('shifts_qualifications', $delivered);
+    }
+
+    #[Test]
+    public function the_page_delivers_the_template_groups_for_the_apply_templates_dialog(): void
+    {
+        // „Schichtvorlagen anwenden“ zeigt die Vorlagengruppen aus page.props.shiftGroupPresets
+        $this->plannerWithPeriod();
+        $craft = Craft::factory()->create();
+        $preset = SingleShiftPreset::factory()->create([
+            'name' => 'Licht Aufbau',
+            'start_time' => '08:00:00',
+            'end_time' => '14:00:00',
+            'craft_id' => $craft->id,
+        ]);
+        $group = ShiftPresetGroup::query()->create(['name' => 'Vorstellung groß']);
+        $group->presets()->attach($preset->id);
+
+        $props = $this->get(route('shifts.plan.list-view'), [
+            'X-Inertia' => 'true',
+            'X-Inertia-Version' => app(HandleInertiaRequests::class)->version(request()),
+        ])->assertOk()->json('props');
+
+        $delivered = collect($props['shiftGroupPresets'])->firstWhere('id', $group->id);
+        $this->assertNotNull($delivered);
+        $this->assertSame('Vorstellung groß', $delivered['name']);
+        $this->assertSame(1, $delivered['presets_count']);
+        $this->assertSame($preset->id, $delivered['presets'][0]['id']);
+        $this->assertSame($craft->id, $delivered['presets'][0]['craft']['id']);
     }
 
     #[Test]

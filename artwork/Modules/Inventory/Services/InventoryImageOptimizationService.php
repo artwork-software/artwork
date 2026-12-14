@@ -65,10 +65,28 @@ class InventoryImageOptimizationService
     }
 
     /**
-     * Startet den Lauf. Liefert false, wenn bereits einer läuft.
+     * Was dem Lauf im Weg steht, oder null. Ohne Imagick und die Verdichtungsprogramme bliebe er wirkungslos
+     * und vermerkte trotzdem jedes Bild als geprüft. Mit der Warteschlange `sync` liefe der ganze Bestand
+     * im Aufruf selbst, beim Update also vor dem Start der Anwendung.
+     */
+    public function blocker(): ?string
+    {
+        if (!$this->imageService->canOptimize()) {
+            return 'tools';
+        }
+
+        return config('queue.default') === 'sync' ? 'sync' : null;
+    }
+
+    /**
+     * Startet den Lauf. Liefert false, wenn bereits einer läuft oder ihm etwas im Weg steht.
      */
     public function start(): bool
     {
+        if ($this->blocker() !== null) {
+            return false;
+        }
+
         $lock = Cache::lock(self::STATE_KEY . ':start', 10);
 
         if (!$lock->get()) {
@@ -135,6 +153,16 @@ class InventoryImageOptimizationService
     public function processBlock(string $runId, int $afterId): ?int
     {
         if (!$this->isCurrentRun($runId)) {
+            return null;
+        }
+
+        // Der Worker kann auf einem anderen Rechner laufen als der Start: fehlen dort die Programme, endet
+        // der Lauf, ohne ein Bild zu vermerken
+        if (!$this->imageService->canOptimize()) {
+            $this->putState(
+                ['status' => self::STATUS_FAILED, 'finished_at' => now()->toIso8601String()] + $this->state()
+            );
+
             return null;
         }
 

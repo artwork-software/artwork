@@ -432,7 +432,7 @@ class InternalIssueController extends Controller
     {
         $this->authorize('update', $internalIssue);
 
-        $internalIssue->update(['special_items_done' => true]);
+        $this->internalIssueService->markSpecialItemsDone($internalIssue);
 
         return redirect()->back();
     }

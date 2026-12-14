@@ -2,22 +2,25 @@
 
 namespace Artwork\Modules\Crm\Http\Controllers;
 
-use Artwork\Core\FileHandling\Upload\SafeUploadFile;
 use App\Http\Controllers\Controller;
-use Artwork\Core\FileHandling\Download\PrivateFileResponse;
-use Artwork\Core\FileHandling\Naming\StoredFileName;
 use Artwork\Modules\Accommodation\Models\AccommodationRoomType;
+use Artwork\Modules\Crm\Enums\CrmContactChannelEnum;
 use Artwork\Modules\Crm\Enums\CrmPropertyTypeEnum;
 use Artwork\Modules\Crm\Enums\CrmSystemContactTypeEnum;
+use Artwork\Modules\Crm\Exceptions\MirroredCrmContactException;
+use Artwork\Modules\Crm\Http\Requests\CrmPropertyFileRequest;
+use Artwork\Modules\Crm\Http\Requests\RenameCrmPropertyFileRequest;
+use Artwork\Modules\Crm\Http\Requests\StoreCrmContactRequest;
+use Artwork\Modules\Crm\Http\Requests\UpdateCrmContactRequest;
+use Artwork\Modules\Crm\Http\Requests\UpdateCrmProfileImageRequest;
+use Artwork\Modules\Crm\Http\Requests\UploadCrmPropertyFileRequest;
 use Artwork\Modules\Crm\Models\CrmContact;
-use Artwork\Modules\Crm\Rules\SafeCrmLinkValue;
 use Artwork\Modules\Crm\Models\CrmContactType;
 use Artwork\Modules\Crm\Models\CrmProperty;
+use Artwork\Modules\Crm\Services\CrmContactFileService;
 use Artwork\Modules\Crm\Services\CrmContactService;
 use Artwork\Modules\Crm\Services\CrmPropertyFileService;
 use Artwork\Modules\Crm\Services\CrmPropertyGroupService;
-use Artwork\Modules\Crm\Support\CrmPropertyValueValidator;
-use Artwork\Modules\Permission\Enums\PermissionEnum;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -30,14 +33,14 @@ class CrmContactController extends Controller
         private readonly CrmContactService $contactService,
         private readonly CrmPropertyGroupService $propertyGroupService,
         private readonly CrmPropertyFileService $propertyFileService,
-        private readonly CrmPropertyValueValidator $propertyValueValidator,
+        private readonly CrmContactFileService $contactFileService,
     ) {
     }
 
     private function abortIfMirrored(CrmContact $crmContact): void
     {
-        if (CrmSystemContactTypeEnum::isMirrored($crmContact->contactType?->slug)) {
-            abort(403, 'Gespiegelte Kontakte können nur über das jeweilige Profil geändert werden.');
+        if ($crmContact->isMirrored()) {
+            throw new MirroredCrmContactException();
         }
     }
 
@@ -54,16 +57,9 @@ class CrmContactController extends Controller
             }
         }
 
-        $user = auth()->user();
-        $deptIds = $user->departments?->pluck('id')->toArray() ?? [];
-        $isCrmManager = $user->can(PermissionEnum::CRM_MANAGER->value);
-
         // Nur in Eigenschaften suchen, die die Person sehen darf; sonst verrät die Trefferliste
         // Werte vertraulicher Gruppen.
-        $visiblePropertyIds = array_map(
-            'intval',
-            $this->propertyGroupService->getVisiblePropertyIds($user->id, $deptIds, $isCrmManager)
-        );
+        $visiblePropertyIds = $this->propertyGroupService->visiblePropertyIdsFor(auth()->user());
 
         $contacts = $this->contactService->searchForLinking(
             $request->get('search'),
@@ -98,17 +94,9 @@ class CrmContactController extends Controller
             ->with('properties')
             ->firstOrFail();
 
-        $user = auth()->user();
-        $deptIds = $user->departments?->pluck('id')->toArray() ?? [];
-        $isCrmManager = $user->can(PermissionEnum::CRM_MANAGER->value);
-
-        $editablePropertyIds = array_flip(
-            $this->propertyGroupService->getEditablePropertyIds($user->id, $deptIds, $isCrmManager)
-        );
+        $groups = $this->propertyGroupService->visibleGroupsFor(auth()->user());
+        $editablePropertyIds = array_flip($this->propertyGroupService->editablePropertyIdsFor(auth()->user()));
         $typeProperties = $contactType->properties->keyBy('id');
-
-        $groups = $this->propertyGroupService->getVisibleForUser($user->id, $deptIds, $isCrmManager);
-        $groups->loadMissing('properties');
 
         $maskGroups = $groups
             ->map(function ($group) use ($editablePropertyIds, $typeProperties) {
@@ -161,13 +149,7 @@ class CrmContactController extends Controller
     {
         $crmContact->load(['contactType', 'propertyValues.property.group']);
 
-        $user = auth()->user();
-        $deptIds = $user->departments?->pluck('id')->toArray() ?? [];
-        $isCrmManager = $user->can(PermissionEnum::CRM_MANAGER->value);
-
-        $groups = $this->propertyGroupService->getVisibleForUser($user->id, $deptIds, $isCrmManager);
-        $groups->loadMissing('properties');
-        $visiblePropertyIds = $groups->flatMap(fn ($g) => $g->properties)->pluck('id')->all();
+        $visiblePropertyIds = $this->propertyGroupService->visiblePropertyIdsFor(auth()->user());
 
         $visibleValue = static function (string $propertyName) use ($crmContact, $visiblePropertyIds): ?string {
             return $crmContact->propertyValues
@@ -188,8 +170,8 @@ class CrmContactController extends Controller
                 'color' => $crmContact->contactType->color,
                 'icon' => $crmContact->contactType->icon,
             ] : null,
-            'email' => $visibleValue('Email'),
-            'phone_number' => $visibleValue('Telefon'),
+            'email' => $visibleValue(CrmContactChannelEnum::EMAIL->propertyName()),
+            'phone_number' => $visibleValue(CrmContactChannelEnum::PHONE->propertyName()),
             'city' => $visibleValue('Stadt'),
         ]);
     }
@@ -198,13 +180,7 @@ class CrmContactController extends Controller
     {
         $crmContact->load(['contactType.properties', 'propertyValues.property.group']);
 
-        $user = auth()->user();
-        $deptIds = $user->departments?->pluck('id')->toArray() ?? [];
-        $isCrmManager = $user->can(PermissionEnum::CRM_MANAGER->value);
-
-        $groups = $this->propertyGroupService->getVisibleForUser($user->id, $deptIds, $isCrmManager);
-        $groups->loadMissing('properties');
-        $this->propertyGroupService->annotateEditPermissions($groups, $user->id, $deptIds, $isCrmManager);
+        $groups = $this->propertyGroupService->visibleGroupsFor(auth()->user());
 
         // Filter property values to only include those from visible groups
         $visiblePropertyIds = $groups->flatMap(fn ($g) => $g->properties)->pluck('id')->toArray();
@@ -219,30 +195,9 @@ class CrmContactController extends Controller
         ]);
     }
 
-    public function store(Request $request): JsonResponse|RedirectResponse
+    public function store(StoreCrmContactRequest $request): JsonResponse|RedirectResponse
     {
-        $validated = $request->validate([
-            'crm_contact_type_id' => ['required', 'integer', CrmContactType::writableExistsRule()],
-            'display_name' => 'required|string|max:255',
-            // Kein freier Bildpfad: das Profilbild kommt nur über den Upload-Endpunkt (sonst Verweis
-            // auf beliebige Dateien der public-Disk).
-            'is_active' => 'boolean',
-            'property_values' => 'array',
-            'property_values.*' => ['nullable', new SafeCrmLinkValue()],
-        ]);
-
-        $propertyValues = $validated['property_values'] ?? [];
-        $this->authorizePropertyEdits(array_keys($propertyValues));
-        $this->propertyValueValidator->validate(
-            CrmContactType::query()->findOrFail($validated['crm_contact_type_id']),
-            $propertyValues,
-            $this->editablePropertyIds()
-        );
-
-        $contact = $this->contactService->store(
-            $validated,
-            $propertyValues
-        );
+        $contact = $this->contactService->store($request->validated(), $request->propertyValues());
 
         // JSON-Clients (z.B. "Neue Künstler*in anlegen & verknüpfen" im Projekt)
         // brauchen den Kontakt direkt zurück statt eines Redirects
@@ -265,34 +220,9 @@ class CrmContactController extends Controller
         return redirect()->route('crm.contacts.show', $contact);
     }
 
-    public function update(Request $request, CrmContact $crmContact): RedirectResponse
+    public function update(UpdateCrmContactRequest $request, CrmContact $crmContact): RedirectResponse
     {
-        $this->abortIfMirrored($crmContact);
-
-        // Profilbild nur über den Upload-Endpunkt (kein frei wählbarer Pfad).
-        $validated = $request->validate([
-            'display_name' => 'sometimes|string|max:255',
-            'is_active' => 'sometimes|boolean',
-            'property_values' => 'array',
-            'property_values.*' => ['nullable', new SafeCrmLinkValue()],
-        ]);
-
-        // Deaktivieren wirkt wie Löschen und ist wie dieses der CRM-Verwaltung vorbehalten.
-        if (array_key_exists('is_active', $validated)) {
-            abort_unless($request->user()->can(PermissionEnum::CRM_MANAGER->value), 403);
-        }
-
-        $propertyValues = $validated['property_values'] ?? [];
-        $this->authorizePropertyEdits(array_keys($propertyValues));
-        if ($propertyValues !== [] && $crmContact->contactType !== null) {
-            $this->propertyValueValidator->validate($crmContact->contactType, $propertyValues);
-        }
-
-        $this->contactService->update(
-            $crmContact,
-            $validated,
-            $propertyValues
-        );
+        $this->contactService->update($crmContact, $request->validated(), $request->propertyValues());
 
         return redirect()->back();
     }
@@ -343,7 +273,7 @@ class CrmContactController extends Controller
 
         foreach ($contacts as $contact) {
             // Gespiegelte Kontakte werden übersprungen statt die ganze Auswahl zu blocken
-            if (CrmSystemContactTypeEnum::isMirrored($contact->contactType?->slug)) {
+            if ($contact->isMirrored()) {
                 continue;
             }
 
@@ -404,57 +334,20 @@ class CrmContactController extends Controller
         return redirect()->back();
     }
 
-    public function updateProfileImage(Request $request, CrmContact $crmContact): RedirectResponse
+    public function updateProfileImage(UpdateCrmProfileImageRequest $request, CrmContact $crmContact): RedirectResponse
     {
-        $this->abortIfMirrored($crmContact);
-
-        $request->validate([
-            'profile_image' => ['required', 'image', 'max:2048', new SafeUploadFile()],
-        ]);
-
-        $profileImage = $request->file('profile_image');
-        $path = $profileImage->storeAs(
-            'crm-profile-images',
-            StoredFileName::forUpload($profileImage),
-            'public'
-        );
-        $previousPath = $crmContact->profile_image;
-        $this->contactService->updateProfileImage($crmContact, $path);
-        $this->propertyFileService->deleteProfileImage($previousPath, $crmContact->id);
+        $this->contactFileService->replaceProfileImage($crmContact, $request->uploadedFile('profile_image'));
 
         return redirect()->back();
     }
 
-    public function uploadPropertyFile(Request $request, CrmContact $crmContact): RedirectResponse
+    public function uploadPropertyFile(UploadCrmPropertyFileRequest $request, CrmContact $crmContact): RedirectResponse
     {
-        $this->abortIfMirrored($crmContact);
-
-        $request->validate([
-            'property_id' => 'required|integer|exists:crm_properties,id',
-            'file' => [
-                'required',
-                'file',
-                'mimes:' . CrmPropertyFileService::ALLOWED_EXTENSIONS,
-                'max:' . CrmPropertyFileService::MAX_KILOBYTES,
-                new SafeUploadFile(),
-            ],
-        ]);
-
-        $propertyId = $this->uploadPropertyId($request);
-        $this->authorizePropertyEdits([$propertyId]);
-
-        $file = $request->file('file');
-        // Eigenschaftsdateien liegen auf der privaten local-Disk; Auslieferung nur über downloadPropertyFile().
-        $path = $file->storeAs(CrmPropertyFileService::DIRECTORY, StoredFileName::forUpload($file), 'local');
-
-        $previousPath = $crmContact->propertyValues()->where('crm_property_id', $propertyId)->value('value');
-        $this->contactService->savePropertyFile(
+        $this->contactFileService->replacePropertyFile(
             $crmContact,
-            $propertyId,
-            $path,
-            $this->propertyFileService->displayName($file->getClientOriginalName(), $path)
+            $request->property(),
+            $request->uploadedFile('file'),
         );
-        $this->propertyFileService->delete($previousPath);
 
         return redirect()->back();
     }
@@ -462,21 +355,10 @@ class CrmContactController extends Controller
     /**
      * Ändert nur den Anzeigenamen der Datei (Download-Name), nicht die Datei auf der Disk.
      */
-    public function renamePropertyFile(Request $request, CrmContact $crmContact): RedirectResponse
+    public function renamePropertyFile(RenameCrmPropertyFileRequest $request, CrmContact $crmContact): RedirectResponse
     {
-        $this->abortIfMirrored($crmContact);
-
-        $request->validate([
-            'property_id' => 'required|integer|exists:crm_properties,id',
-            'file_name' => 'required|string|max:200',
-        ]);
-
-        $propertyId = $this->uploadPropertyId($request);
-        $this->authorizePropertyEdits([$propertyId]);
-
-        $path = $this->propertyFileService->normalisePath(
-            $crmContact->propertyValues()->where('crm_property_id', $propertyId)->value('value')
-        );
+        $property = $request->property();
+        $path = $this->contactFileService->storedPath($crmContact, $property);
         abort_if($path === null, 404);
 
         $fileName = $this->propertyFileService->displayName($request->input('file_name'), $path);
@@ -484,25 +366,14 @@ class CrmContactController extends Controller
             throw ValidationException::withMessages(['file_name' => __('Please enter a valid file name.')]);
         }
 
-        $this->contactService->renamePropertyFile($crmContact, $propertyId, $fileName);
+        $this->contactService->renamePropertyFile($crmContact, $property->id, $fileName);
 
         return redirect()->back();
     }
 
-    public function deletePropertyFile(Request $request, CrmContact $crmContact): RedirectResponse
+    public function deletePropertyFile(CrmPropertyFileRequest $request, CrmContact $crmContact): RedirectResponse
     {
-        $this->abortIfMirrored($crmContact);
-
-        $request->validate([
-            'property_id' => 'required|integer|exists:crm_properties,id',
-        ]);
-
-        $propertyId = $this->uploadPropertyId($request);
-        $this->authorizePropertyEdits([$propertyId]);
-
-        $previousPath = $crmContact->propertyValues()->where('crm_property_id', $propertyId)->value('value');
-        $this->contactService->savePropertyFile($crmContact, $propertyId, null, null);
-        $this->propertyFileService->delete($previousPath);
+        $this->contactFileService->removePropertyFile($crmContact, $request->property());
 
         return redirect()->back();
     }
@@ -515,27 +386,10 @@ class CrmContactController extends Controller
         CrmContact $crmContact,
         CrmProperty $property
     ): StreamedResponse {
-        abort_unless($property->type === CrmPropertyTypeEnum::UPLOAD, 404);
+        $visiblePropertyIds = $this->propertyGroupService->visiblePropertyIdsFor(auth()->user());
+        abort_unless(in_array($property->id, $visiblePropertyIds, true), 403);
 
-        $user = auth()->user();
-        $deptIds = $user->departments?->pluck('id')->toArray() ?? [];
-        $isCrmManager = $user->can(PermissionEnum::CRM_MANAGER->value);
-
-        $visiblePropertyIds = $this->propertyGroupService->getVisiblePropertyIds($user->id, $deptIds, $isCrmManager);
-        abort_unless(in_array($property->id, array_map('intval', $visiblePropertyIds), true), 403);
-
-        $propertyValue = $crmContact->propertyValues()
-            ->where('crm_property_id', $property->id)
-            ->first(['value', 'file_name']);
-        $path = $this->propertyFileService->normalisePath($propertyValue?->value);
-        abort_if($path === null, 404);
-
-        // Altbestand ohne gespeicherten Namen: Hash-Name der Datei
-        return PrivateFileResponse::make(
-            $path,
-            $propertyValue->file_name ?? basename($path),
-            $request->boolean('inline')
-        );
+        return $this->contactFileService->download($crmContact, $property, $request->boolean('inline'));
     }
 
     /**
@@ -622,52 +476,5 @@ class CrmContactController extends Controller
         $crmContact->roomTypes()->detach($roomType->id);
 
         return redirect()->back();
-    }
-
-    /**
-     * Die Datei-Endpunkte gelten nur für Upload-Eigenschaften, sonst landete ein Dateipfad in einem Textfeld.
-     */
-    private function uploadPropertyId(Request $request): int
-    {
-        $property = CrmProperty::query()->findOrFail((int) $request->input('property_id'));
-
-        if ($property->type !== CrmPropertyTypeEnum::UPLOAD) {
-            throw ValidationException::withMessages([
-                'property_id' => __('This property does not accept files.'),
-            ]);
-        }
-
-        return (int) $property->id;
-    }
-
-    /**
-     * @return array<int, int>
-     */
-    private function editablePropertyIds(): array
-    {
-        $user = auth()->user();
-        $deptIds = $user->departments?->pluck('id')->toArray() ?? [];
-        $isCrmManager = $user->can(PermissionEnum::CRM_MANAGER->value);
-
-        return array_map(
-            'intval',
-            $this->propertyGroupService->getEditablePropertyIds($user->id, $deptIds, $isCrmManager)
-        );
-    }
-
-    private function authorizePropertyEdits(array $propertyIds): void
-    {
-        if (empty($propertyIds)) {
-            return;
-        }
-
-        $forbidden = array_diff(
-            array_map('intval', $propertyIds),
-            $this->editablePropertyIds()
-        );
-
-        if (!empty($forbidden)) {
-            abort(403, 'Keine Berechtigung zum Bearbeiten dieser Eigenschaften.');
-        }
     }
 }

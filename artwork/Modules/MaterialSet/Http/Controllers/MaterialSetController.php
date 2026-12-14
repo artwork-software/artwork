@@ -29,7 +29,11 @@ class MaterialSetController extends Controller
             'items.article',
             'items.article.category',
             'items.article.subCategory'
-        )->get();
+        )
+            ->withCount('items')
+            ->withSum('items as items_quantity', 'quantity')
+            ->orderBy('name')
+            ->get();
 
         /** @var User $user */
         $user = $this->auth->user();
@@ -43,15 +47,21 @@ class MaterialSetController extends Controller
     public function store(StoreMaterialSetRequest $request): void
     {
         $this->service->store($request);
+
+        session()->flash('success', __('Material set created'));
     }
 
     public function update(UpdateMaterialSetRequest $request, MaterialSet $set): void
     {
         $this->service->update($set, $request);
+
+        session()->flash('success', __('Material set saved'));
     }
 
     public function destroy(MaterialSet $set): void
     {
         $this->service->delete($set);
+
+        session()->flash('success', __('Material set deleted'));
     }
 }

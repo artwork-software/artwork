@@ -58,32 +58,8 @@ readonly class ShiftListViewService
         $dayRangeStart = ($chunkStart ?? $startDate)->copy()->startOfDay();
         $dayRangeEnd = ($chunkEnd ?? $endDate)->copy()->startOfDay();
 
-        // Abwesenheiten im Zeitraum für das is_unavailable-Flag (ohne N+1)
-        $vacationsScope = fn ($q) => $q
-            ->without(['series', 'conflicts'])
-            ->whereBetween('date', [$startDate->toDateString(), $endDate->toDateString()]);
-
         $query = Shift::query()
-            ->with([
-                'craft:id,name,abbreviation,color,position',
-                'craft.qualifications:id,name',
-                'room:id,name,position',
-                'project:id,name',
-                'event:id,event_type_id,project_id',
-                'event.project:id,name',
-                'users:id,first_name,last_name',
-                'users.vacations' => $vacationsScope,
-                'users.globalQualifications:id',
-                'freelancer:id,first_name,last_name',
-                'freelancer.vacations' => $vacationsScope,
-                'freelancer.globalQualifications:id',
-                'serviceProvider:id,provider_name',
-                'serviceProvider.vacations' => $vacationsScope,
-                'serviceProvider.globalQualifications:id',
-                'shiftsQualifications:id,shift_id,shift_qualification_id,value',
-                'shiftGroup:id,name',
-                'globalQualifications',
-            ])
+            ->with($this->listViewRelations($startDate, $endDate))
             ->eventStartDayAndEventEndDayBetween($startDate, $endDate);
 
         if ($chunkStart !== null && $chunkEnd !== null) {
@@ -271,6 +247,39 @@ readonly class ShiftListViewService
         }
 
         return $result;
+    }
+
+    /**
+     * Relationen, die serializeShift() braucht; Abwesenheiten nur im Zeitraum für das is_unavailable-Flag.
+     *
+     * @return array<int|string, mixed>
+     */
+    public function listViewRelations(Carbon $startDate, Carbon $endDate): array
+    {
+        $vacationsScope = fn ($q) => $q
+            ->without(['series', 'conflicts'])
+            ->whereBetween('date', [$startDate->toDateString(), $endDate->toDateString()]);
+
+        return [
+            'craft:id,name,abbreviation,color,position',
+            'craft.qualifications:id,name',
+            'room:id,name,position',
+            'project:id,name',
+            'event:id,eventName,event_type_id,project_id',
+            'event.project:id,name',
+            'users:id,first_name,last_name',
+            'users.vacations' => $vacationsScope,
+            'users.globalQualifications:id',
+            'freelancer:id,first_name,last_name',
+            'freelancer.vacations' => $vacationsScope,
+            'freelancer.globalQualifications:id',
+            'serviceProvider:id,provider_name',
+            'serviceProvider.vacations' => $vacationsScope,
+            'serviceProvider.globalQualifications:id',
+            'shiftsQualifications:id,shift_id,shift_qualification_id,value',
+            'shiftGroup:id,name',
+            'globalQualifications',
+        ];
     }
 
     /**

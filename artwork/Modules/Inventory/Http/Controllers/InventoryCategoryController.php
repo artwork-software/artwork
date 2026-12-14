@@ -104,29 +104,7 @@ class InventoryCategoryController extends Controller
             },
         ]);
 
-        $filterableProperties = collect();
-
-        if ($inventoryCategory) {
-            $filterableProperties = $inventoryCategory->properties()
-                ->filterable()
-                ->orderBy('inventory_article_properties.order')
-                ->get();
-        }
-
-        if ($inventorySubCategory) {
-            $subProperties = $inventorySubCategory->properties()
-                ->filterable()
-                ->orderBy('inventory_article_properties.order')
-                ->get();
-
-            $filterableProperties = $filterableProperties
-                ->merge($subProperties)
-                ->unique('id');
-        }
-
-        if (!$inventoryCategory && !$inventorySubCategory) {
-            $filterableProperties = $this->propertyRepository->filterable();
-        }
+        $filterableProperties = $this->propertyRepository->filterableFor($inventoryCategory, $inventorySubCategory);
 
         $articles = $this->articleService->getArticleList(
             $inventoryCategory,

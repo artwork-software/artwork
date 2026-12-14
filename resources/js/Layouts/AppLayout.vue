@@ -139,8 +139,7 @@ const FLASH_HANDLED_BY_PAGE = {
     'System/FileSettings/Index': ['success'],
     'ExternalUserManagement/Index': ['success'],
     'CommunicationAndLegal/Index': ['success'],
-    'BudgetSettingsGeneral/Index': ['success', 'error'],
-    'BudgetSettingsAccountManagement/Index': ['success', 'error'],
+    // BudgetComponent zeigt Flash-Fehler selbst als Dialog
     'BudgetSettingsTemplates/Index': ['error'],
     'BudgetSettingsTemplates/TrashIndex': ['error'],
     'Projects/Show': ['error'],

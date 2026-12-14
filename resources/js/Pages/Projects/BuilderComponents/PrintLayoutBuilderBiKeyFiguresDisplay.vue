@@ -4,19 +4,23 @@
         Kept separate from BuilderBiKeyFiguresDisplay.vue (used in the project
         management view) so that print-only styling changes never leak elsewhere.
     -->
-    <div class="min-w-0 text-xs text-text-muted leading-tight">
-        <div v-if="hasData" class="space-y-0.5">
+    <div>
+        <div class="pl-label">{{ $t('Key figures') }}</div>
+        <dl v-if="hasData" class="pl-kv">
             <div v-if="figures.visitors !== null && figures.visitors !== undefined">
-                <span class="text-text-subtle">{{ $t('Visitors') }}:</span> {{ formatInt(figures.visitors) }}
+                <dt>{{ $t('Visitors') }}</dt>
+                <dd>{{ formatInt(figures.visitors) }}</dd>
             </div>
             <div v-if="figures.revenue !== null && figures.revenue !== undefined">
-                <span class="text-text-subtle">{{ $t('Revenue') }}:</span> {{ formatCurrency(figures.revenue) }}
+                <dt>{{ $t('Revenue') }}</dt>
+                <dd>{{ formatCurrency(figures.revenue) }}</dd>
             </div>
             <div v-if="figures.occupancy !== null && figures.occupancy !== undefined">
-                <span class="text-text-subtle">{{ $t('Occupancy rate') }}:</span> {{ figures.occupancy.toFixed(1) }} %
+                <dt>{{ $t('Occupancy rate') }}</dt>
+                <dd>{{ figures.occupancy.toFixed(1) }} %</dd>
             </div>
-        </div>
-        <span v-else class="text-text-subtle">—</span>
+        </dl>
+        <div v-else class="pl-empty">–</div>
     </div>
 </template>
 

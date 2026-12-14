@@ -5,7 +5,7 @@
 
             <PropertyIcon name="IconEdit" class=" w-5 h-5 rounded-full " :class="inSidebar ? 'text-white' : 'text-text-muted'"
                       @click="openProjectAttributeEditModal"
-                      v-if="this.canEditComponent && projectMembersWriteAccess()"
+                      v-if="canEditComponent"
             />
         </div>
         <div class="flex mt-3">
@@ -111,23 +111,6 @@ export default defineComponent({
         closeProjectAttributeEditModal() {
             this.showAttributeEditModal = false;
         },
-        projectMembersWriteAccess() {
-            if (this.$can('write projects')) {
-                return true;
-            }
-
-            if (!this.project.write_auth?.length) {
-                return false;
-            }
-
-            let canWriteArray = [];
-            this.project.write_auth.forEach(write => {
-                    canWriteArray.push(write.id)
-                }
-            )
-            return canWriteArray.includes(this.$page.props.auth.user.id);
-        },
-
     }
 });
 </script>

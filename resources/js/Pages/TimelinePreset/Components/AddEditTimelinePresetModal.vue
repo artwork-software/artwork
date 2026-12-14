@@ -1,6 +1,7 @@
 <template>
     <ArtworkBaseModal
-        :title="createOrUpdateForm.id ? 'Edit timeline preset' : 'Add timeline preset'"
+        :title="createOrUpdateForm.id ? 'Edit timeline preset' : 'New timeline preset'"
+        description="A timeline preset is a reusable schedule that can be imported into the timeline of an event."
         modal-size="sm:max-w-2xl"
         @close="emit('close')"
     >
@@ -10,7 +11,8 @@
                 v-model="createOrUpdateForm.name"
                 label="Name"
                 required
-                :error="createOrUpdateForm.errors.name"
+                :error="createOrUpdateForm.errors.name ?? ''"
+                @update:model-value="createOrUpdateForm.clearErrors('name')"
             />
             <div>
                 <div class="flex justify-end">
@@ -40,8 +42,12 @@
                 v-model="rawText"
                 label="Enter your times here. Each line is interpreted as a separate entry."
                 rows="15"
-                :error="createOrUpdateForm.errors.dataset"
+                :error="datasetError"
+                @update:model-value="clearDatasetErrors"
             />
+            <p v-if="ignoredLineCount > 0" class="!mt-1 text-xs text-warning" role="status">
+                {{ $t('{count} lines are not recognised as a time and will not be saved.', {count: ignoredLineCount}, ignoredLineCount) }}
+            </p>
             <BaseAlertComponent
                 type="warning"
                 title="Important"
@@ -87,11 +93,11 @@
             <BaseUIButton
                 type="submit"
                 form="addEditTimelinePresetForm"
-                :label="createOrUpdateForm.id ? 'Update' : 'Create'"
+                :label="createOrUpdateForm.id ? 'Save' : 'Create'"
                 variant="primary"
                 icon="IconDeviceFloppy"
                 :processing="createOrUpdateForm.processing"
-                :disabled="!String(createOrUpdateForm.name ?? '').trim()"
+                :disabled="createOrUpdateForm.processing || !String(createOrUpdateForm.name ?? '').trim()"
             />
         </template>
     </ArtworkBaseModal>
@@ -262,6 +268,28 @@ const generateRandomExamples = () => {
 // Vorschau mit Zeilennummer (leere oder ungültige Zeilen erzeugen keinen Eintrag)
 const previewEntries = computed(() => parseTextToDataset(rawText.value));
 
+// Zeilen mit Text, aus denen keine Zeit gelesen werden konnte: Sie würden stillschweigend wegfallen
+const ignoredLineCount = computed(() => {
+    const filledLines = rawText.value.split("\n").filter((line) => line.trim() !== '').length;
+    return Math.max(0, filledLines - previewEntries.value.length);
+});
+
+// Serverfehler der Zeiten kommen je Zeile (dataset.0.start, …): die erste Meldung steht am Textfeld
+const datasetError = computed(() => {
+    const errors = createOrUpdateForm.errors;
+    const key = Object.keys(errors).find((name) => name === 'dataset' || name.startsWith('dataset.'));
+    return key ? errors[key] : '';
+});
+
+const clearDatasetErrors = () => {
+    const keys = Object.keys(createOrUpdateForm.errors).filter(
+        (name) => name === 'dataset' || name.startsWith('dataset.')
+    );
+    if (keys.length > 0) {
+        createOrUpdateForm.clearErrors(...keys);
+    }
+};
+
 // Gesendeter Datensatz ohne die Zeilennummer
 const dataset = computed(() => previewEntries.value.map(({lineIndex, ...entry}) => entry));
 
@@ -288,6 +316,16 @@ const addExample = (example) => {
 };
 
 const updateOrCreate = () => {
+    createOrUpdateForm.clearErrors();
+    createOrUpdateForm.name = String(createOrUpdateForm.name ?? '').trim();
+    if (!createOrUpdateForm.name) {
+        createOrUpdateForm.setError('name', t('Please enter a name.'));
+        return;
+    }
+    if (dataset.value.length === 0) {
+        createOrUpdateForm.setError('dataset', t('Please enter at least one valid time.'));
+        return;
+    }
     createOrUpdateForm.dataset = dataset.value;
     if(createOrUpdateForm.id) {
         createOrUpdateForm.patch(
@@ -318,7 +356,11 @@ onMounted(() => {
     if (props.presetToEdit){
         // add presetToEdit.times to rawText
         rawText.value = (props.presetToEdit.times ?? []).map((time) => {
-            return `${time.start ? `ab ${time.start}` : ''} ${time.end ? `bis ${time.end}` : ''} ${time.description ? time.description : ''}`
+            return [
+                time.start ? `ab ${time.start}` : '',
+                time.end ? `bis ${time.end}` : '',
+                time.description ?? '',
+            ].filter((part) => part !== '').join(' ');
         }).join('\n');
     }
 });

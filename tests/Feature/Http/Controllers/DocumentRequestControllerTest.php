@@ -225,6 +225,7 @@ final class DocumentRequestControllerTest extends FeatureTestCase
         $this->assertSame('Hamburg', $values->get($publicProperty->id));
         $this->assertFalse($values->has($confidentialProperty->id));
         $this->assertStringNotContainsString('95 EUR', $response->getContent());
+        $this->assertArrayNotHasKey('permissions', $response->json('propertyGroups.0'));
 
         // CRM-Verwaltung sieht vertrauliche Gruppen und deren Werte weiterhin
         $this->actingAsUserWith([

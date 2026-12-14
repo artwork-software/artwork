@@ -13,6 +13,7 @@ use Artwork\Modules\Craft\Models\Craft;
 use Artwork\Modules\Event\Models\Event;
 use Artwork\Modules\Permission\Enums\PermissionEnum;
 use Artwork\Modules\Project\Models\Project;
+use Artwork\Modules\Project\Models\ProjectState;
 use Artwork\Modules\Room\Models\Room;
 use Artwork\Modules\Shift\Models\Shift;
 use Artwork\Modules\Shift\Models\ShiftQualification;
@@ -540,6 +541,88 @@ final class AiScenariosFourApiTest extends TestCase
 
         $this->execute($user, 'POST', '/api/v1/ai/tasks', 'create_task', $args)->assertOk();
         $this->assertSame($shared->id, (int) Task::query()->where('name', 'Technikplan schicken')->sole()->checklist_id);
+    }
+
+    // --- ai-project-create Projekt anlegen ---------------------------------------------------------
+
+    #[Test]
+    public function a_project_is_created_like_in_the_ui_and_the_undo_trashes_it_while_empty(): void
+    {
+        $user = $this->grant(User::factory()->create(), PermissionEnum::ADD_EDIT_OWN_PROJECT->value);
+        $manager = $this->grant(User::factory()->create(), PermissionEnum::PROJECT_MANAGEMENT->value);
+        $plain = User::factory()->create(['first_name' => 'Ohne', 'last_name' => 'Recht']);
+        $state = ProjectState::factory()->create(['name' => 'In Planung']);
+        $args = [
+            'name' => 'Sommerfest',
+            'state_id' => $state->id,
+            'budget_deadline' => '2027-03-31',
+            'manager_ids' => [$manager->id, $plain->id],
+        ];
+        $this->actingAsToken($user);
+
+        $preview = $this->postJson('/api/v1/ai/projects', $args)->assertOk();
+        $this->assertSame('create_project', $preview->json('tool'));
+        $this->assertSame(0, $preview->json('summary.blocked'));
+        $this->assertSame(['manager_skipped'], array_column($preview->json('items.0.conflicts'), 'type'));
+        $this->assertStringContainsString('Sommerfest', $preview->json('items.0.label'));
+        $this->assertStringContainsString('In Planung', $preview->json('items.0.label'));
+        $this->assertSame(0, Project::query()->where('name', 'Sommerfest')->count());
+
+        $result = $this->execute($user, 'POST', '/api/v1/ai/projects', 'create_project', $args)->assertOk()->json();
+        $project = Project::query()->where('name', 'Sommerfest')->sole();
+        $this->assertSame([$project->id], $result['ids']);
+        $this->assertSame($user->id, (int) $project->user_id);
+        $this->assertSame($state->id, (int) $project->state);
+        $this->assertSame('2027-03-31', CarbonImmutable::parse($project->budget_deadline)->toDateString());
+        $this->assertEqualsCanonicalizing(
+            [$user->id, $manager->id],
+            $project->managerUsers()->pluck('users.id')->map(static fn ($id): int => (int) $id)->all()
+        );
+        $this->assertNotNull($project->table()->first(), 'Basis-Budget wie in der Oberflaeche');
+        $this->assertStringContainsString('/projects/' . $project->id, $result['links'][0]['url']);
+
+        $this->revert($user, $result['batch_id']);
+        $this->assertTrue(Project::withTrashed()->findOrFail($project->id)->trashed());
+        $this->assertContains('create_project', StoreAiConversationTurnRequest::CONFIRMABLE_TOOLS);
+    }
+
+    #[Test]
+    public function creating_a_project_needs_the_ui_permission_and_warns_about_duplicates(): void
+    {
+        $nobody = User::factory()->create();
+        $this->actingAsToken($nobody);
+
+        $blocked = $this->postJson('/api/v1/ai/projects', ['name' => 'Ohne Recht'])->assertOk();
+        $this->assertSame(1, $blocked->json('summary.blocked'));
+        $this->assertSame('missing_permission', $blocked->json('items.0.conflicts.0.type'));
+
+        $editor = $this->grant(User::factory()->create(), PermissionEnum::WRITE_PROJECTS->value, PermissionEnum::PROJECT_VIEW->value);
+        $this->actingAsToken($editor);
+        $duplicate = $this->postJson('/api/v1/ai/projects', ['name' => mb_strtolower((string) $this->project->name)])->assertOk();
+        $this->assertSame(['project_name_exists'], array_column($duplicate->json('items.0.conflicts'), 'type'));
+        $this->assertSame(0, $duplicate->json('summary.blocked'));
+
+        $this->postJson('/api/v1/ai/projects', ['name' => ''])->assertUnprocessable();
+        $this->postJson('/api/v1/ai/projects', ['name' => 'X', 'state_id' => 999999])->assertUnprocessable();
+        $this->postJson('/api/v1/ai/projects', ['name' => 'X', 'budget_deadline' => '31.03.2027'])->assertUnprocessable();
+    }
+
+    #[Test]
+    public function a_created_project_with_shifts_is_not_undone(): void
+    {
+        $user = $this->grant(User::factory()->create(), PermissionEnum::ADD_EDIT_OWN_PROJECT->value);
+        $this->actingAsToken($user);
+
+        $result = $this->execute($user, 'POST', '/api/v1/ai/projects', 'create_project', ['name' => 'Gastspiel'])
+            ->assertOk()->json();
+        $project = Project::query()->findOrFail($result['ids'][0]);
+        ShiftChangeRecorder::withoutRecording(fn (): Shift => Shift::factory()->create([
+            'event_id' => null,
+            'project_id' => $project->id,
+        ]));
+
+        $this->revert($user, $result['batch_id'], 409);
+        $this->assertFalse(Project::query()->findOrFail($project->id)->trashed());
     }
 
     // --- S12 Termine gesammelt verschieben ------------------------------------------------------

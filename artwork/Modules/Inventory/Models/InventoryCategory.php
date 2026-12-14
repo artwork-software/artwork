@@ -12,10 +12,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string $name
  * @property string $description
  * @property int $order
- * @property array $properties
- * @property \Illuminate\Database\Eloquent\Collection<InventorySubCategory> subCategories
- * @property \Illuminate\Database\Eloquent\Collection<\Artwork\Modules\Inventory\Models\InventoryArticle> articles
- * @extends \Illuminate\Database\Eloquent\Model
+ * @property \Illuminate\Database\Eloquent\Collection<int, InventoryArticleProperties> $properties
+ * @property \Illuminate\Database\Eloquent\Collection<int, InventorySubCategory> $subCategories
+ * @property \Illuminate\Database\Eloquent\Collection<int, InventoryArticle> $articles
  */
 class InventoryCategory extends Model
 {

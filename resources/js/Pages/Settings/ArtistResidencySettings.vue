@@ -1,10 +1,10 @@
 <template>
     <ProjectSettingsHeader
-        :title="$t('Artist residencies')"
-        :description="$t('Define global default values for artist residencies.')"
+        title="Artist residencies"
+        description="Set the default values that are pre-filled when an artist residency is created."
     >
         <SettingsGuideBanner
-            class="mb-6"
+            class="mb-4"
             storage-key="settings-guide.project.artist-residencies"
             title="How does this area work?"
             :paragraphs="[
@@ -13,182 +13,199 @@
                 'This tab is only saved when you click the save button.',
             ]"
         />
-        <div class="rounded-lg bg-surface border border-border-subtle w-full shadow-raised p-5">
-            <BasePageTitle
-                :title="$t('Artist residencies')"
-                :description="$t('Settings for artist residencies such as default values for breakfast deductions.')"
-            />
 
-            <transition
-                enter-active-class="duration-300 ease-out"
-                enter-from-class="transform opacity-0"
-                enter-to-class="opacity-100"
-                leave-active-class="duration-200 ease-in"
-                leave-from-class="opacity-100"
-                leave-to-class="transform opacity-0"
-            >
-                <div class="my-3 text-xs bg-success px-3 py-1.5 text-white rounded-lg" v-show="showSaveSuccess">
-                    {{ $t('Saved. The changes have been successfully applied.') }}
-                </div>
-            </transition>
-
-            <div class="mt-4 max-w-xs">
+        <SettingsCard
+            :title="$t('Default values for new artist residencies')"
+            :description="$t('Settings for artist residencies such as default values for breakfast deductions.')"
+        >
+            <form id="artistResidencySettingsForm" class="max-w-xl space-y-5" novalidate @submit.prevent="save">
                 <BaseInput
-                    type="number"
                     id="breakfast_deduction"
                     v-model="form.breakfast_deduction_per_day"
-                    :label="$t('Deduction per breakfast') + ' (' + $currencySymbol() + ')'"
-                    :step="0.01"
-                />
-            </div>
-
-            <div class="mt-6 max-w-xs">
-                <BaseInput
                     type="number"
-                    id="daily_allowance_default"
-                    v-model="form.artist_residency_daily_allowance_default"
-                    :label="$t('Default daily allowance') + ' (' + $currencySymbol() + ')'"
+                    :label="$t('Deduction per breakfast') + ' (' + $currencySymbol() + ')'"
+                    without-translation
                     :step="0.01"
+                    :min="0"
+                    required
+                    :error="form.errors.breakfast_deduction_per_day ?? ''"
+                    :disabled="!canEdit"
+                    @update:model-value="form.clearErrors('breakfast_deduction_per_day')"
                 />
-                <p class="text-xs text-text-subtle mt-1">
-                    {{ $t('Pre-filled into the daily allowance field when creating a new artist residency.') }}
-                </p>
-            </div>
 
-            <div class="mt-6 max-w-md">
-                <label class="flex items-center gap-2 cursor-pointer">
-                    <input
-                        type="checkbox"
-                        v-model="form.artist_residency_do_not_save_default"
-                        class="rounded border-border text-accent-700 focus:ring-accent-700"
+                <div>
+                    <BaseInput
+                        id="daily_allowance_default"
+                        v-model="form.artist_residency_daily_allowance_default"
+                        type="number"
+                        :label="$t('Default daily allowance') + ' (' + $currencySymbol() + ')'"
+                        without-translation
+                        :step="0.01"
+                        :min="0"
+                        required
+                        :error="form.errors.artist_residency_daily_allowance_default ?? ''"
+                        :disabled="!canEdit"
+                        @update:model-value="form.clearErrors('artist_residency_daily_allowance_default')"
                     />
-                    <span class="text-sm font-medium text-text-muted">
-                        {{ $t('“Do not save artist in database” checked by default') }}
+                    <p class="mt-1 text-xs text-text-subtle">
+                        {{ $t('Pre-filled into the daily allowance field when creating a new artist residency.') }}
+                    </p>
+                </div>
+
+                <div>
+                    <BaseCheckbox
+                        id="artist_residency_do_not_save_default"
+                        v-model="form.artist_residency_do_not_save_default"
+                        :label="$t('“Do not save artist in database” checked by default')"
+                        :disabled="!canEdit"
+                    />
+                    <p v-if="form.errors.artist_residency_do_not_save_default" class="mt-1 text-[11.5px] text-danger" role="alert">
+                        {{ form.errors.artist_residency_do_not_save_default }}
+                    </p>
+                </div>
+
+                <div>
+                    <span class="block font-lexend text-xs font-medium text-text">
+                        {{ $t('Name columns in the artist residency table') }}
                     </span>
-                </label>
-            </div>
-
-            <div class="mt-6 max-w-md">
-                <label class="block text-sm font-medium text-text-muted">
-                    {{ $t('Name columns in the artist residency table') }}
-                </label>
-                <p class="text-xs text-text-subtle mt-0.5">
-                    {{ $t('Enable/disable and reorder which name columns are shown first (left to right).') }}
-                </p>
-                <ul class="mt-2 divide-y divide-border-subtle rounded-md border border-border-subtle">
-                    <li
-                        v-for="(column, index) in form.artist_residency_name_columns"
-                        :key="column.key"
-                        class="flex items-center justify-between px-3 py-2"
-                    >
-                        <label class="flex items-center gap-2 cursor-pointer">
-                            <input
-                                type="checkbox"
+                    <p class="mt-0.5 text-xs text-text-subtle">
+                        {{ $t('Enable/disable and reorder which name columns are shown first (left to right).') }}
+                    </p>
+                    <ul class="mt-2 divide-y divide-border-subtle border-y border-border-subtle">
+                        <li
+                            v-for="(column, index) in form.artist_residency_name_columns"
+                            :key="column.key"
+                            class="flex items-center justify-between gap-3 px-2 py-2"
+                        >
+                            <BaseCheckbox
+                                :id="'artist-residency-name-column-' + column.key"
                                 v-model="column.enabled"
-                                class="rounded border-border text-accent-700 focus:ring-accent-700"
+                                :label="$t(NAME_COLUMN_LABELS[column.key] ?? column.key)"
+                                :disabled="!canEdit"
                             />
-                            <span class="text-sm text-text-muted">{{ $t(nameColumnLabels[column.key] ?? column.key) }}</span>
-                        </label>
-                        <div class="flex items-center gap-1">
-                            <button
-                                type="button"
-                                class="p-1 text-text-subtle hover:text-text-muted disabled:text-text-subtle disabled:cursor-not-allowed"
-                                :disabled="index === 0"
-                                @click="moveNameColumn(index, -1)"
-                                :title="$t('Move up')"
-                            >
-                                <IconChevronUp class="h-4 w-4" />
-                            </button>
-                            <button
-                                type="button"
-                                class="p-1 text-text-subtle hover:text-text-muted disabled:text-text-subtle disabled:cursor-not-allowed"
-                                :disabled="index === form.artist_residency_name_columns.length - 1"
-                                @click="moveNameColumn(index, 1)"
-                                :title="$t('Move down')"
-                            >
-                                <IconChevronDown class="h-4 w-4" />
-                            </button>
-                        </div>
-                    </li>
-                </ul>
-            </div>
+                            <div v-if="canEdit" class="flex shrink-0 items-center gap-0.5">
+                                <SettingsRowAction
+                                    icon="IconChevronUp"
+                                    :label="$t('Move up')"
+                                    :subject="$t(NAME_COLUMN_LABELS[column.key] ?? column.key)"
+                                    :disabled="index === 0"
+                                    @click="moveNameColumn(index, -1)"
+                                />
+                                <SettingsRowAction
+                                    icon="IconChevronDown"
+                                    :label="$t('Move down')"
+                                    :subject="$t(NAME_COLUMN_LABELS[column.key] ?? column.key)"
+                                    :disabled="index === form.artist_residency_name_columns.length - 1"
+                                    @click="moveNameColumn(index, 1)"
+                                />
+                            </div>
+                        </li>
+                    </ul>
+                    <p v-if="nameColumnsError" class="mt-1 text-[11.5px] text-danger" role="alert">{{ nameColumnsError }}</p>
+                </div>
 
-            <div class="mt-6">
-                <BaseUIButton
-                    type="button"
-                    variant="primary"
-                    hide-icon
-                    @click="save"
-                    :disabled="form.processing"
-                >
-                    {{ $t('Save') }}
-                </BaseUIButton>
-            </div>
-        </div>
+                <div v-if="canEdit" class="flex flex-wrap items-center justify-end gap-3 border-t border-border-subtle pt-4">
+                    <span v-if="form.isDirty" class="mr-auto text-xs text-text-subtle" role="status">
+                        {{ $t('Unsaved changes') }}
+                    </span>
+                    <BaseUIButton
+                        variant="ghost"
+                        hide-icon
+                        label="Discard"
+                        :disabled="!form.isDirty || form.processing"
+                        @click="discard"
+                    />
+                    <BaseUIButton
+                        type="submit"
+                        form="artistResidencySettingsForm"
+                        variant="primary"
+                        icon="IconDeviceFloppy"
+                        label="Save"
+                        :processing="form.processing"
+                        :disabled="!form.isDirty || form.processing"
+                    />
+                </div>
+            </form>
+        </SettingsCard>
     </ProjectSettingsHeader>
 </template>
 
 <script setup>
-import { ref } from 'vue'
-import { useForm } from '@inertiajs/vue3'
-import { IconChevronUp, IconChevronDown } from '@tabler/icons-vue'
+import {computed} from 'vue'
+import {useForm, usePage} from '@inertiajs/vue3'
+import {useI18n} from 'vue-i18n'
 import ProjectSettingsHeader from '@/Pages/Settings/Components/ProjectSettingsHeader.vue'
 import SettingsGuideBanner from '@/Artwork/Guide/SettingsGuideBanner.vue'
-import BasePageTitle from '@/Artwork/Titles/BasePageTitle.vue'
+import SettingsCard from '@/Artwork/Settings/SettingsCard.vue'
+import SettingsRowAction from '@/Artwork/Settings/SettingsRowAction.vue'
 import BaseInput from '@/Artwork/Inputs/BaseInput.vue'
+import BaseCheckbox from '@/Artwork/Inputs/BaseCheckbox.vue'
 import BaseUIButton from '@/Artwork/Buttons/BaseUIButton.vue'
+import {usePermission} from '@/Composeables/Permission.js'
+import {useUnsavedChangesGuard} from '@/Composeables/useUnsavedChangesGuard.js'
+import {toastValidationErrors} from '@/Helper/appToast.js'
+import {firstErrorFor} from '@/Pages/Settings/ProjectSettingComponents/masterDataLists.js'
+import {
+    NAME_COLUMN_LABELS,
+    invalidResidencyFields,
+    moveItem,
+    normalizeResidencySettings,
+    residencyPayload,
+} from '@/Pages/Settings/ProjectSettingComponents/artistResidencySettings.js'
+
+/**
+ * Projekt-Einstellungen, Reiter „Künstler*innenaufenthalte“: ein Formular mit Speichern-Knopf.
+ * Fehler des Servers stehen am Feld, ungespeicherte Änderungen halten den Seitenwechsel an.
+ */
+defineOptions({name: 'ArtistResidencySettings'})
 
 const props = defineProps({
-    breakfastDeductionPerDay: { type: Number, default: 5.60 },
-    artistResidencyDoNotSaveDefault: { type: Boolean, default: false },
-    artistResidencyDailyAllowanceDefault: { type: Number, default: 0.00 },
-    artistResidencyNameColumns: { type: Array, default: () => [] },
+    breakfastDeductionPerDay: {type: Number, default: 5.60},
+    artistResidencyDoNotSaveDefault: {type: Boolean, default: false},
+    artistResidencyDailyAllowanceDefault: {type: Number, default: 0.00},
+    artistResidencyNameColumns: {type: Array, default: () => []},
 })
 
-const nameColumnLabels = {
-    name: 'Artist name',
-    first_name: 'First name',
-    last_name: 'Last name',
+const {t} = useI18n()
+const page = usePage()
+const {can, hasAdminRole} = usePermission(page.props)
+const canEdit = computed(() => hasAdminRole() || can('change project settings'))
+
+const form = useForm(normalizeResidencySettings(props))
+
+useUnsavedChangesGuard(() => form.isDirty)
+
+const nameColumnsError = computed(() => firstErrorFor(form.errors, 'artist_residency_name_columns'))
+
+function moveNameColumn(index, direction) {
+    form.artist_residency_name_columns = moveItem(form.artist_residency_name_columns, index, direction)
 }
 
-const showSaveSuccess = ref(false)
-
-const form = useForm({
-    breakfast_deduction_per_day: props.breakfastDeductionPerDay ?? 5.60,
-    artist_residency_do_not_save_default: props.artistResidencyDoNotSaveDefault ?? false,
-    artist_residency_daily_allowance_default: props.artistResidencyDailyAllowanceDefault ?? 0.00,
-    artist_residency_name_columns: (props.artistResidencyNameColumns && props.artistResidencyNameColumns.length)
-        ? JSON.parse(JSON.stringify(props.artistResidencyNameColumns))
-        : [
-            { key: 'name', enabled: true },
-            { key: 'first_name', enabled: false },
-            { key: 'last_name', enabled: false },
-        ],
-})
-
-const moveNameColumn = (index, direction) => {
-    const target = index + direction
-    if (target < 0 || target >= form.artist_residency_name_columns.length) {
+function save() {
+    if (form.processing) return
+    form.clearErrors()
+    const invalidFields = invalidResidencyFields(form.data())
+    if (invalidFields.length > 0) {
+        invalidFields.forEach((field) => form.setError(field, t('Please enter an amount of 0 or more.')))
         return
     }
-    const reordered = [...form.artist_residency_name_columns]
-    ;[reordered[index], reordered[target]] = [reordered[target], reordered[index]]
-    form.artist_residency_name_columns = reordered
+
+    form
+        .transform((data) => residencyPayload(data))
+        .patch(route('project_settings.artist_residency.update'), {
+            preserveScroll: true,
+            preserveState: true,
+            onSuccess: () => {
+                // Gespeicherter Stand wird zur neuen Ausgangslage (isDirty wieder false)
+                form.defaults(normalizeResidencySettings(page.props))
+                form.reset()
+            },
+            onError: (errors) => toastValidationErrors(errors),
+        })
 }
 
-const save = () => {
-    form.transform((data) => ({
-        ...data,
-        breakfast_deduction_per_day: Number(data.breakfast_deduction_per_day),
-        artist_residency_daily_allowance_default: Number(data.artist_residency_daily_allowance_default),
-    })).patch(route('project_settings.artist_residency.update'), {
-        preserveScroll: true,
-        onSuccess: () => {
-            showSaveSuccess.value = true
-            setTimeout(() => {
-                showSaveSuccess.value = false
-            }, 2500)
-        },
-    })
+function discard() {
+    form.reset()
+    form.clearErrors()
 }
 </script>

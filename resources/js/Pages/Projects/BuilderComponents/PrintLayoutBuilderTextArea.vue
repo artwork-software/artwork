@@ -1,9 +1,7 @@
 <template>
-    <div class="">
-        <div v-if="component.data?.label" class="text-sm font-bold text-text mb-0.5">{{ component.data.label }}</div>
-        <p class="line-clamp-2 whitespace-pre-line text-xs print:line-clamp-none">
-            {{ project['TextArea']?.[component.id]?.data?.text }}
-        </p>
+    <div class="pl-field">
+        <div v-if="component.data?.label" class="pl-label">{{ component.data.label }}</div>
+        <div class="pl-value">{{ project['TextArea']?.[component.id]?.data?.text }}</div>
     </div>
 </template>
 <script setup>

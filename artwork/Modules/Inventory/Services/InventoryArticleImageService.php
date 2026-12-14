@@ -158,11 +158,21 @@ class InventoryArticleImageService
      * Imagick arbeitet nur, wenn es nötig ist: Bilder über DOWNSCALE_MAX_DIMENSION werden verkleinert,
      * JPEGs mit Drehung in den Aufnahmedaten aufgerichtet. Danach verdichtet der Compressor (JPEG, PNG);
      * ein JPEG, das Imagick nicht neu kodiert hat und besser als Qualität 85 ist, wird auf 85 gesetzt,
-     * alle übrigen werden nur verlustfrei verdichtet. Animierte Bilder,
+     * übrige JPEGs werden verlustfrei verdichtet, PNGs auf eine Farbpalette reduziert (pngquant, mit
+     * sichtbarem Verlust nur bei Fotos als PNG). Animierte Bilder,
      * SVG, andere Formate und nicht lesbare Dateien bleiben unangetastet.
      *
      * @return array{status: string, bytes_before: int, bytes_after: int}
      */
+    /**
+     * Stehen Imagick und die Verdichtungsprogramme bereit? Ohne sie bliebe `optimize()` ganz oder zum Teil
+     * wirkungslos: ein Bild darf dann nicht als geprüft gelten.
+     */
+    public function canOptimize(): bool
+    {
+        return class_exists(\Imagick::class) && $this->compressor->isAvailable();
+    }
+
     public function optimize(string $imagePath): array
     {
         $disk = Storage::disk('public');
@@ -227,6 +237,14 @@ class InventoryArticleImageService
 
             clearstatcache(true, $temporaryPath);
             $bytesAfter = (int) filesize($temporaryPath);
+
+            // Ein abgebrochenes Programm kann eine halbe Datei hinterlassen: sie ist kleiner, aber kein Bild
+            // mehr und darf das Original nicht ersetzen
+            if ($this->readDimensions($temporaryPath) === null) {
+                unlink($temporaryPath);
+
+                return $result(self::OPTIMIZE_FAILED, $bytesBefore);
+            }
 
             if ($bytesAfter >= $bytesBefore) {
                 unlink($temporaryPath);

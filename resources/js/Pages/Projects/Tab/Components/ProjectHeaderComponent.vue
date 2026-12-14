@@ -76,17 +76,17 @@
 
                         <!-- Right: Meta + Actions -->
                         <div class="flex items-center gap-2 shrink-0">
-                            <div class="hidden lg:flex items-center text-[13px] text-text-muted whitespace-nowrap" v-if="headerObject.project_history.length > 0">
+                            <div class="hidden lg:flex items-center text-[13px] text-text-muted whitespace-nowrap" v-if="latestChange">
                                 <span>{{ $t('last modified') }}:</span>
                                 <UserPopoverTooltip
-                                    v-if="headerObject.project_history[0]?.changer"
-                                    :user="headerObject.project_history[0]?.changer"
-                                    :id="headerObject.project_history[0]?.changer?.id"
+                                    v-if="latestChange?.changer"
+                                    :user="latestChange?.changer"
+                                    :id="latestChange?.changer?.id"
                                     height="4"
                                     width="4"
                                     class="ml-2"
                                 />
-                                <span class="ml-2 tabular-nums">{{ headerObject.project_history[0]?.created_at }}</span>
+                                <span class="ml-2 tabular-nums">{{ latestChange?.created_at }}</span>
                                 <button class="inline-flex items-center gap-1 text-accent-600 hover:text-accent-700 transition" @click="openProjectHistoryModal()">
                                     <PropertyIcon name="IconChevronRight" class="-mr-0.5 h-4 w-4" aria-hidden="true" />
                                     {{ $t('View history') }}
@@ -94,7 +94,7 @@
                                 <div class="ml-3 h-5 w-px bg-border-subtle" aria-hidden="true"></div>
                             </div>
                             <ToolTipComponent
-                                v-if="headerObject.project_history.length > 0"
+                                v-if="latestChange"
                                 class="lg:hidden"
                                 :tooltip-text="$t('View history')"
                                 icon="IconHistory"
@@ -142,7 +142,7 @@
                                     />
                                 </template>
 
-                                <BaseMenuItem v-if="canWriteProject" white-menu-background @click="duplicateProject(project)" :icon="IconCopy" title="Duplicate" />
+                                <BaseMenuItem v-if="canWriteProject" white-menu-background @click="showDuplicateProjectModal = true" :icon="IconCopy" title="Duplicate" />
 
                                 <BaseMenuItem
                                     white-menu-background
@@ -336,6 +336,14 @@
 
         <project-history-component @closed="closeProjectHistoryModal" v-if="showProjectHistory" :project_id="project.id" />
 
+        <DuplicateProjectModal
+            v-if="showDuplicateProjectModal"
+            :project-name="project.name"
+            :processing="duplicatingProject"
+            @close="showDuplicateProjectModal = false"
+            @duplicate="(withComponentContents) => duplicateProject(project, withComponentContents)"
+        />
+
         <ArtworkBaseModal
             @close="closeDeleteProjectModal"
             v-if="deletingProject"
@@ -377,6 +385,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { projectHeaderVisibility } from "@/Pages/Projects/Tab/Components/projectHeaderVisibility.js";
+import { latestChangeFor } from "@/Pages/Projects/projectLatestChange.js";
 import AppLayout from "@/Layouts/AppLayout.vue";
 import { router, usePage } from "@inertiajs/vue3";
 import ProjectHistoryComponent from "@/Layouts/Components/ProjectHistoryComponent.vue";
@@ -386,6 +395,7 @@ import ProjectCreateModal from "@/Layouts/Components/ProjectCreateModal.vue";
 import ProjectGroupAddProject from "@/Pages/Projects/Components/Modals/ProjectGroupAddProject.vue";
 import ToolTipComponent from "@/Components/ToolTips/ToolTipComponent.vue";
 import PrintLayoutSelectorModal from "@/Pages/Projects/Components/PrintLayoutSelectorModal.vue";
+import DuplicateProjectModal from "@/Pages/Projects/Components/DuplicateProjectModal.vue";
 import ProjectPlanExportModal from "@/Pages/Projects/Components/Modals/ProjectPlanExportModal.vue";
 import ProjectStateChangeModal from "@/Layouts/Components/ProjectStateChangeModal.vue";
 import BaseMenuItem from "@/Components/Menu/BaseMenuItem.vue";
@@ -408,6 +418,11 @@ const props = defineProps({
 });
 
 const page = usePage();
+
+// "Zuletzt geändert": von einem Reiter gemeldete Änderung (z. B. Budget), sonst der Stand der Seiten-Props
+const latestChange = computed(
+    () => latestChangeFor(props.project?.id, props.headerObject?.project_history?.[0] ?? null)
+);
 
 const stickyHeaderEl = ref(null);
 const headerHeight = ref(0);
@@ -543,7 +558,8 @@ const canWriteProject = computed(() => {
     const userId = page?.props?.auth?.user?.id;
     const mgr = props.headerObject?.projectManagerIds?.includes(userId);
     const wrt = props.headerObject?.projectWriteIds?.includes(userId);
-    return can("write projects") || is("artwork admin") || mgr || wrt;
+    // canWriteProject (ProjectPolicy::update) deckt auch Ersteller:in und zugewiesene Abteilungen ab
+    return can("write projects") || is("artwork admin") || mgr || wrt || props.headerObject?.canWriteProject === true;
 });
 
 const canDeleteProject = computed(() => {
@@ -660,8 +676,21 @@ function closeEditProjectModal() {
     editingProject.value = false;
 }
 
-function duplicateProject(project) {
-    router.post(route("projects.duplicate", project.id));
+const showDuplicateProjectModal = ref(false);
+const duplicatingProject = ref(false);
+
+// withComponentContents: zusätzlich die Inhalte der Komponenten kopieren (sonst nur Stammdaten wie bisher)
+function duplicateProject(project, withComponentContents = false) {
+    if (duplicatingProject.value) return;
+    duplicatingProject.value = true;
+    router.post(route("projects.duplicate", project.id), { with_component_contents: withComponentContents }, {
+        onSuccess: () => {
+            showDuplicateProjectModal.value = false;
+        },
+        onFinish: () => {
+            duplicatingProject.value = false;
+        },
+    });
 }
 
 function openDeleteProjectModal(project) {

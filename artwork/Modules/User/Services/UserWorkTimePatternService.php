@@ -21,4 +21,13 @@ class UserWorkTimePatternService
     {
         return $this->userWorkTimePatternRepository->update($userWorkTimePattern, $data);
     }
+
+    /**
+     * Löscht das Muster. Arbeitszeit-Sätze der Personen behalten ihre Tagessollzeiten, nur der Verweis
+     * auf das Muster entfällt.
+     */
+    public function delete(UserWorkTimePattern $userWorkTimePattern): void
+    {
+        $this->userWorkTimePatternRepository->delete($userWorkTimePattern);
+    }
 }

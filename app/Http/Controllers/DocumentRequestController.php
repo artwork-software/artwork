@@ -12,6 +12,8 @@ use Artwork\Modules\Crm\Services\CrmPropertyGroupService;
 use Artwork\Modules\Currency\Models\Currency;
 use Artwork\Modules\DocumentRequest\Http\Resources\DocumentRequestResource;
 use Artwork\Modules\DocumentRequest\Models\DocumentRequest;
+use Artwork\Modules\DocumentRequest\Services\DocumentRequestAutoAssignService;
+use Artwork\Modules\EventType\Models\EventType;
 use Artwork\Modules\Notification\Enums\NotificationEnum;
 use Artwork\Modules\Notification\Services\NotificationService;
 use Artwork\Modules\Permission\Enums\PermissionEnum;
@@ -101,6 +103,8 @@ class DocumentRequestController extends Controller
                     ProjectTabComponentEnum::CALENDAR
                 ),
             'crmContactTypes' => $this->crmContactTypeService->getActive(),
+            // Der Projekt-Stichtag folgt dem frühesten Termin eines Stichtag-Termintyps („Erste Vorstellung“)
+            'budgetDeadlineFollowsEvents' => EventType::query()->where('use_as_budget_deadline', true)->exists(),
         ]);
     }
 
@@ -149,9 +153,13 @@ class DocumentRequestController extends Controller
 
         $this->authorizeProjectReference($validated['project_id'] ?? null);
 
+        // Niemand gewählt: die einzige Person mit der hinterlegten Projektrolle erhält die Anfrage
+        $requestedId = $validated['requested_id']
+            ?? app(DocumentRequestAutoAssignService::class)->resolveAssigneeId($validated['project_id'] ?? null);
+
         $documentRequest = DocumentRequest::create([
             'requester_id' => Auth::id(),
-            'requested_id' => $validated['requested_id'] ?? null,
+            'requested_id' => $requestedId,
             'project_id' => $validated['project_id'] ?? null,
             'status' => DocumentRequest::STATUS_OPEN,
             'contract_partner' => $validated['contract_partner'] ?? null,
@@ -357,12 +365,7 @@ class DocumentRequestController extends Controller
 
         $contact->load(['contactType.properties', 'propertyValues.property.group']);
 
-        $user = auth()->user();
-        $deptIds = $user->departments?->pluck('id')->toArray() ?? [];
-        $isCrmManager = $user->can(PermissionEnum::CRM_MANAGER->value);
-
-        $groups = $this->crmPropertyGroupService->getVisibleForUser($user->id, $deptIds, $isCrmManager);
-        $groups->loadMissing('properties');
+        $groups = $this->crmPropertyGroupService->visibleGroupsFor(auth()->user());
 
         // Werte vertraulicher Gruppen ohne Freigabe nicht ausliefern – vorher wurden nur die
         // Gruppen gefiltert, die Werte (Stundensatz, Geburtsdatum …) lagen trotzdem im JSON
@@ -374,7 +377,8 @@ class DocumentRequestController extends Controller
 
         return response()->json([
             'contact' => $contact,
-            'propertyGroups' => $groups,
+            // Nur Gruppen und Felder, nicht wer sie bearbeiten darf
+            'propertyGroups' => $groups->makeHidden(['permissions', 'can_edit']),
         ]);
     }
 

@@ -1,12 +1,8 @@
 <template>
-    <div class="space-y-1">
-        <div class="text-[11px] font-semibold uppercase tracking-wide text-text-subtle">
-            {{ $t('Artists') }}
-        </div>
-        <div class="font-lexend font-black tracking-wide text-sm text-text">
-            <span v-if="artistText">{{ artistText }}</span>
-            <span v-else class="text-text-subtle text-xs font-normal">{{ $t('No entries') }}</span>
-        </div>
+    <div class="pl-field">
+        <div class="pl-label">{{ $t('Artists') }}</div>
+        <div v-if="artistText" class="pl-value pl-strong">{{ artistText }}</div>
+        <div v-else class="pl-empty">{{ $t('No entries') }}</div>
     </div>
 </template>
 <script setup>

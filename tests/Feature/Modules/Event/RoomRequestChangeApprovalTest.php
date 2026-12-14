@@ -673,6 +673,74 @@ final class RoomRequestChangeApprovalTest extends FeatureTestCase
             ->assertRedirect();
     }
 
+    // ------------------------------------------------------------------ Antwortfelder im Termin-Dialog
+
+    #[Test]
+    public function only_those_who_may_answer_see_the_answer_fields_of_an_open_request(): void
+    {
+        $event = $this->confirmedAllDayEvent();
+        $event->update(['occupancy_option' => true]);
+
+        $this->actingAsUserWith([PermissionEnum::EVENT_REQUEST], $this->requester);
+        $this->getJson(route('events.description', $event))
+            ->assertOk()
+            ->assertJsonPath('can_update', true)
+            ->assertJsonPath('can_answer_room_request', false);
+
+        $this->actingAs($this->roomAdmin);
+        $this->getJson(route('events.description', $event))
+            ->assertOk()
+            ->assertJsonPath('can_answer_room_request', true);
+
+        // Fest gebucht: nichts mehr zu beantworten
+        $event->update(['occupancy_option' => false]);
+        $this->getJson(route('events.description', $event))
+            ->assertOk()
+            ->assertJsonPath('can_answer_room_request', false);
+    }
+
+    #[Test]
+    public function the_requester_cannot_set_the_option_of_the_own_open_request(): void
+    {
+        $this->actingAsUserWith([PermissionEnum::EVENT_REQUEST], $this->requester);
+        $event = $this->confirmedAllDayEvent();
+        $event->update(['occupancy_option' => true]);
+
+        $this->putJson(route('events.update', $event), $this->updatePayload($event, [
+            'optionString' => 'Option 1',
+            'optionAccept' => true,
+            'description' => 'Bitte mit Bestuhlung',
+        ]))->assertSuccessful();
+
+        $event->refresh();
+        $this->assertTrue($event->occupancy_option);
+        $this->assertNull($event->option_string);
+        $this->assertSame('Bitte mit Bestuhlung', $event->description);
+
+        // Zusagen bleibt der Raumverwaltung vorbehalten
+        $this->putJson(route('events.update', $event), $this->updatePayload($event, ['isOption' => false]))
+            ->assertForbidden();
+        $this->assertTrue($event->refresh()->occupancy_option);
+    }
+
+    #[Test]
+    public function the_room_admin_still_commits_optionally_with_an_option(): void
+    {
+        $event = $this->confirmedAllDayEvent();
+        $event->update(['occupancy_option' => true]);
+
+        $this->actingAs($this->roomAdmin);
+        $this->putJson(route('events.update', $event), $this->updatePayload($event, [
+            'isOption' => false,
+            'optionString' => 'Option 1',
+            'optionAccept' => true,
+        ]))->assertSuccessful();
+
+        $event->refresh();
+        $this->assertFalse($event->occupancy_option);
+        $this->assertSame('Option 1', $event->option_string);
+    }
+
     private function recipient(): User
     {
         $user = User::factory()->create();

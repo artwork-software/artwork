@@ -58,19 +58,7 @@ class ChecklistController extends Controller
             ? $this->createFromTemplate($request)
             : $this->createWithoutTemplate($request);
 
-        if ($checklist->belongsInProjectHistory()) {
-            $this->changeService->saveFromBuilder(
-                $this->changeService
-                    ->createBuilder()
-                    ->setModelClass(Project::class)
-                    ->setModelId($request->project_id)
-                    ->setTranslationKey('Checklist added')
-                    ->setTranslationKeyPlaceholderValues([$checklist->name])
-            );
-        }
-        if ($request->integer('project_id')) {
-            SafeBroadcast::send(new ChecklistUpdated($request->integer('project_id')), true);
-        }
+        $this->checklistService->announceInProject($checklist);
         return Redirect::back();
     }
 
@@ -114,13 +102,13 @@ class ChecklistController extends Controller
 
     protected function createWithoutTemplate(Request $request): Checklist
     {
-        $checklist = Checklist::create([
-            'name' => $request->name,
-            'project_id' => $request->project_id,
-            'user_id' => $this->authManager->id(),
-            'tab_id' => $request->tab_id ?? null,
-            'private' => $request->private,
-        ]);
+        $checklist = $this->checklistService->createForUser(
+            $request->string('name')->toString(),
+            $request->filled('project_id') ? $request->integer('project_id') : null,
+            $request->filled('tab_id') ? $request->integer('tab_id') : null,
+            $request->boolean('private'),
+            $request->user(),
+        );
 
         if ($request->has('tasks')) {
             foreach ($request->tasks as $task) {
@@ -134,8 +122,6 @@ class ChecklistController extends Controller
                 ]);
             }
         }
-
-        $checklist->users()->attach($this->authManager->id());
 
         return $checklist;
     }

@@ -46,6 +46,10 @@ class BroadcastEventDTO extends Data
         // die Einlasszeile und die Serien-Zuordnung in der Kachel
         public ?string $admission_time = null,
         public ?int $series_id = null,
+        // Herkunft aus einer Terminkette (Prozessbaukasten): Position 0 = Ausgangstermin
+        public ?string $processRuleName = null,
+        public ?string $processChainId = null,
+        public ?int $processChainPosition = null,
     ) {
     }
 
@@ -100,6 +104,9 @@ class BroadcastEventDTO extends Data
             // TIME-Spalte ("HH:mm:ss") → "HH:mm"
             admission_time: $event->admission_time ? substr($event->admission_time, 0, 5) : null,
             series_id: $event->series_id,
+            processRuleName: $event->getAttribute('process_rule_name'),
+            processChainId: $event->getAttribute('process_chain_id'),
+            processChainPosition: $event->getAttribute('process_chain_position'),
         );
     }
 }

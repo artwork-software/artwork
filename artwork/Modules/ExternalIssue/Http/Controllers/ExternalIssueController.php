@@ -22,7 +22,6 @@ use Artwork\Modules\Inventory\Models\InventoryArticle;
 use Artwork\Modules\Inventory\Models\InventoryArticleStatus;
 use Artwork\Modules\Inventory\Services\InventoryUserFilterShareService;
 use Artwork\Modules\MaterialSet\Models\MaterialSet;
-use Artwork\Modules\Permission\Enums\PermissionEnum;
 use Artwork\Modules\Project\Services\ProjectTabService;
 use Artwork\Modules\User\Models\User;
 use Barryvdh\Snappy\Facades\SnappyPdf;
@@ -323,7 +322,7 @@ class ExternalIssueController extends Controller
      */
     public function returnExternal(ExternalIssue $externalIssue, Request $request): \Illuminate\Http\RedirectResponse
     {
-        $this->authorizeReturnHandling($externalIssue);
+        $this->authorize('handleReturn', $externalIssue);
 
         $validated = $request->validate([
             'return_remarks' => ['nullable', 'string'],
@@ -334,17 +333,10 @@ class ExternalIssueController extends Controller
             'conditions.*.status_id' => ['required', 'integer', 'exists:inventory_article_statuses,id'],
         ]);
 
-        // Zustand nur bei der ersten Rückgabe und nur mit Verleih-Arbeitsplatz: eine wiederholte Bestätigung
-        // darf Bestand nicht ein zweites Mal umbuchen, und die einfache externe Ausgabe bleibt, wie sie war
-        if (
-            app(InventoryLendingSettings::class)->rental_desk_enabled
-            && $externalIssue->return_status !== ExternalIssue::RETURN_STATUS_RETURNED
-        ) {
-            $this->externalIssueService->applyReturnConditions($externalIssue, $validated['conditions'] ?? []);
-        }
-
-        $this->externalIssueService->confirmReturn(
+        // Zustand nur mit Verleih-Arbeitsplatz: die einfache externe Ausgabe bleibt, wie sie war
+        $this->externalIssueService->confirmReturnWithConditions(
             $externalIssue,
+            app(InventoryLendingSettings::class)->rental_desk_enabled ? ($validated['conditions'] ?? []) : [],
             $validated['return_remarks'] ?? null,
             $request->exists('return_remarks')
         );
@@ -354,35 +346,18 @@ class ExternalIssueController extends Controller
 
     public function declineReturn(ExternalIssue $externalIssue): \Illuminate\Http\RedirectResponse
     {
-        $this->authorizeReturnHandling($externalIssue);
+        $this->authorize('handleReturn', $externalIssue);
 
         $this->externalIssueService->declineReturn($externalIssue);
 
         return redirect()->back();
     }
 
-    /**
-     * Rückmeldungen dürfen nur Disponent*innen oder die verantwortliche Person
-     * der Ausgabe geben — sonst kann jede*r Angemeldete fremde Rückgabestatus
-     * umstellen und die Benachrichtigungen anderer manipulieren.
-     */
-    protected function authorizeReturnHandling(ExternalIssue $externalIssue): void
-    {
-        $user = $this->auth->user();
-
-        abort_unless(
-            $user !== null
-            && ($user->can(PermissionEnum::INVENTORY_DISPOSITION->value)
-                || $externalIssue->issued_by_id === $user->id),
-            403
-        );
-    }
-
     public function setSpecialItemsDone(ExternalIssue $externalIssue): \Illuminate\Http\RedirectResponse
     {
         $this->authorize('update', $externalIssue);
 
-        $externalIssue->update(['special_items_done' => true]);
+        $this->externalIssueService->markSpecialItemsDone($externalIssue);
 
         // zurück zur aufrufenden Seite: aus dem Projekt-Reiter heraus fehlt oft das Recht für die Listenseite
         return redirect()->back();
@@ -434,7 +409,7 @@ class ExternalIssueController extends Controller
      */
     public function returnOptions(ExternalIssue $externalIssue): JsonResponse
     {
-        $this->authorizeReturnHandling($externalIssue);
+        $this->authorize('handleReturn', $externalIssue);
 
         // ohne Verleih-Arbeitsplatz bleibt die Rückgabe die bisherige mit Bemerkung
         if (!app(InventoryLendingSettings::class)->rental_desk_enabled) {

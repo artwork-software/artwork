@@ -17,6 +17,7 @@ use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Validation\ValidationException;
 
 class ComponentController extends Controller
 {
@@ -90,18 +91,21 @@ class ComponentController extends Controller
         $component = Component::create([
             'name' => $request->name,
             'type' => $request->type,
-            'data' => $request->data,
-            'permission_type' => $request->permission_type,
+            'data' => $request->input('data') ?? [],
+            'permission_type' => $request->input('permission_type'),
             'special' => false,
             'sidebar_enabled' => true
         ]);
 
-        foreach ($request->get('users', []) as $user) {
-            $component->users()->attach($user['user_id'], ['can_write' => $user['can_write']]);
+        foreach ($request->input('users') ?? [] as $user) {
+            $component->users()->attach($user['user_id'], ['can_write' => $user['can_write'] ?? null]);
         }
 
-        foreach ($request->get('departments', []) as $department) {
-            $component->departments()->attach($department['department_id'], ['can_write' => $department['can_write']]);
+        foreach ($request->input('departments') ?? [] as $department) {
+            $component->departments()->attach(
+                $department['department_id'],
+                ['can_write' => $department['can_write'] ?? null]
+            );
         }
 
         // Cache invalidieren, damit neue Komponenten sichtbar werden (Einstellungen + Tab-Palette)
@@ -120,13 +124,16 @@ class ComponentController extends Controller
         app(ComponentSelectionModeService::class)->applyChange($component, $request->input('data'));
 
         $component->users()->detach();
-        foreach ($request->get('users', []) as $user) {
-            $component->users()->attach($user['user_id'], ['can_write' => $user['can_write']]);
+        foreach ($request->input('users') ?? [] as $user) {
+            $component->users()->attach($user['user_id'], ['can_write' => $user['can_write'] ?? null]);
         }
 
         $component->departments()->detach();
-        foreach ($request->get('departments', []) as $department) {
-            $component->departments()->attach($department['department_id'], ['can_write' => $department['can_write']]);
+        foreach ($request->input('departments') ?? [] as $department) {
+            $component->departments()->attach(
+                $department['department_id'],
+                ['can_write' => $department['can_write'] ?? null]
+            );
         }
 
         $component->update($request->only('name', 'data', 'permission_type'));
@@ -141,8 +148,19 @@ class ComponentController extends Controller
         ProjectPrintLayoutService::clearComponentCaches();
     }
 
+    /**
+     * Systemkomponenten gehören zum Programm und lassen sich nicht löschen.
+     *
+     * @throws ValidationException
+     */
     public function destroy(Component $component, ProjectArtistService $projectArtistService): void
     {
+        if ($component->special) {
+            throw ValidationException::withMessages([
+                'component' => __('System components cannot be deleted.'),
+            ]);
+        }
+
         $artistProjectIds = $projectArtistService->projectIdsOfComponent((int) $component->id);
 
         $component->users()->detach();

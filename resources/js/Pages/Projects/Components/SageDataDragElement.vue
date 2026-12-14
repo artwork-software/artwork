@@ -51,6 +51,7 @@
 import PropertyIcon from "@/Artwork/Icon/PropertyIcon.vue";
 import CurrencyFloatToStringFormatter from "@/Mixins/CurrencyFloatToStringFormatter.vue";
 import SageChildrenModal from "@/Pages/Projects/Components/CollectiveBooking/SageChildrenModal.vue";
+import {startSageDrag} from "@/Layouts/Components/Budget/sageDragState.js";
 
 export default {
     name: "SageDataDragElement",
@@ -87,6 +88,7 @@ export default {
         onDragStart(event) {
             this.sageData.type = 'globaleMove';
             event.dataTransfer.setData('text/plain', JSON.stringify(this.sageData));
+            startSageDrag();
         },
         formatBookingDataDate(dateString) {
             let parts = dateString.split('T');

@@ -50,7 +50,7 @@ use Laravel\Scout\Searchable;
  * @property-read string $profile_photo_url
  * @property-read array<int> $assigned_craft_ids
  * @property-read Collection<int, Shift> $shifts
- * @property-read Collection<int, ShiftQualification> $shiftQualifications
+ * @property-read Collection<int, \Artwork\Modules\Shift\Models\ShiftQualification> $shiftQualifications
  * @property-read Collection<int, Craft> $assignedCrafts
  * @property-read Collection<int, Craft> $managingCrafts
  * @property-read Collection<int, \Artwork\Modules\Shift\Models\GlobalQualification> $globalQualifications

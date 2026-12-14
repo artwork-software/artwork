@@ -1,11 +1,11 @@
 <template>
-    <app-layout :title="title && title !== $t('Shift Settings') ? $t('Shift Settings') + ' - ' + title : $t('Shift Settings')">
+    <app-layout :title="pageTitle">
         <div class="artwork-container">
             <ToolbarHeader
                 :icon="IconSettings"
-                :title="title || $t('Shift Settings')"
+                :title="heading.title"
                 icon-bg-class="bg-success-surface text-success"
-                :description="description || $t('Define global settings for shift scheduling.')"
+                :description="heading.description"
                 :search-enabled="false"
             >
                 <template #actions>
@@ -23,95 +23,56 @@
     </app-layout>
 </template>
 
-<script>
-import {defineComponent} from 'vue';
-import AppLayout from "@/Layouts/AppLayout.vue";
-import ToolbarHeader from "@/Artwork/Toolbar/ToolbarHeader.vue";
-import BaseTabs from "@/Artwork/Tabs/BaseTabs.vue";
-import {IconSettings} from '@tabler/icons-vue';
-import {useTranslation} from "@/Composeables/Translation.js";
-import {can, is} from 'laravel-permission-to-vuejs';
-import {usePage} from '@inertiajs/vue3';
-import {isWorkTimeAccountingEnabled} from "@/Helper/workTimeAccounting.js";
+<script setup>
+import {computed} from 'vue'
+import {usePage} from '@inertiajs/vue3'
+import {useI18n} from 'vue-i18n'
+import {IconSettings} from '@tabler/icons-vue'
+import AppLayout from '@/Layouts/AppLayout.vue'
+import ToolbarHeader from '@/Artwork/Toolbar/ToolbarHeader.vue'
+import BaseTabs from '@/Artwork/Tabs/BaseTabs.vue'
+import {isWorkTimeAccountingEnabled} from '@/Helper/workTimeAccounting.js'
+import {useShiftSettingsAccess} from '@/Composeables/useShiftSettingsAccess.js'
+import {
+    buildShiftSettingTabs,
+    resolveShiftSettingHeading,
+} from '@/Pages/Settings/Components/shiftSettingTabs.js'
 
-export default defineComponent({
-    props: ['title', 'description'],
-    components: {
-        AppLayout,
-        ToolbarHeader,
-        BaseTabs
-    },
-    setup() {
-        const $t = useTranslation();
-        const granularPermissionsEnabled = Boolean(usePage().props.shift_settings_access?.granular_permissions_enabled);
-        const canAccessArea = (area) => !granularPermissionsEnabled
-            || is('artwork admin')
-            || can(`shift.settings.${area}.view`)
-            || can(`shift.settings.${area}.edit`);
+/**
+ * Gemeinsamer Kopf der Schicht-Einstellungen: Titel, Beschreibung, Aktionen und Reiter.
+ * Ohne `title`/`description` zeigt der Kopf die Texte des aktiven Reiters. Beide dürfen
+ * Übersetzungsschlüssel oder bereits übersetzte Texte sein.
+ */
+defineOptions({name: 'ShiftSettingsHeader'})
 
-        const tabs = [
-            {
-                name: $t('Shift Settings'),
-                href: route('shift.settings'),
-                current: route().current('shift.settings'),
-                permission: canAccessArea('general')
-            },
-            {
-                name: $t('Day Services'),
-                href: route('day-service.index'),
-                current: route().current('day-service.index'),
-                permission: canAccessArea('day_services')
-            },
-            {
-                name: $t('Work Time Pattern'),
-                href: route('shift.work-time-pattern'),
-                current: route().current('shift.work-time-pattern'),
-                // Arbeitszeitmuster sind nur mit eingeschalteter Arbeitszeitberechnung relevant
-                permission: canAccessArea('work_time_patterns') && isWorkTimeAccountingEnabled(usePage().props)
-            },
-            {
-                name: $t('shift groups'),
-                href: route('shift-groups.index'),
-                current: route().current('shift-groups.index'),
-                permission: canAccessArea('shift_groups')
-            },
-            {
-                name: $t('User Contracts'),
-                href: route('user-contract-settings.index'),
-                current: route().current('user-contract-settings.index'),
-                permission: canAccessArea('user_contracts')
-            },
-            {
-                name: $t('shift templates'),
-                href: route('single-shift-presets.index'),
-                current: route().current('single-shift-presets.index'),
-                permission: canAccessArea('shift_templates')
-            },
+const props = defineProps({
+    title: {type: String, default: ''},
+    description: {type: String, default: ''},
+})
 
-            {
-                name: $t('Shift preset groups'),
-                href: route('shift-preset-groups.index'),
-                current: route().current('shift-preset-groups.index'),
-                permission: canAccessArea('shift_templates')
-            },
-            {
-                name: $t('Shift warnings - rules'),
-                href: route('shift-rules.index'),
-                current: route().current('shift-rules.index'),
-                permission: canAccessArea('rules'),
-            },
-            {
-                name: $t('Open violations'),
-                href: route('shift-rules.pending'),
-                current: route().current('shift-rules.pending'),
-                permission: canAccessArea('rules'),
-            }
-        ];
+const {t} = useI18n()
+const page = usePage()
+const {canView, has} = useShiftSettingsAccess()
 
-        return {
-            IconSettings,
-            tabs
-        }
-    }
-});
+// Reiter ohne Recht führen auf eine 403-Seite und werden deshalb ausgeblendet. Unterseiten
+// markieren ihren Reiter über die Routenmuster in shiftSettingTabs.js.
+const tabs = computed(() => buildShiftSettingTabs({
+    isCurrent: (pattern) => route().current(pattern),
+    canViewArea: canView,
+    hasPermission: has,
+    resolveHref: (routeName) => route(routeName),
+    workTimeAccountingEnabled: isWorkTimeAccountingEnabled(page.props),
+}))
+
+const heading = computed(() => {
+    const resolved = resolveShiftSettingHeading(tabs.value, props)
+
+    return {title: t(resolved.title), description: t(resolved.description)}
+})
+
+const pageTitle = computed(() => {
+    const base = t('Shift Settings')
+
+    return heading.value.title !== base ? base + ' - ' + heading.value.title : base
+})
 </script>

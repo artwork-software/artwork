@@ -23,8 +23,10 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Redirector;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Redirect;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -84,7 +86,7 @@ class RoomController extends Controller
             $room->categories()->sync($request->room_categories);
         }
 
-        return Redirect::route('areas.management');
+        return Redirect::route('areas.management')->with('success', __('Room created'));
     }
 
     public function show(Room $room): Response|ResponseFactory
@@ -116,15 +118,26 @@ class RoomController extends Controller
 
         $validated = $request->validate([
             'rooms' => ['required', 'array'],
-            'rooms.*.id' => ['required', 'integer'],
+            'rooms.*.id' => ['required', 'integer', 'distinct'],
             'rooms.*.position' => ['required', 'integer', 'min:0'],
         ]);
 
-        foreach ($validated['rooms'] as $room) {
-            Room::findOrFail($room['id'])->update(['position' => $room['position']]);
+        // Alles oder nichts: ein inzwischen gelöschter Raum brach vorher mitten im Speichern mit 404 ab
+        // und ließ die Reihenfolge halb geschrieben zurück
+        $roomIds = array_column($validated['rooms'], 'id');
+        if (Room::query()->whereKey($roomIds)->count() !== count($roomIds)) {
+            throw ValidationException::withMessages([
+                'rooms' => __('At least one room no longer exists. Please reload the page.'),
+            ]);
         }
 
-        return Redirect::back();
+        DB::transaction(static function () use ($validated): void {
+            foreach ($validated['rooms'] as $room) {
+                Room::query()->findOrFail($room['id'])->update(['position' => $room['position']]);
+            }
+        });
+
+        return Redirect::back()->with('success', __('Order saved'));
     }
 
     public function updateRoomUsers(Room $room, UpdateRoomUserRequest $request): RedirectResponse
@@ -307,7 +320,7 @@ class RoomController extends Controller
 
         $this->roomService->duplicateByRoomModel($room);
 
-        return Redirect::route('areas.management');
+        return Redirect::route('areas.management')->with('success', __('Room duplicated'));
     }
 
     public function updateOrder(Request $request): RedirectResponse
@@ -370,7 +383,8 @@ class RoomController extends Controller
 
         $room->delete();
 
-        return Redirect::route('areas.management');
+        return Redirect::route('areas.management')
+            ->with('success', __('The room was moved to the recycle bin.'));
     }
 
     /**
@@ -502,10 +516,15 @@ class RoomController extends Controller
      */
     public function collisionsCount(Request $request): array
     {
+        // Ohne Start/Ende würde Carbon::parse(null) „jetzt“ liefern und alle Termine bis zum Ende als Konflikt zählen
+        $request->validate([
+            'params.start' => ['required', 'date'],
+            'params.end' => ['required', 'date'],
+        ]);
         $params = $request->get('params');
         try {
-            $startDate = Carbon::parse($params['start'] ?? null)->setTimezone(config('app.timezone'));
-            $endDate = Carbon::parse($params['end'] ?? null)->setTimezone(config('app.timezone'));
+            $startDate = Carbon::parse($params['start'])->setTimezone(config('app.timezone'));
+            $endDate = Carbon::parse($params['end'])->setTimezone(config('app.timezone'));
         } catch (\Throwable $e) {
             abort(422, 'Invalid date parameters.');
         }
@@ -516,6 +535,30 @@ class RoomController extends Controller
             ->all();
 
         return $this->collisionService->findCollisionCountsForRooms($roomIds, $startDate, $endDate, $currentEventId);
+    }
+
+    /**
+     * Konflikt-Details für den Termin-Dialog: die überschneidenden Termine im gewählten Raum. Der Dialog lädt das erst,
+     * wenn {@see collisionsCount()} für den Raum einen Konflikt meldet.
+     */
+    public function collisionEvents(Room $room, Request $request): \Illuminate\Http\JsonResponse
+    {
+        $validated = $request->validate([
+            'start' => ['required', 'date'],
+            'end' => ['required', 'date', 'after:start'],
+            'currentEventId' => ['nullable', 'integer'],
+        ]);
+
+        $startDate = Carbon::parse($validated['start'])->setTimezone(config('app.timezone'));
+        $endDate = Carbon::parse($validated['end'])->setTimezone(config('app.timezone'));
+
+        return response()->json($this->collisionService->findCollidingEventsForRoom(
+            (int) $room->id,
+            $startDate,
+            $endDate,
+            isset($validated['currentEventId']) ? (int) $validated['currentEventId'] : null,
+            $request->user(),
+        ));
     }
 
     public function search(Request $request): \Illuminate\Http\JsonResponse

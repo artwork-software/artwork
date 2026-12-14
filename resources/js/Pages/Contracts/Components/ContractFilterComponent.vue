@@ -52,7 +52,7 @@
         <!-- Date Range Filter Section -->
         <div class="py-2">
             <div class="text-text-inverse bg-surface-inverse rounded-lg px-4 py-2 font-lexend shadow text-sm">
-                {{ $t('Deadline period') }}
+                {{ $t('Last edited (period)') }}
             </div>
             <div class="rounded-lg bg-surface border border-border-subtle w-full shadow-raised px-4 mt-2">
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4 py-3">

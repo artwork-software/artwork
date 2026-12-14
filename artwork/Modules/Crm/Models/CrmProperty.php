@@ -2,7 +2,9 @@
 
 namespace Artwork\Modules\Crm\Models;
 
+use Artwork\Modules\Crm\Enums\CrmContactChannelEnum;
 use Artwork\Modules\Crm\Enums\CrmPropertyTypeEnum;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -59,5 +61,15 @@ class CrmProperty extends Model
     public function values(): HasMany
     {
         return $this->hasMany(CrmPropertyValue::class, 'crm_property_id');
+    }
+
+    /**
+     * The system property holding a contact's email address or phone number.
+     *
+     * @param Builder<CrmProperty> $query
+     */
+    public function scopeForChannel(Builder $query, CrmContactChannelEnum $channel): void
+    {
+        $query->where('name', $channel->propertyName());
     }
 }

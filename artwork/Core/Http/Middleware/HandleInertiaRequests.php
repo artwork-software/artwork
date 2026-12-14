@@ -15,6 +15,7 @@ use Artwork\Modules\Permission\Enums\PermissionEnum;
 use Artwork\Modules\Permission\Models\Permission;
 use Artwork\Modules\Project\Services\ProjectService;
 use Artwork\Modules\Role\Enums\RoleEnum;
+use Artwork\Modules\EventType\Models\EventType;
 use Artwork\Modules\Room\Models\Room;
 use Artwork\Modules\SageApiSettings\Services\SageApiSettingsService;
 use Artwork\Modules\Shift\Models\ShiftCommitWorkflowUser;
@@ -303,6 +304,11 @@ class HandleInertiaRequests extends Middleware
                     ->toFrontend(),
                 'event_time_length_minutes' => $generalSettings->event_time_length_minutes,
                 'event_start_time' => $generalSettings->event_start_time,
+                // Prozessbaukasten: nur wenn es aktive Terminketten gibt, fragt das Terminfenster nach passenden
+                // Ketten (Regeln liegen im Cache, hier läuft keine Datenbankabfrage)
+                'event_chains_active' => $user !== null && app(
+                    \Artwork\Modules\Process\Services\EventChainService::class
+                )->hasActiveChains(),
                 'event_all_day_default' => $generalSettings->event_all_day_default,
                 'warn_multiple_assignments' => $generalSettings->warn_multiple_assignments,
                 'page_title' => $generalSettings->page_title ?? config('app.name'),
@@ -319,6 +325,7 @@ class HandleInertiaRequests extends Middleware
                 'letterheadCity' => $generalSettings->letterhead_city,
                 'letterheadEmail' => $generalSettings->letterhead_email,
                 'budgetAccountManagementGlobal' => $generalSettings->budget_account_management_global,
+                'budgetAccountDisplay' => $generalSettings->budget_account_display,
                 'inventoryDetailedArticlesAlwaysQuantityOne' =>
                     $generalSettings->inventory_detailed_articles_always_quantity_one,
                 'inventoryShowInventoryNumberAsName' => $generalSettings->inventory_show_inventory_number_as_name,
@@ -368,10 +375,15 @@ class HandleInertiaRequests extends Middleware
                 ],
                 'event_status_module' => $eventSettings->enable_status,
                 'event_admission_module' => $eventSettings->enable_admission,
+                'highlighted_event_type_ids' => $user ? EventType::highlightedIds() : [],
                 'event_direct_booking_only' => $alwaysDirectBooking,
                 // false = Termin-Dialoge bieten nur „Bestehendes Projekt“ an (Kalender-Einstellung)
                 'project_creation_from_events_enabled' => (bool) (
                     $generalCalendarSettings->project_creation_from_events_enabled ?? true
+                ),
+                // true = sich überschneidende Termine eines Raums rahmt der Kalender als Gruppe rot ein
+                'highlight_event_conflicts' => (bool) (
+                    $generalCalendarSettings->highlight_event_conflicts ?? true
                 ),
                 'default_language' => config('app.fallback_locale'),
                 'selected_language' => app()->getLocale(),

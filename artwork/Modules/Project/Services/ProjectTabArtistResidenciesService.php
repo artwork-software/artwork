@@ -9,9 +9,7 @@ use Artwork\Modules\Crm\Models\CrmContact;
 use Artwork\Modules\Crm\Models\CrmContactType;
 use Artwork\Modules\Crm\Services\CrmPropertyGroupService;
 use Artwork\Modules\GeneralSettings\Models\GeneralSettings;
-use Artwork\Modules\Permission\Enums\PermissionEnum;
 use Artwork\Modules\Project\Models\Project;
-use Artwork\Modules\User\Models\User;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
 
@@ -29,7 +27,7 @@ class ProjectTabArtistResidenciesService
 
     public function buildArtistResidenciesPayload(Project $project): array
     {
-        $visiblePropertyIds = $this->visiblePropertyIdsFor(Auth::user());
+        $visiblePropertyIds = $this->crmPropertyGroupService->visiblePropertyIdsFor(Auth::user());
         $onlyVisibleValues = static fn ($query) => $query->whereIn('crm_property_id', $visiblePropertyIds);
         $artistType = CrmContactType::where('slug', CrmSystemContactTypeEnum::ARTIST->value)->first();
         $accommodationType = CrmContactType::where('slug', CrmSystemContactTypeEnum::ACCOMMODATION->value)->first();
@@ -79,26 +77,19 @@ class ProjectTabArtistResidenciesService
                     'roomType',
                 ])
                 ->get(),
+            'contract_partners' => $project->artistResidencyContractPartners()
+                ->get()
+                ->map(static fn (CrmContact $contact): array => [
+                    'id' => $contact->id,
+                    'display_name' => $contact->display_name,
+                ])
+                ->values(),
+            // Filter der CRM-Suche beim Hinzufügen von Vertragspartner*innen
+            'crm_contact_types' => CrmContactType::query()->orderBy('name')->get(['id', 'name']),
             'default_breakfast_deduction' => $generalSettings->breakfast_deduction_per_day,
             'default_do_not_save_artist' => $generalSettings->artist_residency_do_not_save_default,
             'default_daily_allowance' => $generalSettings->artist_residency_daily_allowance_default,
             'name_columns' => $generalSettings->artist_residency_name_columns,
         ];
-    }
-
-    /**
-     * @return array<int, int>
-     */
-    private function visiblePropertyIdsFor(?User $user): array
-    {
-        if ($user === null) {
-            return array_map('intval', $this->crmPropertyGroupService->getVisiblePropertyIds(0, [], false));
-        }
-
-        return array_map('intval', $this->crmPropertyGroupService->getVisiblePropertyIds(
-            $user->id,
-            $user->departments?->pluck('id')->map(fn ($id) => (int) $id)->all() ?? [],
-            $user->can(PermissionEnum::CRM_MANAGER->value)
-        ));
     }
 }

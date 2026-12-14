@@ -205,7 +205,8 @@ class ShiftRuleController extends Controller
     public function index(): Response
     {
         return Inertia::render('ShiftWarnings/Index', [
-            'rules' => $this->shiftRuleService->getAllWithRelations(),
+            // Mit open_violations_count / deletable_violations_count für Zeile und Löschdialog
+            'rules' => $this->shiftRuleService->getAllForSettings(),
             'availableRuleTypes' => $this->shiftRuleService->getAvailableRuleTypes(),
             // Gesetzliche Standardregeln (ArbZG) — einzige Definitionsquelle, keine Kopie im Frontend
             'legalDefaultRules' => LegalDefaultShiftRules::all(),
@@ -407,6 +408,25 @@ class ShiftRuleController extends Controller
         return (int) ($validated['period_weeks'] ?? 0) ?: null;
     }
 
+    /**
+     * Schalter „aktiv“ der Regelliste: speichert sofort. Ausgeschaltete Regeln werden nicht ausgewertet,
+     * ihre offenen Verstöße bleiben stehen (siehe ShiftRuleService::setRuleActive()).
+     */
+    public function updateActive(Request $request, ShiftRule $shiftRule): RedirectResponse
+    {
+        $validated = $request->validate([
+            'is_active' => 'required|boolean',
+        ]);
+        $active = (bool) $validated['is_active'];
+
+        $this->shiftRuleService->setRuleActive($shiftRule, $active);
+
+        return redirect()->back()->with(
+            'success',
+            $active ? __('Rule activated') : __('Rule deactivated')
+        );
+    }
+
     public function destroy(ShiftRule $shiftRule): RedirectResponse
     {
         $this->shiftRuleService->deleteRule($shiftRule);
@@ -418,7 +438,9 @@ class ShiftRuleController extends Controller
     {
         return Inertia::render('ShiftWarnings/ContractAssignments', [
             'contracts' => UserContract::with(['shiftRules', 'userContractAssigns.user'])->get(),
-            'rules' => $this->shiftRuleService->getActiveRules()
+            // Alle Regeln, auch ausgeschaltete: Sonst verlöre ein Vertrag beim Speichern der Zuordnung
+            // stillschweigend seine ausgeschalteten Regeln. Die Seite kennzeichnet sie.
+            'rules' => $this->shiftRuleService->getAllWithRelations(),
         ]);
     }
 

@@ -55,7 +55,7 @@
                 <!-- Foreign tax tag -->
                 <BaseFilterTag v-if="filter.foreignTax" :filter="{ name: $t('Foreign tax'), type: 'foreignTax' }" @remove-filter="removeForeignTaxFilter" />
                 <!-- Date range tag -->
-                <BaseFilterTag v-if="filter.dateFrom || filter.dateTo" :filter="{ name: `${$t('Deadline')}: ${formatDateDisplay(filter.dateFrom) || '...'} - ${formatDateDisplay(filter.dateTo) || '...'}`, type: 'dateRange' }" @remove-filter="clearDateRange" />
+                <BaseFilterTag v-if="filter.dateFrom || filter.dateTo" :filter="{ name: `${$t('Last edited')}: ${formatDateDisplay(filter.dateFrom) || '...'} - ${formatDateDisplay(filter.dateTo) || '...'}`, type: 'dateRange' }" @remove-filter="clearDateRange" />
                 <!-- Legal form tags -->
                 <div v-for="filterItem in filter.legalForms" :key="'tag-company-' + filterItem.id">
                     <BaseFilterTag v-if="filterItem.checked" :filter="filterItem" @remove-filter="removeLegalFormFilter(filterItem)" />
@@ -180,8 +180,7 @@
 
                 <!-- Deadline -->
                 <template #cell-deadline="{ row }">
-                    <span v-if="row.deadline_date" class="tabular-nums" :class="isOverdue(row) ? 'font-medium text-danger' : 'text-text-muted'"
-                          :title="isOverdue(row) ? $t('Overdue') : null">
+                    <span v-if="row.deadline_date" class="tabular-nums text-text-muted">
                         {{ formatDateDisplay(row.deadline_date) }}
                     </span>
                     <span v-else class="text-text-subtle">-</span>
@@ -241,10 +240,14 @@
                                 @click="previewContract = row">
                             <IconEye class="size-4" />
                         </button>
-                        <a :href="route('contracts.download', row.id)" class="text-accent-600 hover:text-accent-700 flex items-center">
+                        <a v-if="row.has_file !== false" :href="route('contracts.download', row.id)" class="text-accent-600 hover:text-accent-700 flex items-center">
                             <IconDownload class="size-4 mr-2" />
                             {{ row.name }}
                         </a>
+                        <span v-else class="inline-flex items-center gap-2 text-text-muted" :title="$t('Upload the file via “Edit”.')">
+                            <span class="rounded border border-border-subtle px-1.5 py-0.5 text-[10px]">{{ $t('No file yet') }}</span>
+                            {{ row.name }}
+                        </span>
                     </div>
                 </template>
 
@@ -253,6 +256,7 @@
                     <BaseMenu has-no-offset white-menu-background>
                         <BaseMenuItem v-if="row.is_previewable" :icon="IconEye" :title="$t('Preview')" white-menu-background @click="previewContract = row" />
                         <BaseMenuItem :icon="IconEdit" :title="$t('Edit')" white-menu-background @click="openContractEditModal(row)" />
+                        <BaseMenuItem :icon="IconCopy" :title="$t('Duplicate')" white-menu-background @click="duplicateContract(row)" />
                         <BaseMenuItem :icon="IconTrash" :title="$t('Delete')" white-menu-background @click="openContractDeleteModal(row)" />
                     </BaseMenu>
                 </template>
@@ -356,11 +360,10 @@ import {
     distinctContractStates,
     matchesContractSearch,
     matchesDeadlineFilter,
-    todayDateString
 } from "@/Pages/Contracts/contractListTools.js"
 import ContractPreviewModal from "@/Pages/Contracts/Components/ContractPreviewModal.vue"
 import ConfirmDeleteModal from "@/Layouts/Components/ConfirmDeleteModal.vue"
-import {IconFileText, IconCirclePlus, IconEdit, IconTrash, IconDownload, IconFilter, IconFileSpreadsheet, IconEye, IconX} from '@tabler/icons-vue'
+import {IconFileText, IconCirclePlus, IconEdit, IconTrash, IconDownload, IconFilter, IconFileSpreadsheet, IconEye, IconX, IconCopy} from '@tabler/icons-vue'
 import AppLayout from '@/Layouts/AppLayout.vue'
 import BaseSidenav from "@/Layouts/Components/BaseSidenav.vue"
 import ContractModuleSidenav from "@/Layouts/Components/ContractModuleSidenav.vue"
@@ -431,6 +434,7 @@ export default {
             IconFileSpreadsheet,
             IconEye,
             IconX,
+            IconCopy,
         }
     },
     data() {
@@ -443,9 +447,8 @@ export default {
             stateFilter: null,
             deadlineFilterOptions: [
                 { value: null, label: 'All' },
-                { value: 'overdue', label: 'Overdue' },
-                { value: 'week', label: 'This week' },
-                { value: 'month', label: 'This month' },
+                { value: 'week', label: 'Edited this week' },
+                { value: 'month', label: 'Edited this month' },
             ],
             selectedIds: {},
             showBulkDeleteModal: false,
@@ -472,7 +475,7 @@ export default {
                 { key: 'project', label: 'Project', sortable: true, accessor: contractSortAccessors.project },
                 { key: 'contractType', label: 'Contract type', sortable: true, accessor: contractSortAccessors.contractType },
                 { key: 'amount', label: 'Amount', sortable: true, type: 'number', accessor: contractSortAccessors.amount },
-                { key: 'deadline', label: 'Deadline', sortable: true, accessor: contractSortAccessors.deadline },
+                { key: 'deadline', label: 'Last edited', sortable: true, accessor: contractSortAccessors.deadline },
                 { key: 'status', label: 'Status', sortable: true, accessor: contractSortAccessors.status },
                 { key: 'openTasks', label: 'Open tasks', sortable: true, type: 'number', accessor: contractSortAccessors.openTasks },
                 { key: 'accessUsers', label: 'Access users', sortable: false },
@@ -563,7 +566,7 @@ export default {
         },
         // Zähler der Stichtags-Knöpfe über alle Verträge, die sonst zu Suche und Filtern passen
         deadlineCounts() {
-            const counts = { overdue: 0, week: 0, month: 0 };
+            const counts = { week: 0, month: 0 };
             for (const contract of this.contractsBeforeDeadlineFilter) {
                 for (const key of Object.keys(counts)) {
                     if (matchesDeadlineFilter(contract, key)) {
@@ -739,8 +742,9 @@ export default {
         formatAmount(amount) {
             return createInstanceFormatter(this.$page.props.instanceFormat).formatNumber(amount);
         },
-        isOverdue(contract) {
-            return Boolean(contract.deadline_date) && contract.deadline_date.substring(0, 10) < todayDateString();
+        // Kopie mit allen Feldern, ohne Datei: die Datei wird über „Bearbeiten“ nachgereicht
+        duplicateContract(contract) {
+            router.post(route('contracts.duplicate', contract.id), {}, { preserveScroll: true });
         },
         toggleSelected(id, checked) {
             if (checked) {

@@ -62,7 +62,8 @@ class GenerateInventoryArticleImageThumbnail implements ShouldQueue
 
         $outcome = $imageService->optimize($this->articleImage->image);
 
-        if ($outcome['status'] !== InventoryArticleImageService::OPTIMIZE_FAILED) {
+        // Ohne die Verdichtungsprogramme bleibt das Bild offen: der Bestandslauf holt es nach, sobald sie da sind
+        if ($outcome['status'] !== InventoryArticleImageService::OPTIMIZE_FAILED && $imageService->canOptimize()) {
             $this->articleImage->update(['optimized_at' => now()]);
         }
     }

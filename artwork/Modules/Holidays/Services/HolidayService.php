@@ -13,6 +13,7 @@ use Carbon\CarbonPeriod;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Collection as SupportCollection;
+use Illuminate\Support\Facades\DB;
 
 class HolidayService
 {
@@ -144,17 +145,25 @@ class HolidayService
     }
 
     /**
-     * @param array $responses
-     * @param \Illuminate\Support\Collection $selectedSubdivisions
-     * @return string[]
+     * Führt die Antworten der Schnittstelle je Name und Zeitraum zusammen. Regionen werden über
+     * Land und Kürzel den gewählten Regionen zugeordnet ("DE-BE" Berlin, "CH-BE" Bern); ein reines
+     * Kürzel reichte nicht, weil es in mehreren Ländern vorkommt.
+     *
+     * @param array<int, array<int|string, mixed>> $responses
+     * @param \Illuminate\Support\Collection<int, mixed> $selectedSubdivisions
+     * @return array<int, array<string, mixed>>
      */
     public function mergeHolidays(
         array $responses,
         \Illuminate\Support\Collection $selectedSubdivisions
     ): array {
         $mergedHolidays = [];
+        $selected = Subdivision::query()
+            ->whereKey($selectedSubdivisions->pluck('id')->filter()->all())
+            ->get();
 
         foreach ($responses as $holidays) {
+            $country = $holidays['country'] ?? null;
             foreach ($holidays as $holiday) {
                 if (!is_array($holiday)) {
                     continue; //country information
@@ -173,29 +182,246 @@ class HolidayService
                         'regionalScope' => $holiday['regionalScope'],
                         'temporalScope' => $holiday['temporalScope'],
                         'nationwide' => $holiday['nationwide'],
-                        'country' => $holidays['country'],
+                        'country' => $country,
                         'subdivisions' => [],
                     ];
                 }
 
-                if (isset($holiday['subdivisions'])) {
-                    foreach ($holiday['subdivisions'] as $subdivision) {
-                        $isSelectedSubdivision = $selectedSubdivisions->contains('code', $subdivision['shortName']);
-
-                        if (
-                            $isSelectedSubdivision &&
-                            !collect($mergedHolidays[$key]['subdivisions'])
-                                ->firstWhere('code', $subdivision['shortName'])
-                        ) {
-                            $mergedHolidays[$key]['subdivisions'][] =
-                                Subdivision::where('code', $subdivision['shortName'])->first();
-                        }
+                foreach ($holiday['subdivisions'] ?? [] as $subdivision) {
+                    $match = $this->findSelectedSubdivision($selected, $subdivision, $country);
+                    if (
+                        $match !== null
+                        && !collect($mergedHolidays[$key]['subdivisions'])->contains('id', $match->id)
+                    ) {
+                        $mergedHolidays[$key]['subdivisions'][] = $match;
                     }
                 }
             }
         }
 
         return array_values($mergedHolidays);
+    }
+
+    /**
+     * @param Collection<int, Subdivision> $selected
+     * @param array<string, mixed> $apiSubdivision
+     */
+    private function findSelectedSubdivision(
+        Collection $selected,
+        array $apiSubdivision,
+        ?string $country
+    ): ?Subdivision {
+        $fullCode = strtoupper((string) ($apiSubdivision['code'] ?? ''));
+        $shortName = strtoupper((string) ($apiSubdivision['shortName'] ?? ''));
+
+        return $selected->first(
+            static function (Subdivision $subdivision) use ($fullCode, $shortName, $country): bool {
+                $code = strtoupper((string) $subdivision->code);
+                $countryCode = strtoupper((string) $subdivision->country_code);
+                if ($fullCode !== '' && $fullCode === $countryCode . '-' . $code) {
+                    return true;
+                }
+
+                return $shortName !== ''
+                    && $shortName === $code
+                    && ($country === null || strtoupper($country) === $countryCode);
+            }
+        );
+    }
+
+    /**
+     * Alle Einträge für die Einstellungsseite, nach Datum sortiert.
+     *
+     * @return array<int, array{
+     *     id: int,
+     *     name: string,
+     *     date: string|null,
+     *     end_date: string|null,
+     *     type: string,
+     *     from_api: bool,
+     *     yearly: bool,
+     *     treatAsSpecialDay: bool,
+     *     color: string|null,
+     *     subdivisions: array<int, array{id: int, name: string, code: string, country_code: string|null}>
+     * }>
+     */
+    public function getSettingsList(): array
+    {
+        return Holiday::query()
+            ->with('subdivisions')
+            ->orderBy('date')
+            ->orderBy('name')
+            ->get()
+            ->map(static fn (Holiday $holiday): array => [
+                'id' => $holiday->id,
+                'name' => $holiday->name,
+                'date' => $holiday->date?->toDateString(),
+                'end_date' => ($holiday->end_date ?? $holiday->date)?->toDateString(),
+                'type' => Holiday::normalizeType($holiday->type),
+                'from_api' => (bool) $holiday->from_api,
+                'yearly' => (bool) $holiday->yearly,
+                'treatAsSpecialDay' => (bool) $holiday->treatAsSpecialDay,
+                'color' => $holiday->color,
+                'subdivisions' => $holiday->subdivisions
+                    ->map(static fn (Subdivision $subdivision): array => [
+                        'id' => $subdivision->id,
+                        'name' => $subdivision->name,
+                        'code' => $subdivision->code,
+                        'country_code' => $subdivision->country_code,
+                    ])
+                    ->values()
+                    ->all(),
+            ])
+            ->all();
+    }
+
+    /**
+     * Gleicht die zusammengeführten Einträge der Schnittstelle mit den bisher importierten ab.
+     * Zuordnung über gleichen Namen, gleiches Startdatum und gleiche Region: zuerst mit genau
+     * denselben Regionen, danach mit mindestens einer gemeinsamen Region (die Auswahl der Regionen
+     * kann sich zwischen zwei Importen ändern). Manuell angelegte Einträge bleiben unberührt.
+     *
+     * @param array<int, array<string, mixed>> $mergedHolidays Ergebnis von mergeHolidays()
+     * @return array{
+     *     create: array<int, array<string, mixed>>,
+     *     update: array<int, array{holiday: Holiday, data: array<string, mixed>}>,
+     *     delete: array<int, Holiday>
+     * }
+     */
+    public function planImport(array $mergedHolidays): array
+    {
+        $pool = [];
+        foreach (Holiday::query()->where('from_api', true)->with('subdivisions')->get() as $existing) {
+            $pool[$this->importKey($existing->name, $existing->date)][$existing->id] = [
+                'holiday' => $existing,
+                'subdivisionIds' => $this->sortedIds($existing->subdivisions->pluck('id')->all()),
+            ];
+        }
+
+        $incoming = array_map(fn (array $holiday): array => $holiday + [
+            'subdivisionIds' => $this->sortedIds(
+                collect($holiday['subdivisions'] ?? [])->filter()->pluck('id')->all()
+            ),
+        ], array_values($mergedHolidays));
+
+        $update = [];
+        foreach ([true, false] as $exactRegionsOnly) {
+            foreach ($incoming as $index => $holiday) {
+                if (isset($update[$index])) {
+                    continue;
+                }
+                $key = $this->importKey($holiday['name'], $holiday['startDate']);
+                foreach ($pool[$key] ?? [] as $existingId => $candidate) {
+                    $matches = $exactRegionsOnly
+                        ? $candidate['subdivisionIds'] === $holiday['subdivisionIds']
+                        : array_intersect($candidate['subdivisionIds'], $holiday['subdivisionIds']) !== [];
+                    if ($matches) {
+                        $update[$index] = ['holiday' => $candidate['holiday'], 'data' => $holiday];
+                        unset($pool[$key][$existingId]);
+                        break;
+                    }
+                }
+            }
+        }
+
+        $delete = [];
+        foreach ($pool as $candidates) {
+            foreach ($candidates as $candidate) {
+                $delete[] = $candidate['holiday'];
+            }
+        }
+
+        ksort($update);
+
+        return [
+            'create' => array_values(array_diff_key($incoming, $update)),
+            'update' => array_values($update),
+            'delete' => $delete,
+        ];
+    }
+
+    /**
+     * Führt einen Abgleich aus planImport() aus. Bestehende Einträge behalten ihre ID und ihren
+     * Sondertag-Haken; neue Einträge bekommen den Vorgabewert ihres Typs.
+     *
+     * @param array{
+     *     create: array<int, array<string, mixed>>,
+     *     update: array<int, array{holiday: Holiday, data: array<string, mixed>}>,
+     *     delete: array<int, Holiday>
+     * } $plan
+     * @return array{created: int, updated: int, removed: int}
+     */
+    public function applyImport(array $plan, ?string $color): array
+    {
+        DB::transaction(function () use ($plan, $color): void {
+            foreach ($plan['delete'] as $holiday) {
+                $holiday->subdivisions()->detach();
+                $holiday->delete();
+            }
+
+            foreach ($plan['update'] as $entry) {
+                $holiday = $entry['holiday'];
+                $data = $entry['data'];
+                $holiday->fill([
+                    'end_date' => Carbon::parse($data['endDate']),
+                    'country' => $data['country'] ?? $holiday->country ?? config('app.country'),
+                    'remote_identifier' => $data['id'] ?? $holiday->remote_identifier,
+                    'type' => self::typeFromApi($data['type'] ?? null),
+                    'color' => $color ?? $holiday->color,
+                ]);
+                $holiday->save();
+                $holiday->subdivisions()->sync($data['subdivisionIds']);
+            }
+
+            foreach ($plan['create'] as $data) {
+                $this->create(
+                    name: $data['name'],
+                    subdivision: $data['subdivisionIds'],
+                    date: Carbon::parse($data['startDate']),
+                    endDate: Carbon::parse($data['endDate']),
+                    countryCode: $data['country'] ?? config('app.country'),
+                    yearly: false,
+                    rota: 0,
+                    remote_identifier: $data['id'] ?? null,
+                    from_api: true,
+                    color: $color,
+                    treatAsSpecialDay: self::isSpecialDayType($data['type'] ?? null),
+                    type: self::typeFromApi($data['type'] ?? null)
+                );
+            }
+        });
+
+        return $this->importCounts($plan);
+    }
+
+    /**
+     * @param array{create: array<int, mixed>, update: array<int, mixed>, delete: array<int, mixed>} $plan
+     * @return array{created: int, updated: int, removed: int}
+     */
+    public function importCounts(array $plan): array
+    {
+        return [
+            'created' => count($plan['create']),
+            'updated' => count($plan['update']),
+            'removed' => count($plan['delete']),
+        ];
+    }
+
+    private function importKey(string $name, Carbon|string|null $date): string
+    {
+        return mb_strtolower(trim($name)) . '|' . ($date === null ? '' : Carbon::parse($date)->toDateString());
+    }
+
+    /**
+     * @param array<int, int|string> $ids
+     * @return array<int, int>
+     */
+    private function sortedIds(array $ids): array
+    {
+        $ids = array_values(array_unique(array_map('intval', $ids)));
+        sort($ids);
+
+        return $ids;
     }
 
     /**

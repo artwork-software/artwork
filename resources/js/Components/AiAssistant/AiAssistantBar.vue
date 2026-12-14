@@ -103,10 +103,13 @@
                                         :data-ai-turn="turn.clientTurnId"
                                         class="space-y-2"
                                     >
-                                        <div class="flex justify-end">
+                                        <div class="flex flex-col items-end gap-0.5">
                                             <p class="max-w-[80%] whitespace-pre-wrap break-words rounded-2xl bg-accent-50 px-3 py-2 text-sm text-text">
                                                 {{ turn.question }}
                                             </p>
+                                            <span v-if="turn.continuePlan" class="text-xs text-text-subtle">
+                                                {{ $t('Continued automatically') }}
+                                            </span>
                                         </div>
 
                                         <ul v-if="turn.tools.length > 0" class="space-y-1">

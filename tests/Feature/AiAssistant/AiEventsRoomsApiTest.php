@@ -193,6 +193,26 @@ final class AiEventsRoomsApiTest extends TestCase
         $this->assertLessThanOrEqual(21, mb_strlen($name));
     }
 
+    #[Test]
+    public function event_details_come_only_on_request_and_truncated(): void
+    {
+        config(['ai.text_limit' => 20]);
+        $room = Room::factory()->create();
+        $event = $this->eventIn($room, '2026-09-16 10:00:00', '2026-09-16 11:00:00');
+        $event->update(['description' => str_repeat('d', 100), 'audience' => true, 'is_loud' => false]);
+        $this->actingAsToken(User::factory()->create());
+
+        $plain = $this->getJson('/api/v1/ai/events?' . $this->range())->assertOk()->json('data.0');
+        $this->assertNull($plain['description']);
+        $this->assertNull($plain['audience']);
+        $this->assertNull($plain['is_loud']);
+
+        $detail = $this->getJson('/api/v1/ai/events?' . $this->range() . '&with_details=1')->assertOk()->json('data.0');
+        $this->assertLessThanOrEqual(21, mb_strlen($detail['description']));
+        $this->assertTrue($detail['audience']);
+        $this->assertFalse($detail['is_loud']);
+    }
+
     /**
      * Die Oberflaeche zeigt jeder angemeldeten Person alle Termine (core-visibility-scopes §1) —
      * der Endpunkt tut dasselbe. Wird die Regel spaeter enger, faellt dieser Test auf.

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use Artwork\Modules\Crm\Models\CrmContact;
 use Artwork\Modules\Crm\Models\CrmContactType;
+use Artwork\Modules\Crm\Services\CrmPropertyGroupService;
 use Artwork\Modules\Permission\Enums\PermissionEnum;
 use Artwork\Modules\Project\Models\Component;
 use Artwork\Modules\Project\Models\Project;
@@ -25,6 +26,7 @@ class ProjectComponentCrmContactController extends Controller
     public function __construct(
         private readonly ProjectComponentCrmContactService $service,
         private readonly ProjectCrmContactRoleService $roleService,
+        private readonly CrmPropertyGroupService $propertyGroups,
     ) {
     }
 
@@ -56,7 +58,7 @@ class ProjectComponentCrmContactController extends Controller
         abort_unless($user->can('viewComponent', [$project, $component]), 403);
 
         $canWrite = $user->can('writeComponent', [$project, $component]);
-        $visiblePropertyIds = $this->service->visiblePropertyIdsFor($user);
+        $visiblePropertyIds = $this->propertyGroups->visiblePropertyIdsFor($user);
 
         return response()->json([
             'contacts' => $this->service->entries($project, $component)
@@ -130,7 +132,9 @@ class ProjectComponentCrmContactController extends Controller
 
         $contactType = $this->allowedType($request->integer('contact_type_id'), $component);
 
-        return response()->json($this->service->mask($contactType, $this->service->editablePropertyIdsFor($user)));
+        return response()->json(
+            $this->service->mask($contactType, $this->propertyGroups->editablePropertyIdsFor($user)),
+        );
     }
 
     public function store(Request $request, Project $project, Component $component): JsonResponse
@@ -313,7 +317,7 @@ class ProjectComponentCrmContactController extends Controller
                 'createdByExternalAccess',
                 'reviewedBy:id,first_name,last_name',
             ]),
-            $this->service->visiblePropertyIdsFor($user),
+            $this->propertyGroups->visiblePropertyIdsFor($user),
             $user,
             true,
         );

@@ -44,7 +44,7 @@
                 ]"
                 @input="isTimeProxy ? onTimeProxyInput($event) : undefined"
                 @blur="($event) => { maybeAutofillTime($event); emit('focusout', $event) }"
-                @change="maybeAutofillTime"
+                @change="handleChange"
                 @keydown.enter="handleEnter"
             />
 
@@ -91,8 +91,9 @@ const emit = defineEmits(['focusout'])
 
 const attrs = useAttrs()
 /** bewusst keine computed: attrs ist nicht reaktiv, daher pro Render neu auswerten */
+/** onChange läuft über handleChange, damit Zeitfelder vor dem Handler der Elternkomponente normalisiert sind */
 const inputAttrs = () => {
-    const { class: _class, style: _style, ...rest } = attrs
+    const { class: _class, style: _style, onChange: _onChange, ...rest } = attrs
     return rest
 }
 
@@ -298,6 +299,17 @@ function maybeAutofillTime(e) {
         if (e?.target) e.target.value = next
         if (inputEl?.value) inputEl.value.value = next
         model.value = next
+    }
+}
+
+/** Erst „9“ zu „09:00“ ergänzen, dann den change-Handler der Elternkomponente aufrufen (sonst sieht er den Rohwert) */
+function handleChange(e) {
+    maybeAutofillTime(e)
+    const parentHandlers = attrs.onChange
+    if (Array.isArray(parentHandlers)) {
+        parentHandlers.forEach((handler) => handler?.(e))
+    } else if (typeof parentHandlers === 'function') {
+        parentHandlers(e)
     }
 }
 

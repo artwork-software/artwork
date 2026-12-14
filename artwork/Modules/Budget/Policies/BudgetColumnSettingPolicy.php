@@ -11,7 +11,7 @@ class BudgetColumnSettingPolicy
     {
         return $user->canAny(
             [
-                PermissionEnum::GLOBAL_PROJECT_BUDGET_ADMIN->value,
+                PermissionEnum::BUDGET_SETTINGS_UPDATE->value,
             ]
         );
     }
@@ -20,7 +20,7 @@ class BudgetColumnSettingPolicy
     {
         return $user->canAny(
             [
-                PermissionEnum::GLOBAL_PROJECT_BUDGET_ADMIN->value,
+                PermissionEnum::BUDGET_SETTINGS_UPDATE->value,
             ]
         );
     }

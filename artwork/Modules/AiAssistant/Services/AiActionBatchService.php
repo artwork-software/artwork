@@ -23,6 +23,7 @@ use Artwork\Modules\Event\Models\Event;
 use Artwork\Modules\Freelancer\Models\Freelancer;
 use Artwork\Modules\ServiceProvider\Models\ServiceProvider;
 use Artwork\Modules\Notification\Services\NotificationService;
+use Artwork\Modules\Project\Models\Project;
 use Artwork\Modules\Shift\Models\Shift;
 use Artwork\Modules\Shift\Models\ShiftWorker;
 use Artwork\Modules\Shift\Services\ShiftRuleService;
@@ -64,6 +65,7 @@ class AiActionBatchService
         Task::class,
         Checklist::class,
         Vacation::class,
+        Project::class,
     ];
 
     /** @var array<int, array{user: User, from: string, to: string}> Personen, deren Regeln nach dem Revert neu zu pruefen sind. */
@@ -247,6 +249,12 @@ class AiActionBatchService
                 $conflicts[] = class_basename($item->model_type) . ' #' . $item->model_id;
             } elseif ($model instanceof Shift && $this->hasForeignAssignments($batch, $model, $item)) {
                 $conflicts[] = 'Shift #' . $item->model_id . ' (inzwischen mit Zuweisungen)';
+            } elseif (
+                $model instanceof Project
+                && $item->action === AiActionBatchItem::ACTION_CREATE
+                && self::projectInUse($model)
+            ) {
+                $conflicts[] = 'Project #' . $item->model_id . ' (inzwischen mit Terminen oder Schichten)';
             }
         }
 
@@ -476,8 +484,22 @@ class AiActionBatchService
             $model instanceof Checklist => $item->action === AiActionBatchItem::ACTION_CREATE
                 ? $gate->allows('delete', $model)
                 : $gate->allows('update', $model),
+            // Ein per KI angelegtes Projekt (ai-project-create) darf die anlegende Person zuruecknehmen, solange es
+            // leer ist (siehe conflicts()); sonst nur mit Loeschrecht wie in der Oberflaeche.
+            $model instanceof Project => $item->action === AiActionBatchItem::ACTION_CREATE
+                && ((int) $model->user_id === (int) $user->id || $gate->allows('delete', $model)),
             default => false,
         };
+    }
+
+    /**
+     * Ein angelegtes Projekt wird nur zurueckgenommen, solange noch keine Termine oder Schichten daran haengen
+     * (ai-project-create) — sonst wuerden sie mit dem Projekt im Papierkorb verschwinden.
+     */
+    private static function projectInUse(Project $project): bool
+    {
+        return Event::query()->where('project_id', $project->id)->exists()
+            || Shift::query()->where('project_id', $project->id)->exists();
     }
 
     private function mayMoveShiftWithEvent(User $user, Shift $shift): bool

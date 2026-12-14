@@ -30,8 +30,8 @@
                                     id="email"
                                     ref="emailInput"
                                     v-model="form.email"
-                                    :label="$t('Email') + '*'"
-                                    autocomplete="email"
+                                    :label="$t('Email or account name') + '*'"
+                                    autocomplete="username"
                                     required
                                 />
 

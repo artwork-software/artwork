@@ -117,4 +117,79 @@ final class EventCollisionServiceTest extends TestCase
         $this->assertArrayHasKey('title', $conflicts[0]);
         $this->assertArrayHasKey('event', $conflicts[0]);
     }
+
+    #[Test]
+    public function events_that_only_touch_are_no_collision(): void
+    {
+        $room = Room::factory()->create();
+        Event::factory()->create([
+            'room_id' => $room->id,
+            'start_time' => '2026-06-01 08:00:00',
+            'end_time' => '2026-06-01 10:00:00',
+        ]);
+        Event::factory()->create([
+            'room_id' => $room->id,
+            'start_time' => '2026-06-01 12:00:00',
+            'end_time' => '2026-06-01 14:00:00',
+        ]);
+
+        $request = Request::create('/', 'POST', [
+            'start' => '2026-06-01 10:00:00',
+            'end' => '2026-06-01 12:00:00',
+            'roomId' => $room->id,
+        ]);
+
+        $this->assertSame(0, $this->service->getCollisionCount($request));
+    }
+
+    #[Test]
+    public function overlap_by_one_minute_and_enclosing_events_collide(): void
+    {
+        $room = Room::factory()->create();
+        $otherRoom = Room::factory()->create();
+        $overlapping = Event::factory()->create([
+            'room_id' => $room->id,
+            'start_time' => '2026-06-01 11:59:00',
+            'end_time' => '2026-06-01 14:00:00',
+        ]);
+        $enclosing = Event::factory()->create([
+            'room_id' => $room->id,
+            'start_time' => '2026-06-01 09:00:00',
+            'end_time' => '2026-06-01 13:00:00',
+        ]);
+        Event::factory()->create([
+            'room_id' => $otherRoom->id,
+            'start_time' => '2026-06-01 10:00:00',
+            'end_time' => '2026-06-01 12:00:00',
+        ]);
+
+        $request = Request::create('/', 'POST', [
+            'start' => '2026-06-01 10:00:00',
+            'end' => '2026-06-01 12:00:00',
+            'roomId' => $room->id,
+        ]);
+
+        $ids = $this->service->getCollision($request)->pluck('id')->all();
+
+        $this->assertEqualsCanonicalizing([$overlapping->id, $enclosing->id], $ids);
+    }
+
+    #[Test]
+    public function conflict_events_leave_out_the_supplied_event(): void
+    {
+        $room = Room::factory()->create();
+        $own = Event::factory()->create([
+            'room_id' => $room->id,
+            'start_time' => '2026-06-01 10:00:00',
+            'end_time' => '2026-06-01 12:00:00',
+        ]);
+
+        $request = Request::create('/', 'POST', [
+            'start' => '2026-06-01 10:00:00',
+            'end' => '2026-06-01 12:00:00',
+            'roomId' => $room->id,
+        ]);
+
+        $this->assertSame([], $this->service->getConflictEvents($request, $own));
+    }
 }

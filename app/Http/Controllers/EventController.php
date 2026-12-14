@@ -35,6 +35,7 @@ use Artwork\Modules\Event\Events\EventUpdated;
 use Artwork\Modules\Event\Events\RemoveEvent;
 use Artwork\Modules\Event\Http\Requests\EventBulkCreateRequest;
 use Artwork\Modules\Event\Http\Requests\EventStoreRequest;
+use Artwork\Modules\Process\Services\EventChainService;
 use Artwork\Modules\Event\Http\Requests\EventUpdateRequest;
 use Artwork\Modules\Event\Http\Resources\CalendarEventResource;
 use Artwork\Modules\Event\Models\Event;
@@ -113,6 +114,7 @@ use Carbon\CarbonPeriod;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthManager;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -510,7 +512,8 @@ class EventController extends Controller
                 $userCalendarSettings
             ),
             $startDate,
-            $endDate
+            $endDate,
+            $isDailyView
         );
 
         return response()->json(['calendar' => $calendar->rooms]);
@@ -665,6 +668,7 @@ class EventController extends Controller
             $rooms,
             $startDate,
             $endDate,
+            $isDailyView,
         );
 
         // Transform Room models to RoomDTOs for frontend compatibility
@@ -1222,6 +1226,10 @@ class EventController extends Controller
                 now()->addHours(12),
                 fn () => $this->singleShiftPresetService->getAllPresets()
             ),
+            // Vorlagengruppen für den Dialog „Schichtvorlagen anwenden“, gleicher Cache wie die Wochenansicht
+            // Gewerk-Bereich der Person (null = keine Einschränkung) für den Vorlagen-Dialog
+            'plannableCraftIds' => static fn (): ?array => app(CraftScopeService::class)->plannableCraftIdsFor($user),
+            'shiftGroupPresets' => fn () => $this->shiftPlanService->getCachedShiftGroupPresets(),
             'shiftGroups' => fn () => $this->shiftGroupService->getAllShiftGroups(),
             'globalQualifications' => fn () => $this->globalQualificationService->getAll(),
             'currentUserCrafts' => fn () => $this->craftService->getCraftsForShiftCreation($user),
@@ -1516,7 +1524,7 @@ class EventController extends Controller
         $storeKey = $this->eventStoreIdempotencyKey($request, $user);
         $alreadyStoredEvent = $storeKey !== null ? $this->claimEventStoreKey($storeKey) : null;
         if ($alreadyStoredEvent !== null) {
-            return $request->booleanValue('showProjectPeriodInCalendar')
+            return $this->storeAnswersWithRedirect($request)
                 ? $this->redirector->back()
                 : new CalendarEventResource($alreadyStoredEvent);
         }
@@ -1535,6 +1543,16 @@ class EventController extends Controller
             Cache::put($storeKey, (int) $firstEvent->id, now()->addMinutes(self::EVENT_STORE_KEY_MINUTES));
         }
         $firstEvent->eventProperties()->sync($request->input('event_properties', []));
+        // input() statt filled(): filled() liest über data(), das dieser Request überschreibt
+        if ($request->input('processRuleId') && $request->input('processChainId') && !$firstEvent->is_series) {
+            // Termin stammt aus einer Terminkette: Herkunft für den Hinweis im Terminfenster festhalten
+            app(EventChainService::class)->tag(
+                $firstEvent,
+                (int) $request->input('processRuleId'),
+                (string) $request->input('processChainId'),
+                (int) $request->input('processChainPosition', 0)
+            );
+        }
         $this->conflictCheck($request, $firstEvent);
         if ($request->get('projectName')) {
             $this->associateProject($request, $firstEvent, $this->budgetService);
@@ -1579,11 +1597,21 @@ class EventController extends Controller
             $firstEvent->room_id
         ));
 
-        if ($request->booleanValue('showProjectPeriodInCalendar')) {
+        if ($this->storeAnswersWithRedirect($request)) {
             return $this->redirector->back();
         }
 
         return new CalendarEventResource($firstEvent);
+    }
+
+    /**
+     * Im Projektzeitraum-Modus lädt der Kalender nach dem Anlegen über Inertia neu. Die Weiterleitung gilt nur
+     * für Inertia-Anfragen: wer per axios speichert (Terminketten), braucht den angelegten Termin als Antwort,
+     * sonst fehlt der Kette der Ausgangstermin.
+     */
+    private function storeAnswersWithRedirect(EventStoreRequest $request): bool
+    {
+        return $request->booleanValue('showProjectPeriodInCalendar') && $request->hasHeader('X-Inertia');
     }
 
     /**
@@ -1800,7 +1828,7 @@ class EventController extends Controller
     {
         $collisionsCount = $this->collisionService->getCollision($request, $event)->count();
         if ($collisionsCount > 0) {
-            $collisions = $this->collisionService->getConflictEvents($request);
+            $collisions = $this->collisionService->getConflictEvents($request, $event);
             if (!empty($collisions)) {
                 foreach ($collisions as $collision) {
                     $this->createConflictNotification($collision, $event);
@@ -2211,6 +2239,10 @@ class EventController extends Controller
         // (vorher machte ein Dialog ohne Buchungsrecht daraus eine Raumanfrage), eine offene Anfrage wird nur
         // über acceptEvent (shouldAcceptRoomRequest) zugesagt oder beim Raumwechsel unten neu bewertet.
         unset($data['occupancy_option']);
+        // Die Option gehört zur Antwort auf die Raumanfrage: wer nicht antworten darf, setzt sie auch nicht
+        if (!$commentsAsRoomAdministration && $event->occupancy_option) {
+            unset($data['option_string']);
+        }
         $event->fill($data);
 
         // Nur die tatsächlich geänderten Felder werden auf die Geschwister übertragen
@@ -4318,6 +4350,8 @@ class EventController extends Controller
                 $duplicatedEvent = $originalEvent->replicate();
                 $duplicatedEvent->series_id = null;
                 $duplicatedEvent->is_series = false;
+                // Eine Kopie gehört zu keiner Terminkette
+                $duplicatedEvent->forceFill(EventChainService::UNTAGGED);
                 if ($forcePlanning) {
                     $duplicatedEvent->is_planning = true;
                 }
@@ -4765,6 +4799,11 @@ class EventController extends Controller
             'event.room.id' => ['required', 'integer', Rule::exists('rooms', 'id')->whereNull('deleted_at')],
             'event.type.id' => ['required', 'integer', 'exists:event_types,id'],
             'event.is_planning' => ['sometimes', 'boolean'],
+            'event.process_rule_id' => ['sometimes', 'nullable', 'integer'],
+            'event.process_chain_id' => ['sometimes', 'nullable', 'uuid'],
+            'event.process_chain_position' => ['sometimes', 'nullable', 'integer', 'between:0,50'],
+            'event.event_property_ids' => ['sometimes', 'nullable', 'array'],
+            'event.event_property_ids.*' => ['integer'],
         ]);
         // WICHTIG: input('event') statt validated('event') — bei verschachtelten Regeln
         // entfernt Laravel alle nicht explizit validierten Keys aus dem Array. Dadurch
@@ -4817,6 +4856,8 @@ class EventController extends Controller
             'can_update' => $this->authManager->user()?->can('update', $event) ?? false,
             // schaltet den Papierkorb-Knopf im Dialog nach derselben Policy wie das Löschen
             'can_delete' => $this->authManager->user()?->can('delete', $event) ?? false,
+            // blendet Zusagen/optional zusagen und den Kommentar der Raumverwaltung für Anfragende aus
+            'can_answer_room_request' => $this->authManager->user()?->can('answerRoomRequest', $event) ?? false,
             // Wer die laufende Anfrage gestellt hat, wenn es nicht die Person ist, die den Termin angelegt hat
             'requested_by' => $requester !== null && (int) $requester->id !== (int) $event->user_id ? [
                 'id' => $requester->id,
@@ -4828,6 +4869,13 @@ class EventController extends Controller
             // Bestätigte Belegung eines fest gebuchten Termins: der Dialog sagt vorher, ob eine Änderung neu
             // angefragt werden muss (EventChangeApprovalService)
             'approved_booking' => $this->approvedBookingPayload($event),
+            // Herkunft aus einer Terminkette (Prozessbaukasten): Position 0 = Ausgangstermin, ab 1 = Folgetermin
+            'process_chain' => $event->getAttribute('process_chain_id') === null ? null : [
+                'rule_name' => $event->getAttribute('process_rule_name'),
+                'chain_id' => $event->getAttribute('process_chain_id'),
+                'position' => (int) $event->getAttribute('process_chain_position'),
+                'events' => app(EventChainService::class)->chainEvents($event),
+            ],
         ]);
     }
 
@@ -5108,6 +5156,8 @@ class EventController extends Controller
                     $duplicated = $original->replicate();
                     $duplicated->setAttribute('series_id', null);
                     $duplicated->setAttribute('is_series', false);
+                    // Eine Kopie gehört zu keiner Terminkette
+                    $duplicated->forceFill(EventChainService::UNTAGGED);
                     if ($forcePlanning) {
                         $duplicated->setAttribute('is_planning', true);
                     }
@@ -5247,6 +5297,75 @@ class EventController extends Controller
     }
 
     /**
+     * "Kette mitverschieben": versetzt die ausgewählten anderen Termine derselben Terminkette um denselben
+     * Abstand wie den gerade verschobenen Termin. Nur nach ausdrücklicher Bestätigung im Terminfenster.
+     */
+    public function shiftChainEvents(Request $request, Event $event): JsonResponse
+    {
+        $this->authorize('update', $event);
+        $validated = $request->validate([
+            'delta_minutes' => ['required', 'integer', 'between:-1051200,1051200', 'not_in:0'],
+            'event_ids' => ['required', 'array', 'min:1', 'max:60'],
+            'event_ids.*' => ['integer', 'distinct'],
+        ]);
+        $delta = (int) $validated['delta_minutes'];
+
+        // Nur andere Termine derselben Kette; der verschobene Termin selbst ist schon gespeichert
+        $events = app(EventChainService::class)->otherChainEvents($event)
+            ->whereIn('id', array_map('intval', $validated['event_ids']))
+            ->filter(fn (Event $entry): bool => app(EventChainService::class)->movesBy($entry, $delta))
+            ->values();
+        foreach ($events as $chainEvent) {
+            $this->authorize('update', $chainEvent);
+        }
+
+        $chainService = app(EventChainService::class);
+        $movedEvents = DB::transaction(function () use ($events, $delta, $chainService): array {
+            $moved = [];
+            foreach ($events as $chainEvent) {
+                $approvalBefore = $this->changeApprovalService->snapshot($chainEvent);
+                $allDay = (bool) $chainEvent->getAttribute('allDay');
+                $chainEvent->setAttribute(
+                    'start_time',
+                    $chainService->shifted($chainEvent->getAttribute('start_time'), $delta, $allDay)
+                );
+                $chainEvent->setAttribute(
+                    'end_time',
+                    $chainService->shifted($chainEvent->getAttribute('end_time'), $delta, $allDay)
+                );
+                $chainEvent->save();
+                // Ohne Direktbuchrecht verschoben: wird wie beim Einzeltermin zur Raumanfrage
+                $this->changeApprovalService->applyAfterChange(
+                    $this->authManager->user(),
+                    $chainEvent,
+                    $approvalBefore
+                );
+                $moved[] = $chainEvent;
+            }
+
+            return $moved;
+        }, attempts: 3);
+
+        foreach ($movedEvents as $movedEvent) {
+            if (!$movedEvent->getAttribute('occupancy_option') || $movedEvent->getAttribute('is_planning')) {
+                continue;
+            }
+            try {
+                $movedEvent->unsetRelation('room');
+                $this->roomRequestNotificationService->notifyRoomAdmins($movedEvent);
+            } catch (Throwable $exception) {
+                report($exception);
+            }
+        }
+        $this->broadcastCreatedEventsAfterResponse($movedEvents);
+
+        return response()->json([
+            'moved' => count($movedEvents),
+            'rooms' => collect($movedEvents)->pluck('room_id')->filter()->unique()->values(),
+        ]);
+    }
+
+    /**
      * Reverb failures must not turn a successfully committed bulk write into an HTTP 500.
      *
      * @param array<int, Event> $events
@@ -5351,10 +5470,29 @@ class EventController extends Controller
         ]);
     }
 
+    /**
+     * Speichert die Standardwerte (ein Formular) und die Schalter „Einlass“ und „Termine immer direkt
+     * buchbar“ (je ein eigener Request). Es wird nur übernommen, was mitgeschickt wird.
+     */
     public function saveStandardEventValues(Request $request): void
     {
-        // Standardwerte nur übernehmen, wenn sie mitgeschickt werden – der Schalter
-        // "Termine immer direkt buchbar" wird getrennt gespeichert (nur sein Feld im Request).
+        $request->validate(
+            [
+                'event_time_length_minutes' => ['sometimes', 'required', 'integer', 'min:1', 'max:1440'],
+                'event_start_time' => ['sometimes', 'required', 'date_format:H:i'],
+                'event_all_day_default' => ['sometimes', 'required', 'boolean'],
+                'enable_admission' => ['sometimes', 'required', 'boolean'],
+                'always_direct_booking' => ['sometimes', 'required', 'boolean'],
+            ],
+            [
+                'event_time_length_minutes.*' => __('Please enter a duration between 1 and 1440 minutes.'),
+                'event_start_time.*' => __('Please enter a valid time (HH:MM).'),
+            ]
+        );
+
+        $defaultFields = ['event_time_length_minutes', 'event_start_time', 'event_all_day_default'];
+        $savedDefaults = $request->hasAny($defaultFields);
+
         if ($request->has('event_time_length_minutes')) {
             $this->generalSettingsService->updateEventTimeLengthMinutesFromRequest($request);
         }
@@ -5378,10 +5516,21 @@ class EventController extends Controller
         if ($request->has('always_direct_booking')) {
             app(DirectBookingActivationService::class)->apply($request->boolean('always_direct_booking'));
         }
+
+        if ($savedDefaults) {
+            $request->session()->flash('success', __('Default values saved'));
+        } elseif ($request->hasAny(['enable_admission', 'always_direct_booking'])) {
+            $request->session()->flash('success', __('Setting saved'));
+        }
     }
 
 
-    public function convertToPlanning(Event $event): RedirectResponse
+    /**
+     * „In geplanten Termin umwandeln“. Bei Serienterminen entscheidet die Reichweite (`scope`: single, following, all),
+     * ob nur dieser Termin, dieser und die folgenden oder die ganze Serie umgewandelt wird. Ohne Angabe nur dieser
+     * Termin; vorher hing das Ergebnis davon ab, aus welcher Ansicht umgewandelt wurde.
+     */
+    public function convertToPlanning(Event $event, Request $request): RedirectResponse
     {
         /** @var User $user */
         $user = $this->authManager->user();
@@ -5392,16 +5541,48 @@ class EventController extends Controller
             abort(403);
         }
 
+        $validated = $request->validate([
+            'scope' => ['nullable', 'string', Rule::in(SeriesEventsService::SCOPES)],
+        ]);
+        $scope = $event->is_series && $event->series_id
+            ? $this->seriesEventsService->normalizeScope($validated['scope'] ?? null)
+            : SeriesEventsService::SCOPE_SINGLE;
+
+        $events = new EloquentCollection([$event]);
+        if ($scope !== SeriesEventsService::SCOPE_SINGLE) {
+            // Bereits geplante Geschwister bleiben unverändert (kein doppelter Eintrag im Änderungsverlauf)
+            $events = $events->merge(
+                $this->seriesEventsService
+                    ->siblingsQuery($event, $scope, Carbon::parse($event->start_time))
+                    ->where('is_planning', false)
+                    ->get()
+            );
+        }
+
         // Änderungsverlauf, offene Raumanfrage zurücknehmen (geplante Termine kennen keine Raumanfrage) –
         // gemeinsam mit der Projekt-Umstellung
-        app(EventVerificationService::class)->convertToPlanning($event);
+        $verificationService = app(EventVerificationService::class);
+        DB::transaction(function () use ($events, $verificationService): void {
+            foreach ($events as $eventToConvert) {
+                $verificationService->convertToPlanning($eventToConvert);
+            }
+        });
 
-        // Broadcast the event update
-        $freshEvent = $event->fresh()->load(['event_type', 'project']);
-        SafeBroadcast::send(new EventUpdated(
-            $freshEvent,
-            $freshEvent->room_id
-        ));
+        $convertedEvents = Event::query()
+            ->whereIn('id', $events->modelKeys())
+            ->with(['event_type', 'project'])
+            ->get();
+        if ($convertedEvents->count() === 1) {
+            $freshEvent = $convertedEvents->first();
+            SafeBroadcast::send(new EventUpdated($freshEvent, $freshEvent->room_id));
+        } else {
+            // Ganze Serie: Live-Updates nach der Response (wie bei der Mehrfachauswahl)
+            dispatch(static function () use ($convertedEvents): void {
+                foreach ($convertedEvents as $convertedEvent) {
+                    SafeBroadcast::send(new EventUpdated($convertedEvent, $convertedEvent->room_id));
+                }
+            })->afterResponse();
+        }
 
         return Redirect::back();
     }

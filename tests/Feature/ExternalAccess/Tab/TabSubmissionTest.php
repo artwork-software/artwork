@@ -111,7 +111,7 @@ final class TabSubmissionTest extends TestCase
 
         $response->assertOk();
         // Reihenfolge innerhalb derselben Sekunde ist nicht definiert → den externen Eintrag suchen
-        $changer = collect($response->json('history'))
+        $changer = collect($response->json('groups'))
             ->pluck('changer')
             ->first(fn ($c) => is_array($c) && ($c['is_external'] ?? false));
         $this->assertNotNull($changer);

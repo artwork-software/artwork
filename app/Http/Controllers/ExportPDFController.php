@@ -181,25 +181,8 @@ class ExportPDFController extends Controller
             $cursor->addDay();
         }
 
-        // Tagesbemerkungen (optional, keyed by d.m.Y wie die Tages-Header) —
-        // nur wenn angefordert, Feature aktiv und der User sie sehen darf
-        $dayRemarks = [];
-        if (
-            $displaySettings->shows('show_day_remarks')
-            && app(\App\Settings\GeneralCalendarSettings::class)->day_remarks_enabled
-            && (
-                // Gleiche Sichtbarkeitsregel wie im Kalender (CalendarDataService):
-                // EDIT impliziert Sehen-Dürfen.
-                $user->can(\Artwork\Modules\Permission\Enums\PermissionEnum::DAY_REMARKS_VIEW->value)
-                || $user->can(\Artwork\Modules\Permission\Enums\PermissionEnum::DAY_REMARKS_EDIT->value)
-            )
-        ) {
-            $dayRemarks = \Artwork\Modules\Calendar\Models\DayRemark::query()
-                ->betweenDates($startDate, $endDate)
-                ->get()
-                ->mapWithKeys(static fn ($dayRemark) => [$dayRemark->date->format('d.m.Y') => $dayRemark->remark])
-                ->all();
-        }
+        // Tagesbemerkungen (optional, keyed by d.m.Y wie die Tages-Header)
+        $dayRemarks = $this->visibleDayRemarks($displaySettings, $user, $startDate, $endDate) ?? [];
 
         // Horizontaler Chunk: wie viele Tage pro Seite sichtbar sein sollen
         $DAYS_PER_PAGE = max(1, $request->integer('daysPerPage') ?: 7);
@@ -806,6 +789,37 @@ class ExportPDFController extends Controller
         return null;
     }
 
+    /**
+     * Tagesbemerkungen des Zeitraums (d.m.Y => Text), wenn sie angefordert sind, das Feature aktiv
+     * ist und die Person sie sehen darf (gleiche Regel wie im Kalender: Bearbeiten schließt Sehen
+     * ein). Sonst null.
+     *
+     * @return array<string, string>|null
+     */
+    private function visibleDayRemarks(
+        EventExportDisplaySettings $displaySettings,
+        User $user,
+        Carbon|string $startDate,
+        Carbon|string $endDate
+    ): ?array {
+        if (
+            !$displaySettings->shows('show_day_remarks')
+            || !app(\App\Settings\GeneralCalendarSettings::class)->day_remarks_enabled
+            || !$user->canAny([
+                \Artwork\Modules\Permission\Enums\PermissionEnum::DAY_REMARKS_VIEW->value,
+                \Artwork\Modules\Permission\Enums\PermissionEnum::DAY_REMARKS_EDIT->value,
+            ])
+        ) {
+            return null;
+        }
+
+        return \Artwork\Modules\Calendar\Models\DayRemark::query()
+            ->betweenDates($startDate, $endDate)
+            ->get()
+            ->mapWithKeys(static fn ($dayRemark) => [$dayRemark->date->format('d.m.Y') => $dayRemark->remark])
+            ->all();
+    }
+
     public function createMonthlyPDF(Request $request): Response
     {
         $this->validateCalendarExportInput($request);
@@ -921,28 +935,27 @@ class ExportPDFController extends Controller
             }
         }
 
-        // Build pages data: one page per month
-        $pages = [];
+        // Fortlaufende Tagesliste über alle Monate (kein Seitenwechsel am Monatsende);
+        // der erste Tag eines Monats trägt die Monatsüberschrift für die Zwischenzeile
+        $days = [];
         $dayNames = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 
         foreach ($months as $monthData) {
-            $monthStart = $monthData['start'];
-            $monthEnd = $monthData['end'];
-            $days = [];
-            $cursor = $monthStart->copy();
-            while ($cursor->lte($monthEnd)) {
+            $cursor = $monthData['start']->copy();
+            $monthLabel = $monthData['start']->translatedFormat('F Y');
+            while ($cursor->lte($monthData['end'])) {
                 $days[] = [
                     'fullDay' => $cursor->format('d.m.Y'),
-                    'display' => $dayNames[$cursor->dayOfWeekIso - 1] . ', ' . $cursor->format('d.m'),
+                    'display' => $dayNames[$cursor->dayOfWeekIso - 1] . ', ' . $cursor->format('d.m.y'),
                     'isWeekend' => $cursor->isWeekend(),
+                    'monthLabel' => $monthLabel,
                 ];
+                $monthLabel = null;
                 $cursor->addDay();
             }
-            $pages[] = [
-                'monthLabel' => $monthStart->translatedFormat('F Y'),
-                'days' => $days,
-            ];
         }
+
+        $dayRemarks = $this->visibleDayRemarks($displaySettings, $user, $globalStart, $globalEnd);
 
         // Big logo as base64
         $generalSettings = app(\Artwork\Modules\GeneralSettings\Models\GeneralSettings::class);
@@ -965,7 +978,9 @@ class ExportPDFController extends Controller
                 'project' => $project,
                 'rooms' => $rooms,
                 'calendarLookup' => $calendarLookup,
-                'pages' => $pages,
+                'days' => $days,
+                'dayRemarks' => $dayRemarks,
+                'showDayRemarks' => $dayRemarks !== null,
                 'created_by' => $user->first_name . ' ' . $user->last_name,
                 'created_date' => Carbon::now()->format('d.m.Y'),
                 'bigLogoBase64' => $bigLogoBase64,

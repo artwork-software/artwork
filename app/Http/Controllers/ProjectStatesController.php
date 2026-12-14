@@ -10,14 +10,19 @@ use Illuminate\Support\Facades\Redirect;
 
 class ProjectStatesController extends Controller
 {
+    /**
+     * Farbe eines Status, der ohne Farbe angelegt wird (Spalte ist Pflicht).
+     */
+    private const DEFAULT_COLOR = '#FCFCFB';
+
     public function store(Request $request): void
     {
         MasterDataName::validate($request);
 
         ProjectState::create([
             'name' => $request->name,
-            'color' => $request->color,
-            'is_planning' => $request->is_planning ?? false
+            'color' => $request->input('color') ?: self::DEFAULT_COLOR,
+            'is_planning' => $request->boolean('is_planning'),
         ]);
     }
 
@@ -46,6 +51,14 @@ class ProjectStatesController extends Controller
     {
         MasterDataName::validate($request, updating: true);
 
-        $projectStates->update($request->only(['name', 'color', 'is_planning']));
+        $attributes = array_filter(
+            $request->only(['name', 'color']),
+            static fn (mixed $value): bool => $value !== null && $value !== ''
+        );
+        if ($request->has('is_planning')) {
+            $attributes['is_planning'] = $request->boolean('is_planning');
+        }
+
+        $projectStates->update($attributes);
     }
 }

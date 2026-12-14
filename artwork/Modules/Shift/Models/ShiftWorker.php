@@ -8,6 +8,7 @@ use Artwork\Modules\ServiceProvider\Models\ServiceProvider;
 use Artwork\Modules\Shift\Contracts\Employable;
 use Artwork\Modules\Shift\Models\ShiftQualification;
 use Artwork\Modules\User\Models\User;
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphPivot;
@@ -79,6 +80,14 @@ class ShiftWorker extends MorphPivot
     public function shiftQualification(): BelongsTo
     {
         return $this->belongsTo(ShiftQualification::class);
+    }
+
+    /**
+     * @return array{0: Carbon, 1: Carbon}|null
+     */
+    public function workWindow(): ?array
+    {
+        return $this->shift?->workWindow($this);
     }
 
     public function getEmployableAttribute(): ?Employable

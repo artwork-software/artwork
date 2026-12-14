@@ -26,6 +26,12 @@ class EventBulkCreateRequest extends FormRequest
             'events.*.type' => 'required|array',
             'events.*.type.id' => 'required|integer|exists:event_types,id',
             'events.*.is_planning' => 'sometimes|boolean',
+            // Terminkette (Prozessbaukasten), wie im Terminfenster (EventStoreOrUpdateRequest)
+            'events.*.process_rule_id' => 'sometimes|nullable|integer',
+            'events.*.process_chain_id' => 'sometimes|nullable|uuid',
+            'events.*.process_chain_position' => 'sometimes|nullable|integer|between:0,50',
+            'events.*.event_property_ids' => 'sometimes|nullable|array',
+            'events.*.event_property_ids.*' => 'integer',
         ];
     }
 }

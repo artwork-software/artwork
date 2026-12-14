@@ -19,7 +19,7 @@ use PHPUnit\Framework\Attributes\Test;
 use Tests\Feature\FeatureTestCase;
 
 /**
- * Artikelbilder verkleinert speichern: Schalter für neue Bilder, Hintergrundlauf für den Bestand und
+ * Artikelbilder verkleinert speichern: neue Bilder beim Hochladen, Hintergrundlauf für den Bestand und
  * die Grenzen dessen, was beim Verkleinern verloren gehen darf.
  */
 final class InventoryArticleImageOptimizationTest extends FeatureTestCase
@@ -35,6 +35,16 @@ final class InventoryArticleImageOptimizationTest extends FeatureTestCase
         }
 
         Storage::fake('public');
+        // Der Bestandslauf braucht eine echte Warteschlange und die Verdichtungsprogramme. Die Abläufe des
+        // Laufs werden auch ohne installierte Programme geprüft: was sie leisten, prüfen die Tests mit
+        // requirePrograms().
+        config(['queue.default' => 'database']);
+        $this->app->instance(InventoryImageCompressor::class, new class extends InventoryImageCompressor {
+            public function isAvailable(): bool
+            {
+                return true;
+            }
+        });
         $this->actingAsAdmin();
         $this->article = InventoryArticle::factory()->create();
     }
@@ -203,6 +213,42 @@ final class InventoryArticleImageOptimizationTest extends FeatureTestCase
 
         $this->assertSame($jpegHash, md5_file($jpeg));
         $this->assertSame($pngHash, md5_file($png));
+    }
+
+    #[Test]
+    public function withoutTheProgramsTheRunDoesNotStartAndNoImageCountsAsChecked(): void
+    {
+        config(['queue.default' => 'database']);
+        $this->app->instance(InventoryImageCompressor::class, new InventoryImageCompressor('/nonexistent/'));
+        $image = $this->imageRow($this->putPhoto('wartet.jpg', 1200, 900));
+        Bus::fake([OptimizeInventoryArticleImages::class]);
+
+        $this->assertSame('tools', $this->optimization()->blocker());
+        $this->assertFalse($this->optimization()->start());
+        $this->artisan('artwork:inventory:optimize-article-images')
+            ->expectsOutputToContain('jpegoptim, pngquant and optipng')
+            ->assertSuccessful();
+        // Ein Worker ohne die Programme vermerkt ebenfalls nichts
+        (new GenerateInventoryArticleImageThumbnail($image))->handle($this->service());
+
+        Bus::assertNotDispatched(OptimizeInventoryArticleImages::class);
+        $this->assertNull($image->fresh()->optimized_at);
+    }
+
+    #[Test]
+    public function withTheSyncQueueTheRunDoesNotStartInsideTheUpdate(): void
+    {
+        $this->requirePrograms();
+        config(['queue.default' => 'sync']);
+        $this->imageRow($this->putPhoto('sync.jpg', 1200, 900));
+        Bus::fake([OptimizeInventoryArticleImages::class]);
+
+        $this->assertSame('sync', $this->optimization()->blocker());
+        $this->artisan('artwork:inventory:optimize-article-images')
+            ->expectsOutputToContain('QUEUE_CONNECTION')
+            ->assertSuccessful();
+
+        Bus::assertNotDispatched(OptimizeInventoryArticleImages::class);
     }
 
     #[Test]

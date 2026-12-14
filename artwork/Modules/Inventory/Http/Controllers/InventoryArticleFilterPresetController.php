@@ -4,11 +4,12 @@ namespace Artwork\Modules\Inventory\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use Artwork\Modules\Inventory\Models\InventoryArticleFilterPreset;
+use Artwork\Modules\Inventory\Services\InventoryArticleFilterPresetService;
 use Illuminate\Http\Request;
 
 class InventoryArticleFilterPresetController extends Controller
 {
-    public function store(Request $request)
+    public function store(Request $request, InventoryArticleFilterPresetService $presets)
     {
         $data = $request->validate([
             'name' => ['required','string','max:80'],
@@ -19,31 +20,16 @@ class InventoryArticleFilterPresetController extends Controller
             'is_default' => ['nullable','boolean'],
         ]);
 
-        $userId = auth()->id();
-
-        if (($data['is_default'] ?? false) === true) {
-            InventoryArticleFilterPreset::query()
-                ->where('user_id', $userId)
-                ->where('inventory_category_id', $data['inventory_category_id'] ?? null)
-                ->where('inventory_sub_category_id', $data['inventory_sub_category_id'] ?? null)
-                ->update(['is_default' => false]);
-        }
-
-        InventoryArticleFilterPreset::query()->create([
-            'user_id' => $userId,
-            'inventory_category_id' => $data['inventory_category_id'] ?? null,
-            'inventory_sub_category_id' => $data['inventory_sub_category_id'] ?? null,
-            'name' => $data['name'],
-            'is_default' => (bool)($data['is_default'] ?? false),
-            'filters' => $data['filters'] ?? [],
-            'tag_ids' => $data['tag_ids'] ?? [],
-        ]);
+        $presets->create((int) auth()->id(), [...$data, 'is_default' => $request->boolean('is_default')]);
 
         return response()->json(['ok' => true]);
     }
 
-    public function update(Request $request, InventoryArticleFilterPreset $preset)
-    {
+    public function update(
+        Request $request,
+        InventoryArticleFilterPreset $preset,
+        InventoryArticleFilterPresetService $presets,
+    ) {
         abort_unless($preset->user_id === auth()->id(), 403);
 
         $data = $request->validate([
@@ -53,25 +39,18 @@ class InventoryArticleFilterPresetController extends Controller
             'is_default' => ['sometimes','boolean'],
         ]);
 
-        if (array_key_exists('is_default', $data)) {
-            if ($data['is_default'] === true) {
-                InventoryArticleFilterPreset::query()
-                    ->where('user_id', auth()->id())
-                    ->where('inventory_category_id', $preset->inventory_category_id)
-                    ->where('inventory_sub_category_id', $preset->inventory_sub_category_id)
-                    ->update(['is_default' => false]);
-            }
-        }
-
-        $preset->update($data);
+        $presets->update(
+            $preset,
+            $request->has('is_default') ? [...$data, 'is_default' => $request->boolean('is_default')] : $data,
+        );
 
         return response()->json(['ok' => true]);
     }
 
-    public function destroy(InventoryArticleFilterPreset $preset)
+    public function destroy(InventoryArticleFilterPreset $preset, InventoryArticleFilterPresetService $presets)
     {
         abort_unless($preset->user_id === auth()->id(), 403);
-        $preset->delete();
+        $presets->delete($preset);
 
         return response()->json(['ok' => true]);
     }

@@ -47,17 +47,13 @@ export default defineComponent({
                     name: this.$t('General'),
                     href: route('budget-settings.general'),
                     current: route().current('budget-settings.general'),
-                    permission: this.$canAny([
-                        'can manage global project budgets',
-                    ])
+                    permission: this.$can('change budget settings')
                 },
                 {
                     name: this.$t('Account management'),
                     href: route('budget-settings.account-management'),
                     current: route().current('budget-settings.account-management'),
-                    permission: this.$canAny([
-                        'can manage global project budgets',
-                    ])
+                    permission: this.$can('change budget settings')
                 },
                 {
                     name: this.$t('Budget templates'),

@@ -111,7 +111,7 @@ import BaseMenu from '@/Components/Menu/BaseMenu.vue'
 import { MenuItem } from '@headlessui/vue'
 import AddEditTaskModal from '@/Components/Checklist/Modals/AddEditTaskModal.vue'
 import { computed, ref, watch } from 'vue'
-import { router, usePage } from '@inertiajs/vue3'
+import { router } from '@inertiajs/vue3'
 import ConfirmDeleteModal from '@/Layouts/Components/ConfirmDeleteModal.vue'
 import { EventListenerForDragging } from '@/Composeables/EventListenerForDragging.js'
 import BaseMenuItem from "@/Components/Menu/BaseMenuItem.vue";
@@ -134,8 +134,6 @@ interface Task {
 const props = defineProps<{
     task: Task
     canEditComponent?: boolean
-    projectCanWriteIds?: Array<number>
-    projectManagerIds?: Array<number>
     isAdmin?: boolean
     project?: Record<string, any> | null
     tab_id?: number
@@ -156,14 +154,10 @@ watch(
     }
 )
 
-const page = usePage()
-const authId = computed<number | null>(() => page.props?.auth?.user?.id ?? null)
 
 const canManage = computed(() => {
-    const canEdit = !!props.canEditComponent
-    const isWriter = props.projectCanWriteIds?.includes(authId.value as number)
-    const isManager = props.projectManagerIds?.includes(authId.value as number)
-    return (canEdit && (isWriter || isManager || !!props.isAdmin)) || !!props.isInOwnTaskManagement
+    // canEditComponent spiegelt ProjectPolicy::writeComponent und reicht als Projektrecht aus
+    return !!props.canEditComponent || !!props.isInOwnTaskManagement
 })
 
 // Abhaken folgt ChecklistPolicy::update (Backend-Flag can_update); ohne Flag (z. B. eigene Aufgabenverwaltung) wie bisher canManage

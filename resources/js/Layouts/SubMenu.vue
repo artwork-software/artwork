@@ -569,13 +569,8 @@ const { locale } = useI18n();
 
 const props = defineProps({})
 const computedBudgetRoute = computed(() => {
-    let desiredBudgetRoute = route('budget-settings.general');
-    if (can('view budget templates') && can('can manage global project budgets')
-    ) {
-        desiredBudgetRoute = route('budget-settings.templates');
-    }
-
-    return desiredBudgetRoute
+    // Der Menüpunkt verlangt das Einstellungsrecht, also führt er auf den ersten Reiter
+    return route('budget-settings.general')
 })
 
 const unseenNotifications = computed(() =>
@@ -898,7 +893,7 @@ const navigation = ref([
         isMenu: true,
         showToolTipForItem: false,
         prefetch: false,
-        has_permission: can('change tool settings | manage webhooks | create, delete and update rooms | change project settings | change event settings | change calendar settings | change money source settings | change budget settings | admin checklistTemplates | set.create_edit | set.delete | shift.settings_view_edit | crm manager | manage ticketing | inventory.settings') || is('artwork admin'),
+        has_permission: can('change tool settings | manage webhooks | create, delete and update rooms | change project settings | change event settings | change calendar settings | manage processes | change money source settings | change budget settings | admin checklistTemplates | set.create_edit | set.delete | shift.settings_view_edit | crm manager | manage ticketing | inventory.settings') || is('artwork admin'),
         subMenus: [
             {
                 name: 'Tool Settings',
@@ -961,7 +956,9 @@ const navigation = ref([
                 name: 'Projects',
                 href: route('project.settings'),
                 icon: 'IconGeometry',
-                current: route().current('project.settings'),
+                current: ['project.settings*', 'project-roles.*', 'tab.*', 'component.index', 'project-print-layout.*',
+                    'project-management-builder.*', 'bi.settings.*', 'bi.audience-categories.*']
+                    .some((pattern) => route().current(pattern)),
                 has_permission: can('change project settings') || is('artwork admin')
             },
             {
@@ -970,6 +967,14 @@ const navigation = ref([
                 icon: 'IconCalendarMonth',
                 current: route().current('calendar.settings'),
                 has_permission: can('change calendar settings') || is('artwork admin')
+            },
+            {
+                // Eigene Seite statt Reiter der Tool-Einstellungen: Regeln und Terminketten
+                name: 'Process builder',
+                href: route('process-builder.index'),
+                icon: 'IconRoute',
+                current: route().current('process-builder.index'),
+                has_permission: can('manage processes') || is('artwork admin')
             },
             {
                 name: 'Events',
@@ -996,7 +1001,7 @@ const navigation = ref([
                 name: 'Budget',
                 href: computedBudgetRoute,
                 icon: 'IconMoneybag',
-                current: route().current('tool.branding'),
+                current: route().current('budget-settings.*'),
                 has_permission: can('change budget settings') || is('artwork admin')
             },
             {

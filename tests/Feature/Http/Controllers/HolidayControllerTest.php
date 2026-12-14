@@ -313,7 +313,7 @@ final class HolidayControllerTest extends FeatureTestCase
                 ->component('Settings/Holidays/Index')
                 ->where('typeFilter', null)
                 // Test-DB kann weitere (geseedete) Einträge enthalten: nur den eigenen prüfen
-                ->where('holidays.data', fn ($data) => $data->contains(
+                ->where('holidays', fn ($data) => $data->contains(
                     fn ($row) => $row['name'] === 'Neujahr' && $row['type'] === Holiday::TYPE_PUBLIC
                 )));
     }
@@ -326,19 +326,23 @@ final class HolidayControllerTest extends FeatureTestCase
         $this->get(route('holiday.management'))->assertOk();
     }
 
+    /**
+     * Der Typ aus der Adresse ist nur noch die Vorauswahl des Filters: die Liste kommt vollständig,
+     * Suche und Filter laufen im Browser.
+     */
     #[Test]
-    public function management_page_filters_by_type(): void
+    public function management_page_passes_the_type_filter_and_the_complete_list(): void
     {
         $this->actingAsAdmin();
         $this->holiday('Neujahr', true, Holiday::TYPE_PUBLIC);
         $this->holiday('Sommerferien', false, Holiday::TYPE_SCHOOL);
 
-        $this->get(route('holiday.management', ['type' => Holiday::TYPE_SCHOOL, 'entitiesPerPage' => 100]))
+        $this->get(route('holiday.management', ['type' => Holiday::TYPE_SCHOOL]))
             ->assertOk()
             ->assertInertia(fn ($page) => $page
                 ->where('typeFilter', Holiday::TYPE_SCHOOL)
-                ->where('holidays.data', fn ($data) => $data->contains(fn ($row) => $row['name'] === 'Sommerferien')
-                    && $data->every(fn ($row) => $row['type'] === Holiday::TYPE_SCHOOL)));
+                ->where('holidays', fn ($data) => $data->contains(fn ($row) => $row['name'] === 'Sommerferien')
+                    && $data->contains(fn ($row) => $row['name'] === 'Neujahr')));
 
         // Unbekannter Typ -> kein Filter
         $this->get(route('holiday.management', ['type' => 'bogus']))

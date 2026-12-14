@@ -10,6 +10,7 @@ export const INLINE_HINT_COMPONENT_TYPES = [
     'Checkbox',
     'Link',
     'LinkList',
+    'PositionTable',
     'CrmContactListComponent',
     'ProjectDocumentsComponent',
 ]

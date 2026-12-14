@@ -27,18 +27,44 @@ readonly class ShiftPresetTimelineService
         return $duplicatedShiftPresetTimeline;
     }
 
-    public function duplicate(ShiftPresetTimeline $shiftPresetTimeline): void
+    /**
+     * Kopie „Name (Kopie)“ mit allen Zeiten; der Name bleibt innerhalb der Spaltenlänge.
+     */
+    public function duplicate(ShiftPresetTimeline $shiftPresetTimeline): ShiftPresetTimeline
     {
-        $duplicatedShiftPresetTimeline = $shiftPresetTimeline->replicate();
-        $duplicatedShiftPresetTimeline->name = $shiftPresetTimeline->name . ' (copy)';
-        $duplicatedShiftPresetTimeline->save();
-
-        $shiftPresetTimeline->times->each(function ($time) use ($duplicatedShiftPresetTimeline): void {
-            $duplicatedShiftPresetTimeline->times()->create([
-                'start' => $time->start,
-                'end' => $time->end,
-                'description' => $time->description
+        return DB::transaction(function () use ($shiftPresetTimeline): ShiftPresetTimeline {
+            $suffixLength = mb_strlen(__(':name (copy)', ['name' => '']));
+            $duplicatedShiftPresetTimeline = ShiftPresetTimeline::create([
+                'name' => __(':name (copy)', [
+                    'name' => mb_substr((string) $shiftPresetTimeline->name, 0, 255 - $suffixLength),
+                ]),
             ]);
+
+            $shiftPresetTimeline->times()->orderBy('id')->get()->each(
+                function ($time) use ($duplicatedShiftPresetTimeline): void {
+                    $duplicatedShiftPresetTimeline->times()->create([
+                        'start' => $time->start,
+                        'end' => $time->end,
+                        'description' => $time->description,
+                    ]);
+                }
+            );
+
+            return $duplicatedShiftPresetTimeline;
+        });
+    }
+
+    /**
+     * Löscht die Vorlage mit ihren Zeiten: alles oder nichts.
+     */
+    public function delete(ShiftPresetTimeline $shiftPresetTimeline): void
+    {
+        DB::transaction(function () use ($shiftPresetTimeline): void {
+            $shiftPresetTimeline->times()->each(function ($time): void {
+                $time->delete();
+            });
+
+            $shiftPresetTimeline->delete();
         });
     }
 

@@ -251,16 +251,30 @@
                                                     />
                                                 </div>
                                             </template>
-                                            <!-- Add shift button at bottom of shifts column (only when not grouped) -->
-                                            <button
+                                            <!-- Buttons at bottom of shifts column; „Schicht hinzufügen" only when not grouped (or no groups) -->
+                                            <div
                                                 v-else-if="section.type === 'add_button' && (can('can plan shifts') || hasAdminRole()) && !multiEditMode"
-                                                type="button"
-                                                class="mt-1 inline-flex items-center gap-1 px-2 py-1 text-xs text-text-subtle hover:text-text-muted hover:bg-surface-sunken rounded transition"
-                                                @click="openAddShiftForRoomAndDay(dayData.day, roomData.room?.id ?? null)"
+                                                class="mt-1 flex flex-wrap items-center gap-x-1"
                                             >
-                                                <PropertyIcon name="IconCirclePlus" class="size-3" />
-                                                {{ $t('Add Shift') }}
-                                            </button>
+                                                <button
+                                                    v-if="section.showAddShift"
+                                                    type="button"
+                                                    class="inline-flex items-center gap-1 px-2 py-1 text-xs text-text-subtle hover:text-text-muted hover:bg-surface-sunken rounded transition"
+                                                    @click="openAddShiftForRoomAndDay(dayData.day, roomData.room?.id ?? null)"
+                                                >
+                                                    <PropertyIcon name="IconCirclePlus" class="size-3" />
+                                                    {{ $t('Add Shift') }}
+                                                </button>
+                                                <button
+                                                    v-if="roomData.room"
+                                                    type="button"
+                                                    class="inline-flex items-center gap-1 px-2 py-1 text-xs text-text-subtle hover:text-text-muted hover:bg-surface-sunken rounded transition"
+                                                    @click="openAddShiftsFromTemplates(dayData.day, roomData.room)"
+                                                >
+                                                    <PropertyIcon name="IconCopyPlus" class="size-3" />
+                                                    {{ $t('Add Shift based on templates') }}
+                                                </button>
+                                            </div>
                                         </template>
                                     </div>
                                 </div>
@@ -270,6 +284,15 @@
                             <template v-else-if="groupByShiftGroups">
                                 <div class="flex items-center justify-between px-4 py-2.5 text-xs border-1 shadow-sm font-semibold text-text-muted uppercase tracking-wide border-border-subtle bg-surface-sunken rounded-r-lg">
                                     <span>{{ roomData.room ? roomData.room.name : $t('No room') }}</span>
+                                    <ToolTipComponent
+                                        v-if="roomData.room && (can('can plan shifts') || hasAdminRole()) && !multiEditMode"
+                                        direction="left"
+                                        :tooltip-text="$t('Add Shift based on templates')"
+                                        icon="IconCopyPlus"
+                                        icon-size="size-4"
+                                        @click="openAddShiftsFromTemplates(dayData.day, roomData.room)"
+                                        classes-button="border border-border-subtle inline-flex items-center justify-center cursor-pointer rounded-md size-6 text-sm font-medium bg-white hover:bg-surface-sunken transition duration-200 ease-in-out mr-2"
+                                    />
                                 </div>
                                 <template v-for="(section, sIdx) in renderShiftSections(roomData, dayData.day)" :key="sIdx">
                                     <div
@@ -380,15 +403,25 @@
                             <template v-else>
                                 <div class="flex items-center justify-between px-4 py-2.5 text-xs border-1 shadow-sm font-semibold text-text-muted uppercase tracking-wide border-border-subtle bg-surface-sunken rounded-r-lg">
                                     <span>{{ roomData.room ? roomData.room.name : $t('No room') }}</span>
-                                    <ToolTipComponent
-                                        v-if="(can('can plan shifts') || hasAdminRole()) && !multiEditMode"
-                                        direction="left"
-                                        :tooltip-text="$t('Add Shift')"
-                                        icon="IconCirclePlus"
-                                        icon-size="size-4"
-                                        @click="openAddShiftForRoomAndDay(dayData.day, roomData.room?.id ?? null)"
-                                        classes-button="border border-border-subtle inline-flex items-center justify-center cursor-pointer rounded-md size-6 text-sm font-medium bg-white hover:bg-surface-sunken transition duration-200 ease-in-out mr-2"
-                                    />
+                                    <div v-if="(can('can plan shifts') || hasAdminRole()) && !multiEditMode" class="flex items-center gap-x-1 mr-2">
+                                        <ToolTipComponent
+                                            v-if="roomData.room"
+                                            direction="left"
+                                            :tooltip-text="$t('Add Shift based on templates')"
+                                            icon="IconCopyPlus"
+                                            icon-size="size-4"
+                                            @click="openAddShiftsFromTemplates(dayData.day, roomData.room)"
+                                            classes-button="border border-border-subtle inline-flex items-center justify-center cursor-pointer rounded-md size-6 text-sm font-medium bg-white hover:bg-surface-sunken transition duration-200 ease-in-out"
+                                        />
+                                        <ToolTipComponent
+                                            direction="left"
+                                            :tooltip-text="$t('Add Shift')"
+                                            icon="IconCirclePlus"
+                                            icon-size="size-4"
+                                            @click="openAddShiftForRoomAndDay(dayData.day, roomData.room?.id ?? null)"
+                                            classes-button="border border-border-subtle inline-flex items-center justify-center cursor-pointer rounded-md size-6 text-sm font-medium bg-white hover:bg-surface-sunken transition duration-200 ease-in-out"
+                                        />
+                                    </div>
                                 </div>
                                 <template v-for="shift in roomData.shifts" :key="shift.id">
                                     <div v-if="!hideShiftRow"
@@ -517,6 +550,17 @@
             :edit="shiftToEdit !== null"
         />
 
+        <!-- Schichtvorlagen anwenden -->
+        <AddShiftsByPresetsAndGroupsModal
+            v-if="showAddShiftsFromTemplatesModal"
+            :single-shift-presets="singleShiftPresets ?? []"
+            :preset-groups="shiftGroupPresets ?? []"
+            :day="dayForTemplates"
+            :room="roomForTemplates"
+            @close="closeAddShiftsFromTemplatesModal"
+            @added="onShiftsFromTemplatesAdded"
+        />
+
         <!-- Add Event Modal -->
         <EventComponent
             v-if="showAddEventModal"
@@ -600,6 +644,12 @@ const SingleShiftInDailyShiftView = defineAsyncComponent({
     delay: 200,
 });
 
+const AddShiftsByPresetsAndGroupsModal = defineAsyncComponent({
+    loader: () => import('@/Pages/Shifts/Components/AddShiftsByPresetsAndGroupsModal.vue'),
+    delay: 200,
+    timeout: 5000,
+});
+
 const ShiftHistoryModal = defineAsyncComponent({
     loader: () => import('@/Pages/Shifts/Components/ShiftHistoryModal.vue'),
     delay: 200,
@@ -627,6 +677,8 @@ const props = defineProps({
     calendarWarningText: String,
     rooms: [Array, Object],
     shiftTimePresets: Array,
+    singleShiftPresets: [Array, Object],
+    shiftGroupPresets: [Array, Object],
     shiftGroups: [Array, Object],
     globalQualifications: [Array, Object],
     currentUserCrafts: Array,
@@ -1283,12 +1335,11 @@ const sectionsByRoomKey = computed(() => {
                     sections.push({ type: 'group_bar', name: g.name, shiftGroupId: g.id });
                     g.shifts.forEach((shift) => sections.push({ type: 'shift', shift }));
                 });
-                if (groups.length === 0) {
-                    sections.push({ type: 'add_button' });
-                }
+                // Gruppen haben eigene „Schicht hinzufügen"-Buttons; Vorlagen gelten für den ganzen Raum
+                sections.push({ type: 'add_button', showAddShift: groups.length === 0 });
             } else {
                 shifts.forEach((shift) => sections.push({ type: 'shift', shift }));
-                sections.push({ type: 'add_button' });
+                sections.push({ type: 'add_button', showAddShift: true });
             }
 
             map.set(`${dayData.day}|${roomData.room_id}`, sections);
@@ -1372,6 +1423,30 @@ const openAddShiftForRoomAndDay = (day, roomId, shiftGroupId = null) => {
     dayForShiftAdd.value = day;
     shiftGroupForShiftAdd.value = shiftGroupId;
     showAddShiftModal.value = true;
+};
+
+// Schichtvorlagen anwenden (gleicher Dialog wie in der Wochenansicht)
+const showAddShiftsFromTemplatesModal = ref(false);
+const dayForTemplates = ref(null);
+const roomForTemplates = ref(null);
+
+const openAddShiftsFromTemplates = (day, room) => {
+    if (!room?.id) return;
+    dayForTemplates.value = {withoutFormat: day, fullDay: formatDayHeader(day)};
+    roomForTemplates.value = {roomId: room.id, roomName: room.name};
+    showAddShiftsFromTemplatesModal.value = true;
+};
+
+const closeAddShiftsFromTemplatesModal = () => {
+    showAddShiftsFromTemplatesModal.value = false;
+    dayForTemplates.value = null;
+    roomForTemplates.value = null;
+};
+
+/** Angelegte Schichten (flash.shiftPlanUpdate): nur die betroffenen Tage und den sichtbaren Bereich nachladen */
+const onShiftsFromTemplatesAdded = (savedShifts) => {
+    if (!savedShifts?.shifts?.length) return;
+    reloadGroupedShifts(createdShiftDays(savedShifts));
 };
 
 /**

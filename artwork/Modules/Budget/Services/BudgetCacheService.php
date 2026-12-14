@@ -6,7 +6,9 @@ use Artwork\Modules\CompanyType\Models\CompanyType;
 use Artwork\Modules\Contract\Models\ContractType;
 use Artwork\Modules\Currency\Models\Currency;
 use Artwork\Modules\MoneySource\Models\MoneySource;
+use Artwork\Modules\Project\Events\UpdateBudget;
 use Artwork\Modules\Project\Models\Project;
+use Artwork\Modules\Shift\Support\SafeBroadcast;
 use Illuminate\Support\Facades\Cache;
 
 class BudgetCacheService
@@ -58,6 +60,32 @@ class BudgetCacheService
     {
         foreach ($this->relatedProjectIds($projectId) as $relatedProjectId) {
             $this->forgetBudgetPayload($relatedProjectId);
+        }
+    }
+
+    /**
+     * Nach geänderter Gruppenzugehörigkeit (Projekt einer Gruppe hinzugefügt oder daraus entfernt):
+     * das Gruppenbudget enthält die Beträge der Unterprojekte und muss neu aufgebaut werden, auch wenn
+     * sich an keiner Budgetzelle etwas geändert hat. Offene Budget-Tabs der Gruppen laden per Broadcast nach.
+     *
+     * Die Aufrufer sammeln die IDs selbst, weil gelöste Verbindungen danach nicht mehr auffindbar sind.
+     *
+     * @param iterable<int, int|string> $groupIds betroffene Gruppen
+     * @param iterable<int, int|string> $memberIds hinzugefügte oder entfernte Projekte
+     */
+    public function forgetAfterGroupMembershipChange(iterable $groupIds, iterable $memberIds = []): void
+    {
+        $groupIds = collect($groupIds)->map(fn ($id): int => (int) $id)->unique()->values();
+        $memberIds = collect($memberIds)->map(fn ($id): int => (int) $id)->unique()->values();
+
+        foreach ($groupIds->merge($memberIds)->unique() as $projectId) {
+            // Die gemerkte Gruppenauflösung stimmt für diese Projekte nicht mehr
+            unset(self::$relatedProjectIdsMemo[$projectId]);
+            $this->forgetBudgetPayload($projectId);
+        }
+
+        foreach ($groupIds as $groupId) {
+            SafeBroadcast::send(new UpdateBudget($groupId));
         }
     }
 

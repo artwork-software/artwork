@@ -66,6 +66,15 @@ class MaterialIssuePolicy
         return $this->manage($user, $issue);
     }
 
+    /**
+     * Rückgabe einer externen Ausgabe bestätigen oder ablehnen: nur Disposition oder wer sie
+     * herausgegeben hat — sonst stellte jede*r fremde Rückgabestatus und Benachrichtigungen um.
+     */
+    public function handleReturn(User $user, ExternalIssue $issue): bool
+    {
+        return $user->can(PermissionEnum::INVENTORY_DISPOSITION->value) || $issue->issued_by_id === $user->id;
+    }
+
     private function manage(User $user, InternalIssue|ExternalIssue $issue): bool
     {
         if ($user->can(PermissionEnum::INVENTORY_DISPOSITION->value)) {

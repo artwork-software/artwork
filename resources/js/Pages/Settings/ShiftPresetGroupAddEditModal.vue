@@ -5,21 +5,15 @@
         @close="$emit('close')"
     >
         <form class="space-y-5" @submit.prevent="submit">
-            <div class="space-y-1.5">
-                <label class="text-xs font-semibold text-text-muted">{{ $t('Group name') }}</label>
-
-                <div class="relative">
-                    <input
-                        v-model="groupForm.name"
-                        type="text"
-                        class="h-11 w-full rounded-2xl border border-border-subtle/70 bg-white/90 px-4 text-sm text-text
-                 shadow-sm transition
-                 focus:border-border focus:bg-white focus:shadow"
-                        :placeholder="$t('e.g. Early shift / Service / Kitchen')"
-                        autocomplete="off"
-                    />
-                </div>
-            </div>
+            <BaseInput
+                id="shiftPresetGroupName"
+                v-model="groupForm.name"
+                label="Group name"
+                required
+                :placeholder="$t('e.g. Early shift / Service / Kitchen')"
+                :error="nameError"
+                @update:model-value="groupForm.clearErrors('name')"
+            />
 
             <div class="space-y-2">
                 <div class="flex items-end justify-between gap-3">
@@ -170,7 +164,7 @@
                             type="button"
                             class="rounded-full bg-white/15 hover:bg-white/20 px-1.5 py-0.5 transition"
                             @click="removePreset(p.id)"
-                            aria-label="Entfernen"
+                            :aria-label="$t('Remove')"
                         >
                             ✕
                         </button>
@@ -203,6 +197,9 @@ import {computed, ref, watch} from "vue";
 import {useForm} from "@inertiajs/vue3";
 import ArtworkBaseModal from "@/Artwork/Modals/ArtworkBaseModal.vue";
 import BaseUIButton from "@/Artwork/Buttons/BaseUIButton.vue";
+import BaseInput from "@/Artwork/Inputs/BaseInput.vue";
+import {useI18n} from "vue-i18n";
+import {isDuplicateName} from "@/Artwork/Settings/settingsList.js";
 
 const emit = defineEmits(["close", "saved"]);
 
@@ -215,7 +212,14 @@ const props = defineProps({
         type: Object,
         default: null,
     },
+    /** Namen der übrigen Gruppen für die Dublettenprüfung */
+    otherNames: {
+        type: Array,
+        default: () => [],
+    },
 });
+
+const {t} = useI18n();
 
 const isEdit = computed(() => !!props.presetGroup?.id);
 
@@ -260,8 +264,13 @@ const selectedPresets = computed(() => {
     return presets.value.filter((p) => ids.has(p.id));
 });
 
+const duplicateName = computed(() => isDuplicateName(props.otherNames, groupForm.name));
+const nameError = computed(() => duplicateName.value
+    ? t('An entry with this name already exists.')
+    : (groupForm.errors.name ?? ''));
+
 const canSubmit = computed(() => {
-    return groupForm.name.trim().length > 0;
+    return groupForm.name.trim().length > 0 && !duplicateName.value;
 });
 
 function selectAll() {

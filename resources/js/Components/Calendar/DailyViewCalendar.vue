@@ -120,6 +120,16 @@
                                                 />
                                             </div>
                                         </div>
+                                        <!-- Konfliktgruppen: gemeinsamer roter Rahmen über sich überschneidenden Terminen,
+                                             gezeichnet in der Stundenzeile, in der die Gruppe beginnt -->
+                                        <template v-if="highlightEventConflicts">
+                                            <div v-for="frame in conflictFramesForCell(room, day).filter((f) => shouldRenderEvent(f.pseudoEvent, day, hour))"
+                                                 :key="frame.key"
+                                                 class="event-conflict-frame z-20"
+                                                 :title="$t('Event conflict: {0} events overlap in this room', [frame.count])"
+                                                 :style="conflictFrameStyle(frame, day, hour)"
+                                            />
+                                        </template>
                                     </div>
                                 </div>
                             </div>
@@ -159,6 +169,8 @@ import {usePermission} from "@/Composeables/Permission.js";
 import { getEventDaysInRange, computeEventFormattedDates } from "@/Composeables/calendarDateUtils.js";
 import { useCalendarZoom } from "@/Composeables/useCalendarZoom.js";
 import { useDayRemarks } from "@/Composeables/useDayRemarks.js";
+import { conflictGroups, eventIntervalOnDay } from "@/Components/Calendar/calendarConflicts.js";
+import { useEventConflictHighlighting } from "@/Composeables/useEventConflictHighlighting.js";
 import DayRemarkEditModal from "@/Components/Calendar/Elements/DayRemarkEditModal.vue";
 import DayRemarkHoverTooltip from "@/Components/Calendar/Elements/DayRemarkHoverTooltip.vue";
 const { can, canAny, hasAdminRole } = usePermission(usePage().props)
@@ -862,6 +874,73 @@ const getEventStyle = (event, day, hour, zoom_factor, roomEvents) => {
         opacity,
     };
 };
+
+// ----- Terminkonflikte (Kalender-Einstellung „Terminkonflikte im Kalender highlighten“) -----
+const highlightEventConflicts = useEventConflictHighlighting();
+
+const minutesToClock = (minutes) =>
+    `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+
+// Pro Raum-Tag-Zelle: je Konfliktgruppe ein Pseudo-Termin über die gemeinsame Zeitspanne,
+// damit shouldRenderEvent/getEventStyle den Rahmen wie eine Kachel positionieren.
+// Kurze Termine wachsen in der Darstellung auf MIN_EVENT_HEIGHT_PX, der Rahmen wächst mit.
+const conflictFramesForCell = (room, day) => {
+    const events = room.content[day.fullDay]?.events || [];
+    if (events.length < 2) return [];
+    const groups = conflictGroups(events);
+    if (groups.length === 0) return [];
+
+    const perMinutePx = (zoom_factor.value * 115) / 60;
+    const minVisibleMinutes = Math.ceil(MIN_EVENT_HEIGHT_PX / perMinutePx);
+    const layout = computeEventLayout(itemsForCell(room, day), day);
+
+    return groups.map((members) => {
+        let from = 1440;
+        let to = 0;
+        let allDay = false;
+        let leftPct = 100;
+        let rightPct = 0;
+        for (const event of members) {
+            if (event.allDay) allDay = true;
+            const interval = eventIntervalOnDay(event, day.withoutFormat);
+            if (interval) {
+                from = Math.min(from, interval[0]);
+                to = Math.max(to, Math.min(1440, Math.max(interval[1], interval[0] + minVisibleMinutes)));
+            }
+            const lane = layout.get(event.id) || { col: 0, totalCols: 1 };
+            leftPct = Math.min(leftPct, (100 / lane.totalCols) * lane.col);
+            rightPct = Math.max(rightPct, (100 / lane.totalCols) * (lane.col + 1));
+        }
+        if (to <= from) {
+            from = 0;
+            to = 1440;
+        }
+        const pseudoEvent = allDay
+            ? { id: 'conflict', allDay: true, daysOfEvent: [day.fullDay] }
+            : {
+                id: 'conflict',
+                allDay: false,
+                daysOfEvent: [day.fullDay],
+                startHour: Math.floor(from / 60),
+                minutesFormStartHourToStart: from % 60,
+                formattedDates: { startTime: minutesToClock(from), endTime: minutesToClock(to) },
+            };
+        return {
+            key: 'conflict-' + members.map((event) => event.id).join('-'),
+            count: members.length,
+            pseudoEvent,
+            leftPct,
+            widthPct: rightPct - leftPct,
+        };
+    });
+};
+
+const conflictFrameStyle = (frame, day, hour) => ({
+    ...getEventStyle(frame.pseudoEvent, day, hour, zoom_factor.value, []),
+    left: `${frame.leftPct}%`,
+    width: `${frame.widthPct}%`,
+    opacity: 1,
+});
 
 const showEditEventModel = (event) => {
     emits('editEvent', event)

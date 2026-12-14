@@ -1,16 +1,11 @@
 <template>
-    <div>
-        <div
-            v-if="barColor"
-            class="rounded px-3 py-1.5 text-sm/5 font-semibold print:[print-color-adjust:exact] print:[-webkit-print-color-adjust:exact]"
-            :style="{ backgroundColor: barColor, color: barTextColor }"
-        >
-            <p class="whitespace-pre-line">{{ titleData?.title }}</p>
-        </div>
-        <div v-else class="text-xs/[18px] text-text-subtle print:text-sm/5 font-semibold text-text">
-            <p class="line-clamp-3 print:line-clamp-none whitespace-pre-line">{{ titleData?.title }}</p>
-        </div>
-        <p v-if="titleData?.subtitle" class="mt-1 whitespace-pre-line text-xs text-text-muted">{{ titleData.subtitle }}</p>
+    <div
+        class="pl-section-title"
+        :class="{'pl-section-title--bar': barColor}"
+        :style="barColor ? { backgroundColor: barColor, color: barTextColor } : null"
+    >
+        <h2 class="pl-title-text">{{ titleData?.title }}</h2>
+        <div v-if="titleData?.subtitle" class="pl-muted pl-value">{{ titleData.subtitle }}</div>
     </div>
 </template>
 

@@ -19,9 +19,9 @@ use Illuminate\Database\Eloquent\Relations\MorphToMany;
 /**
  * @property string $name
  * @property int $project_id
- * @property string $start_date
+ * @property \Illuminate\Support\Carbon|null $start_date
  * @property string $start_time
- * @property string $end_date
+ * @property \Illuminate\Support\Carbon|null $end_date
  * @property string $end_time
  * @property int $room_id
  * @property string $notes

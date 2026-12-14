@@ -10,13 +10,16 @@ use Illuminate\Validation\Rule;
 
 /**
  * Mandantenweite Pflege der Besucher*innen-Kategorien
- * (Settings → BI, Route-Gruppe ist per 'change tool settings' gegated).
+ * (Settings → BI, Route-Gruppe verlangt 'change tool settings' oder 'change project settings').
  */
 class BiAudienceCategoryController extends Controller
 {
+    /**
+     * Mit values_count: Kategorien mit erfassten Werten lassen sich nur deaktivieren, nicht löschen.
+     */
     public function index(): JsonResponse
     {
-        return response()->json(BiAudienceCategory::ordered()->get());
+        return response()->json(BiAudienceCategory::ordered()->withCount('values')->get());
     }
 
     public function store(Request $request): JsonResponse

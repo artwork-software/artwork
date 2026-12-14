@@ -24,7 +24,7 @@
             <slot name="sort">
 
             </slot>
-            <div class="ml-5" v-if="canEditComponent && (isAdmin || projectCanWriteIds?.includes($page.props.auth.user.id) || projectManagerIds.includes($page.props.auth.user.id)) || !project">
+            <div class="ml-5" v-if="canEditComponent || !project">
                 <BaseUIButton label="New checklist" use-translation is-add-button @click="openAddChecklistModal = true" />
             </div>
         </div>
@@ -65,16 +65,6 @@ const props = defineProps({
         type: Boolean,
         required: false,
         default: false
-    },
-    projectCanWriteIds: {
-        type: Array,
-        required: false,
-        default: () => []
-    },
-    projectManagerIds: {
-        type: Array,
-        required: false,
-        default: () => []
     },
     project: {
         type: Object,

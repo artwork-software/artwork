@@ -101,7 +101,11 @@
                     type="date"
                     label="Budget deadline"
                     :show-label="false"
+                    :disabled="budgetDeadlineLocked"
                 />
+                <p v-if="budgetDeadlineLocked" class="mt-1 text-xs text-text-subtle">
+                    {{ $t('The budget deadline follows the earliest event of an event type marked as budget deadline and cannot be changed by hand.') }}
+                </p>
             </div>
 
             <div>
@@ -245,6 +249,8 @@ export default {
             selectedGroup: this.currentGroup,
             selectedState: this.project?.state?.id,
             budgetDeadline: this.project.budget_deadline,
+            // Ein Termin eines Stichtag-Termintyps gibt den Stichtag vor (ProjectBudgetDeadlineService)
+            budgetDeadlineLocked: false,
             keyVisualForm: useForm({
                 keyVisual: null,
             }),
@@ -280,6 +286,19 @@ export default {
                 }
             },
         },
+    },
+    mounted() {
+        if (!this.project?.id) {
+            return;
+        }
+        axios.get(route('projects.show.basic', this.project.id))
+            .then(({data}) => {
+                this.budgetDeadlineLocked = !!data.budget_deadline_locked;
+                if (this.budgetDeadlineLocked && data.budget_deadline) {
+                    this.budgetDeadline = data.budget_deadline;
+                }
+            })
+            .catch(() => {});
     },
     methods: {
         updateProjectData() {

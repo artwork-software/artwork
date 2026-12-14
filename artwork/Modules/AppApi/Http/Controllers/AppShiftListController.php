@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use Artwork\Modules\AppApi\Http\Requests\AppDateRangeRequest;
 use Artwork\Modules\AppApi\Services\AppShiftListService;
 use Artwork\Modules\Permission\Enums\PermissionEnum;
+use Artwork\Modules\Shift\Models\Shift;
+use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
 
 class AppShiftListController extends Controller
@@ -28,5 +30,12 @@ class AppShiftListController extends Controller
             'end' => $endDate->format('Y-m-d'),
             'days' => $this->shiftListService->getDays($request->user(), $startDate, $endDate),
         ]);
+    }
+
+    public function showShift(Request $request, Shift $shift): JsonResponse
+    {
+        $this->authorize(PermissionEnum::VIEW_SHIFT_PLAN->value);
+
+        return response()->json($this->shiftListService->shiftDetail($request->user(), $shift));
     }
 }

@@ -21,8 +21,11 @@ class CrmSettingsController extends Controller
     public function index(): Response
     {
         return Inertia::render('CRM/Settings/Index', [
-            'contactTypes' => $this->contactTypeService->getAllWithProperties(),
-            'propertyGroups' => $this->propertyGroupService->getAll(),
+            'contactTypes' => $this->contactTypeService->getAllForSettings(),
+            'propertyGroups' => $this->propertyGroupService->getAllForSettings(
+                $this->propertyService,
+                $this->propertyService->filledContactCounts()
+            ),
         ]);
     }
 }

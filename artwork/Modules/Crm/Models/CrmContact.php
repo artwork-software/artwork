@@ -2,12 +2,12 @@
 
 namespace Artwork\Modules\Crm\Models;
 
+use Artwork\Modules\Crm\Enums\CrmSystemContactTypeEnum;
 use Artwork\Modules\Inventory\Models\InventoryArticle;
 use Artwork\Modules\Accommodation\Models\AccommodationRoomType;
 use Artwork\Modules\ArtistResidency\Models\ArtistResidency;
 use Artwork\Modules\Contacts\Models\Traits\HasContacts;
 use Artwork\Modules\Crm\Contracts\CrmEntity;
-use Artwork\Modules\Crm\Enums\CrmSystemContactTypeEnum;
 use Artwork\Modules\Crm\Services\CrmPropertyFileService;
 use Artwork\Modules\Project\Services\ProjectArtistService;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -261,19 +261,32 @@ class CrmContact extends Model
             ?->value;
     }
 
-    public function getProfilePhotoUrlAttribute(): string
+    public function isMirrored(): bool
+    {
+        return CrmSystemContactTypeEnum::isMirrored($this->contactType?->slug);
+    }
+
+    /** The uploaded profile image on the public disk, if the contact has one. */
+    public function uploadedProfileImagePath(): ?string
     {
         // Aus Freelancern/Dienstleistern gespiegelte Altbestände können ui-avatars-/
         // generate-avatar-image-URLs enthalten (CSP-Block bzw. 404) → wie "kein Bild" behandeln
         $profileImage = $this->profile_image;
         if (
-            $profileImage
-            && (str_contains($profileImage, 'ui-avatars.com') || str_contains($profileImage, 'generate-avatar-image'))
+            !$profileImage
+            || str_contains($profileImage, 'ui-avatars.com')
+            || str_contains($profileImage, 'generate-avatar-image')
         ) {
-            $profileImage = null;
+            return null;
         }
 
-        if ($profileImage) {
+        return $profileImage;
+    }
+
+    public function getProfilePhotoUrlAttribute(): string
+    {
+        $profileImage = $this->uploadedProfileImagePath();
+        if ($profileImage !== null) {
             return asset('storage/' . $profileImage);
         }
 

@@ -1,12 +1,7 @@
 <template>
-    <ToolSettingsHeader :title="$t('Mail')">
-        <div v-if="$page.props.flash && $page.props.flash.success"
-             class="w-full font-bold text-sm border-1 border-success rounded bg-success p-2 text-white mb-3">
-            {{ $page.props.flash.success }}
-        </div>
-
+    <ToolSettingsHeader>
         <SettingsGuideBanner
-            class="mt-6 mb-6"
+            class="mb-4"
             storage-key="settings-guide.tool.mail"
             title="How does this area work?"
             :paragraphs="[
@@ -16,145 +11,158 @@
             ]"
         />
 
-        <div class="max-w-2xl">
+        <div class="space-y-4 pb-8">
             <p v-if="!mailSettings.can_manage"
-               class="mb-6 rounded border-1 border-border-subtle bg-surface-canvas p-3 text-sm text-text-subtle">
+               class="rounded-lg border border-border-subtle bg-surface-canvas p-3 text-sm text-text-subtle">
                 {{ $t('Only administrators can change the mail settings and send test emails.') }}
             </p>
 
-            <!-- SMTP settings -->
-            <fieldset :disabled="!mailSettings.can_manage" class="contents">
-            <form @submit.prevent="save" class="grid grid-cols-1 gap-4">
-                <h3 class="text-sm font-semibold text-text">{{ $t('SMTP server') }}</h3>
+            <form id="mailSettingsForm" class="space-y-4" novalidate @submit.prevent="save">
+                <SettingsCard :title="$t('SMTP server')">
+                    <div class="grid max-w-3xl grid-cols-1 gap-4">
+                        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                            <div>
+                                <BaseInput id="mail_host" v-model="form.host" label="Host" :error="form.errors.host ?? ''"
+                                           :disabled="!mailSettings.can_manage"/>
+                                <p v-if="mailSettings.fallback.host" class="text-xs text-text-subtle mt-1">
+                                    {{ $t('Fallback: {value}', { value: mailSettings.fallback.host }) }}
+                                </p>
+                            </div>
+                            <div>
+                                <BaseInput id="mail_port" v-model="form.port" type="number" label="Port" :error="form.errors.port ?? ''"
+                                           :disabled="!mailSettings.can_manage"/>
+                                <p v-if="mailSettings.fallback.port" class="text-xs text-text-subtle mt-1">
+                                    {{ $t('Fallback: {value}', { value: mailSettings.fallback.port }) }}
+                                </p>
+                            </div>
+                        </div>
 
-                <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                    <div>
-                        <BaseInput id="mail_host" v-model="form.host" :label="$t('Host')" :error="form.errors.host"/>
-                        <p v-if="mailSettings.fallback.host" class="text-xs text-text-subtle mt-1">
-                            {{ $t('Fallback: {value}', { value: mailSettings.fallback.host }) }}
+                        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                            <div>
+                                <ArtworkBaseListbox
+                                    :model-value="selectedEncryption"
+                                    :items="encryptionOptions"
+                                    label="Encryption"
+                                    use-translations
+                                    :disabled="!mailSettings.can_manage"
+                                    @update:model-value="form.encryption = $event?.id ?? ''"
+                                />
+                                <p v-if="form.errors.encryption" class="mt-1 text-[11.5px] text-danger" role="alert">
+                                    {{ form.errors.encryption }}
+                                </p>
+                                <p v-if="mailSettings.fallback.encryption" class="text-xs text-text-subtle mt-1">
+                                    {{ $t('Fallback: {value}', { value: mailSettings.fallback.encryption }) }}
+                                </p>
+                            </div>
+                            <div>
+                                <!-- Kein Browser-Autofill: sonst landet der artwork-Login als SMTP-Zugang (Sentry, Theaterhaus Jena) -->
+                                <BaseInput id="mail_username" v-model="form.username" label="Username" :error="form.errors.username ?? ''"
+                                           :disabled="!mailSettings.can_manage"
+                                           autocomplete="off" data-1p-ignore data-lpignore="true"/>
+                            </div>
+                        </div>
+
+                        <div>
+                            <BaseInput id="mail_password" v-model="form.password" type="password"
+                                       autocomplete="new-password" data-1p-ignore data-lpignore="true"
+                                       label="Password" :error="form.errors.password ?? ''"
+                                       :disabled="form.clear_password || !mailSettings.can_manage"
+                                       :placeholder="mailSettings.has_password ? '••••••••' : ''"/>
+                            <p class="text-xs text-text-subtle mt-1">
+                                {{ mailSettings.has_password
+                                    ? $t('A password is stored. Leave blank to keep it, or enter a new one to replace it.')
+                                    : $t('If you enter a user name, enter its password too. Leave both blank to use the server configuration (.env).') }}
+                            </p>
+                            <p v-if="mailSettings.has_password" class="text-xs text-text-subtle mt-1">
+                                {{ $t('If you change the host, enter the password again.') }}
+                            </p>
+                            <BaseCheckbox
+                                v-if="mailSettings.has_password"
+                                id="mail_clear_password"
+                                v-model="form.clear_password"
+                                class="mt-2"
+                                :label="$t('Remove stored password (fall back to the server configuration)')"
+                                :disabled="!mailSettings.can_manage"
+                            />
+                        </div>
+
+                        <p v-if="mailSettings.authentication.password_missing"
+                           class="rounded-lg border border-danger-border bg-danger-surface p-3 text-sm text-danger" role="alert">
+                            {{ $t('A user name is stored but no password. Enter the password, otherwise the mail server will reject the login.') }}
+                        </p>
+                        <p v-else class="text-xs text-text-subtle">
+                            {{ authenticationHint }}
                         </p>
                     </div>
-                    <div>
-                        <BaseInput id="mail_port" v-model="form.port" type="number" :label="$t('Port')" :error="form.errors.port"/>
-                        <p v-if="mailSettings.fallback.port" class="text-xs text-text-subtle mt-1">
-                            {{ $t('Fallback: {value}', { value: mailSettings.fallback.port }) }}
-                        </p>
-                    </div>
-                </div>
+                </SettingsCard>
 
-                <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                    <div>
-                        <label for="mail_encryption" class="block text-xs font-medium text-text-muted mb-1">
-                            {{ $t('Encryption') }}
-                        </label>
-                        <select id="mail_encryption" v-model="form.encryption"
-                                class="w-full rounded-lg border-border text-sm focus:border-accent-600 focus:ring-accent-600">
-                            <option value="">{{ $t('Fallback (.env)') }}</option>
-                            <option value="tls">TLS</option>
-                            <option value="ssl">SSL</option>
-                        </select>
-                        <p v-if="form.errors.encryption" class="mt-1 text-xs text-danger">
-                            {{ form.errors.encryption }}
-                        </p>
-                        <p v-if="mailSettings.fallback.encryption" class="text-xs text-text-subtle mt-1">
-                            {{ $t('Fallback: {value}', { value: mailSettings.fallback.encryption }) }}
-                        </p>
+                <SettingsCard :title="$t('Sender (From)')">
+                    <div class="grid max-w-3xl grid-cols-1 gap-4">
+                        <SettingsGuideBanner
+                            variant="static"
+                            title="Interaction with Communication & Legal"
+                            :paragraphs="[
+                                'Most notifications use the support email address from Communication & Legal as their sender. The fields here only override that if you set them deliberately.',
+                            ]"
+                        />
+                        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                            <div>
+                                <BaseInput id="mail_from_address" v-model="form.from_address" label="From address" :error="form.errors.from_address ?? ''"
+                                           :disabled="!mailSettings.can_manage"/>
+                                <p v-if="mailSettings.fallback.from_address" class="text-xs text-text-subtle mt-1">
+                                    {{ $t('Fallback: {value}', { value: mailSettings.fallback.from_address }) }}
+                                </p>
+                            </div>
+                            <div>
+                                <BaseInput id="mail_from_name" v-model="form.from_name" label="From name" :error="form.errors.from_name ?? ''"
+                                           :disabled="!mailSettings.can_manage"/>
+                                <p v-if="mailSettings.fallback.from_name" class="text-xs text-text-subtle mt-1">
+                                    {{ $t('Fallback: {value}', { value: mailSettings.fallback.from_name }) }}
+                                </p>
+                            </div>
+                        </div>
                     </div>
-                    <div>
-                        <!-- Kein Browser-Autofill: sonst landet der artwork-Login als SMTP-Zugang (Sentry, Theaterhaus Jena) -->
-                        <BaseInput id="mail_username" v-model="form.username" :label="$t('Username')" :error="form.errors.username"
-                                   autocomplete="off" data-1p-ignore data-lpignore="true"/>
-                    </div>
-                </div>
+                </SettingsCard>
 
-                <div>
-                    <BaseInput id="mail_password" v-model="form.password" type="password"
-                               autocomplete="new-password" data-1p-ignore data-lpignore="true"
-                               :label="$t('Password')" :error="form.errors.password"
-                               :disabled="form.clear_password"
-                               :placeholder="mailSettings.has_password ? '••••••••' : ''"/>
-                    <p class="text-xs text-text-subtle mt-1">
-                        {{ mailSettings.has_password
-                            ? $t('A password is stored. Leave blank to keep it, or enter a new one to replace it.')
-                            : $t('If you enter a user name, enter its password too. Leave both blank to use the server configuration (.env).') }}
-                    </p>
-                    <p v-if="mailSettings.has_password" class="text-xs text-text-subtle mt-1">
-                        {{ $t('If you change the host, enter the password again.') }}
-                    </p>
-                    <label v-if="mailSettings.has_password" class="mt-2 flex items-center gap-2 text-xs text-text-subtle">
-                        <input type="checkbox" v-model="form.clear_password"
-                               class="rounded border-border text-accent-600 focus:ring-accent-600"/>
-                        {{ $t('Remove stored password (fall back to the server configuration)') }}
-                    </label>
-                </div>
-
-                <p v-if="mailSettings.authentication.password_missing"
-                   class="rounded border-1 border-danger bg-danger-surface p-3 text-sm text-danger">
-                    {{ $t('A user name is stored but no password. Enter the password, otherwise the mail server will reject the login.') }}
-                </p>
-                <p v-else class="text-xs text-text-subtle">
-                    {{ authenticationHint }}
-                </p>
-
-                <h3 class="text-sm font-semibold text-text mt-4">{{ $t('Sender (From)') }}</h3>
-                <SettingsGuideBanner
-                    variant="static"
-                    title="Interaction with Communication & Legal"
-                    :paragraphs="[
-                        'Most notifications use the support email address from Communication & Legal as their sender. The fields here only override that if you set them deliberately.',
-                    ]"
-                />
-                <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                    <div>
-                        <BaseInput id="mail_from_address" v-model="form.from_address" :label="$t('From address')" :error="form.errors.from_address"/>
-                        <p v-if="mailSettings.fallback.from_address" class="text-xs text-text-subtle mt-1">
-                            {{ $t('Fallback: {value}', { value: mailSettings.fallback.from_address }) }}
-                        </p>
-                    </div>
-                    <div>
-                        <BaseInput id="mail_from_name" v-model="form.from_name" :label="$t('From name')" :error="form.errors.from_name"/>
-                        <p v-if="mailSettings.fallback.from_name" class="text-xs text-text-subtle mt-1">
-                            {{ $t('Fallback: {value}', { value: mailSettings.fallback.from_name }) }}
-                        </p>
-                    </div>
-                </div>
-
-                <div class="mt-2">
-                    <button type="submit" :disabled="form.processing"
-                            class="rounded-full bg-accent-600 px-8 py-3 text-sm font-semibold text-white hover:bg-accent-700 disabled:bg-surface-canvas disabled:border-border-subtle disabled:text-text-subtle disabled:cursor-not-allowed">
-                        {{ $t('Save') }}
-                    </button>
+                <div v-if="mailSettings.can_manage" class="flex flex-wrap items-center justify-end gap-3">
+                    <span v-if="form.isDirty" class="mr-auto text-xs text-text-subtle" role="status">
+                        {{ $t('Unsaved changes') }}
+                    </span>
+                    <BaseUIButton
+                        type="submit"
+                        form="mailSettingsForm"
+                        variant="primary"
+                        icon="IconDeviceFloppy"
+                        label="Save"
+                        :processing="form.processing"
+                        :disabled="form.processing"
+                    />
                 </div>
             </form>
 
-            <!-- Test mail -->
-            <div class="mt-10 border-t border-border-subtle pt-6">
-                <h3 class="text-sm font-semibold text-text">{{ $t('Test mail') }}</h3>
-                <p class="text-sm text-text-subtle mt-1 mb-4">
-                    {{ $t('Send a test email using the saved settings. Save your changes first.') }}
-                </p>
-
-                <div class="flex flex-col sm:flex-row sm:items-end gap-3">
+            <SettingsCard
+                :title="$t('Test mail')"
+                :description="$t('Send a test email using the saved settings. Save your changes first.')"
+            >
+                <div class="flex max-w-3xl flex-col gap-3 sm:flex-row sm:items-start">
                     <div class="flex-1">
-                        <BaseInput id="mail_test_recipient" v-model="testRecipient" type="email" :label="$t('Recipient')"/>
+                        <BaseInput id="mail_test_recipient" v-model="testRecipient" type="email" label="Recipient"
+                                   :error="testError"
+                                   :disabled="!mailSettings.can_manage"
+                                   @update:model-value="testError = ''"/>
                     </div>
-                    <button type="button" @click="sendTestMail" :disabled="testing || !testRecipient"
-                            class="rounded-full border border-accent-600 px-8 py-3 text-sm font-semibold text-accent-600 hover:bg-accent-600/10 disabled:bg-surface-canvas disabled:border-border-subtle disabled:text-text-subtle disabled:cursor-not-allowed">
-                        {{ testing ? $t('Sending…') : $t('Test mail') }}
-                    </button>
+                    <BaseUIButton
+                        v-if="mailSettings.can_manage"
+                        class="sm:mt-5"
+                        variant="secondary"
+                        icon="IconSend"
+                        label="Test mail"
+                        :processing="testing"
+                        :disabled="testing || !testRecipient"
+                        @click="sendTestMail"
+                    />
                 </div>
-
-                <div v-if="testResult"
-                     :class="[
-                        'mt-4 rounded p-3 text-sm border-1 whitespace-pre-wrap break-words',
-                        testResult.success
-                            ? 'border-success bg-success-surface text-success'
-                            : 'border-danger bg-danger-surface text-danger'
-                     ]">
-                    {{ testResult.message }}
-                </div>
-            </div>
-            </fieldset>
+            </SettingsCard>
         </div>
     </ToolSettingsHeader>
 </template>
@@ -164,13 +172,28 @@ import {defineComponent} from "vue";
 import {useForm} from "@inertiajs/vue3";
 import ToolSettingsHeader from "@/Pages/ToolSettings/ToolSettingsHeader.vue";
 import BaseInput from "@/Artwork/Inputs/BaseInput.vue";
+import BaseCheckbox from "@/Artwork/Inputs/BaseCheckbox.vue";
+import BaseUIButton from "@/Artwork/Buttons/BaseUIButton.vue";
+import ArtworkBaseListbox from "@/Artwork/Listbox/ArtworkBaseListbox.vue";
+import SettingsCard from "@/Artwork/Settings/SettingsCard.vue";
 import SettingsGuideBanner from "@/Artwork/Guide/SettingsGuideBanner.vue";
+import {showAppToast, toastValidationErrors} from "@/Helper/appToast.js";
+
+const ENCRYPTION_OPTIONS = [
+    {id: '', name: 'Fallback (.env)'},
+    {id: 'tls', name: 'TLS'},
+    {id: 'ssl', name: 'SSL'},
+];
 
 export default defineComponent({
     name: 'MailSettingsIndex',
     components: {
         ToolSettingsHeader,
         BaseInput,
+        BaseCheckbox,
+        BaseUIButton,
+        ArtworkBaseListbox,
+        SettingsCard,
         SettingsGuideBanner,
     },
     props: {
@@ -191,12 +214,16 @@ export default defineComponent({
                 from_address: this.mailSettings.from_address ?? '',
                 from_name: this.mailSettings.from_name ?? '',
             }),
+            encryptionOptions: ENCRYPTION_OPTIONS,
             testRecipient: this.$page.props.auth?.user?.email ?? '',
             testing: false,
-            testResult: null,
+            testError: '',
         };
     },
     computed: {
+        selectedEncryption() {
+            return ENCRYPTION_OPTIONS.find((option) => option.id === (this.form.encryption ?? '')) ?? ENCRYPTION_OPTIONS[0];
+        },
         authenticationHint() {
             switch (this.mailSettings.authentication.source) {
                 case 'settings':
@@ -210,38 +237,54 @@ export default defineComponent({
     },
     methods: {
         save() {
+            if (this.form.processing || !this.mailSettings.can_manage) {
+                return;
+            }
+
+            // Erfolg meldet der Server als Flash, AppLayout zeigt ihn als Meldung
             this.form.patch(route('tool.mail.update'), {
                 preserveScroll: true,
                 onSuccess: () => {
-                    this.form.password = '';
-                    this.form.clear_password = false;
+                    // Gespeicherter Stand wird zur neuen Ausgangslage; das Passwort kommt nie zurück
+                    this.form.defaults({
+                        host: this.mailSettings.host ?? '',
+                        port: this.mailSettings.port ?? '',
+                        encryption: this.mailSettings.encryption ?? '',
+                        username: this.mailSettings.username ?? '',
+                        password: '',
+                        clear_password: false,
+                        from_address: this.mailSettings.from_address ?? '',
+                        from_name: this.mailSettings.from_name ?? '',
+                    });
+                    this.form.reset();
                 },
+                onError: (errors) => toastValidationErrors(errors),
             });
         },
         async sendTestMail() {
-            if (!this.testRecipient || !this.mailSettings.can_manage) {
+            if (!this.testRecipient || !this.mailSettings.can_manage || this.testing) {
                 return;
             }
 
             this.testing = true;
-            this.testResult = null;
+            this.testError = '';
 
             try {
                 const response = await axios.post(route('tool.mail.test'), {
                     recipient: this.testRecipient,
-                }, { skipErrorToast: true }); // Ergebnis steht unter dem Formular
+                }, { skipErrorToast: true }); // Fehler steht am Feld und in der Meldung
 
-                this.testResult = {
-                    success: response.data.success,
-                    message: response.data.message,
-                };
+                if (response.data.success) {
+                    showAppToast('success', response.data.message);
+                } else {
+                    this.testError = response.data.message;
+                    showAppToast('error', response.data.message);
+                }
             } catch (error) {
-                this.testResult = {
-                    success: false,
-                    message: error.response?.data?.message
-                        || error.response?.data?.errors?.recipient?.[0]
-                        || this.$t('Sending the test email failed.'),
-                };
+                this.testError = error.response?.data?.errors?.recipient?.[0]
+                    || error.response?.data?.message
+                    || this.$t('Sending the test email failed.');
+                showAppToast('error', this.testError);
             } finally {
                 this.testing = false;
             }

@@ -76,16 +76,21 @@
 
                 <!-- File Name (Download) -->
                 <template #cell-filename="{ row }">
-                    <a :href="route('contracts.download', row.id)" class="text-accent-600 hover:text-accent-700 flex items-center">
+                    <a v-if="row.has_file !== false" :href="route('contracts.download', row.id)" class="text-accent-600 hover:text-accent-700 flex items-center">
                         <IconDownload class="size-4 mr-2" />
                         {{ row.name }}
                     </a>
+                    <span v-else class="inline-flex items-center gap-2 text-text-muted" :title="$t('Upload the file via “Edit”.')">
+                        <span class="rounded border border-border-subtle px-1.5 py-0.5 text-[10px]">{{ $t('No file yet') }}</span>
+                        {{ row.name }}
+                    </span>
                 </template>
 
                 <!-- Actions -->
                 <template #row-actions="{ row }">
                     <BaseMenu has-no-offset white-menu-background>
                         <BaseMenuItem :icon="IconEdit" :title="$t('Edit')" white-menu-background @click="openContractEditModal(row)" />
+                        <BaseMenuItem :icon="IconCopy" :title="$t('Duplicate')" white-menu-background @click="duplicateContract(row)" />
                         <BaseMenuItem :icon="IconTrash" :title="$t('Delete')" white-menu-background @click="openContractDeleteModal(row)" />
                     </BaseMenu>
                 </template>
@@ -293,8 +298,9 @@
                         </span>
                     </template>
 
-                    <template #cell-deadline="{ row }">
-                        <span v-if="row.deadline_date" class="text-sm text-text">{{ formatDate(row.deadline_date) }}</span>
+                    <!-- Stichtag des Projekts (mit Stichtag-Termintyp: Datum der ersten Vorstellung) -->
+                    <template #cell-projectDeadline="{ row }">
+                        <span v-if="row.project?.budget_deadline" class="text-sm text-text">{{ formatDate(row.project.budget_deadline) }}</span>
                         <span v-else class="text-sm text-text-subtle">-</span>
                     </template>
 
@@ -521,7 +527,7 @@
 import { stopListeningOnPrivateChannel } from "@/Composeables/Listener/echoChannel.js"
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { router, usePage } from '@inertiajs/vue3'
-import { IconCirclePlus, IconFileText, IconFileDescription, IconEdit, IconTrash, IconDownload, IconUpload, IconEye } from '@tabler/icons-vue'
+import { IconCirclePlus, IconFileText, IconFileDescription, IconEdit, IconTrash, IconDownload, IconUpload, IconEye, IconCopy } from '@tabler/icons-vue'
 import ToolbarHeader from '@/Artwork/Toolbar/ToolbarHeader.vue'
 import BaseTable from '@/Artwork/Table/BaseTable.vue'
 import BaseMenu from '@/Components/Menu/BaseMenu.vue'
@@ -581,6 +587,14 @@ const showContractUploadModal = ref(false)
 const showContractEditModal = ref(null)
 const showContractDeleteModal = ref(null)
 const selectedContract = ref(null)
+
+// Kopie mit allen Feldern, ohne Datei: die Datei wird über „Bearbeiten“ nachgereicht
+const duplicateContract = (contract) => {
+    router.post(route('contracts.duplicate', contract.id), {}, {
+        preserveScroll: true,
+        onSuccess: () => router.reload({ only: ['projectContracts'] }),
+    })
+}
 
 const contractCols = ref([
     { key: 'partner', label: 'Contract partner', sortable: false },
@@ -644,10 +658,14 @@ const requestColsCreated = ref([
     { key: 'contract', label: 'Document', sortable: false },
 ])
 
-const requestColsUnassigned = ref([
+const requestColsUnassigned = computed(() => [
     { key: 'requester', label: 'Requested by', sortable: false },
     { key: 'status', label: 'Status', sortable: false },
-    { key: 'deadline', label: 'Deadline', sortable: false },
+    {
+        key: 'projectDeadline',
+        label: page.props.budgetDeadlineFollowsEvents ? 'First performance' : 'Deadline',
+        sortable: false,
+    },
 ])
 
 const requestColsAssignedToOthers = ref([

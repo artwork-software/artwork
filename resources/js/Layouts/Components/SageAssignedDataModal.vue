@@ -248,22 +248,24 @@ export default defineComponent({
         formattedAmount(value) {
             return this.toCurrencyString(value);
         },
-        saveComment(sageAssignedData) {
+        async saveComment(sageAssignedData) {
             this.bookingDataCommentForm.sageAssignedDataId = sageAssignedData.id;
-            this.bookingDataCommentForm.post(route('sageAssignedDataComments.store'), {
-                preserveScroll: true,
-                onSuccess: () => {
-                    // Nur die Budgettabelle liefert den frischen Kommentar über die Seiten-Props;
-                    // andere Aufrufer (Sage-Rechnungsübersicht) laden nach 'budget-updated' selbst neu.
-                    const createdComment = this.$page.props.loadedProjectInformation?.BudgetTab
-                        ?.recentlyCreatedSageAssignedDataComment;
-                    if (createdComment) {
-                        sageAssignedData.comments.unshift(createdComment);
-                    }
-                    this.bookingDataCommentForm.reset();
-                    this.$emit('budget-updated');
+            this.bookingDataCommentForm.processing = true;
+            try {
+                // Die Budgetdaten kommen per axios, nicht über die Seiten-Props: der neue Kommentar
+                // steht deshalb direkt in der Antwort.
+                const {data} = await axios.post(
+                    route('sageAssignedDataComments.store'),
+                    this.bookingDataCommentForm.data()
+                );
+                if (data?.comment) {
+                    (sageAssignedData.comments ??= []).unshift(data.comment);
                 }
-            });
+                this.bookingDataCommentForm.reset();
+                this.$emit('budget-updated');
+            } finally {
+                this.bookingDataCommentForm.processing = false;
+            }
         },
         removeComment(id) {
             router.delete(route('sageAssignedDataComments.destroy', {sageAssignedDataComment: id}), {

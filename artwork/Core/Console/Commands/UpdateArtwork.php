@@ -143,7 +143,15 @@ class UpdateArtwork extends Command
     {
         $this->section('Inventory Article Image Optimization');
         // Startet den Hintergrundlauf für noch nicht optimierte Bilder; ohne offene Bilder passiert nichts.
-        $this->call('artwork:inventory:optimize-article-images');
+        // Ein unerwarteter Fehler darf das Update nicht abbrechen; der nächste Lauf startet ihn erneut.
+        try {
+            $this->call('artwork:inventory:optimize-article-images');
+        } catch (\Throwable $exception) {
+            $this->warn(
+                'Starting the inventory article image optimization failed and will be retried on the next update: '
+                . $exception->getMessage()
+            );
+        }
     }
 
     private function backfillShiftPlanRequestShifts(): void

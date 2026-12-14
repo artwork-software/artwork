@@ -121,4 +121,7 @@ enum PermissionEnum : string
     // Steuert alle Exporte der Projektübersicht, inkl. Projektinhalte als Excel/Word (11/2026)
     case PROJECT_OVERVIEW_EXPORT = 'can export from project overview';
 
+    // Prozessbaukasten: eigene Seite im Menü "System" (12/2026), vorher Reiter der Tool-Einstellungen
+    case PROCESS_RULES_MANAGE = 'manage processes';
+
 }

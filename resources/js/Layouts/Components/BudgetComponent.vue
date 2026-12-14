@@ -18,7 +18,7 @@
                         :title="$t('Delete')"
                         icon="IconTrash"
                         white-menu-background
-                        @click="deleteBudgetTemplate()"
+                        @click="templateDeleteMode = 'soft'"
                     />
 
 
@@ -35,7 +35,7 @@
                         :title="$t('Delete permanently')"
                         icon="IconTrash"
                         white-menu-background
-                        @click="deleteForceBudgetTemplate()"
+                        @click="templateDeleteMode = 'force'"
                     />
                 </BaseMenu>
             </div>
@@ -55,12 +55,18 @@
                 </div>
             </div>
             <!-- sticky right: die Tabelle ist oft breiter als das Fenster, die Aktionen bleiben trotzdem im Sichtbereich -->
-            <div class="sticky right-14 flex flex-row-reverse gap-x-4 items-center">
-                <BaseUIButton v-if="this.$can('edit budget templates') || !table.is_template" @click="openAddColumnModal()"
-                    label="New column"
-                    use-translation
-                    is-add-button
-                />
+            <div class="sticky right-14 flex flex-row-reverse gap-x-3 items-center">
+                <BaseMenu v-if="canAddMainPosition"
+                          classes="ui-button-add"
+                          :show-icon="false"
+                          white-icon
+                          menu-button-text="Add"
+                          show-menu-button-text
+                          white-menu-background>
+                    <BaseMenuItem :title="$t('New column')" icon="IconColumnInsertRight" white-menu-background @click="openAddColumnModal()"/>
+                    <BaseMenuItem :title="$t('Main position (expenses)')" icon="IconRowInsertBottom" white-menu-background @click="addMainPositionAtEnd('BUDGET_TYPE_COST')"/>
+                    <BaseMenuItem :title="$t('Main position (revenue)')" icon="IconRowInsertBottom" white-menu-background @click="addMainPositionAtEnd('BUDGET_TYPE_EARNING')"/>
+                </BaseMenu>
 
                 <BaseUIButton v-if="!table.is_template" @click="downloadBudgetExport(project.id)"
                               label="Excel-Export"
@@ -68,45 +74,38 @@
                               icon="IconFileAnalytics"
                 />
 
-                <div v-if="!table.is_template">
-                    <BaseUIButton
-                        v-if="!hideProjectHeader"
-                        @click="$emit('changeProjectHeaderVisualisation',true)"
-                        label=""
-                        :title="$t('Hide project header')"
-                        :aria-label="$t('Hide project header')"
-                        icon="IconArrowsDiagonal"
+                <BaseMenu classes="ui-button"
+                          :show-icon="false"
+                          menu-button-text="Budget view"
+                          show-menu-button-text
+                          white-menu-background>
+                    <BaseMenuItem
+                        v-if="(table.main_positions?.length ?? 0) > 0"
+                        :title="allMainPositionsClosed ? $t('Expand all') : $t('Collapse all')"
+                        :icon="allMainPositionsClosed ? 'IconChevronsDown' : 'IconChevronsUp'"
+                        white-menu-background
+                        @click="setAllPositionsClosed(!allMainPositionsClosed)"
                     />
-                    <BaseUIButton
-                        v-else
-                        @click="$emit('changeProjectHeaderVisualisation',false)"
-                        label=""
-                        :title="$t('Show project header')"
-                        :aria-label="$t('Show project header')"
-                        icon="IconArrowsDiagonalMinimize2"
+                    <BaseMenuItem
+                        v-if="!table.is_template"
+                        :title="userExcludeCommentedBudgetItems ? $t('Show excluded items') : $t('Hide excluded items')"
+                        :icon="userExcludeCommentedBudgetItems ? 'IconEye' : 'IconEyeOff'"
+                        white-menu-background
+                        @click="userExcludeCommentedBudgetItems = !userExcludeCommentedBudgetItems"
                     />
-                </div>
+                    <BaseMenuItem
+                        v-if="!table.is_template"
+                        :title="hideProjectHeader ? $t('Show project header') : $t('Hide project header')"
+                        :icon="hideProjectHeader ? 'IconArrowsDiagonalMinimize2' : 'IconArrowsDiagonal'"
+                        white-menu-background
+                        @click="$emit('changeProjectHeaderVisualisation', !hideProjectHeader)"
+                    />
+                </BaseMenu>
 
-                <BaseUIButton
-                    v-if="(table.main_positions?.length ?? 0) > 0"
-                    @click="setAllPositionsClosed(!allMainPositionsClosed)"
-                    label=""
-                    :title="allMainPositionsClosed ? $t('Expand all') : $t('Collapse all')"
-                    :aria-label="allMainPositionsClosed ? $t('Expand all') : $t('Collapse all')"
-                    :icon="allMainPositionsClosed ? 'IconChevronsDown' : 'IconChevronsUp'"
-                />
-
-                <div class="flex items-center gap-x-2" v-if="!table.is_template">
-                    <SwitchIconTooltip
-                        v-model="userExcludeCommentedBudgetItems"
-                        :tooltip-text="$t('Excluded items hidden')"
-                        size="md"
-                        :icon="IconEyeX"
-                    />
-                    <span class="pl-1 hidden 2xl:inline" :class="[userExcludeCommentedBudgetItems ? 'text-sm/5 font-semibold text-text' : 'text-sm/5 font-bold text-text-subtle', 'text-sm']">
-                            {{ $t('Excluded items hidden') }}
-                        </span>
-                </div>
+                <span v-if="userExcludeCommentedBudgetItems && !table.is_template"
+                      class="hidden 2xl:inline rounded-full bg-surface-sunken px-2 py-0.5 text-[11px] text-text-muted">
+                    {{ $t('Excluded items are hidden') }}
+                </span>
 
                 <!-- Suche in der Tabelle: Enter springt zum nächsten Treffer, Umschalt+Enter zurück -->
                 <div class="flex items-center gap-x-1">
@@ -140,8 +139,8 @@
         </div>
 
 
-        <div class="w-full flex sticky bg-[#CECDD8] z-30" :style="{ top: 'calc(var(--project-header-height, 126px) + 64px)' }">
-            <table class="w-full flex ml-8 py-5">
+        <div class="mb-2 w-full flex sticky z-30 rounded-lg border border-border-subtle bg-surface-header" :style="{ top: 'calc(var(--project-header-height, 126px) + 64px)' }">
+            <table class="w-full flex ml-[25px] py-1.5">
                 <thead>
                 <draggable
                     v-model="localColumns"
@@ -155,18 +154,18 @@
                     @end="persistColumnOrder"
                 >
                     <template #item="{ element: column, index }">
-                    <th v-show="!(column.commented && this.$page.props.auth.user.commented_budget_items_setting?.exclude === 1)"
-                        :class="[index === 0 ? 'w-48' : index === 1 ? 'w-48' : index === 2 ? 'w-72 sticky left-0 lg:left-20 z-10 bg-[#CECDD8]' : 'w-48', pendingDeleteKeys['column:' + column.id] ? 'opacity-40 pointer-events-none' : '']">
+                    <th class="p-0 font-normal" v-show="!(column.commented && this.$page.props.auth.user.commented_budget_items_setting?.exclude === 1)"
+                        :class="[index <= 1 ? 'w-32' : index === 2 ? 'w-72 sticky left-0 lg:left-20 z-10 bg-surface-header' : 'w-44', pendingDeleteKeys['column:' + column.id] ? 'opacity-40 pointer-events-none' : '']">
                         <div class="flex items-center group" :key="column.id"
-                             :class="index > 2 ? 'justify-end text-right' : ' justify-between'">
+                             :class="index > 2 ? 'justify-end text-right pr-2' : ' justify-between'">
 
                             <!-- KTO/KST-Überschriften zentriert über der Spalte -->
-                            <div :class="index <= 1 ? 'flex-1 text-center' : ''">
+                            <div class="min-w-0 flex-1" :class="index === 0 ? 'pl-6 text-left' : index <= 2 ? 'pl-2 text-left' : ''">
                                 <div>
                                     <div v-if="column.subName" class="flex items-center justify-end">
                                         <div class="flex items-center mr-2" v-if="column.is_locked">
                                             <div>
-                                                <PropertyIcon name="IconLock" class="h-4 w-4 text-text" stroke-width="2"/>
+                                                <PropertyIcon name="IconLock" class="h-4 w-4 text-text-muted" stroke-width="1.5"/>
                                             </div>
                                             <div class="-ml-0.5">
                                                 <UserPopoverTooltip :user="column.locked_by"
@@ -176,20 +175,19 @@
                                                                     width="5"/>
                                             </div>
                                         </div>
-                                        <div class="text-xs text-white text-right flex items-center gap-x-1">
+                                        <div class="text-[11px] font-medium text-text-subtle text-right flex items-center gap-x-1">
                                             <ToolTipComponent
                                                 :icon="IconFlagUp"
                                                 :tooltip-text="$t('Budget-relevant column tooltip')"
                                                 icon-size="size-4"
-                                                white-icon
-                                                stroke="2"
+                                                stroke="1.5"
                                                 v-if="column.relevant_for_project_groups"
                                             />
                                             {{ column.subName }}
                                         </div>
 
                                         <span v-if="columnCalculatedNames ? columnCalculatedNames[column.id] : false"
-                                              class="ml-1 truncate text-[10px]/[19px] font-semibold uppercase tracking-wider text-text-subtle text-white">
+                                              class="ml-1 truncate text-[11px] text-text-subtle">
                                             ({{ columnCalculatedNames[column.id] }})
                                         </span>
                                     </div>
@@ -298,8 +296,8 @@
 
                                 </div>
                                 <div v-if="editingColumnId !== column.id"
-                                     class="h-5 font-lexend text-xs w-full max-w-max"
-                                     :class="[index <= 1 ? 'mx-auto' : '', canEditColumns ? 'cursor-text rounded px-1 hover:bg-white/40' : '']"
+                                     class="h-5 truncate text-xs font-semibold text-text"
+                                     :class="canEditColumns ? 'cursor-text rounded px-1 -mx-1 hover:bg-black/10' : ''"
                                      :title="canEditColumns ? $t('Rename') : null"
                                      @click="startColumnNameEdit(column)">
                                     {{ column.name || $t('No name') }}
@@ -307,8 +305,8 @@
                                 <div v-else>
                                     <input
                                         ref="columnNameInput"
-                                        :class="index === 2 ? 'w-64' : 'w-40'"
-                                        class="text-sm/5 font-semibold text-text h-6 flex rounded-md border border-border px-1 focus:border-accent-600 focus:ring-1 focus:ring-accent-600 focus:outline-none"
+                                        :class="index <= 1 ? 'w-20' : index === 2 ? 'w-60' : 'w-32'"
+                                        class="text-xs font-semibold text-text h-6 flex rounded-md border border-border px-1 focus:border-accent-600 focus:ring-1 focus:ring-accent-600 focus:outline-none"
                                         :style="index > 2 ? 'text-align: right' : ''"
                                         type="text"
                                         v-model="editedColumnName"
@@ -318,14 +316,15 @@
                                 </div>
                             </div>
                             <span v-if="canEditColumns && isMovableColumn(column, index)"
-                                  class="column-drag-handle invisible group-hover:visible ml-1 cursor-grab text-white hover:text-text"
+                                  class="column-drag-handle ml-1 cursor-grab text-text-subtle opacity-40 hover:text-text group-hover:opacity-100"
                                   :title="$t('Move column')">
                                 <PropertyIcon name="IconGripVertical" class="h-4 w-4" aria-hidden="true"/>
                             </span>
                             <BaseMenu
-                                dots-color="text-white"
+                                dots-color="text-text-subtle"
+                                dots-size="size-4"
                                 has-no-offset
-                                class="invisible group-hover:visible"
+                                class="opacity-40 group-hover:opacity-100 focus-within:opacity-100"
                                 white-menu-background
                                 v-if="hasBudgetAccess() || $can('edit budget templates')"
                             >
@@ -417,19 +416,28 @@
                              :sage-not-assigned="sageNotAssigned"
                              @remove-sage-not-assigned-data="this.showRemoveSageNotAssignedDataConfirmationModal"
         />
-        <div class="w-full flex mb-6">
-            <div class="flex flex-wrap w-full bg-surface border-2 border-border">
-                <div class="w-full flex">
-                    <div class="bg-surface ml-5 w-full">
-                        <div :class="table.columns?.length > 5 ? 'mr-5' : 'w-[97%]'" class="flex justify-between my-10">
-                            <div class="font-lexend font-semibold text-[clamp(18px,2.5vw,20px)]/[25px] text-text flex">
-                                {{ $t('Expenses') }}
-                                <button type="button" class="w-6" :title="costsOpened ? $t('Collapse') : $t('Expand')" :aria-expanded="costsOpened" @click="toggleSection('cost')">
-                                    <PropertyIcon name="IconChevronUp" stroke-width="1.5" v-if="costsOpened"
-                                                   class="h-6 w-6 text-text my-auto"/>
-                                    <PropertyIcon name="IconChevronDown" stroke-width="1.5" v-else class="h-6 w-6 text-text my-auto"/>
-                                </button>
-                            </div>
+        <!-- Leeres Budget: die Einstiege stehen sonst nur im Menü des Abschnitts -->
+        <div v-if="showEmptyBudgetHint" class="mb-4 flex w-full rounded-xl border border-dashed border-border bg-surface">
+            <div class="sticky left-0 lg:left-20 flex flex-wrap items-center gap-x-4 gap-y-2 px-6 py-4">
+                <div class="text-sm text-text-muted">{{ $t('This budget is still empty. Start from a template, copy another project or fill it in directly.') }}</div>
+                <BaseUIButton label="Import template" use-translation icon="IconFileImport" @click="openUseTemplateModal()"/>
+                <BaseUIButton label="Import from project" use-translation icon="IconFileImport" @click="openUseTemplateFromProjectModal()"/>
+            </div>
+        </div>
+        <div class="mb-6 flex w-full flex-col gap-y-4">
+            <div v-for="section in budgetSections" :key="section.key"
+                 class="w-full rounded-xl border border-border-subtle bg-surface px-6 pb-2">
+                <div class="flex h-14 items-center justify-between">
+                    <div class="sticky left-0 lg:left-20 flex items-center gap-x-1">
+                        <button type="button" class="rounded text-text-muted hover:bg-surface-sunken"
+                                :title="section.opened ? $t('Collapse') : $t('Expand')"
+                                :aria-expanded="section.opened"
+                                @click="toggleSection(section.key)">
+                            <PropertyIcon :name="section.opened ? 'IconChevronDown' : 'IconChevronRight'" stroke-width="1.5" class="h-5 w-5"/>
+                        </button>
+                        <h3 class="font-lexend text-lg font-semibold text-text">{{ $t(section.title) }}</h3>
+                    </div>
+                    <template v-if="section.key === 'cost'">
                             <BaseMenu dots-color="text-text-muted" white-menu-background v-if="hasBudgetAccess()">
                                 <BaseMenuItem
                                     v-show="tableIsEmpty && !table.is_template"
@@ -476,262 +484,97 @@
                                     :title="$t('Delete')"
                                     icon="IconTrash"
                                     white-menu-background
-                                    @click="deleteBudgetTemplate()"
+                                    @click="templateDeleteMode = 'soft'"
                                 />
                             </BaseMenu>
-                        </div>
-                        <div @click="addMainPosition('BUDGET_TYPE_COST', positionDefault)"
-                             v-if="costsOpened && (this.$can('edit budget templates') || !table.is_template)"
-                             class="group relative w-[97%]  cursor-pointer h-1 flex justify-center border-dashed hover:border-t-2 hover:border-accent-600 before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-['']">
-                            <div class="group-hover:flex hidden items-center gap-x-1 -mt-3 h-6 pl-3 pr-1 rounded-full bg-accent-600 text-white text-xs font-semibold uppercase shadow-md relative z-20 whitespace-nowrap">
+                    </template>
+                </div>
+                <template v-if="section.opened">
+                    <BudgetInsertStrip v-if="canAddMainPosition && section.list.length > 0"
+                                       label="Main position"
+                                       level="main"
+                                       @insert="addMainPosition(section.type, positionDefault)"/>
+                    <draggable
+                        :model-value="section.list"
+                        item-key="id"
+                        handle=".main-position-drag-handle"
+                        ghost-class="opacity-50"
+                        :disabled="!canReorderPositions"
+                        @update:model-value="setLocalMainPositions(section.type, $event)"
+                        @end="persistMainPositionOrder(section.type)"
+                    >
+                        <template #item="{ element: mainPosition }">
+                            <div class="relative mb-2">
+                                <div v-if="canReorderPositions"
+                                     class="main-position-drag-handle absolute -left-5 top-2.5 z-10 cursor-grab text-text-subtle hover:text-text">
+                                    <PropertyIcon name="IconGripVertical" class="h-5 w-5" aria-hidden="true" />
+                                </div>
+                                <MainPositionComponent @openVerifiedModal="openVerifiedModal"
+                                                       @openCellDetailModal="openCellDetailModal"
+                                                       @openSubPositionSumDetailModal="openSubPositionSumDetailModal"
+                                                       @openMainPositionSumDetailModal="openMainPositionSumDetailModal"
+                                                       @openDeleteModal="openDeleteModal"
+                                                       @open-error-modal="openErrorModal"
+                                                       @budget-updated="handleBudgetUpdated"
+                                                       @order-saved="showOrderSavedToast"
+                                                       @budget-patched="applyBudgetPatch"
+                                                       :table="table"
+                                                       :project="project"
+                                                       :main-position="mainPosition"
+                                                       :project-managers="projectManager"
+                                                       :hasBudgetAccess="this.hasBudgetAccess()"
+                                                       :type="section.type"
+                                />
+                            </div>
+                        </template>
+                    </draggable>
+                    <!-- Feste Aktion der Ebene: neue Hauptposition ans Ende -->
+                    <div v-if="canAddMainPosition" class="flex">
+                        <div class="sticky left-0 lg:left-20 flex items-center gap-x-3 py-1">
+                            <button type="button"
+                                    class="inline-flex items-center gap-x-1 rounded-md px-2 py-1 text-sm font-medium text-accent-600 hover:bg-accent-50"
+                                    @click="addMainPositionAtEnd(section.type)">
+                                <PropertyIcon name="IconPlus" class="h-4 w-4" stroke-width="2" aria-hidden="true"/>
                                 {{ $t('Main position') }}
-                                <PropertyIcon name="IconCirclePlus"
-                                    class="h-4 w-4"/>
-                            </div>
-                        </div>
-                        <draggable
-                            v-if="costsOpened"
-                            v-model="localCostMainPositions"
-                            item-key="id"
-                            handle=".main-position-drag-handle"
-                            ghost-class="opacity-50"
-                            :disabled="!canReorderPositions"
-                            @end="persistMainPositionOrder('BUDGET_TYPE_COST')"
-                        >
-                            <template #item="{ element: mainPosition }">
-                                <div class="mb-1">
-                                    <div class="relative">
-                                        <div v-if="canReorderPositions"
-                                             class="main-position-drag-handle absolute left-[-20px] top-4 z-10 cursor-grab text-text-subtle hover:text-primaryText">
-                                            <PropertyIcon name="IconGripVertical" class="h-5 w-5" aria-hidden="true" />
-                                        </div>
-                                        <MainPositionComponent @openVerifiedModal="openVerifiedModal"
-                                                               @openCellDetailModal="openCellDetailModal"
-                                                               @openSubPositionSumDetailModal="openSubPositionSumDetailModal"
-                                                               @openMainPositionSumDetailModal="openMainPositionSumDetailModal"
-                                                               @openDeleteModal="openDeleteModal"
-                                                               @open-error-modal="openErrorModal"
-                                                               @budget-updated="handleBudgetUpdated"
-                                                               @order-saved="showOrderSavedToast"
-                                                               @budget-patched="applyBudgetPatch"
-                                                               :table="table"
-                                                               :project="project"
-                                                               :main-position="mainPosition"
-                                                               :project-managers="projectManager"
-                                                               :hasBudgetAccess="this.hasBudgetAccess()"
-                                                               type="BUDGET_TYPE_COST"
-                                        />
-                                    </div>
-                                </div>
-                            </template>
-                        </draggable>
-                        <table class="w-[97%] mb-6">
-                            <tbody class="">
-                            <tr class=" text-sm/5 font-semibold text-text flex h-10 w-full text-right">
-                                <td class="w-48"></td>
-                                <td class="w-48"></td>
-                                <td class="w-72 py-2 bg-surface sticky left-0 lg:left-20 z-10">{{ $t('SUM') }}</td>
-                                <td class="flex items-center w-48"
-                                    v-for="column in valueColumns"
-                                    :key="column.id"
-                                    v-show="!(column.commented && this.$page.props.auth.user.commented_budget_items_setting?.exclude === 1)">
-                                    <div class="w-48 my-2 p-1 flex group relative justify-end items-center"
-                                         :class="(summaryTotals.costSums[column.id] ?? 0) < 0 ? 'text-danger' : ''">
-                                        <img @click="openBudgetSumDetailModal('COST', column, 'comment')"
-                                             v-if="table.costSumDetails?.[column.id]?.hasComments && table.costSumDetails?.[column.id]?.hasMoneySource"
-                                             src="/Svgs/IconSvgs/icon_linked_and_adjustments.svg"
-                                             class="h-6 w-6 mr-1 cursor-pointer"/>
-                                        <img @click="openBudgetSumDetailModal('COST', column, 'comment')"
-                                             v-else-if="table.costSumDetails?.[column.id]?.hasComments"
-                                             src="/Svgs/IconSvgs/icon_linked_adjustments.svg"
-                                             class="h-5 w-5 mr-1 cursor-pointer"/>
-                                        <img @click="openBudgetSumDetailModal('COST', column, 'moneySource')"
-                                             v-else-if="table.costSumDetails?.[column.id]?.hasMoneySource"
-                                             src="/Svgs/IconSvgs/icon_linked_money_source.svg"
-                                             class="h-6 w-6 mr-1 cursor-pointer"/>
-                                        <span
-                                            v-if="column.type !== 'sage' && column.type !== 'subprojects_column_for_group'">{{
-                                                toCurrencyString(summaryTotals.costSums[column.id] ?? 0)
-                                            }}</span>
-                                        <span v-if="column.type === 'sage'">{{
-                                                toCurrencyString(summaryTotals.sageCost)
-                                            }}</span>
-                                        <span v-if="column.type === 'subprojects_column_for_group'">
-                                            {{ toCurrencyString(summaryTotals.groupCost) }}
-                                        </span>
-                                        <div v-if="this.hasBudgetAccess()"
-                                             class="hidden group-hover:block absolute right-0 z-50 -mr-6"
-                                             @click="openBudgetSumDetailModal('COST', column)">
-                                            <PropertyIcon name="IconCirclePlus"
-                                                class="h-6 w-6 flex-shrink-0 cursor-pointer text-white bg-accent-600 rounded-full "/>
-                                        </div>
-                                    </div>
-                                </td>
-                            </tr>
-                            <tr class=" text-sm/5 font-bold text-text-subtle flex h-10 w-full text-right">
-                                <td class="w-48"></td>
-                                <td class="w-48"></td>
-                                <td class="w-72 py-2 bg-surface sticky left-0 lg:left-20 z-10">{{ $t('SUM excluded items') }}</td>
-                                <td class="flex items-center w-48"
-                                    v-for="column in valueColumns"
-                                    :key="column.id"
-                                    v-show="!(column.commented && this.$page.props.auth.user.commented_budget_items_setting?.exclude === 1)">
-                                    <div class="w-48 my-2 p-1">
-                                        <span
-                                            v-if="column.type !== 'sage' && column.type !== 'subprojects_column_for_group'">
-                                            {{ toCurrencyString(table.commentedCostSums?.[column.id]) }}
-                                        </span>
-                                        <span v-if="column.type === 'sage'">
-                                            {{ toCurrencyString(summaryTotals.sageCostCommented) }}
-                                        </span>
-                                        <span v-if="column.type === 'subprojects_column_for_group'">
-                                            {{ toCurrencyString(summaryTotals.groupCostCommented) }}
-                                        </span>
-                                    </div>
-                                </td>
-                            </tr>
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-                <!-- Divider -->
-                <div class="border-t-2 border-b-2 h-1.5 w-full ml-5 mr-12"/>
-                <div class="w-full flex">
-                    <div class="ml-5 w-full ">
-                        <div class="font-lexend font-semibold text-[clamp(18px,2.5vw,20px)]/[25px] text-text my-10 flex">
-                            {{ $t('Revenue') }}
-                            <button type="button" class="w-6" :title="earningsOpened ? $t('Collapse') : $t('Expand')" :aria-expanded="earningsOpened" @click="toggleSection('earning')">
-                                <PropertyIcon name="IconChevronUp" stroke-width="1.5" v-if="earningsOpened"
-                                               class="h-6 w-6 text-text my-auto"/>
-                                <PropertyIcon name="IconChevronDown" stroke-width="1.5" v-else class="h-6 w-6 text-text my-auto"/>
                             </button>
+                            <span v-if="section.list.length === 0" class="text-xs text-text-subtle">{{ $t('No main positions yet.') }}</span>
                         </div>
-                        <draggable
-                            v-if="earningsOpened"
-                            v-model="localEarningMainPositions"
-                            item-key="id"
-                            handle=".main-position-drag-handle"
-                            ghost-class="opacity-50"
-                            :disabled="!canReorderPositions"
-                            @end="persistMainPositionOrder('BUDGET_TYPE_EARNING')"
-                        >
-                            <template #item="{ element: mainPosition }">
-                                <div class="mb-1">
-                                    <div class="relative">
-                                        <div v-if="canReorderPositions"
-                                             class="main-position-drag-handle absolute left-[-20px] top-4 z-10 cursor-grab text-text-subtle hover:text-primaryText">
-                                            <PropertyIcon name="IconGripVertical" class="h-5 w-5" aria-hidden="true" />
-                                        </div>
-                                        <MainPositionComponent @openVerifiedModal="openVerifiedModal"
-                                                               @openCellDetailModal="openCellDetailModal"
-                                                               @openSubPositionSumDetailModal="openSubPositionSumDetailModal"
-                                                               @openMainPositionSumDetailModal="openMainPositionSumDetailModal"
-                                                               @openDeleteModal="openDeleteModal"
-                                                               @open-error-modal="openErrorModal"
-                                                               @budget-updated="handleBudgetUpdated"
-                                                               @order-saved="showOrderSavedToast"
-                                                               @budget-patched="applyBudgetPatch"
-                                                               :table="table"
-                                                               :project="project"
-                                                               :main-position="mainPosition"
-                                                               :project-managers="projectManager"
-                                                               :hasBudgetAccess="this.hasBudgetAccess()"
-                                                               type="BUDGET_TYPE_EARNING"
-                                        />
-                                    </div>
-                                </div>
-                            </template>
-                        </draggable>
-                        <table class="w-[97%] mb-6">
-                            <tbody class="">
-                            <tr class=" text-sm/5 font-semibold text-text flex h-10 w-full text-right">
-                                <td class="w-48"></td>
-                                <td class="w-48"></td>
-                                <td class="w-72 py-2 bg-surface sticky left-0 lg:left-20 z-10">{{ $t('SUM') }}</td>
-                                <td class="flex items-center w-48"
-                                    v-for="column in valueColumns"
-                                    :key="column.id"
-                                    v-show="!(column.commented && this.$page.props.auth.user.commented_budget_items_setting?.exclude === 1)">
-                                    <div class="w-48 my-2 p-1 flex group relative justify-end items-center"
-                                         :class="(summaryTotals.earningSums[column.id] ?? 0) < 0 ? 'text-danger' : ''">
-                                        <img @click="openBudgetSumDetailModal('EARNING', column, 'comment')"
-                                             v-if="table.earningSumDetails?.[column.id]?.hasComments && table.earningSumDetails?.[column.id]?.hasMoneySource"
-                                             src="/Svgs/IconSvgs/icon_linked_and_adjustments.svg"
-                                             class="h-6 w-6 mr-1 cursor-pointer"/>
-                                        <img @click="openBudgetSumDetailModal('EARNING', column, 'comment')"
-                                             v-else-if="table.earningSumDetails?.[column.id]?.hasComments"
-                                             src="/Svgs/IconSvgs/icon_linked_adjustments.svg"
-                                             class="h-5 w-5 mr-1 cursor-pointer"/>
-                                        <img @click="openBudgetSumDetailModal('EARNING', column, 'moneySource')"
-                                             v-else-if="table.earningSumDetails?.[column.id]?.hasMoneySource"
-                                             src="/Svgs/IconSvgs/icon_linked_money_source.svg"
-                                             class="h-6 w-6 mr-1 cursor-pointer"/>
-                                        <span
-                                            v-if="column.type !== 'sage' && column.type !== 'subprojects_column_for_group'">{{
-                                                toCurrencyString(summaryTotals.earningSums[column.id] ?? 0)
-                                            }}</span>
-                                        <span v-if="column.type === 'sage'">{{
-                                                toCurrencyString(summaryTotals.sageEarning)
-                                            }}</span>
-                                        <span v-if="column.type === 'subprojects_column_for_group'">
-                                            {{ toCurrencyString(summaryTotals.groupEarning) }}
-                                        </span>
-                                        <div v-if="this.hasBudgetAccess()"
-                                             class="hidden group-hover:block absolute right-0 z-50 -mr-6"
-                                             @click="openBudgetSumDetailModal('EARNING', column)">
-                                            <PropertyIcon name="IconCirclePlus"
-                                                class="h-6 w-6 flex-shrink-0 cursor-pointer text-white bg-accent-600 rounded-full "/>
-                                        </div>
-                                    </div>
-                                </td>
-
-                            </tr>
-                            <tr class=" text-sm/5 font-bold text-text-subtle flex h-10 w-full text-right">
-                                <td class="w-48"></td>
-                                <td class="w-48"></td>
-                                <td class="w-72 py-2 bg-surface sticky left-0 lg:left-20 z-10">{{ $t('SUM excluded items') }}</td>
-                                <td class="flex items-center w-48"
-                                    v-for="column in valueColumns"
-                                    :key="column.id"
-                                    v-show="!(column.commented && this.$page.props.auth.user.commented_budget_items_setting?.exclude === 1)">
-                                    <div class="w-48 my-2 p-1">
-                                         <span
-                                             v-if="column.type !== 'sage' && column.type !== 'subprojects_column_for_group'">
-                                            {{ toCurrencyString(table.commentedEarningSums?.[column.id]) }}
-                                        </span>
-                                        <span v-if="column.type === 'sage'">
-                                            {{ toCurrencyString(summaryTotals.sageEarningCommented) }}
-                                        </span>
-                                        <span v-if="column.type === 'subprojects_column_for_group'">
-                                            {{ toCurrencyString(summaryTotals.groupEarningCommented) }}
-                                        </span>
-                                    </div>
-                                </td>
-                            </tr>
-                            </tbody>
-                        </table>
+                    </div>
+                </template>
+                <div class="mt-1 border-t border-border-subtle">
+                    <div class="flex h-9 items-center text-sm font-semibold text-text">
+                        <div class="sticky left-0 lg:left-20 z-10 flex h-full w-72 shrink-0 items-center bg-surface px-2">{{ $t(section.sumLabel) }}</div>
+                        <div class="w-64 shrink-0"></div>
+                        <BudgetSumCell v-for="column in valueColumns"
+                                       :key="column.id"
+                                       v-show="!isColumnHidden(column)"
+                                       :value="toCurrencyString(sectionSum(section, column))"
+                                       :negative="sectionSum(section, column) < 0"
+                                       :has-comments="!!section.details?.[column.id]?.hasComments"
+                                       :has-money-source="!!section.details?.[column.id]?.hasMoneySource"
+                                       :can-open-detail="hasBudgetAccess()"
+                                       @open="openBudgetSumDetailModal(section.detailType, column, $event ?? 'comment')"/>
+                    </div>
+                    <div class="flex h-8 items-center text-sm italic text-text-subtle">
+                        <div class="sticky left-0 lg:left-20 z-10 flex h-full w-72 shrink-0 items-center bg-surface px-2">{{ $t('SUM excluded items') }}</div>
+                        <div class="w-64 shrink-0"></div>
+                        <BudgetSumCell v-for="column in valueColumns"
+                                       :key="column.id"
+                                       v-show="!isColumnHidden(column)"
+                                       :value="toCurrencyString(sectionSum(section, column, true))"/>
                     </div>
                 </div>
-                <!-- Divider -->
-                <div class="border-t-2 border-b-2 h-1.5 w-full ml-5 mr-12"/>
-                <table class="w-[97%] mt-4 mb-2 ml-5">
-                    <tbody>
-                    <tr class=" items-center text-sm/5 font-semibold text-text flex h-10 w-full text-right">
-                        <td class="w-48"></td>
-                        <td class="w-48"></td>
-                        <td class="w-72 py-2 bg-surface sticky left-0 lg:left-20 z-10">{{ $t('Revenue') }} - {{ $t('Expenses') }}</td>
-                        <td class="flex items-center w-48"
-                            v-for="column in valueColumns"
-                            :key="column.id"
-                            v-show="!(column.commented && this.$page.props.auth.user.commented_budget_items_setting?.exclude === 1)">
-                            <div class="w-48 my-2 p-1 flex justify-end items-center"
-                                 :class="differenceForColumn(column) < 0 ? 'text-danger' : ''">
-                                <span>{{ toCurrencyString(differenceForColumn(column)) }}</span>
-                            </div>
-                        </td>
-                    </tr>
-                    </tbody>
-                </table>
+            </div>
+            <div class="w-full rounded-xl border border-border-subtle bg-surface px-6">
+                <div class="flex h-11 items-center text-sm font-semibold text-text">
+                    <div class="sticky left-0 lg:left-20 z-10 flex h-full w-72 shrink-0 items-center bg-surface px-2">{{ $t('Result') }} ({{ $t('Revenue') }} - {{ $t('Expenses') }})</div>
+                    <div class="w-64 shrink-0"></div>
+                    <BudgetSumCell v-for="column in valueColumns"
+                                   :key="column.id"
+                                   v-show="!isColumnHidden(column)"
+                                   :value="toCurrencyString(differenceForColumn(column))"
+                                   :negative="differenceForColumn(column) < 0"/>
+                </div>
             </div>
         </div>
     </div>
@@ -848,6 +691,16 @@
         :table="table"
         @closed="closeRenameBudgetTemplateModal()"
     />
+    <ConfirmDeleteModal
+        v-if="templateDeleteMode"
+        :title="$t(templateDeleteMode === 'force' ? 'Delete budget template permanently' : 'Delete budget template')"
+        :description="templateDeleteMode === 'force'
+            ? $t('The template “{name}” is deleted permanently. This cannot be undone.', {name: table.name})
+            : $t('The template “{name}” is moved to the recycle bin and can be restored from there. Project budgets created from it stay unchanged.', {name: table.name})"
+        :loading="templateDeleteProcessing"
+        @delete="confirmTemplateDelete"
+        @closed="templateDeleteMode = null"
+    />
     <confirmation-component
         v-if="showDeleteModal"
         :confirm="resetWanted ? $t('Reset') : $t('Delete')"
@@ -889,6 +742,7 @@ import {
     ListboxOptions
 } from "@headlessui/vue";
 import ConfirmationComponent from "@/Layouts/Components/ConfirmationComponent.vue";
+import ConfirmDeleteModal from "@/Layouts/Components/ConfirmDeleteModal.vue";
 import {router, useForm} from "@inertiajs/vue3";
 import MainPositionComponent from "@/Layouts/Components/MainPositionComponent.vue";
 import UseTemplateComponent from "@/Layouts/Components/UseTemplateComponent.vue";
@@ -904,8 +758,7 @@ import RenameTableComponent from "@/Layouts/Components/RenameTableComponent.vue"
 import UserSearch from "@/Components/SearchBars/UserSearch.vue";
 import UserPopoverTooltip from "@/Layouts/Components/UserPopoverTooltip.vue";
 import ToolTipComponent from "@/Components/ToolTips/ToolTipComponent.vue";
-import {IconEyeX, IconFlagUp} from "@tabler/icons-vue";
-import SwitchIconTooltip from "@/Artwork/Toggles/SwitchIconTooltip.vue";
+import {IconFlagUp} from "@tabler/icons-vue";
 import BaseUIButton from "@/Artwork/Buttons/BaseUIButton.vue";
 import ArtworkBaseModal from "@/Artwork/Modals/ArtworkBaseModal.vue";
 import PropertyIcon from "@/Artwork/Icon/PropertyIcon.vue";
@@ -914,17 +767,22 @@ import BaseMenuItem from "@/Components/Menu/BaseMenuItem.vue";
 import VerifiedRequestModal from "@/Layouts/Components/VerifiedRequestModal.vue";
 import draggable from 'vuedraggable';
 import NotificationToast from "@/Artwork/Feedback/NotificationToast.vue";
-import {nextTick} from "vue";
+import {computed, nextTick} from "vue";
 import BaseInput from "@/Artwork/Inputs/BaseInput.vue";
 import {findBudgetSearchMatches, summarizeBudgetSelection} from "@/Layouts/Components/Budget/budgetTableTools.js";
 import {
     budgetCellSelection,
+    budgetNewEntry,
     budgetPendingDeletes,
     budgetSearchState,
+    claimNewBudgetEntry,
     clearBudgetCellSelection,
+    expectBudgetEntry,
     resetBudgetSearchState
 } from "@/Layouts/Components/Budget/budgetTableState.js";
 import {setBudgetEntryClosed} from "@/Layouts/Components/Budget/budgetCollapseState.js";
+import BudgetInsertStrip from "@/Layouts/Components/Budget/BudgetInsertStrip.vue";
+import BudgetSumCell from "@/Layouts/Components/Budget/BudgetSumCell.vue";
 import {
     isBudgetEntryClosed,
     setAllBudgetEntriesClosed,
@@ -935,6 +793,8 @@ export default {
     name: 'BudgetComponent',
     mixins: [Permissions, CurrencyFloatToStringFormatter],
     components: {
+        BudgetSumCell,
+        BudgetInsertStrip,
         BaseInput,
         draggable,
         NotificationToast,
@@ -942,7 +802,6 @@ export default {
         PropertyIcon,
         ArtworkBaseModal,
         BaseUIButton,
-        SwitchIconTooltip,
         ToolTipComponent,
         UserPopoverTooltip,
         UserSearch,
@@ -952,6 +811,7 @@ export default {
         UseTemplateFromProjectBudgetComponent,
         MainPositionComponent,
         ConfirmationComponent,
+        ConfirmDeleteModal,
         CellDetailModal,
         AddColumnComponent,
         RestoreTrashedColumnsModal,
@@ -977,6 +837,9 @@ export default {
             showUseTemplateFromProjectModal: false,
             showAddBudgetTemplateModal: false,
             resetWanted: false,
+            // Budgetvorlage löschen: 'soft' (Papierkorb) oder 'force' (endgültig), sonst null
+            templateDeleteMode: null,
+            templateDeleteProcessing: false,
             hoveredRow: null,
             showMenu: null,
             showDeleteModal: false,
@@ -1074,9 +937,17 @@ export default {
         'sageNotAssigned',
         'first_project_budget_tab_id',
         'isInTrash',
-        'canEditComponent'
+        'canEditComponent',
+        // Gruppenbudget: Beträge der Unterprojekte je Gruppenzeile. Kommt mit den per axios geladenen
+        // Budgetdaten, nicht über die Seiten-Props.
+        'projectGroupRelevantBudgetData'
     ],
     emits: ['changeProjectHeaderVisualisation', 'budget-updated', 'sumDetailLoaded'],
+    provide() {
+        return {
+            budgetGroupData: computed(() => this.projectGroupRelevantBudgetData ?? null),
+        };
+    },
     computed: {
         computedSortedColumns: function () {
             // Kopie statt in-place-sort: das computed darf die Prop nicht mutieren
@@ -1136,7 +1007,7 @@ export default {
                 }
             }
 
-            const groupData = this.$page.props.loadedProjectInformation?.BudgetTab?.projectGroupRelevantBudgetData;
+            const groupData = this.projectGroupRelevantBudgetData;
             const groupSum = (type, commented) => {
                 if (!groupData || !Array.isArray(groupData[type])) {
                     return 0;
@@ -1212,6 +1083,52 @@ export default {
         canEditColumns() {
             return this.hasBudgetAccess() || this.$can('edit budget templates');
         },
+        canAddMainPosition() {
+            return this.$can('edit budget templates') || !this.table.is_template;
+        },
+        showEmptyBudgetHint() {
+            return this.tableIsEmpty && !this.table.is_template && this.hasBudgetAccess();
+        },
+        /**
+         * Ausgaben und Einnahmen teilen sich eine Vorlage; hier steht, worin sie sich unterscheiden.
+         */
+        budgetSections() {
+            const totals = this.summaryTotals;
+            return [
+                {
+                    key: 'cost',
+                    type: 'BUDGET_TYPE_COST',
+                    detailType: 'COST',
+                    title: 'Expenses',
+                    sumLabel: 'Total expenses',
+                    opened: this.costsOpened,
+                    list: this.localCostMainPositions,
+                    sums: totals.costSums,
+                    sage: totals.sageCost,
+                    group: totals.groupCost,
+                    commentedSums: this.table.commentedCostSums,
+                    sageCommented: totals.sageCostCommented,
+                    groupCommented: totals.groupCostCommented,
+                    details: this.table.costSumDetails,
+                },
+                {
+                    key: 'earning',
+                    type: 'BUDGET_TYPE_EARNING',
+                    detailType: 'EARNING',
+                    title: 'Revenue',
+                    sumLabel: 'Total revenue',
+                    opened: this.earningsOpened,
+                    list: this.localEarningMainPositions,
+                    sums: totals.earningSums,
+                    sage: totals.sageEarning,
+                    group: totals.groupEarning,
+                    commentedSums: this.table.commentedEarningSums,
+                    sageCommented: totals.sageEarningCommented,
+                    groupCommented: totals.groupEarningCommented,
+                    details: this.table.earningSumDetails,
+                },
+            ];
+        },
         canReorderPositions() {
             return this.hasBudgetAccess() || this.$can('edit budget templates');
         },
@@ -1233,6 +1150,17 @@ export default {
                 if (!positions) return;
                 this.localCostMainPositions = positions.filter(mp => mp.type === 'BUDGET_TYPE_COST');
                 this.localEarningMainPositions = positions.filter(mp => mp.type === 'BUDGET_TYPE_EARNING');
+                // Neu angelegte Hauptposition: Abschnitt öffnen, sie selbst öffnet ihr Namensfeld
+                [
+                    ['BUDGET_TYPE_COST', 'cost', this.localCostMainPositions],
+                    ['BUDGET_TYPE_EARNING', 'earning', this.localEarningMainPositions],
+                ].forEach(([type, sectionKey, list]) => {
+                    const newMainPosition = claimNewBudgetEntry('main', type, list);
+                    if (newMainPosition) {
+                        setBudgetEntryClosed('section', this.table.id, sectionKey, false);
+                        budgetNewEntry.editKey = 'main:' + newMainPosition.id;
+                    }
+                });
             },
             immediate: true,
         },
@@ -1534,7 +1462,6 @@ export default {
             this.orderSavedToastVisible = false;
             this.$nextTick(() => { this.orderSavedToastVisible = true; });
         },
-        IconEyeX,
         IconFlagUp,
         differenceForColumn(column) {
             const totals = this.summaryTotals;
@@ -1699,7 +1626,34 @@ export default {
         closeRenameBudgetTemplateModal() {
             this.showRenameTableModal = false;
         },
+        isColumnHidden(column) {
+            return !!(column.commented && this.$page.props.auth.user.commented_budget_items_setting?.exclude === 1);
+        },
+        sectionSum(section, column, commented = false) {
+            if (column.type === 'sage') {
+                return commented ? section.sageCommented : section.sage;
+            }
+            if (column.type === 'subprojects_column_for_group') {
+                return commented ? section.groupCommented : section.group;
+            }
+            return (commented ? section.commentedSums?.[column.id] : section.sums[column.id]) ?? 0;
+        },
+        mainPositionsOfType(type) {
+            return type === 'BUDGET_TYPE_COST' ? this.localCostMainPositions : this.localEarningMainPositions;
+        },
+        setLocalMainPositions(type, list) {
+            if (type === 'BUDGET_TYPE_COST') {
+                this.localCostMainPositions = list;
+            } else {
+                this.localEarningMainPositions = list;
+            }
+        },
+        addMainPositionAtEnd(type) {
+            setBudgetEntryClosed('section', this.table.id, type === 'BUDGET_TYPE_COST' ? 'cost' : 'earning', false);
+            this.addMainPosition(type, this.mainPositionsOfType(type).at(-1) ?? this.positionDefault);
+        },
         addMainPosition(type, mainPosition) {
+            expectBudgetEntry('main', type, this.mainPositionsOfType(type));
             router.post(route('project.budget.main-position.add'), {
                 table_id: this.table.id,
                 type: type,
@@ -2107,16 +2061,20 @@ export default {
             this.resetWanted = false;
             this.showDeleteModal = false;
         },
-        deleteBudgetTemplate() {
-            router.delete(this.route('project.budget.table.soft.delete', this.table.id), {
+        confirmTemplateDelete() {
+            const force = this.templateDeleteMode === 'force';
+            this.templateDeleteProcessing = true;
+            router.delete(this.route(force ? 'project.budget.table.delete' : 'project.budget.table.soft.delete', this.table.id), {
                 preserveState: true,
-                preserveScroll: true
-            })
-        },
-        deleteForceBudgetTemplate() {
-            router.delete(this.route('project.budget.table.delete', this.table.id), {
-                preserveState: true,
-                preserveScroll: true
+                preserveScroll: true,
+                onSuccess: () => {
+                    this.$toast.success(this.$t(force ? 'Budget template deleted permanently' : 'Budget template moved to the recycle bin'));
+                    this.$emit('budget-updated');
+                },
+                onFinish: () => {
+                    this.templateDeleteProcessing = false;
+                    this.templateDeleteMode = null;
+                }
             })
         },
         restoreBudgetTemplate() {

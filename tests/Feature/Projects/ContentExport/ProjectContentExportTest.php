@@ -423,7 +423,7 @@ final class ProjectContentExportTest extends FeatureTestCase
 
         $this->getJson(route('projects.history', $this->teamProject))
             ->assertOk()
-            ->assertJsonFragment(['translationKey' => 'Project contents were exported as {0}']);
+            ->assertJsonFragment(['key' => 'Project contents were exported as {0}']);
     }
 
     /**

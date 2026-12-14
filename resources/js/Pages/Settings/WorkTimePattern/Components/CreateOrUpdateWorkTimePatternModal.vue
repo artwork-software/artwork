@@ -1,196 +1,156 @@
 <template>
     <ArtworkBaseModal
-        :title="workTimePattern.id ? 'Edit Work Time Pattern' : 'Create Work Time Pattern'"
-        :description="workTimePattern.id ? 'Edit the work time pattern details.' : 'Create a new work time pattern.'"
-        @close="$emit('close')">
+        :title="isEdit ? 'Edit Work Time Pattern' : 'Create Work Time Pattern'"
+        :description="isEdit ? 'Edit the work time pattern details.' : 'Create a new work time pattern.'"
+        @close="close"
+    >
+        <form :id="formId" class="space-y-4" @submit.prevent="submit">
+            <BaseAlertComponent
+                v-if="isEdit && usersCount > 0"
+                :message="$t('1 person uses this pattern. Saving also changes their daily target hours. | {count} people use this pattern. Saving also changes their daily target hours.', {count: usersCount}, usersCount)"
+                type="warning"
+            />
 
+            <BaseInput
+                id="work-time-pattern-name"
+                v-model="form.name"
+                label="Name"
+                required
+                :error="nameError"
+            />
 
-        <div v-if="workTimePattern.id">
-            <BaseAlertComponent message="You are currently editing a working time pattern. If this pattern is assigned to users, the users' working time will also be edited." use-translation type="warning" />
-        </div>
+            <BaseTextarea
+                id="work-time-pattern-description"
+                v-model="form.description"
+                label="Description"
+                :maxlength="500"
+                :rows="2"
+                :error="form.errors.description ?? ''"
+            />
 
-        <form @submit.prevent="submit">
-            <div class="space-y-4">
-                 <div>
-                     <BaseInput
-                        v-model="workPatternForm.name"
-                        label="Name"
-                        required
-                        id="name" />
-                     <p v-if="workPatternForm.errors.name" class="text-danger mt-0.5 text-xs"></p>
-                 </div>
-
-                <div>
-                    <BaseTextarea
-                        v-model="workPatternForm.description"
-                        label="Description"
-                        id="description" />
-                    <p v-if="workPatternForm.errors.description" class="text-danger mt-0.5 text-xs"></p>
+            <div>
+                <div class="flex flex-wrap items-baseline justify-between gap-2">
+                    <h3 class="text-sm font-semibold text-text">{{ $t('Daily Target Hours') }}</h3>
+                    <span class="text-xs tabular-nums text-text-subtle">
+                        {{ $t('Total per week: {hours} h', {hours: weeklyTotal(form)}) }}
+                    </span>
                 </div>
-
-                <div>
-                    <h3 class="text-lg font-semibold text-text mb-4">{{ $t('Daily Target Hours') }}</h3>
-                </div>
-
-                <div>
+                <p class="mt-0.5 text-xs text-text-subtle">
+                    {{ $t('Hours and minutes per weekday as HH:MM. Leave a day empty or at 00:00 if nobody works on it.') }}
+                </p>
+                <div class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
                     <BaseInput
-                        v-model="workPatternForm.monday"
-                        label="Monday"
+                        v-for="day in WEEKDAYS"
+                        :id="'work-time-pattern-' + day.key"
+                        :key="day.key"
+                        v-model="form[day.key]"
+                        :label="day.label"
                         type="time"
-                        :step="1"
-                        id="monday" />
-                    <p v-if="workPatternForm.errors.monday" class="text-danger mt-0.5 text-xs"></p>
+                        placeholder="00:00"
+                        :error="dayError(day.key)"
+                    />
                 </div>
-
-                <div>
-                    <BaseInput
-                        v-model="workPatternForm.tuesday"
-                        label="Tuesday"
-                        type="time"
-                        :step="1"
-                        id="tuesday" />
-                    <p v-if="workPatternForm.errors.tuesday" class="text-danger mt-0.5 text-xs"></p>
-                </div>
-
-                <div>
-                    <BaseInput
-                        v-model="workPatternForm.wednesday"
-                        label="Wednesday"
-                        type="time"
-                        :step="1"
-                        id="wednesday" />
-                    <p v-if="workPatternForm.errors.wednesday" class="text-danger mt-0.5 text-xs"></p>
-
-                </div>
-
-                <div>
-                    <BaseInput
-                        v-model="workPatternForm.thursday"
-                        label="Thursday"
-                        type="time"
-                        :step="1"
-                        id="thursday" />
-                    <p v-if="workPatternForm.errors.thursday" class="text-danger mt-0.5 text-xs"></p>
-                </div>
-
-                <div>
-                    <BaseInput
-                        v-model="workPatternForm.friday"
-                        label="Friday"
-                        type="time"
-                        :step="1"
-                        id="friday" />
-                    <p v-if="workPatternForm.errors.friday" class="text-danger mt-0.5 text-xs"></p>
-                </div>
-
-                <div>
-                    <BaseInput
-                        v-model="workPatternForm.saturday"
-                        label="Saturday"
-                        type="time"
-                        :step="1"
-                        id="saturday" />
-                    <p v-if="workPatternForm.errors.saturday" class="text-danger mt-0.5 text-xs"></p>
-                </div>
-
-                <div>
-                    <BaseInput
-                        v-model="workPatternForm.sunday"
-                        label="Sunday"
-                        type="time"
-                        :step="1"
-                        id="sunday" />
-                    <p v-if="workPatternForm.errors.sunday" class="text-danger mt-0.5 text-xs"></p>
-                </div>
-            </div>
-
-            <div class="flex items-center justify-between mt-10">
-                <BaseUIButton
-                    type="button"
-                    @click="$emit('close')"
-                    variant="danger" :label="$t('Cancel')" is-delete-button />
-
-
-                <BaseUIButton
-                    type="submit"
-                    variant="danger" :label="$t('Save')" is-add-button />
             </div>
         </form>
 
-
+        <template #footer>
+            <BaseUIButton label="Cancel" is-cancel-button hide-icon :disabled="form.processing" @click="close" />
+            <BaseUIButton
+                variant="primary"
+                type="submit"
+                :form="formId"
+                label="Save"
+                icon="IconCheck"
+                :disabled="!canSave"
+                :processing="form.processing"
+            />
+        </template>
     </ArtworkBaseModal>
 </template>
 
 <script setup>
-
-import ArtworkBaseModal from "@/Artwork/Modals/ArtworkBaseModal.vue";
-import {useForm} from "@inertiajs/vue3";
-import BaseInput from "@/Artwork/Inputs/BaseInput.vue";
-import BaseTextarea from "@/Artwork/Inputs/BaseTextarea.vue";
-import BaseAlertComponent from "@/Components/Alerts/BaseAlertComponent.vue";
-import BaseUIButton from "@/Artwork/Buttons/BaseUIButton.vue";
+import {computed, ref} from 'vue'
+import {useForm} from '@inertiajs/vue3'
+import {useI18n} from 'vue-i18n'
+import ArtworkBaseModal from '@/Artwork/Modals/ArtworkBaseModal.vue'
+import BaseInput from '@/Artwork/Inputs/BaseInput.vue'
+import BaseTextarea from '@/Artwork/Inputs/BaseTextarea.vue'
+import BaseAlertComponent from '@/Components/Alerts/BaseAlertComponent.vue'
+import BaseUIButton from '@/Artwork/Buttons/BaseUIButton.vue'
+import {isDuplicateName} from '@/Artwork/Settings/settingsList.js'
+import {
+    WEEKDAYS,
+    invalidWeekdays,
+    toHourMinute,
+    weeklyTotal,
+} from '@/Pages/Settings/WorkTimePattern/workTimePatternList.js'
 
 const props = defineProps({
-    workTimePattern: {
-        type: Object,
-        default: () => ({
-            id: null,
-            name: '',
-            description: '',
-            monday: '00:00',
-            tuesday: '00:00',
-            wednesday: '00:00',
-            thursday: '00:00',
-            friday: '00:00',
-            saturday: '00:00',
-            sunday: '00:00',
-        })
-    },
+    /** Muster zum Bearbeiten, null beim Anlegen */
+    workTimePattern: {type: Object, default: null},
+    /** Namen der übrigen Muster für die Dublettenprüfung */
+    otherNames: {type: Array, default: () => []},
 })
 
-const emits = defineEmits(['close']);
-const workPatternForm = useForm({
-    id: props.workTimePattern?.id,
-    name: props.workTimePattern.name,
-    description: props.workTimePattern.description,
-    monday: props.workTimePattern.monday,
-    tuesday: props.workTimePattern.tuesday,
-    wednesday: props.workTimePattern.wednesday,
-    thursday: props.workTimePattern.thursday,
-    friday: props.workTimePattern.friday,
-    saturday: props.workTimePattern.saturday,
-    sunday: props.workTimePattern.sunday,
-});
-const submit = () => {
+const emit = defineEmits(['close'])
 
-    if (props.workTimePattern.id) {
-        workPatternForm.patch(route('shift.work-time-pattern.update', props.workTimePattern.id), {
-            onSuccess: () => {
-                emits('close');
-                workPatternForm.reset();
-            },
-            onError: (errors) => {
-                console.error(errors);
-            }
-        });
-    } else {
-        workPatternForm.post(route('shift.work-time-pattern.store'), {
-            onSuccess: () => {
-                emits('close');
-                workPatternForm.reset();
-            },
-            onError: (errors) => {
-                console.error(errors);
-            }
-        });
+const {t} = useI18n()
+const formId = 'work-time-pattern-form'
+const isEdit = computed(() => !!props.workTimePattern?.id)
+const usersCount = computed(() => props.workTimePattern?.users_count ?? 0)
+
+const form = useForm({
+    id: props.workTimePattern?.id ?? null,
+    name: props.workTimePattern?.name ?? '',
+    description: props.workTimePattern?.description ?? '',
+    ...Object.fromEntries(WEEKDAYS.map((day) => [day.key, toHourMinute(props.workTimePattern?.[day.key] ?? '00:00')])),
+})
+
+// Fehler erst nach dem ersten Speicherversuch zeigen, damit halb getippte Zeiten nicht rot aufleuchten
+const submitted = ref(false)
+
+const duplicate = computed(() => isDuplicateName(props.otherNames, form.name))
+const nameError = computed(() => {
+    if (duplicate.value) return t('A work time pattern with this name already exists.')
+    return form.errors.name ?? ''
+})
+const invalidDays = computed(() => invalidWeekdays(form))
+
+function dayError(key) {
+    if (submitted.value && invalidDays.value.includes(key)) {
+        return t('Please enter the daily target hours as HH:MM, at most 23:59.')
+    }
+    return form.errors[key] ?? ''
+}
+
+const canSave = computed(() => String(form.name ?? '').trim() !== '' && !duplicate.value)
+
+function close() {
+    if (form.processing) return
+    if (form.isDirty && !window.confirm(t('You have unsaved changes. Close without saving?'))) return
+    emit('close')
+}
+
+function submit() {
+    if (!canSave.value || form.processing) return
+    submitted.value = true
+    if (invalidDays.value.length > 0) return
+
+    const options = {
+        preserveScroll: true,
+        onSuccess: () => emit('close'),
     }
 
+    form.transform((data) => ({
+        ...data,
+        name: String(data.name ?? '').trim(),
+        ...Object.fromEntries(WEEKDAYS.map((day) => [day.key, toHourMinute(data[day.key]) || null])),
+    }))
 
-
-};
-
+    if (isEdit.value) {
+        form.patch(route('shift.work-time-pattern.update', props.workTimePattern.id), options)
+        return
+    }
+    form.post(route('shift.work-time-pattern.store'), options)
+}
 </script>
-
-<style scoped>
-
-</style>

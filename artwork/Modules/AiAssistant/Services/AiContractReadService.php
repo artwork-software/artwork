@@ -12,7 +12,6 @@ use Artwork\Modules\Permission\Enums\PermissionEnum;
 use Artwork\Modules\Project\Models\Project;
 use Artwork\Modules\Role\Enums\RoleEnum;
 use Artwork\Modules\User\Models\User;
-use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
@@ -63,8 +62,7 @@ class AiContractReadService
                         );
                 }
             ))
-            ->when($dueBefore !== null, static fn (Builder $builder) => $builder->whereNotNull('deadline_date')
-                ->whereDate('deadline_date', '<=', (string) $dueBefore))
+            ->when($dueBefore !== null, static fn (Builder $builder) => $builder->whereRaw('1 = 0'))
             ->when($projectId !== null, static fn (Builder $builder) => $builder->where('project_id', $projectId)
                 ->whereIn('project_id', Project::query()->visibleFor($user)->select('projects.id')))
             ->when($search !== null, fn (Builder $builder) => $builder->where(
@@ -75,11 +73,10 @@ class AiContractReadService
             ));
 
         $total = (clone $query)->count();
-        $today = CarbonImmutable::today()->toDateString();
 
         $contracts = $query->with(['project', 'currency'])
             ->orderByRaw('CASE WHEN deadline_date IS NULL THEN 1 ELSE 0 END')
-            ->orderBy('deadline_date')
+            ->orderByDesc('deadline_date')
             ->orderBy('name')
             ->limit($limit)
             ->get();
@@ -89,15 +86,14 @@ class AiContractReadService
             ->all());
 
         return new AiContractListData(
-            data: $contracts->map(static function (Contract $contract) use ($today, $visibleProjects): AiContractData {
-                $deadline = $contract->deadline_date?->toDateString();
-
+            data: $contracts->map(static function (Contract $contract) use ($visibleProjects): AiContractData {
                 return new AiContractData(
                     id: (int) $contract->id,
                     name: AiText::truncate($contract->name),
                     contract_state: AiText::truncate($contract->contract_state),
-                    deadline: $deadline,
-                    overdue: $deadline !== null && $deadline < $today,
+                    deadline: null,
+                    overdue: false,
+                    last_edited: $contract->deadline_date?->toDateString(),
                     amount: $contract->amount === null ? null : number_format((float) $contract->amount, 2, '.', ''),
                     currency: AiText::truncate($contract->currency?->name),
                     project: isset($visibleProjects[$contract->project_id])

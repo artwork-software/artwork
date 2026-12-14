@@ -45,12 +45,8 @@ class CrmController extends Controller
 
         // Determine which property groups are visible to the current user
         $user = auth()->user();
-        $departmentIds = $user->departments?->pluck('id')->toArray() ?? [];
         $isCrmManager = $user->can(PermissionEnum::CRM_MANAGER->value);
-        $visibleGroupIds = $this->propertyGroupService
-            ->getVisibleForUser($user->id, $departmentIds, $isCrmManager)
-            ->pluck('id')
-            ->toArray();
+        $visibleGroupIds = $this->propertyGroupService->visibleGroupsFor($user)->pluck('id')->toArray();
 
         // Filter activeType properties to only include those from visible groups
         if ($activeType) {
@@ -101,11 +97,8 @@ class CrmController extends Controller
         $crmContact->load(['contactType.properties', 'propertyValues.property.group', 'roomTypes']);
 
         $user = auth()->user();
-        $departmentIds = $user->departments?->pluck('id')->toArray() ?? [];
         $isCrmManager = $user->can(PermissionEnum::CRM_MANAGER->value);
-        $propertyGroups = $this->propertyGroupService->getVisibleForUser($user->id, $departmentIds, $isCrmManager);
-        $propertyGroups->loadMissing('properties');
-        $this->propertyGroupService->annotateEditPermissions($propertyGroups, $user->id, $departmentIds, $isCrmManager);
+        $propertyGroups = $this->propertyGroupService->visibleGroupsFor($user);
 
         // Filter property values to only include those from visible groups
         $visiblePropertyIds = $propertyGroups->flatMap(fn ($g) => $g->properties)->pluck('id')->toArray();

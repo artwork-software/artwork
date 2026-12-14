@@ -8,7 +8,7 @@
 <html lang="de">
 <head>
     <meta charset="UTF-8">
-    <title>{{ __('Labels') }}</title>
+    <title>{{ __('Inventory labels') }}</title>
     <style>
         * { box-sizing: border-box; }
         html, body { margin: 0; padding: 0; }

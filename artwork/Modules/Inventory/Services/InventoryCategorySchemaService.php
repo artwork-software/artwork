@@ -6,6 +6,7 @@ use Artwork\Modules\Inventory\Models\InventoryArticle;
 use Artwork\Modules\Inventory\Models\InventoryArticleProperties;
 use Artwork\Modules\Inventory\Models\InventoryCategory;
 use Artwork\Modules\Inventory\Models\InventoryDetailedQuantityArticle;
+use Artwork\Modules\Inventory\Models\InventorySubCategory;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -339,6 +340,47 @@ class InventoryCategorySchemaService
     private function articleMorph(): string
     {
         return (new InventoryArticle())->getMorphClass();
+    }
+
+    /**
+     * Welche der genannten Eigenschaften für einen Artikel dieser Kategorie Pflicht sind: überall Pflicht
+     * (Schalter an der Eigenschaft) oder Pflicht in der Zuordnung zur Kategorie bzw. Unterkategorie.
+     * Führen beide die Eigenschaft (Altbestand), gilt die Zuordnung der Kategorie, wie im Artikelformular.
+     * Checkboxen sind ausgenommen: nicht angehakt ist dort eine gültige Angabe.
+     *
+     * @param array<int, int|string> $propertyIds
+     * @return list<int>
+     */
+    public function requiredPropertyIds(?int $categoryId, ?int $subCategoryId, array $propertyIds): array
+    {
+        $propertyIds = array_values(array_unique(array_map('intval', $propertyIds)));
+
+        if ($propertyIds === []) {
+            return [];
+        }
+
+        $requiredIn = static fn (string $morphClass, ?int $ownerId): Collection => $ownerId === null
+            ? collect()
+            : DB::table('inventory_category_property_values')
+                ->where('inventory_category_propertyable_type', $morphClass)
+                ->where('inventory_category_propertyable_id', $ownerId)
+                ->whereIn('inventory_article_property_id', $propertyIds)
+                ->pluck('is_required', 'inventory_article_property_id');
+
+        $inCategory = $requiredIn((new InventoryCategory())->getMorphClass(), $categoryId);
+        $inSubCategory = $requiredIn((new InventorySubCategory())->getMorphClass(), $subCategoryId);
+
+        return InventoryArticleProperties::query()
+            ->whereIn('id', $propertyIds)
+            ->whereNotIn('type', ['checkbox', 'boolean'])
+            ->get(['id', 'is_required'])
+            ->filter(static fn (InventoryArticleProperties $property): bool => $property->is_required
+                || (bool) ($inCategory->has($property->id)
+                    ? $inCategory->get($property->id)
+                    : $inSubCategory->get($property->id, false)))
+            ->map(static fn (InventoryArticleProperties $property): int => (int) $property->id)
+            ->values()
+            ->all();
     }
 
     private function detailMorph(): string

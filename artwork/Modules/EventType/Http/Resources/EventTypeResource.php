@@ -29,6 +29,8 @@ class EventTypeResource extends JsonResource
             'abbreviation' => $this->abbreviation,
             'relevant_for_project_period' => $this->relevant_for_project_period,
             'relevant_for_ticketing' => $this->relevant_for_ticketing,
+            'highlight_color' => (bool) $this->highlight_color,
+            'use_as_budget_deadline' => (bool) $this->use_as_budget_deadline,
             'verification_mode' => $this->verification_mode,
             'relevant_for_shift' => $this->relevant_for_shift,
             'relevant_for_inventory' => $this->relevant_for_inventory,

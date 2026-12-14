@@ -42,7 +42,7 @@ function textOrNull(value) {
     return text === '' ? null : text;
 }
 
-/** Heutiges Datum als YYYY-MM-DD in Ortszeit (für den Vergleich mit Stichtagen). */
+/** Datum als YYYY-MM-DD in Ortszeit (für den Vergleich mit Kalenderdaten). */
 export function todayDateString(today = new Date()) {
     const month = String(today.getMonth() + 1).padStart(2, '0');
     const day = String(today.getDate()).padStart(2, '0');
@@ -50,32 +50,28 @@ export function todayDateString(today = new Date()) {
 }
 
 /**
- * Schnellfilter für Stichtage: 'overdue' (vor heute), 'week' (heute bis Sonntag dieser Woche),
- * 'month' (heute bis Monatsende). Ohne Filter passt jeder Vertrag, ohne Stichtag keiner.
+ * Schnellfilter für „Letzte Bearbeitung“ (Tag des letzten Datei-Uploads): 'week' (Montag dieser Woche
+ * bis heute), 'month' (Monatserster bis heute). Ohne Filter passt jeder Vertrag, ohne Datum keiner.
  */
 export function matchesDeadlineFilter(contract, filter, today = new Date()) {
     if (!filter) {
         return true;
     }
-    const deadline = contract?.deadline_date ? String(contract.deadline_date).substring(0, 10) : null;
-    if (!deadline) {
+    const lastEdited = contract?.deadline_date ? String(contract.deadline_date).substring(0, 10) : null;
+    if (!lastEdited) {
         return false;
     }
-    const todayString = todayDateString(today);
-    if (filter === 'overdue') {
-        return deadline < todayString;
-    }
 
-    const end = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    const start = new Date(today.getFullYear(), today.getMonth(), today.getDate());
     if (filter === 'week') {
-        // Montag ist Wochenbeginn: bis zum kommenden Sonntag
-        end.setDate(end.getDate() + ((7 - end.getDay()) % 7));
+        // Montag ist Wochenbeginn
+        start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
     } else if (filter === 'month') {
-        end.setMonth(end.getMonth() + 1, 0);
+        start.setDate(1);
     } else {
         return true;
     }
-    return deadline >= todayString && deadline <= todayDateString(end);
+    return lastEdited >= todayDateString(start) && lastEdited <= todayDateString(today);
 }
 
 /** Vorhandene Statuswerte (Freitext) alphabetisch und ohne Dubletten, für den Status-Filter. */

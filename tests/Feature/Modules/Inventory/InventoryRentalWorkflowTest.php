@@ -646,6 +646,28 @@ final class InventoryRentalWorkflowTest extends FeatureTestCase
     }
 
     #[Test]
+    public function aWithdrawnAndRepeatedReturnDoesNotMoveStockASecondTime(): void
+    {
+        $this->actingAsAdmin();
+        $issue = $this->store(['articles' => [['id' => $this->costume->id, 'quantity' => 2]]]);
+        $conditions = [['article_id' => $this->costume->id, 'status_id' => $this->repair->id]];
+        $before = $this->costume->fresh()->statusValues->pluck('pivot.value', 'id');
+
+        $this->post(route('extern-issue-of-material.return', $issue), ['conditions' => $conditions])
+            ->assertSessionHasNoErrors();
+        $this->assertNotNull($issue->fresh()->return_conditions_applied_at);
+        // Rückgabe zurücknehmen und erneut bestätigen: der Zustand ist schon gebucht
+        $this->post(route('extern-issue-of-material.return-decline', $issue))->assertSessionHasNoErrors();
+        $this->post(route('extern-issue-of-material.return', $issue), ['conditions' => $conditions])
+            ->assertSessionHasNoErrors();
+
+        $values = $this->costume->fresh()->statusValues->pluck('pivot.value', 'id');
+        $this->assertSame((int) $before[$this->ready->id] - 2, (int) $values[$this->ready->id]);
+        $this->assertSame((int) ($before[$this->repair->id] ?? 0) + 2, (int) $values[$this->repair->id]);
+        $this->assertSame(ExternalIssue::RETURN_STATUS_RETURNED, $issue->fresh()->return_status);
+    }
+
+    #[Test]
     public function withoutTheDeskTheReturnDialogOffersNoStatusAndChangesNoStock(): void
     {
         $this->actingAsAdmin();

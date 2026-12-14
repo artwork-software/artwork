@@ -2,6 +2,7 @@
 
 namespace Artwork\Modules\Inventory\Http\Requests;
 
+use Artwork\Modules\Inventory\Services\InventoryShopCatalogService;
 use Illuminate\Foundation\Http\FormRequest;
 
 /**
@@ -30,7 +31,13 @@ class StoreInventoryShopRequestRequest extends FormRequest
             'organization' => ['nullable', 'string', 'max:255'],
             'message' => ['nullable', 'string', 'max:5000'],
             'start_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:today'],
-            'end_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:start_date'],
+            // wie der Kalender des Shops: weiter voraus lässt sich nichts anfragen
+            'end_date' => [
+                'required',
+                'date_format:Y-m-d',
+                'after_or_equal:start_date',
+                'before_or_equal:' . now()->addMonths(InventoryShopCatalogService::CALENDAR_MONTHS)->toDateString(),
+            ],
             'items' => ['required', 'array', 'min:1', 'max:60'],
             'items.*.id' => ['required', 'integer', 'distinct'],
             'items.*.quantity' => ['required', 'integer', 'min:1', 'max:999'],

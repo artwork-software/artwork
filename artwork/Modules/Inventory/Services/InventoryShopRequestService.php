@@ -11,6 +11,7 @@ use Artwork\Modules\Inventory\Notifications\InventoryShopRequestAcceptedNotifica
 use Artwork\Modules\Inventory\Notifications\InventoryShopRequestDeclinedNotification;
 use Artwork\Modules\Inventory\Notifications\InventoryShopRequestReceivedNotification;
 use Artwork\Modules\Inventory\Settings\InventoryLendingSettings;
+use Artwork\Modules\Inventory\Support\ShopSender;
 use Artwork\Modules\Notification\Enums\NotificationEnum;
 use Artwork\Modules\Notification\Services\NotificationService;
 use Artwork\Modules\Permission\Enums\PermissionEnum;
@@ -56,7 +57,29 @@ class InventoryShopRequestService
     /** So viele Eingangsbestätigungen löst ein Absender (IP) binnen 24 Stunden höchstens aus. */
     public const DAILY_RECEIPTS_PER_IP = 10;
 
+    /**
+     * So viele Eingangsbestätigungen verschickt der Shop binnen 24 Stunden insgesamt. Darüber gilt die Anfrage
+     * weiter, nur die Mail entfällt: die Bestätigungsseite zeigt den Link zum Stand.
+     */
+    public const DAILY_RECEIPTS_TOTAL = 300;
+
     private const LIMIT_WINDOW_SECONDS = 86400;
+
+    /**
+     * So viele Tage nach der Bearbeitung (offene Anfragen: nach dem Ende des Zeitraums) zeigt der Statuslink
+     * die Anfrage noch. Das gilt auch, wenn das Haus bearbeitete Anfragen unbegrenzt aufbewahrt.
+     */
+    public const STATUS_LINK_DAYS = 90;
+
+    /**
+     * Ob der Statuslink die Anfrage noch zeigt.
+     */
+    public function statusLinkExpired(InventoryShopRequest $request): bool
+    {
+        $since = $request->handled_at ?? $request->end_date?->copy()->endOfDay();
+
+        return $since !== null && $since->lt(now()->subDays(self::STATUS_LINK_DAYS));
+    }
 
     /**
      * Grenzen gegen eine Flut anonymer Anfragen. Zuerst zählt der einzelne Absender (IP sowie Adresse und IP),
@@ -122,15 +145,18 @@ class InventoryShopRequestService
         }
 
         $mailboxKey = 'shop-receipt-mailbox:' . sha1(self::normalizedEmail($request->email));
-        $senderKey = 'shop-receipt-sender:' . sha1((string) $senderIp);
+        $senderKey = 'shop-receipt-sender:' . sha1(ShopSender::key($senderIp));
+        $totalKey = 'shop-receipt-total';
 
         if (
-            RateLimiter::tooManyAttempts($mailboxKey, self::DAILY_RECEIPTS_PER_EMAIL)
+            RateLimiter::tooManyAttempts($totalKey, self::DAILY_RECEIPTS_TOTAL)
+            || RateLimiter::tooManyAttempts($mailboxKey, self::DAILY_RECEIPTS_PER_EMAIL)
             || (filled($senderIp) && RateLimiter::tooManyAttempts($senderKey, self::DAILY_RECEIPTS_PER_IP))
         ) {
             return false;
         }
 
+        RateLimiter::hit($totalKey, self::LIMIT_WINDOW_SECONDS);
         RateLimiter::hit($mailboxKey, self::LIMIT_WINDOW_SECONDS);
         if (filled($senderIp)) {
             RateLimiter::hit($senderKey, self::LIMIT_WINDOW_SECONDS);
@@ -145,12 +171,12 @@ class InventoryShopRequestService
 
     private function senderKey(string $senderIp): string
     {
-        return 'shop-request-sender:' . sha1($senderIp);
+        return 'shop-request-sender:' . sha1(ShopSender::key($senderIp));
     }
 
     private function senderEmailKey(string $email, string $senderIp): string
     {
-        return 'shop-request-sender-email:' . sha1(self::normalizedEmail($email) . '|' . $senderIp);
+        return 'shop-request-sender-email:' . sha1(self::normalizedEmail($email) . '|' . ShopSender::key($senderIp));
     }
 
     /**
@@ -248,6 +274,8 @@ class InventoryShopRequestService
         $request->update([
             'status' => InventoryShopRequestStatusEnum::Declined,
             'decline_reason' => $reason,
+            // nur dann zeigt auch der Statuslink den Grund
+            'decline_reason_shared' => $notifyRequester,
             'handled_by_id' => $user?->id,
             'handled_at' => now(),
         ]);

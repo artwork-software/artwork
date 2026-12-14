@@ -64,6 +64,14 @@
                 >
                     {{ $t('Paid') }}<template v-if="payment.payment_method"> · {{ $t(paymentMethodLabel(payment.payment_method)) }}</template>
                 </span>
+                <!-- seit dem Vermerk hat sich die Summe geändert (Gebühr nach der Zahlung, frühere Rückgabe) -->
+                <span
+                    v-if="payment.paid_at && payment.payment_open"
+                    class="mt-1 inline-flex whitespace-nowrap rounded-full border border-warning-border bg-warning-surface px-1.5 py-0.5 text-[11px] font-medium text-warning"
+                    :title="$t('The total has changed since the paid note.')"
+                >
+                    {{ $t(payment.payment_open > 0 ? 'Still to pay' : 'Credit') }}: {{ numberFmt(Math.abs(payment.payment_open)) }}
+                </span>
                 <span
                     v-else-if="externMaterialIssue.pricing && externMaterialIssue.pricing.total > 0"
                     class="mt-1 inline-flex whitespace-nowrap rounded-full border border-warning-border bg-warning-surface px-1.5 py-0.5 text-[11px] font-medium text-warning"
@@ -370,10 +378,14 @@ const rentalEnabled = computed(() => !!usePage().props.inventoryRentalEnabled);
 const payment = ref({
     paid_at: props.externMaterialIssue.paid_at ?? null,
     payment_method: props.externMaterialIssue.payment_method ?? null,
+    payment_open: props.externMaterialIssue.payment_open ?? null,
 });
-watch(() => [props.externMaterialIssue.paid_at, props.externMaterialIssue.payment_method], ([paidAt, method]) => {
-    payment.value = { paid_at: paidAt ?? null, payment_method: method ?? null };
-});
+watch(
+    () => [props.externMaterialIssue.paid_at, props.externMaterialIssue.payment_method, props.externMaterialIssue.payment_open],
+    ([paidAt, method, open]) => {
+        payment.value = { paid_at: paidAt ?? null, payment_method: method ?? null, payment_open: open ?? null };
+    }
+);
 const formatPaidDate = (value) => createInstanceFormatter(usePage().props.instanceFormat).formatDate(value);
 const setPayment = async (paid, method = null) => {
     try {

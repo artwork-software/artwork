@@ -41,6 +41,7 @@ class InventoryShopRequest extends Model
         'end_date',
         'status',
         'decline_reason',
+        'decline_reason_shared',
         'external_issue_id',
         'handled_by_id',
         'handled_at',
@@ -56,6 +57,7 @@ class InventoryShopRequest extends Model
     protected function casts(): array
     {
         return [
+            'decline_reason_shared' => 'boolean',
             'start_date' => 'date:Y-m-d',
             'end_date' => 'date:Y-m-d',
             'status' => InventoryShopRequestStatusEnum::class,

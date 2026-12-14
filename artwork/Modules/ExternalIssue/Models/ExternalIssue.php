@@ -91,6 +91,7 @@ class ExternalIssue extends Model
         'counts_as_returned',
         'overdue_unreturned',
         'pricing',
+        'payment_open',
         'article_pieces',
     ];
 
@@ -210,6 +211,28 @@ class ExternalIssue extends Model
         }
 
         return app(\Artwork\Modules\ExternalIssue\Services\ExternalIssuePriceCalculator::class)->forIssue($this);
+    }
+
+    /**
+     * Betrag, um den die heutige Summe vom beim Bezahlt-Vermerk festgehaltenen Betrag abweicht: positiv ist
+     * eine offene Nachzahlung (etwa eine Gebühr nach der Zahlung), negativ ein Guthaben (etwa eine frühere
+     * Rückgabe). Null ohne Vermerk, ohne festgehaltenen Betrag und ohne Abweichung.
+     */
+    public function getPaymentOpenAttribute(): ?float
+    {
+        if ($this->paid_at === null || $this->paid_amount === null) {
+            return null;
+        }
+
+        $pricing = $this->pricing;
+
+        if ($pricing === null) {
+            return null;
+        }
+
+        $difference = round((float) ($pricing['total'] ?? 0) - (float) $this->paid_amount, 2);
+
+        return abs($difference) >= 0.005 ? $difference : null;
     }
 
     /**

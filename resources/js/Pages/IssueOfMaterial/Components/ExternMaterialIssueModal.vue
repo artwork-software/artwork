@@ -511,6 +511,7 @@
                     <div class="text-xs text-text-muted">
                         {{ $t('Selected') }}: <span class="font-medium">{{ externMaterialIssueForm.articles?.length || 0 }}</span> {{ $t('articles') }} • {{ $t('Files') }}: <span class="font-medium">{{ externMaterialIssueForm.files?.length || 0 }}</span>
                     </div>
+                    <p v-if="externMaterialIssueForm.errors.articles" class="w-full text-xs text-danger" role="alert">{{ externMaterialIssueForm.errors.articles }}</p>
                     <FormButton :text="externMaterialIssue?.id ? $t('Update') : $t('Save')" :disabled="externMaterialIssueForm.processing || !externMaterialIssueForm.issue_date || !externMaterialIssueForm.return_date || isMaterialValueInvalid || isReturnDateBeforeIssueDate" type="submit" />
                 </div>
             </div>

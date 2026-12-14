@@ -10,6 +10,7 @@ use Artwork\Modules\Inventory\Settings\InventoryLendingSettings;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -54,6 +55,9 @@ class InventoryShopCatalogService
 
     /** So viele Zeiträume merkt sich der Shop gleichzeitig; ältere fallen heraus. */
     private const AVAILABLE_CACHE_PERIODS = 12;
+
+    /** So lange wartet eine Anfrage höchstens darauf, dass eine laufende Bewertung fertig wird. */
+    private const AVAILABLE_WAIT_SECONDS = 5;
 
     /** So lange gilt die Auswahl "ähnliche Artikel" eines Artikels. */
     private const SLOW_CHANGING_CACHE_SECONDS = 600;
@@ -199,8 +203,15 @@ class InventoryShopCatalogService
      */
     private function paginateAvailable(Builder $query, string $startDate, string $endDate): LengthAwarePaginator
     {
+        $available = $this->availableArticleIds($startDate, $endDate);
+
+        // Die Bewertung ist gerade für andere belegt: lieber alles zeigen als die Seite warten lassen
+        if ($available === null) {
+            return $query->with($this->publicRelations())->paginate(self::PER_PAGE)->withQueryString();
+        }
+
         $orderedIds = (clone $query)->pluck('inventory_articles.id');
-        $availableIds = array_flip($this->availableArticleIds($startDate, $endDate));
+        $availableIds = array_flip($available);
 
         $ids = $orderedIds->filter(static fn (int $id): bool => isset($availableIds[$id]))->values();
         $page = LengthAwarePaginator::resolveCurrentPage();
@@ -265,11 +276,49 @@ class InventoryShopCatalogService
      * werden nur die zuletzt gefragten Zeiträume unter einem festen Schlüssel, damit beliebige Zeiträume aus
      * der Adresse keine unbegrenzte Zahl von Cache-Einträgen erzeugen.
      *
-     * @return array<int, int>
+     * Neu bewertet wird immer nur einmal zugleich: wechselnde Zeiträume aus vielen Anfragen können so nicht
+     * alle Worker mit derselben schweren Rechnung belegen. Wer nicht warten kann, bekommt null.
+     *
+     * @return array<int, int>|null
      */
-    public function availableArticleIds(string $startDate, string $endDate): array
+    public function availableArticleIds(string $startDate, string $endDate): ?array
     {
-        $fingerprint = sha1(implode('|', [
+        $known = $this->rememberedAvailable($startDate, $endDate);
+
+        if ($known !== null) {
+            return $known;
+        }
+
+        try {
+            return Cache::lock(self::AVAILABLE_CACHE_KEY . ':compute', 120)->block(
+                self::AVAILABLE_WAIT_SECONDS,
+                // inzwischen kann eine andere Anfrage denselben Zeitraum bewertet haben
+                fn (): array => $this->rememberedAvailable($startDate, $endDate)
+                    ?? $this->computeAvailable($startDate, $endDate)
+            );
+        } catch (LockTimeoutException) {
+            return null;
+        }
+    }
+
+    /**
+     * @return array<int, int>|null
+     */
+    private function rememberedAvailable(string $startDate, string $endDate): ?array
+    {
+        $cached = Cache::get(self::AVAILABLE_CACHE_KEY);
+        $periods = is_array($cached) && ($cached['fingerprint'] ?? null) === $this->availabilityFingerprint()
+            && is_array($cached['periods'] ?? null)
+                ? $cached['periods']
+                : [];
+        $known = $periods[$startDate . '|' . $endDate] ?? null;
+
+        return is_array($known) ? $known : null;
+    }
+
+    private function availabilityFingerprint(): string
+    {
+        return sha1(implode('|', [
             // überfällige Ausleihen bleiben "bis heute" reserviert: das Ergebnis gilt nur für den Tag
             Carbon::today()->toDateString(),
             (string) DB::table('external_issues')->max('updated_at'),
@@ -280,6 +329,14 @@ class InventoryShopCatalogService
             (string) DB::table('inventory_detailed_quantity_articles')->max('updated_at'),
             (string) DB::table('inventory_categories')->max('updated_at'),
         ]));
+    }
+
+    /**
+     * @return array<int, int>
+     */
+    private function computeAvailable(string $startDate, string $endDate): array
+    {
+        $fingerprint = $this->availabilityFingerprint();
         $period = $startDate . '|' . $endDate;
 
         $cached = Cache::get(self::AVAILABLE_CACHE_KEY);
@@ -287,10 +344,6 @@ class InventoryShopCatalogService
             && is_array($cached['periods'] ?? null)
                 ? $cached['periods']
                 : [];
-
-        if (isset($periods[$period]) && is_array($periods[$period])) {
-            return $periods[$period];
-        }
 
         $available = [];
 

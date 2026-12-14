@@ -12054,5 +12054,10 @@
     "This budget is still empty. Start from a template, copy another project or fill it in directly.": "Dieses Budget ist noch leer. Ihr könnt eine Vorlage einlesen, das Budget eines anderen Projekts übernehmen oder direkt ausfüllen.",
     "Excluded items are hidden": "Ausgeklammertes ist ausgeblendet",
     "Cell details": "Zellendetails",
-    "Sum details": "Summendetails"
+    "Sum details": "Summendetails",
+    "Paid amount": "Bezahlter Betrag",
+    "Still to pay": "Noch offen",
+    "Credit": "Guthaben",
+    "The total has changed since the paid note.": "Die Summe hat sich seit dem Bezahlt-Vermerk geändert.",
+    "A scanned piece is already part of another issue in this period: :name (no. :number).": "Ein gescanntes Stück steckt in diesem Zeitraum schon in einer anderen Ausgabe: :name (Nr. :number)."
 }

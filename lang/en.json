@@ -12054,5 +12054,10 @@
     "This budget is still empty. Start from a template, copy another project or fill it in directly.": "This budget is still empty. Start from a template, copy another project or fill it in directly.",
     "Excluded items are hidden": "Excluded items are hidden",
     "Cell details": "Cell details",
-    "Sum details": "Sum details"
+    "Sum details": "Sum details",
+    "Paid amount": "Paid amount",
+    "Still to pay": "Still to pay",
+    "Credit": "Credit",
+    "The total has changed since the paid note.": "The total has changed since the paid note.",
+    "A scanned piece is already part of another issue in this period: :name (no. :number).": "A scanned piece is already part of another issue in this period: :name (no. :number)."
 }

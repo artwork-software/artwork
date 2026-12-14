@@ -13,6 +13,7 @@ use Artwork\Modules\Inventory\Services\InventoryIdentifierService;
 use Artwork\Modules\Inventory\Services\InventoryShopCatalogService;
 use Artwork\Modules\Inventory\Services\InventoryShopRequestService;
 use Artwork\Modules\Inventory\Settings\InventoryLendingSettings;
+use Artwork\Modules\Inventory\Support\ShopSender;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -214,7 +215,12 @@ class InventoryShopController extends Controller
             // "nur Verfügbares" bewertet den ganzen sichtbaren Bestand: je Adresse nur begrenzt oft, danach
             // zeigt die Übersicht wieder alles (statt einer Fehlerseite)
             'only_available' => $request->query('available') === '1'
-                && RateLimiter::attempt('shop-available:' . $request->ip(), 40, static fn (): bool => true, 60),
+                && RateLimiter::attempt(
+                    'shop-available:' . ShopSender::key($request->ip()),
+                    40,
+                    static fn (): bool => true,
+                    60
+                ),
         ];
     }
 
@@ -351,7 +357,7 @@ class InventoryShopController extends Controller
             ->with(['items.article', 'externalIssue:id,issue_date,return_date,return_status,received_by_id'])
             ->first();
 
-        if ($shopRequest === null) {
+        if ($shopRequest === null || $this->requestService->statusLinkExpired($shopRequest)) {
             return Inertia::render('Shop/NotFound')->toResponse($request)->setStatusCode(404);
         }
 
@@ -363,7 +369,8 @@ class InventoryShopController extends Controller
                 'created_at' => $shopRequest->created_at?->toIso8601String(),
                 'start_date' => $shopRequest->start_date?->toDateString(),
                 'end_date' => $shopRequest->end_date?->toDateString(),
-                'decline_reason' => $shopRequest->decline_reason,
+                // ohne Benachrichtigung ist der Grund eine interne Notiz des Hauses
+                'decline_reason' => $shopRequest->decline_reason_shared ? $shopRequest->decline_reason : null,
                 // nach der Zusage gilt der Zeitraum der Ausleihe (die Kasse kann ihn angepasst haben)
                 'rental' => $shopRequest->externalIssue ? [
                     'issue_date' => $shopRequest->externalIssue->issue_date?->toDateString(),

@@ -111,6 +111,13 @@
     <p style="margin-top: 16px; font-weight: bold;">
         {{ __('Paid on :date', ['date' => $formatter->date($issue->paid_at)]) }}@if($issue->payment_method) ({{ __(['cash' => 'Cash', 'card' => 'Card', 'invoice' => 'Invoice', 'transfer' => 'Bank transfer'][$issue->payment_method] ?? $issue->payment_method) }})@endif
     </p>
+    {{-- seit dem Vermerk hat sich die Summe geändert: Gebühr nach der Zahlung oder frühere Rückgabe --}}
+    @if($issue->payment_open !== null)
+        <p style="margin-top: 4px;">
+            {{ __('Paid amount') }}: {{ $formatter->currency((float) $issue->paid_amount) }}.
+            <strong>{{ __($issue->payment_open > 0 ? 'Still to pay' : 'Credit') }}: {{ $formatter->currency(abs($issue->payment_open)) }}</strong>
+        </p>
+    @endif
 @endif
 
 @if($note)

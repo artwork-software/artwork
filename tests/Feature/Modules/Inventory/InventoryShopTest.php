@@ -2,6 +2,9 @@
 
 namespace Tests\Feature\Modules\Inventory;
 
+use Illuminate\Support\Facades\Cache;
+use Artwork\Modules\Inventory\Services\InventoryShopCatalogService;
+use Artwork\Modules\Inventory\Support\ShopSender;
 use Artwork\Modules\ExternalIssue\Models\ExternalIssue;
 use Artwork\Modules\Inventory\Enums\InventoryArticleImageRoleEnum;
 use Artwork\Modules\Inventory\Enums\InventoryShopRequestStatusEnum;
@@ -1252,6 +1255,114 @@ final class InventoryShopTest extends FeatureTestCase
         }
 
         return $article;
+    }
+
+    #[Test]
+    public function anIpv6NetworkCountsAsOneSender(): void
+    {
+        $this->assertSame(ShopSender::key('2001:db8:1:2::1'), ShopSender::key('2001:db8:1:2:ffff:abcd:0:9'));
+        $this->assertNotSame(ShopSender::key('2001:db8:1:2::1'), ShopSender::key('2001:db8:1:3::1'));
+        $this->assertSame('203.0.113.7', ShopSender::key('203.0.113.7'));
+        $this->assertNotSame(ShopSender::key('203.0.113.7'), ShopSender::key('203.0.113.8'));
+
+        // die Tagesgrenze je Adresse und Absender greift auch, wenn die IPv6-Adresse im selben Netz wechselt
+        $service = app(InventoryShopRequestService::class);
+        $payload = $this->requestPayload();
+        foreach (range(1, InventoryShopRequestService::DAILY_LIMIT_PER_EMAIL) as $index) {
+            $this->assertFalse($service->dailyLimitReached($payload['email'], '2001:db8:1:2::' . $index));
+            $service->create($payload, $payload['items'], '2001:db8:1:2::' . $index);
+        }
+
+        $this->assertTrue($service->dailyLimitReached($payload['email'], '2001:db8:1:2:aaaa::1'));
+        $this->assertFalse($service->dailyLimitReached($payload['email'], '2001:db8:9:9::1'));
+    }
+
+    #[Test]
+    public function aPeriodBeyondTheCalendarOfTheShopIsRejected(): void
+    {
+        $this->post(route('shop.requests.store'), $this->requestPayload([
+            'start_date' => '2028-06-01',
+            'end_date' => '2028-06-03',
+        ]))->assertSessionHasErrors('end_date');
+
+        $this->assertSame(0, InventoryShopRequest::query()->count());
+    }
+
+    #[Test]
+    public function theStatusLinkShowsTheReasonOnlyWhenThePersonWasInformed(): void
+    {
+        Notification::fake();
+        $silent = $this->shopRequest(['public_token' => str_repeat('a', 48)]);
+        $informed = $this->shopRequest(['public_token' => str_repeat('b', 48)]);
+
+        $this->actingAsUserWith(PermissionEnum::INVENTORY_DISPOSITION->value);
+        $this->postJson(route('inventory.shop-requests.decline', $silent), ['reason' => 'Interne Notiz'])
+            ->assertNoContent();
+        $this->postJson(route('inventory.shop-requests.decline', $informed), [
+            'reason' => 'Leider vergeben',
+            'notify' => true,
+        ])->assertNoContent();
+        auth()->logout();
+
+        $this->get(route('shop.requests.status', str_repeat('a', 48)))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page->where('request.status', 'declined')
+                ->where('request.decline_reason', null));
+        $this->get(route('shop.requests.status', str_repeat('b', 48)))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page->where('request.decline_reason', 'Leider vergeben'));
+        // intern bleibt die Notiz sichtbar
+        $this->assertSame('Interne Notiz', $silent->fresh()->decline_reason);
+    }
+
+    #[Test]
+    public function theStatusLinkExpiresEvenWhenRequestsAreKeptForever(): void
+    {
+        $this->configure(['shop_request_retention_days' => 0]);
+        $handled = $this->shopRequest([
+            'public_token' => str_repeat('c', 48),
+            'status' => InventoryShopRequestStatusEnum::Declined,
+            'handled_at' => '2026-11-30 09:00:00',
+        ]);
+        $open = $this->shopRequest([
+            'public_token' => str_repeat('d', 48),
+            'start_date' => '2026-12-10',
+            'end_date' => '2026-12-12',
+        ]);
+
+        $this->get(route('shop.requests.status', $handled->public_token))->assertOk();
+        $this->get(route('shop.requests.status', $open->public_token))->assertOk();
+
+        Carbon::setTestNow('2027-03-20 10:00:00');
+        $this->get(route('shop.requests.status', $handled->public_token))->assertNotFound();
+        $this->get(route('shop.requests.status', $open->public_token))->assertNotFound();
+        // die Anfrage selbst bleibt im Haus erhalten
+        $this->assertNotNull($handled->fresh());
+    }
+
+    #[Test]
+    public function whileAnotherRequestRatesTheStockTheOverviewDoesNotWait(): void
+    {
+        // das Warten auf die Sperre misst echte Zeit
+        Carbon::setTestNow();
+        $catalog = app(InventoryShopCatalogService::class);
+        $this->assertContains($this->costume->id, $catalog->availableArticleIds('2026-12-10', '2026-12-12'));
+
+        $lock = Cache::lock('inventory_shop_available:compute', 120);
+        $this->assertTrue($lock->get());
+
+        try {
+            // ein schon bewerteter Zeitraum kommt sofort, ein neuer wartet kurz und gibt dann auf
+            $this->assertContains($this->costume->id, $catalog->availableArticleIds('2026-12-10', '2026-12-12'));
+            $this->assertNull($catalog->availableArticleIds('2027-01-10', '2027-01-12'));
+            $this->get(route('shop.index', [
+                'available' => '1',
+                'start_date' => '2027-01-10',
+                'end_date' => '2027-01-12',
+            ]))->assertOk();
+        } finally {
+            $lock->release();
+        }
     }
 
     /**

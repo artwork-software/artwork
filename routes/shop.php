@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\Route;
  * Schalter in den Einstellungen, Sicherheits-Header, Sitzung nur für den CSRF-Schutz der Anfrage.
  */
 Route::middleware('shop')->prefix('shop')->name('shop.')->group(function (): void {
-    Route::middleware('throttle:180,1,shop-read')->group(function (): void {
+    Route::middleware('throttle:shop-read')->group(function (): void {
         Route::get('/', [InventoryShopController::class, 'index'])->name('index');
         Route::get('/articles/{article}', [InventoryShopController::class, 'show'])
             ->whereNumber('article')
@@ -29,8 +29,8 @@ Route::middleware('shop')->prefix('shop')->name('shop.')->group(function (): voi
             ->name('requests.status');
     });
 
-    // Anfragen: wenige je Minute und je Stunde und Adresse, damit das Formular kein Spam-Kanal wird
+    // Anfragen: wenige je Minute und je Stunde und Absender, damit das Formular kein Spam-Kanal wird
     Route::post('/requests', [InventoryShopController::class, 'storeRequest'])
-        ->middleware(['throttle:5,1,shop-request-minute', 'throttle:30,60,shop-request-hour'])
+        ->middleware('throttle:shop-request')
         ->name('requests.store');
 });

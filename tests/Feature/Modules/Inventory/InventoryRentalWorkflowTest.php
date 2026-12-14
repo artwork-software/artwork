@@ -1002,6 +1002,87 @@ final class InventoryRentalWorkflowTest extends FeatureTestCase
         $this->assertSame($this->pieceB->id, $issue->load('articles')->article_pieces[$this->frock->id][0]['id']);
     }
 
+    #[Test]
+    public function aPieceCannotBeLentTwiceInTheSamePeriod(): void
+    {
+        $this->actingAsAdmin();
+        $pieceA = ['id' => $this->frock->id, 'quantity' => 1, 'detailed_article_ids' => [$this->pieceA->id]];
+        $first = $this->store(['name' => 'Erste Ausleihe', 'articles' => [$pieceA]]);
+
+        $second = [
+            'name' => 'Zweite Ausleihe',
+            'material_value' => 0,
+            'issue_date' => '2026-12-11',
+            'return_date' => '2026-12-14',
+            'external_name' => 'Kleine Bühne',
+            'articles' => [$pieceA],
+        ];
+        $this->post(route('extern-issue-of-material.store'), $second)->assertSessionHasErrors('articles');
+        $this->assertSame(0, ExternalIssue::query()->where('name', 'Zweite Ausleihe')->count());
+
+        // das andere Stück und ein anderer Zeitraum gehen, ebenso das Speichern der ersten Ausleihe selbst
+        $this->store([...$second, 'articles' => [[...$pieceA, 'detailed_article_ids' => [$this->pieceB->id]]]]);
+        $this->store([...$second, 'name' => 'Später', 'issue_date' => '2026-12-20', 'return_date' => '2026-12-22']);
+        $this->patch(route('extern-issue-of-material.update', $first), [
+            'name' => 'Erste Ausleihe',
+            'material_value' => 0,
+            'issue_date' => '2026-12-10',
+            'return_date' => '2026-12-12',
+            'external_name' => 'Freie Bühne',
+            'articles' => [$pieceA],
+        ])->assertSessionHasNoErrors();
+
+        // überfällig und nicht zurück: das Stück bleibt bis heute belegt
+        Carbon::setTestNow('2026-12-18 10:00:00');
+        $this->post(route('extern-issue-of-material.store'), [
+            ...$second,
+            'name' => 'Dritte Ausleihe',
+            'issue_date' => '2026-12-18',
+            'return_date' => '2026-12-19',
+        ])->assertSessionHasErrors('articles');
+
+        // nach der Rückgabe ist es wieder frei
+        $first->update(['return_status' => ExternalIssue::RETURN_STATUS_RETURNED]);
+        $this->store([...$second, 'name' => 'Dritte Ausleihe', 'issue_date' => '2026-12-18', 'return_date' => '2026-12-19']);
+    }
+
+    #[Test]
+    public function aChargeAfterThePaidNoteShowsAsStillToPay(): void
+    {
+        $this->actingAsAdmin();
+        $issue = $this->store(['is_rental' => true, 'price_mode' => 'per_day']);
+        $this->postJson(route('extern-issue-of-material.payment', $issue), ['paid' => true, 'payment_method' => 'cash'])
+            ->assertOk()
+            ->assertJsonPath('payment_open', null);
+        $this->assertNull($issue->fresh()->load(['articles', 'charges'])->payment_open);
+        $this->get(route('extern-issue-of-material.rental-desk'))
+            ->assertInertia(fn ($page) => $page->where('stats.unpaid', 0));
+
+        $this->patch(route('extern-issue-of-material.update', $issue), [
+            'name' => 'Ausleihe',
+            'material_value' => 0,
+            'issue_date' => '2026-12-10',
+            'return_date' => '2026-12-12',
+            'external_name' => 'Freie Bühne',
+            'price_mode' => 'per_day',
+            'is_rental' => true,
+            'articles' => [['id' => $this->costume->id, 'quantity' => 1, 'unit_price' => 12]],
+            'charges' => [['name' => 'Reinigung', 'amount' => 15]],
+            'charges_present' => 1,
+        ])->assertSessionHasNoErrors();
+
+        $issue = $issue->fresh()->load(['articles', 'charges']);
+        $this->assertEqualsWithDelta(15.0, $issue->payment_open, 0.001);
+        $this->assertEqualsWithDelta((float) $issue->pricing['total'] - 15, (float) $issue->paid_amount, 0.001);
+        $this->get(route('extern-issue-of-material.rental-desk'))
+            ->assertInertia(fn ($page) => $page->where('stats.unpaid', 1));
+
+        // frühere Rückgabe: ein Tag weniger, es entsteht ein Guthaben
+        $issue->charges()->delete();
+        $issue->update(['return_date' => '2026-12-11']);
+        $this->assertLessThan(0, $issue->fresh()->load(['articles', 'charges'])->payment_open);
+    }
+
     /**
      * @param array<string, mixed> $overrides
      */

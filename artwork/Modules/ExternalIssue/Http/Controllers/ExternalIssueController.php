@@ -789,9 +789,11 @@ class ExternalIssueController extends Controller
                 'active' => $rentals->count(),
                 'overdue' => $rentals->filter(fn (ExternalIssue $issue): bool => $issue->overdue_unreturned)->count(),
                 'unpaid' => $lendingSettings->pricing_enabled
+                    // auch bezahlte Ausleihen, bei denen seit dem Vermerk etwas dazugekommen ist
                     ? $rentals->filter(
-                        fn (ExternalIssue $issue): bool => $issue->paid_at === null
-                            && (float) ($issue->pricing['total'] ?? 0) > 0
+                        fn (ExternalIssue $issue): bool => ($issue->paid_at === null
+                            && (float) ($issue->pricing['total'] ?? 0) > 0)
+                            || (float) $issue->payment_open > 0
                     )->count()
                     : null,
                 'due_today' => $rentals->filter(
@@ -866,6 +868,7 @@ class ExternalIssueController extends Controller
             'paid_at' => $externalIssue->paid_at?->toIso8601String(),
             'payment_method' => $externalIssue->payment_method,
             'paid_amount' => $externalIssue->paid_amount !== null ? (float) $externalIssue->paid_amount : null,
+            'payment_open' => $externalIssue->payment_open,
         ]);
     }
 

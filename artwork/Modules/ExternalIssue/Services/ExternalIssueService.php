@@ -22,6 +22,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Gate;
 use Artwork\Modules\Permission\Enums\PermissionEnum;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Illuminate\Support\Facades\Storage;
 use Spatie\Activitylog\Models\Activity;
 
@@ -41,6 +42,12 @@ class ExternalIssueService
 
     public function store(array $data, array $files = []): ExternalIssue
     {
+        $this->assertPiecesAreFree(
+            $data['articles'] ?? [],
+            $data['issue_date'] ?? null,
+            $data['return_date'] ?? null
+        );
+
         $issue = DB::transaction(function () use ($data, $files): ExternalIssue {
             $issue = ExternalIssue::create($this->withIssuePricing($data));
 
@@ -87,8 +94,16 @@ class ExternalIssueService
         return $issue->fresh(['files', 'articles']);
     }
 
-    public function update(ExternalIssue $issue, array $data, array $files = []): ExternalIssue
-    {
+    /**
+     * @param bool $keepRentalValues Positionen behalten Preis, Rabatt und Einzelstücke, die der Aufrufer nicht
+     *     mitschickt (App: sie kennt die Angaben der Kasse nicht und würde sie sonst beim Speichern löschen)
+     */
+    public function update(
+        ExternalIssue $issue,
+        array $data,
+        array $files = [],
+        bool $keepRentalValues = false
+    ): ExternalIssue {
         // Capture old state (cast to strings for reliable comparison)
         $trackedFields = [
             'name', 'external_name', 'external_address', 'external_email', 'external_phone',
@@ -119,7 +134,16 @@ class ExternalIssueService
             }
         }
 
-        DB::transaction(function () use ($issue, $data, $files): void {
+        if (!$issue->isReturned()) {
+            $this->assertPiecesAreFree(
+                $data['articles'] ?? [],
+                $data['issue_date'] ?? $issue->issue_date,
+                $data['return_date'] ?? $issue->return_date,
+                $issue->id
+            );
+        }
+
+        DB::transaction(function () use ($issue, $data, $files, $keepRentalValues): void {
             $issue->update($this->withIssuePricing($data));
 
             if (!empty($files)) {
@@ -132,7 +156,7 @@ class ExternalIssueService
             // An explicitly sent empty array must clear the assignment,
             // otherwise the last article can never be removed.
             if (array_key_exists('articles', $data)) {
-                $this->syncArticles($issue, $data['articles'] ?? []);
+                $this->syncArticles($issue, $data['articles'] ?? [], $keepRentalValues);
             }
 
             $this->syncCharges($issue, $data);
@@ -229,8 +253,12 @@ class ExternalIssueService
         }
     }
 
-    protected function syncArticles(ExternalIssue $issue, array $articles): void
+    protected function syncArticles(ExternalIssue $issue, array $articles, bool $keepRentalValues = false): void
     {
+        if ($keepRentalValues) {
+            $articles = $this->withStoredRentalValues($issue, $articles);
+        }
+
         $pieceIds = $this->validPieceIds($articles);
         // Artikel für den Preisvorschlag einmal laden statt je Position
         $priced = $this->lendingSettings->pricing_enabled
@@ -286,6 +314,102 @@ class ExternalIssueService
         }
 
         $issue->unsetRelation('charges');
+    }
+
+    /**
+     * Ergänzt Positionen um die gespeicherten Angaben der Kasse (Preis, Rabatt, Einzelstücke), soweit der
+     * Aufrufer sie nicht selbst mitschickt.
+     *
+     * @param array<int, array<string, mixed>> $articles
+     * @return array<int, array<string, mixed>>
+     */
+    private function withStoredRentalValues(ExternalIssue $issue, array $articles): array
+    {
+        $stored = DB::table('issuable_inventory_article')
+            ->where('issuable_type', $issue->getMorphClass())
+            ->where('issuable_id', $issue->id)
+            ->get()
+            ->keyBy('inventory_article_id');
+
+        return array_map(static function (array $article) use ($stored): array {
+            $row = $stored->get((int) $article['id']);
+
+            if ($row === null) {
+                return $article;
+            }
+
+            return $article + [
+                'unit_price' => $row->unit_price,
+                'discount' => $row->discount_value !== null ? [
+                    'name' => $row->discount_name,
+                    'type' => $row->discount_type,
+                    'value' => $row->discount_value,
+                ] : null,
+                'detailed_article_ids' => ExternalIssue::pieceIds($row->detailed_article_ids),
+            ];
+        }, $articles);
+    }
+
+    /**
+     * Ein Einzelstück kann im selben Zeitraum nur in einer Ausleihe stecken. Geprüft wird gegen alle
+     * anderen Ausgaben, die noch nicht zurück sind; überfällige gelten bis heute als belegt.
+     *
+     * @param array<int, array<string, mixed>> $articles
+     * @throws ValidationException
+     */
+    private function assertPiecesAreFree(
+        array $articles,
+        mixed $issueDate,
+        mixed $returnDate,
+        ?int $exceptIssueId = null
+    ): void {
+        $pieces = array_merge([], ...array_values($this->validPieceIds($articles)));
+
+        if ($pieces === [] || $issueDate === null || $returnDate === null) {
+            return;
+        }
+
+        $start = Carbon::parse($issueDate)->toDateString();
+        $end = Carbon::parse($returnDate)->toDateString();
+        $today = Carbon::today()->toDateString();
+
+        $rows = DB::table('issuable_inventory_article')
+            ->where('issuable_type', (new ExternalIssue())->getMorphClass())
+            ->whereIn('inventory_article_id', array_map('intval', array_column($articles, 'id')))
+            ->whereNotNull('detailed_article_ids')
+            ->when(
+                $exceptIssueId !== null,
+                static fn ($query) => $query->where('issuable_id', '!=', $exceptIssueId)
+            )
+            ->get(['issuable_id', 'detailed_article_ids']);
+
+        if ($rows->isEmpty()) {
+            return;
+        }
+
+        $others = ExternalIssue::query()
+            ->whereIn('id', $rows->pluck('issuable_id')->unique())
+            ->whereDate('issue_date', '<=', $end)
+            ->get()
+            // was noch nicht zurück ist, bleibt mindestens bis heute belegt
+            ->filter(static fn (ExternalIssue $other): bool => !$other->isReturned()
+                && max($other->return_date?->toDateString() ?? $today, $today) >= $start)
+            ->keyBy('id');
+
+        foreach ($rows as $row) {
+            $other = $others->get($row->issuable_id);
+
+            $taken = ExternalIssue::pieceIds($row->detailed_article_ids);
+
+            if ($other !== null && array_intersect($pieces, $taken) !== []) {
+                throw ValidationException::withMessages([
+                    'articles' => __(
+                        'A scanned piece is already part of another issue in this period: :name (no. :number).',
+                        ['name' => $other->name, 'number' => $other->id]
+                    ),
+                ]);
+            }
+        }
     }
 
     /**

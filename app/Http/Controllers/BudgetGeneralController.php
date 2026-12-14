@@ -55,6 +55,33 @@ class BudgetGeneralController extends Controller
         return Redirect::back()->with('success', __('flash-messages.budget-general-setting.success.update'));
     }
 
+    /**
+     * Speichert die Namen aller Spalten in einem Schritt (ein Speichern-Knopf für die Seite).
+     */
+    public function updateAll(Request $request): RedirectResponse
+    {
+        $this->authorize('update', BudgetColumnSetting::class);
+
+        $names = collect($request->input('columns', []))
+            ->map(static fn ($column) => is_array($column) && is_string($column['column_name'] ?? null)
+                ? [...$column, 'column_name' => trim($column['column_name'])]
+                : $column)
+            ->all();
+        $request->merge(['columns' => $names]);
+
+        $validated = $request->validate([
+            'columns' => ['required', 'array', 'min:1'],
+            'columns.*.id' => ['required', 'integer', 'distinct', 'exists:budget_column_settings,id'],
+            'columns.*.column_name' => ['required', 'string', 'max:255'],
+        ]);
+
+        foreach ($validated['columns'] as $column) {
+            BudgetColumnSetting::query()->whereKey($column['id'])->update(['column_name' => $column['column_name']]);
+        }
+
+        return Redirect::back()->with('success', __('flash-messages.budget-general-setting.success.update'));
+    }
+
     public function moveSageDataRow(ColumnCell $columnCell, ColumnCell $movedColumn, Request $request): RedirectResponse
     {
         $this->validateSageRowMove($request);

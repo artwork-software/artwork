@@ -81,7 +81,8 @@ class ContractService
             'contract_state' => $data['contract_state'] ?? null,
             'contract_state_comment' => $data['contract_state_comment'] ?? null,
             'reverse_charge_amount' => $data['reverse_charge_amount'] ?? null,
-            'deadline_date' => $data['deadline_date'] ?? null,
+            // „Letzte Bearbeitung“: Tag des Datei-Uploads, nicht von Hand setzbar
+            'deadline_date' => now()->toDateString(),
             'is_freed' => $data['is_freed'] ?? false,
             'has_power_of_attorney' => $data['has_power_of_attorney'] ?? false,
             'contract_type_id' => $data['contract_type_id'] ?? null,
@@ -127,14 +128,21 @@ class ContractService
         $accessibleDepartments = $data['accessibleDepartments'] ?? [];
         $contract->accessingDepartments()->sync(collect($accessibleDepartments));
 
+        // „Letzte Bearbeitung“ setzt nur ein Datei-Upload
+        unset($data['deadline_date']);
+
         if ($file) {
-            Storage::delete('contracts/' . $contract->basename);
+            // Duplizierte Verträge haben noch keine Datei: ohne Dateiname nichts löschen
+            if ($contract->basename) {
+                Storage::delete('contracts/' . $contract->basename);
+            }
             $this->handleFile(ArtworkFileTypes::CONTRACT, $file);
             $originalName = $file->getClientOriginalName();
             $basename = StoredFileName::forUpload($file);
 
             $contract->basename = $basename;
             $contract->name = $originalName;
+            $contract->deadline_date = now()->toDateString();
 
             Storage::putFileAs('contracts', $file, $basename);
         }
@@ -208,6 +216,9 @@ class ContractService
 
     public function downloadContract(Contract $contract): StreamedResponse
     {
+        // Duplizierte Verträge haben noch keine Datei
+        abort_if(!$contract->basename, 404);
+
         return Storage::download('contracts/' . $contract->basename, $contract->name);
     }
 
@@ -225,7 +236,29 @@ class ContractService
 
         $contract->basename = $basename;
         $contract->name = $originalName;
+        $contract->deadline_date = now()->toDateString();
         $contract->save();
+    }
+
+    /**
+     * Legt eine Kopie mit allen Vertragsfeldern und denselben Zugriffen an, aber ohne Datei: Die Kopie
+     * dient als Vorlage, die Datei wird über „Bearbeiten“ nachgereicht. „Letzte Bearbeitung“ bleibt leer.
+     */
+    public function duplicateContract(Contract $contract): Contract
+    {
+        $copy = $contract->replicate(['basename', 'deadline_date', 'creator_id']);
+        $copy->name = __('Copy of :name', ['name' => $contract->contract_partner ?: $contract->name]);
+        $copy->basename = '';
+        $copy->deadline_date = null;
+        $copy->creator_id = Auth::id();
+        $copy->save();
+
+        $copy->accessingUsers()->sync(
+            $contract->accessingUsers()->pluck('users.id')->push(Auth::id())->filter()->unique()->all()
+        );
+        $copy->accessingDepartments()->sync($contract->accessingDepartments()->pluck('departments.id')->all());
+
+        return $copy;
     }
 
     public function storeTasksAndComments(Model $contract, ?array $tasks = null, ?string $comment = null): void

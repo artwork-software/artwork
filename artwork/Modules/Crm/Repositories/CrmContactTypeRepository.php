@@ -19,6 +19,20 @@ class CrmContactTypeRepository
             ->get();
     }
 
+    /**
+     * Wie getAllWithProperties(), dazu `contacts_count` (ohne Papierkorb) und `trashed_contacts_count`.
+     */
+    public function getAllWithPropertiesAndContactCounts(): Collection
+    {
+        return CrmContactType::with('properties')
+            ->withCount([
+                'contacts',
+                'contacts as trashed_contacts_count' => fn ($query) => $query->onlyTrashed(),
+            ])
+            ->orderBy('sort_order')
+            ->get();
+    }
+
     public function getActive(): Collection
     {
         return CrmContactType::where('is_active', true)

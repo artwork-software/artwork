@@ -1,5 +1,6 @@
 <script>
 import {IconDragDrop} from "@tabler/icons-vue";
+import {startSageDrag} from "@/Layouts/Components/Budget/sageDragState.js";
 
 export default {
     name: "SageDragCellElement",
@@ -10,6 +11,7 @@ export default {
         onDragStart(event) {
             this.cell.type = 'rowMove';
             event.dataTransfer.setData('text/plain', JSON.stringify(this.cell));
+            startSageDrag();
         },
     }
 }

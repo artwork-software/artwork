@@ -61,7 +61,10 @@ class GlobalQualificationController extends Controller
      */
     public function update(UpdateGlobalQualificationRequest $request, GlobalQualification $globalQualification): void
     {
-        $this->globalQualificationService->update($globalQualification, $request->validated());
+        $this->globalQualificationService->update(
+            $globalQualification,
+            collect($request->validated())->except('id')->all()
+        );
     }
 
     /**

@@ -159,6 +159,8 @@ const buildDefaults = () => {
         show_event_admission: settings.show_event_admission !== false,
         show_event_status: !!settings.show_event_status,
         show_day_remarks: settings.show_day_remarks !== false,
+        // Reine Exportoption (keine Kalender-Einstellung): Uhrzeit der Termine ausgeben
+        show_event_time: true,
         hide_unoccupied_rooms: !!settings.hide_unoccupied_rooms,
         show_planned_events: !!settings.show_planned_events,
     }
@@ -206,6 +208,7 @@ const isContentOptionChecked = (key) => {
 
 const contentOptions = computed(() => {
     const options = [
+        {key: 'show_event_time', label: $t('Show time')},
         {key: 'event_name', label: $t('Event name')},
         {key: 'description', label: $t('Description')},
         {key: 'project_artists', label: $t('Artists')},

@@ -7,6 +7,7 @@
             :paragraphs="[
                 '“Hidden from” and “Hidden until” define a range of hours that the day view of the calendar and the shift plan hides, as long as nothing is scheduled in it on that day. The range may span midnight: to keep 08:00 to 23:00 visible, enter 23:00 under “Hidden from” and 08:00 under “Hidden until”.',
                 'Day remarks add one shared remark per day as a separate column in the calendar, the planning calendar and the shift plan.',
+                '“Events past midnight” controls whether an event that ends in the early hours of the following day is also shown on that day.',
                 'If project creation from events is deactivated, events can only be linked to existing projects.',
                 'If event conflicts are highlighted, the calendar frames events in the same room that overlap by at least one minute in red, so double bookings stand out.',
             ]"
@@ -100,6 +101,39 @@
                     </label>
                 </div>
             </fieldset>
+        </div>
+
+        <div class="rounded-lg bg-surface border border-border-subtle w-full shadow-raised p-5 mt-5">
+            <BasePageTitle
+                :title="$t('Events past midnight')"
+                :description="$t('By default, an event that runs past midnight also appears on the following day. If activated, events that end on the following day no later than the set time are only shown on their start day in the calendar, the planning calendar and the PDF export. The day view with hour grid and the shift plan remain unchanged.')" />
+
+            <SwitchGroup as="div" class="flex flex-row items-center gap-x-2 cursor-pointer mt-4">
+                <Switch v-model="tinyTimePeriod.overnight_events_on_start_day_only"
+                        @update:model-value="postCalendarSettings"
+                        :class="[
+                            tinyTimePeriod.overnight_events_on_start_day_only ?
+                                'bg-accent-600' :
+                                'bg-border-subtle',
+                            'relative inline-flex h-3 w-6 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-accent-600 focus:ring-offset-2'
+                        ]">
+                    <span aria-hidden="true" :class="[tinyTimePeriod.overnight_events_on_start_day_only ? 'translate-x-3' : 'translate-x-0', 'pointer-events-none inline-block h-2 w-2 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out']" />
+                </Switch>
+                <SwitchLabel as="span" class="text-sm">
+                    <span :class="[tinyTimePeriod.overnight_events_on_start_day_only ? 'font-bold' : 'font-medium', 'text-text']">
+                        {{ $t('Show events past midnight only on their start day') }}
+                    </span>
+                </SwitchLabel>
+            </SwitchGroup>
+
+            <div v-if="tinyTimePeriod.overnight_events_on_start_day_only" class="max-w-xs mt-5">
+                <BaseInput type="time"
+                    id="overnight_events_until"
+                    v-model="tinyTimePeriod.overnight_events_until"
+                    :label="$t('End on the following day no later than')"
+                    @focusout="saveTinyCalendarSettings"
+                />
+            </div>
         </div>
 
         <div class="rounded-lg bg-surface border border-border-subtle w-full shadow-raised p-5 mt-5">
@@ -198,6 +232,8 @@ const tinyTimePeriod = useForm({
     day_remarks_mandatory: props.calendarSettings?.day_remarks_mandatory ?? false,
     project_creation_from_events_enabled: props.calendarSettings?.project_creation_from_events_enabled ?? true,
     highlight_event_conflicts: props.calendarSettings?.highlight_event_conflicts ?? true,
+    overnight_events_on_start_day_only: props.calendarSettings?.overnight_events_on_start_day_only ?? false,
+    overnight_events_until: props.calendarSettings?.overnight_events_until ?? '04:00',
 })
 
 const showVisualFeedback = ref(false)

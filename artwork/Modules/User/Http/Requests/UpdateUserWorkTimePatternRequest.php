@@ -2,13 +2,8 @@
 
 namespace Artwork\Modules\User\Http\Requests;
 
-use Artwork\Modules\User\Http\Requests\StoreUserWorkTimePatternRequest;
-use Illuminate\Foundation\Http\FormRequest;
-
 class UpdateUserWorkTimePatternRequest extends StoreUserWorkTimePatternRequest
 {
-
-
     /**
      * Get the validation rules that apply to the request.
      *
@@ -20,5 +15,18 @@ class UpdateUserWorkTimePatternRequest extends StoreUserWorkTimePatternRequest
             'id' => 'required|integer|exists:user_work_time_patterns,id',
             ...parent::rules()
         ];
+    }
+
+    /**
+     * Die ID dient nur der Prüfung, gespeichert wird das Muster aus der Route.
+     *
+     * @return array<string, mixed>
+     */
+    public function patternData(): array
+    {
+        $data = parent::patternData();
+        unset($data['id']);
+
+        return $data;
     }
 }

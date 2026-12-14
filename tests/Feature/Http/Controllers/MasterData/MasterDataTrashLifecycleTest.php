@@ -199,7 +199,7 @@ final class MasterDataTrashLifecycleTest extends FeatureTestCase
             'name' => 'Bestätigt',
             'color' => '#00ff00',
             'default' => true,
-        ])->assertOk();
+        ])->assertRedirect();
 
         $status->refresh();
         $this->assertSame('Bestätigt', $status->name);
@@ -232,7 +232,7 @@ final class MasterDataTrashLifecycleTest extends FeatureTestCase
         $status = EventStatus::factory()->create();
         $event = Event::factory()->create(['event_status_id' => $status->id]);
 
-        $this->delete(route('event_status.delete', $status))->assertOk();
+        $this->delete(route('event_status.delete', $status))->assertRedirect();
 
         $this->assertModelMissing($status);
         $this->assertNotNull($event->fresh()->event_status_id);
@@ -248,7 +248,7 @@ final class MasterDataTrashLifecycleTest extends FeatureTestCase
         $trashedEvent = Event::factory()->create(['event_status_id' => $status->id]);
         $trashedEvent->delete();
 
-        $this->delete(route('event_status.delete', $status))->assertOk();
+        $this->delete(route('event_status.delete', $status))->assertRedirect();
 
         $this->assertModelMissing($status);
         $this->assertNotSame(
@@ -262,10 +262,12 @@ final class MasterDataTrashLifecycleTest extends FeatureTestCase
     {
         $this->actingAsAdmin();
         $statusOne = EventStatus::query()->find(1) ?? EventStatus::factory()->create(['id' => 1]);
+        // der Standardstatus ist nicht löschbar: Status 1 darf hier nicht der Standard sein
+        EventStatus::query()->update(['default' => false]);
         $other = EventStatus::factory()->create(['default' => true]);
         $event = Event::factory()->create(['event_status_id' => $statusOne->id]);
 
-        $this->delete(route('event_status.delete', $statusOne))->assertOk();
+        $this->delete(route('event_status.delete', $statusOne))->assertRedirect();
 
         $this->assertModelMissing($statusOne);
         $this->assertSame($other->id, $event->fresh()->event_status_id);
@@ -279,7 +281,7 @@ final class MasterDataTrashLifecycleTest extends FeatureTestCase
         $status = EventStatus::factory()->create();
         $this->createEventsWithStatus($status->id, 1001);
 
-        $this->delete(route('event_status.delete', $status))->assertOk();
+        $this->delete(route('event_status.delete', $status))->assertRedirect();
 
         $this->assertModelMissing($status);
         $this->assertSame(1001, Event::query()->where('event_status_id', $default->id)->count());

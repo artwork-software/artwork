@@ -21,12 +21,17 @@
         .mt-4 { margin-top: 1rem; }
         .text-left { text-align: left; }
         .text-center { text-align: center; }
+        .text-right { text-align: right; }
         .w-1-3 { width: 33.333333%; }
         .bg-gray-100 { background-color: #f3f4f6; }
         .line { border-bottom: 1px solid #9ca3af; margin-top: 1.5rem; height: 2px; }
         .label { font-size: 0.75rem; color: #6b7280; margin-top: 0.25rem; text-align: center; }
     </style>
 </head>
+@php
+    $pricing = $issue->pricing;
+    $pricingPositions = collect($pricing['positions'] ?? [])->keyBy('article_id');
+@endphp
 <body class="p-4">
 
 <div style="font-size: 11px; color: #6b7280;">
@@ -67,19 +72,75 @@
             <th class="p-2 border-b text-left">{{ __('Category') }}</th>
             <th class="p-2 border-b text-left">{{ __('Sub-Category') }}</th>
             <th class="p-2 border-b text-left">{{ __('Quantity') }}</th>
+            @if($pricing)
+                <th class="p-2 border-b text-right">
+                    {{ $pricing['price_mode'] === 'per_day' ? __('Price per day') : __('Unit price') }}
+                </th>
+                <th class="p-2 border-b text-right">{{ __('Discount') }}</th>
+                <th class="p-2 border-b text-right">{{ __('Total') }}</th>
+            @endif
         </tr>
         </thead>
         <tbody>
         @foreach($issue->articles as $article)
+            @php($position = $pricingPositions[$article->id] ?? null)
             <tr>
                 <td class="p-2 border-b">{{ $article->name }}</td>
                 <td class="p-2 border-b">{{ $article->category?->name }}</td>
                 <td class="p-2 border-b">{{ $article->subCategory?->name }}</td>
                 <td class="p-2 border-b">{{ $article->pivot->quantity }}</td>
+                @if($pricing)
+                    <td class="p-2 border-b text-right">
+                        {{ $position ? $formatter->currency($position['unit_price']) : '' }}
+                    </td>
+                    <td class="p-2 border-b text-right">
+                        @if($position && $position['discount'] > 0)
+                            {{ $position['discount_name'] ? $position['discount_name'] . ': ' : '' }}−{{ $formatter->currency($position['discount']) }}
+                        @endif
+                    </td>
+                    <td class="p-2 border-b text-right">
+                        {{ $position ? $formatter->currency($position['total']) : '' }}
+                    </td>
+                @endif
             </tr>
         @endforeach
         </tbody>
     </table>
+
+    @if($pricing)
+        <table class="w-full text-sm mt-4">
+            @if($pricing['price_mode'] === 'per_day')
+                <tr>
+                    <td class="text-right p-2">{{ __('Rental days') }}</td>
+                    <td class="text-right p-2" style="width: 25%;">{{ $pricing['days'] }}</td>
+                </tr>
+            @endif
+            @if($pricing['discount'] > 0)
+                <tr>
+                    <td class="text-right p-2">{{ __('Subtotal') }}</td>
+                    <td class="text-right p-2" style="width: 25%;">{{ $formatter->currency($pricing['subtotal']) }}</td>
+                </tr>
+                <tr>
+                    <td class="text-right p-2">
+                        {{ __('Discount') }}{{ $pricing['discount_name'] ? ' (' . $pricing['discount_name'] . ')' : '' }}
+                    </td>
+                    <td class="text-right p-2" style="width: 25%;">−{{ $formatter->currency($pricing['discount']) }}</td>
+                </tr>
+            @endif
+            @foreach($pricing['charges'] ?? [] as $charge)
+                <tr>
+                    <td class="text-right p-2">{{ $charge['name'] }}</td>
+                    <td class="text-right p-2" style="width: 25%;">{{ $formatter->currency($charge['amount']) }}</td>
+                </tr>
+            @endforeach
+            <tr>
+                <td class="text-right p-2 font-bold">{{ __('Rental price') }}</td>
+                <td class="text-right p-2 font-bold border-t" style="width: 25%;">
+                    {{ $formatter->currency($pricing['total']) }}
+                </td>
+            </tr>
+        </table>
+    @endif
 </div>
 
 @if($issue->specialItems->count())
@@ -123,8 +184,18 @@
                 <div class="label">{{ __('Place / date') }}</div>
             </td>
             <td class="w-1-3">
-                <div class="line"></div>
-                <div class="label">{{ __('Signature recipient') }}</div>
+                {{-- am Bildschirm erfasste Unterschrift (einfache elektronische Unterschrift) --}}
+                @if(!empty($signatureImage))
+                    <img src="{{ $signatureImage }}" alt="" style="max-height: 60px; max-width: 90%;">
+                    <div class="line" style="margin-top: 0;"></div>
+                    <div class="label">
+                        {{ __('Signature recipient') }}: {{ $issue->signed_name }},
+                        {{ $issue->signed_at?->format('d.m.Y H:i') }}
+                    </div>
+                @else
+                    <div class="line"></div>
+                    <div class="label">{{ __('Signature recipient') }}</div>
+                @endif
             </td>
             <td class="w-1-3">
                 <div class="line"></div>

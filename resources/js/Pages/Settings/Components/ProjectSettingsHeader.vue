@@ -1,11 +1,11 @@
 <template>
-    <app-layout :title="title && title !== $t('Project Settings') ? $t('Project Settings') + ' - ' + title : $t('Project Settings')">
+    <app-layout :title="pageTitle">
         <div class="artwork-container">
             <ToolbarHeader
                 :icon="IconSettings"
-                :title="title || $t('Project Settings')"
+                :title="heading.title"
                 icon-bg-class="bg-accent-50 text-accent-700"
-                :description="description || $t('Define global settings for projects.')"
+                :description="heading.description"
                 :search-enabled="false"
             >
                 <template #actions>
@@ -23,81 +23,56 @@
     </app-layout>
 </template>
 
-<script>
-import {defineComponent} from 'vue';
-import AppLayout from "@/Layouts/AppLayout.vue";
-import ToolbarHeader from "@/Artwork/Toolbar/ToolbarHeader.vue";
-import BaseTabs from "@/Artwork/Tabs/BaseTabs.vue";
-import {IconSettings} from '@tabler/icons-vue';
-import {usePermission} from "@/Composeables/Permission.js";
-import {usePage} from "@inertiajs/vue3";
+<script setup>
+import {computed} from 'vue'
+import {usePage} from '@inertiajs/vue3'
+import {useI18n} from 'vue-i18n'
+import {IconSettings} from '@tabler/icons-vue'
+import AppLayout from '@/Layouts/AppLayout.vue'
+import ToolbarHeader from '@/Artwork/Toolbar/ToolbarHeader.vue'
+import BaseTabs from '@/Artwork/Tabs/BaseTabs.vue'
+import {usePermission} from '@/Composeables/Permission.js'
+import {
+    PROJECT_SETTING_FALLBACK,
+    buildProjectSettingTabs,
+    resolveProjectSettingHeading,
+} from '@/Pages/Settings/Components/projectSettingTabs.js'
 
-export default defineComponent({
-    props: ['title', 'description'],
-    components: {
-        AppLayout,
-        ToolbarHeader,
-        BaseTabs
-    },
-    data() {
-        const {can, role} = usePermission(usePage().props);
-        return {
-            IconSettings,
-            tabs: [
-                {
-                    name: this.$t('Project Settings'),
-                    href: route('project.settings'),
-                    current: route().current('project.settings'),
-                    permission: true
-                },
-                {
-                    name: this.$t('Artist residencies'),
-                    href: route('project.settings.artist_residencies'),
-                    current: route().current('project.settings.artist_residencies'),
-                    permission: true
-                },
-                {
-                    name: this.$t('Project Role Settings'),
-                    href: route('project-roles.index'),
-                    current: route().current('project-roles.index'),
-                    permission: true
-                },
-                {
-                    name: this.$t('Tab Settings'),
-                    href: route('tab.index'),
-                    current: route().current('tab.index'),
-                    permission: true
-                },
-                {
-                    name: this.$t('Component Settings'),
-                    href: route('component.index'),
-                    current: route().current('component.index'),
-                    permission: true
-                },
-                {
-                    name: this.$t('Print Layout Settings'),
-                    href: route('project-print-layout.index'),
-                    current: route().current('project-print-layout.index'),
-                    permission: true
-                },
-                {
-                    name: this.$t('Project overview builder'),
-                    href: route('project-management-builder.index'),
-                    current: route().current('project-management-builder.index'),
-                    permission: true
-                },
-                {
-                    name: this.$t('BI Field Settings'),
-                    href: route('bi.settings.index'),
-                    current: route().current('bi.settings.index'),
-                    permission: role('artwork admin') || can('change tool settings')
-                },
-            ]
-        }
-    }
-});
+/**
+ * Gemeinsamer Kopf der Projekt-Einstellungen: Titel, Beschreibung, Aktionen und Reiter.
+ * Ohne `title`/`description` (oder nur mit den allgemeinen Texten der Projekt-Einstellungen)
+ * zeigt der Kopf die Texte des aktiven Reiters.
+ */
+defineOptions({name: 'ProjectSettingsHeader'})
+
+const props = defineProps({
+    /** Übersetzungsschlüssel oder bereits übersetzter Text */
+    title: {type: String, default: ''},
+    description: {type: String, default: ''},
+})
+
+const {t} = useI18n()
+const {canAny, hasAdminRole} = usePermission(usePage().props)
+
+// Reiter ohne Recht führen auf eine 403-Seite und werden deshalb ausgeblendet
+const tabs = computed(() => buildProjectSettingTabs(
+    (pattern) => route().current(pattern),
+    (permissions) => hasAdminRole() || canAny(permissions),
+    (routeName) => route(routeName),
+))
+
+const GENERIC_KEYS = [PROJECT_SETTING_FALLBACK.title, PROJECT_SETTING_FALLBACK.description]
+
+const heading = computed(() => resolveProjectSettingHeading(
+    tabs.value,
+    props,
+    [...GENERIC_KEYS, ...GENERIC_KEYS.map((key) => t(key))],
+))
+
+// Browser-Titel: „Projekteinstellungen - <Reiter>“
+const pageTitle = computed(() => {
+    const area = t(PROJECT_SETTING_FALLBACK.title)
+    const title = t(heading.value.title)
+    return title && title !== area ? area + ' - ' + title : area
+})
 </script>
-
-<style scoped>
-
-</style>

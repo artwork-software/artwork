@@ -569,13 +569,8 @@ const { locale } = useI18n();
 
 const props = defineProps({})
 const computedBudgetRoute = computed(() => {
-    let desiredBudgetRoute = route('budget-settings.general');
-    if (can('view budget templates') && can('can manage global project budgets')
-    ) {
-        desiredBudgetRoute = route('budget-settings.templates');
-    }
-
-    return desiredBudgetRoute
+    // Der Menüpunkt verlangt das Einstellungsrecht, also führt er auf den ersten Reiter
+    return route('budget-settings.general')
 })
 
 const unseenNotifications = computed(() =>
@@ -792,6 +787,15 @@ const navigation = ref([
                 current: route().current('issue-of-material.index'),
                 has_permission: is('artwork admin') || can('inventory.disposition'),
             },
+            {
+                name: 'Rental desk',
+                href: route('extern-issue-of-material.rental-desk'),
+                icon: 'IconCashRegister',
+                current: route().current('extern-issue-of-material.rental-desk'),
+                // nur mit eingeschaltetem Verleih-Arbeitsplatz (Inventar-Einstellungen)
+                has_permission: !!usePage().props.inventoryRentalEnabled
+                    && (is('artwork admin') || can('inventory.disposition')),
+            },
         ]
     },
     {
@@ -952,7 +956,9 @@ const navigation = ref([
                 name: 'Projects',
                 href: route('project.settings'),
                 icon: 'IconGeometry',
-                current: route().current('project.settings'),
+                current: ['project.settings*', 'project-roles.*', 'tab.*', 'component.index', 'project-print-layout.*',
+                    'project-management-builder.*', 'bi.settings.*', 'bi.audience-categories.*']
+                    .some((pattern) => route().current(pattern)),
                 has_permission: can('change project settings') || is('artwork admin')
             },
             {
@@ -995,7 +1001,7 @@ const navigation = ref([
                 name: 'Budget',
                 href: computedBudgetRoute,
                 icon: 'IconMoneybag',
-                current: route().current('tool.branding'),
+                current: route().current('budget-settings.*'),
                 has_permission: can('change budget settings') || is('artwork admin')
             },
             {

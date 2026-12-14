@@ -14,7 +14,7 @@
 
 <script setup>
 
-import {Link} from "@inertiajs/vue3";
+import {Link, usePage} from "@inertiajs/vue3";
 import BaseTabs from '@/Artwork/Tabs/BaseTabs.vue'
 
 const props = defineProps({})
@@ -23,6 +23,10 @@ const props = defineProps({})
 const tabs = [
     { name: 'Material issue book', href: route('issue-of-material.index'), current: route().current('issue-of-material.index'), permission: true, },
     { name: 'External Material issue book', href: route('extern-issue-of-material.index'), current: route().current('extern-issue-of-material.index'), permission: true, },
+    // nur mit eingeschaltetem Verleih-Arbeitsplatz (Inventar-Einstellungen)
+    ...(usePage().props.inventoryRentalEnabled ? [
+        { name: 'Rental desk', href: route('extern-issue-of-material.rental-desk'), current: route().current('extern-issue-of-material.rental-desk'), permission: true, },
+    ] : []),
 ]
 </script>
 

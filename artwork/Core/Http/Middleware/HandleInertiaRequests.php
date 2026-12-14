@@ -15,6 +15,7 @@ use Artwork\Modules\Permission\Enums\PermissionEnum;
 use Artwork\Modules\Permission\Models\Permission;
 use Artwork\Modules\Project\Services\ProjectService;
 use Artwork\Modules\Role\Enums\RoleEnum;
+use Artwork\Modules\EventType\Models\EventType;
 use Artwork\Modules\Room\Models\Room;
 use Artwork\Modules\SageApiSettings\Services\SageApiSettingsService;
 use Artwork\Modules\Shift\Models\ShiftCommitWorkflowUser;
@@ -62,6 +63,7 @@ class HandleInertiaRequests extends Middleware
         }
 
         $generalSettings = app(GeneralSettings::class);
+        $lendingSettings = app(\Artwork\Modules\Inventory\Settings\InventoryLendingSettings::class);
         $generalCalendarSettings = app(GeneralCalendarSettings::class);
         $eventSettings = app(EventSettings::class);
         // "Termine immer direkt buchbar": keine Raumanfragen, keine Verifizierung (Menü/Seiten/Dialoge)
@@ -323,11 +325,37 @@ class HandleInertiaRequests extends Middleware
                 'letterheadCity' => $generalSettings->letterhead_city,
                 'letterheadEmail' => $generalSettings->letterhead_email,
                 'budgetAccountManagementGlobal' => $generalSettings->budget_account_management_global,
+                'budgetAccountDisplay' => $generalSettings->budget_account_display,
                 'inventoryDetailedArticlesAlwaysQuantityOne' =>
                     $generalSettings->inventory_detailed_articles_always_quantity_one,
                 'inventoryShowInventoryNumberAsName' => $generalSettings->inventory_show_inventory_number_as_name,
                 'inventoryNumberPrefix' => $generalSettings->inventory_number_prefix,
                 'inventoryArticleImageMaxSizeMb' => $generalSettings->inventory_article_image_max_size_mb,
+                // Öffentlicher Shop eingeschaltet: steuert die Liste der Shop-Anfragen in der Materialausgabe
+                'inventoryShopEnabled' => $user ? $lendingSettings->shop_enabled : null,
+                // Verleih-Arbeitsplatz: eigene Seite für die Kasse, Verleih-Marke und Bezahlt-Vermerk
+                'inventoryRentalEnabled' => $user ? $lendingSettings->rental_desk_enabled : null,
+                // Verleih mit CRM: Kund*innen aus dem CRM wählen, Ausleihen im Kontaktprofil
+                'inventoryRentalCrm' => $user
+                    ? app(\Artwork\Modules\ExternalIssue\Services\RentalCustomerService::class)->usableByCurrentUser()
+                    : null,
+                // Verleihpreise: Schalter, Standard-Preisart und Rabattvorlagen für Artikel und externe Ausgabe
+                'inventoryPricing' => $user ? [
+                    'enabled' => $lendingSettings->pricing_enabled,
+                    'price_mode' => $lendingSettings->priceMode()->value,
+                    'discount_templates' => $lendingSettings->pricing_enabled
+                        ? $lendingSettings->discountTemplates()
+                        : [],
+                ] : null,
+                // Eingeschaltete Kennungsverfahren (Data Matrix …): steuert Scan-Felder und Etikettendruck
+                'inventoryIdentifiers' => $user ? [
+                    'types' => array_map(
+                        static fn (\Artwork\Modules\Inventory\Enums\InventoryIdentifierTypeEnum $type): string
+                            => $type->value,
+                        $lendingSettings->enabledIdentifierTypes()
+                    ),
+                    'default_content_mode' => $lendingSettings->defaultContentMode()->value,
+                ] : null,
                 'show_hints' => Auth::guest() ? false : false,
                 'rolesArray' => $rolesArray,
                 'permissionsArray' => $permissionsArray,
@@ -347,6 +375,7 @@ class HandleInertiaRequests extends Middleware
                 ],
                 'event_status_module' => $eventSettings->enable_status,
                 'event_admission_module' => $eventSettings->enable_admission,
+                'highlighted_event_type_ids' => $user ? EventType::highlightedIds() : [],
                 'event_direct_booking_only' => $alwaysDirectBooking,
                 // false = Termin-Dialoge bieten nur „Bestehendes Projekt“ an (Kalender-Einstellung)
                 'project_creation_from_events_enabled' => (bool) (

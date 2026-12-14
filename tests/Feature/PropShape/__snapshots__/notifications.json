@@ -3,6 +3,7 @@
         "[]": {
             "abbreviation": ".",
             "hex_code": ".",
+            "highlight_color": ".",
             "id": ".",
             "individual_name": ".",
             "name": ".",
@@ -13,6 +14,7 @@
             "relevant_for_ticketing": ".",
             "resource": ".",
             "specific_verifier_id": ".",
+            "use_as_budget_deadline": ".",
             "users": {
                 "[]": {
                     "deactivated_at": ".",

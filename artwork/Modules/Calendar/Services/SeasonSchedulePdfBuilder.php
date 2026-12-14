@@ -140,6 +140,10 @@ class SeasonSchedulePdfBuilder
                         $event->mainCategoryColor ?? null
                     )
                     : ($event->eventType->hex_code ?? null);
+                // Nicht hervorgehobene Termintypen bleiben ohne Farbfläche
+                if ($displaySettings && !$displaySettings->isHighlighted($event->eventType ?? null)) {
+                    $entryColor = null;
+                }
 
                 foreach ($event->daysOfEvent as $dayDisplay) {
                     $day = Carbon::createFromFormat('d.m.Y', $dayDisplay)->startOfDay();

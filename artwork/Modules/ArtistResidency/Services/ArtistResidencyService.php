@@ -494,19 +494,22 @@ readonly class ArtistResidencyService
             'email' => $generalSettings->letterhead_email ?? '',
         ];
 
-        $generalSettings->per_diem_export_counter++;
+        // Je Vertragspartner*in eine Seite mit eigener Per-Diem-Nummer
+        $pages = $this->perDiemPages($project, $artistResidencies);
+        foreach ($pages as $index => $page) {
+            $generalSettings->per_diem_export_counter++;
+            $pages[$index]['number'] = $generalSettings->per_diem_export_counter;
+        }
         $generalSettings->save();
-        $perDiemNumber = $generalSettings->per_diem_export_counter;
 
         $pdfContent = $this->pdf->loadView(
             'pdf.artist-residency-per-diem-standalone',
             [
-                'artistResidencies' => $artistResidencies,
+                'pages' => $pages,
                 'project' => $project->load(['costCenter']),
                 'language' => $language,
                 'bigLogoBase64' => $bigLogoBase64,
                 'letterhead' => $letterhead,
-                'perDiemNumber' => $perDiemNumber,
             ]
         )->setPaper('a4', 'portrait')
             ->setOptions([
@@ -530,6 +533,63 @@ readonly class ArtistResidencyService
                 ['filename' => $filename, 'name' => $downloadName]
             )
         );
+    }
+
+    /**
+     * Seiten des Per-Diem-Exports: je Vertragspartner*in mit Aufenthalten eine Seite (Reihenfolge der
+     * Tabellen im Reiter), danach die Aufenthalte ohne Vertragspartner*in. Ohne Aufenthalte bleibt es bei
+     * einer leeren Seite, damit der Export wie bisher ein Dokument liefert.
+     *
+     * @param Collection<int, ArtistResidency> $artistResidencies
+     * @return array<int, array{
+     *     partner: array{name: string, street: ?string, zip_code: ?string, city: ?string, country: ?string,
+     *         email: ?string, phone: ?string}|null,
+     *     residencies: Collection<int, ArtistResidency>,
+     *     number: int|null
+     * }>
+     */
+    public function perDiemPages(Project $project, Collection $artistResidencies): array
+    {
+        $pages = [];
+        $partners = $project->artistResidencyContractPartners()->get();
+
+        foreach ($partners as $partner) {
+            $residencies = $artistResidencies
+                ->where('contract_partner_crm_contact_id', $partner->id)
+                ->values();
+            if ($residencies->isEmpty()) {
+                continue;
+            }
+
+            $pages[] = [
+                'partner' => [
+                    'name' => (string) $partner->display_name,
+                    'street' => $partner->getPropertyValue('Straße, Hausnummer'),
+                    'zip_code' => $partner->getPropertyValue('PLZ'),
+                    'city' => $partner->getPropertyValue('Stadt'),
+                    'country' => $partner->getPropertyValue('Land'),
+                    'email' => $partner->getPropertyValue('Email'),
+                    'phone' => $partner->getPropertyValue('Telefon'),
+                ],
+                'residencies' => $residencies,
+                'number' => null,
+            ];
+        }
+
+        $partnerIds = $partners->pluck('id')->all();
+        $withoutPartner = $artistResidencies
+            ->filter(static fn (ArtistResidency $residency): bool => !in_array(
+                $residency->contract_partner_crm_contact_id,
+                $partnerIds,
+                false
+            ))
+            ->values();
+
+        if ($withoutPartner->isNotEmpty() || $pages === []) {
+            $pages[] = ['partner' => null, 'residencies' => $withoutPartner, 'number' => null];
+        }
+
+        return $pages;
     }
 
     /**

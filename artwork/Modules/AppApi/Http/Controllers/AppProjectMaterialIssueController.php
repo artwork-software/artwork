@@ -82,7 +82,7 @@ class AppProjectMaterialIssueController extends Controller
         Project $project,
         ExternalIssue $externalIssue,
     ): JsonResponse {
-        $issue = $this->externalIssueService->update($externalIssue, $request->validated());
+        $issue = $this->externalIssueService->update($externalIssue, $request->validated(), [], true);
 
         return $this->externalResponse($request, $issue);
     }

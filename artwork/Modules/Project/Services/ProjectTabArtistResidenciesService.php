@@ -77,6 +77,15 @@ class ProjectTabArtistResidenciesService
                     'roomType',
                 ])
                 ->get(),
+            'contract_partners' => $project->artistResidencyContractPartners()
+                ->get()
+                ->map(static fn (CrmContact $contact): array => [
+                    'id' => $contact->id,
+                    'display_name' => $contact->display_name,
+                ])
+                ->values(),
+            // Filter der CRM-Suche beim Hinzufügen von Vertragspartner*innen
+            'crm_contact_types' => CrmContactType::query()->orderBy('name')->get(['id', 'name']),
             'default_breakfast_deduction' => $generalSettings->breakfast_deduction_per_day,
             'default_do_not_save_artist' => $generalSettings->artist_residency_do_not_save_default,
             'default_daily_allowance' => $generalSettings->artist_residency_daily_allowance_default,

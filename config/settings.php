@@ -2,6 +2,7 @@
 
 use App\Settings\GeneralCalendarSettings;
 use Artwork\Modules\ExternalAccess\Settings\ExternalAccessSettings;
+use Artwork\Modules\Inventory\Settings\InventoryLendingSettings;
 use Artwork\Modules\Mail\Settings\MailSettings;
 use Artwork\Modules\GeneralSettings\Models\FormatSettings;
 use Artwork\Modules\GeneralSettings\Models\GeneralSettings;
@@ -22,6 +23,7 @@ return [
         ExternalAccessSettings::class,
         MailSettings::class,
         FormatSettings::class,
+        InventoryLendingSettings::class,
     ],
 
     /*

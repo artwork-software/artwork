@@ -185,6 +185,10 @@ class ProjectTabController extends Controller
 
         $tab = $templateService->apply($template);
 
+        if (!ProjectTab::query()->where('default', true)->exists()) {
+            $tab->update(['default' => true]);
+        }
+
         $this->clearTabSettingsCache();
         Cache::forget(self::CACHE_KEY_COMPONENTS);
         Cache::forget('settings_components_not_special_component_settings');
@@ -196,16 +200,12 @@ class ProjectTabController extends Controller
         );
     }
 
+    /**
+     * Der erste Tab wird sofort zum Standard-Tab: es gibt immer genau einen.
+     */
     public function store(Request $request): void
     {
-        $data = $request->validate([
-            'name' => ['required','string','max:255'],
-            'visible_for_all' => ['required','boolean'],
-            'visible_user_ids' => ['array'],
-            'visible_user_ids.*' => ['integer','exists:users,id'],
-            'visible_department_ids' => ['array'],
-            'visible_department_ids.*' => ['integer','exists:departments,id'],
-        ]);
+        $data = $this->validatedTab($request);
 
         $lastOrder = ProjectTab::orderBy('order', 'desc')->first();
         $order = $lastOrder ? $lastOrder->order + 1 : 1;
@@ -215,49 +215,94 @@ class ProjectTabController extends Controller
             'name' => $data['name'],
             'order' => $order,
             'visible_for_all' => $data['visible_for_all'],
+            'default' => !ProjectTab::query()->where('default', true)->exists(),
         ]);
 
-        if (!$data['visible_for_all']) {
-            $tab->visibleUsers()->sync($data['visible_user_ids'] ?? []);
-            $tab->visibleDepartments()->sync($data['visible_department_ids'] ?? []);
-        } else {
-            $tab->visibleUsers()->detach();
-            $tab->visibleDepartments()->detach();
-        }
+        $this->syncTabVisibility($tab, $data);
 
         $this->clearTabSettingsCache();
     }
 
-
     public function update(Request $request, ProjectTab $projectTab): void
     {
-        $data = $request->validate([
-            'name' => ['required','string','max:255'],
-            'visible_for_all' => ['required','boolean'],
-            'visible_user_ids' => ['array'],
-            'visible_user_ids.*' => ['integer','exists:users,id'],
-            'visible_department_ids' => ['array'],
-            'visible_department_ids.*' => ['integer','exists:departments,id'],
-        ]);
+        $data = $this->validatedTab($request, $projectTab);
 
         $projectTab->update([
             'name' => $data['name'],
             'visible_for_all' => $data['visible_for_all'],
         ]);
 
-        if (!$data['visible_for_all']) {
-            $projectTab->visibleUsers()->sync($data['visible_user_ids'] ?? []);
-            $projectTab->visibleDepartments()->sync($data['visible_department_ids'] ?? []);
-        } else {
-            $projectTab->visibleUsers()->detach();
-            $projectTab->visibleDepartments()->detach();
-        }
+        $this->syncTabVisibility($projectTab, $data);
 
         $this->clearTabSettingsCache();
     }
 
+    /**
+     * Der Name muss nur dann eindeutig sein, wenn er neu vergeben oder geändert wird: Tabs mit bereits
+     * doppeltem Namen (Altbestand, Vorlagen) lassen sich weiter bearbeiten.
+     *
+     * @return array{name: string, visible_for_all: bool, visible_user_ids?: array<int, int>,
+     *     visible_department_ids?: array<int, int>}
+     */
+    private function validatedTab(Request $request, ?ProjectTab $projectTab = null): array
+    {
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'visible_for_all' => ['required', 'boolean'],
+            'visible_user_ids' => ['array'],
+            'visible_user_ids.*' => ['integer', 'exists:users,id'],
+            'visible_department_ids' => ['array'],
+            'visible_department_ids.*' => ['integer', 'exists:departments,id'],
+        ]);
+
+        $data['name'] = trim($data['name']);
+        $data['visible_for_all'] = (bool) $data['visible_for_all'];
+
+        $nameChanged = $projectTab === null
+            || mb_strtolower(trim((string) $projectTab->name)) !== mb_strtolower($data['name']);
+        $nameTaken = $nameChanged && ProjectTab::query()
+            ->when($projectTab !== null, fn ($query) => $query->where('id', '!=', $projectTab->id))
+            ->whereRaw('LOWER(name) = ?', [mb_strtolower($data['name'])])
+            ->exists();
+
+        if ($nameTaken) {
+            throw ValidationException::withMessages([
+                'name' => __('A tab with this name already exists.'),
+            ]);
+        }
+
+        return $data;
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     */
+    private function syncTabVisibility(ProjectTab $projectTab, array $data): void
+    {
+        if (!$data['visible_for_all']) {
+            $projectTab->visibleUsers()->sync($data['visible_user_ids'] ?? []);
+            $projectTab->visibleDepartments()->sync($data['visible_department_ids'] ?? []);
+
+            return;
+        }
+
+        $projectTab->visibleUsers()->detach();
+        $projectTab->visibleDepartments()->detach();
+    }
+
+    /**
+     * Der Standard-Tab ist geschützt: erst einen anderen Tab zum Standard machen, dann löschen.
+     *
+     * @throws ValidationException
+     */
     public function destroy(ProjectTab $projectTab): void
     {
+        if ($projectTab->default) {
+            throw ValidationException::withMessages([
+                'tab' => __('The default tab cannot be deleted. Set another tab as default first.'),
+            ]);
+        }
+
         // Platzierungen, Tab-Bezug der Inhalte und Tab gemeinsam – ein Abbruch hinterlässt keinen Teilzustand
         DB::transaction(function () use ($projectTab): void {
             // check if tab in ComponentsInTab in scopes and delete them
@@ -330,13 +375,21 @@ class ProjectTabController extends Controller
 
     public function reorder(Request $request): void
     {
-        $order = 1;
-        foreach ($request->input('components') as $component) {
-            ProjectTab::where('id', $component['id'])->update([
-                'order' => $order,
-            ]);
-            $order++;
-        }
+        // Ohne Liste lief foreach auf null und endete in einem 500er
+        $request->validate([
+            'components' => ['required', 'array'],
+            'components.*.id' => ['required', 'integer'],
+        ]);
+
+        DB::transaction(function () use ($request): void {
+            $order = 1;
+            foreach ($request->input('components') as $component) {
+                ProjectTab::where('id', $component['id'])->update([
+                    'order' => $order,
+                ]);
+                $order++;
+            }
+        });
 
         $this->clearTabSettingsCache();
     }
@@ -415,10 +468,19 @@ class ProjectTabController extends Controller
         $this->clearTabSettingsCache();
     }
 
+    /**
+     * Legt den Standard-Tab fest. Es gibt immer genau einen: der bisherige verliert das Kennzeichen,
+     * abwählen ohne Ersatz ist nicht möglich.
+     */
     public function updateDefault(ProjectTab $projectTab): void
     {
-        ProjectTab::where('default', true)->update(['default' => false]);
-        $projectTab->update(['default' => true]);
+        DB::transaction(function () use ($projectTab): void {
+            ProjectTab::query()
+                ->where('default', true)
+                ->where('id', '!=', $projectTab->id)
+                ->update(['default' => false]);
+            $projectTab->update(['default' => true]);
+        });
 
         $this->clearTabSettingsCache();
     }

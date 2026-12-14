@@ -4,6 +4,7 @@ namespace Artwork\Modules\Event\Models;
 
 use Artwork\Core\Database\Models\Model;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * @property string $name
@@ -23,4 +24,12 @@ class EventStatus extends Model
     protected $casts = [
         'default' => 'boolean',
     ];
+
+    /**
+     * @return HasMany<Event, $this>
+     */
+    public function events(): HasMany
+    {
+        return $this->hasMany(Event::class, 'event_status_id', 'id');
+    }
 }

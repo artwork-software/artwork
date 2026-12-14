@@ -192,10 +192,39 @@ readonly class CrmPropertyService
         }
     }
 
+    /**
+     * Grund, aus dem die Eigenschaft nicht gelöscht werden darf, oder null. Die Einstellungsseite zeigt ihn
+     * vorab an der gesperrten Löschaktion; destroy() prüft dasselbe noch einmal.
+     */
+    public function deleteBlockReason(CrmProperty $property): ?string
+    {
+        return $property->is_system ? __('System properties cannot be deleted.') : null;
+    }
+
+    /**
+     * Zahl der Kontakte mit einem eingetragenen Wert je Eigenschaft (eine gruppierte Abfrage). Kontakte im
+     * Papierkorb zählen mit: auch ihre Werte gehen beim Löschen der Eigenschaft verloren.
+     *
+     * @return array<int, int>
+     */
+    public function filledContactCounts(): array
+    {
+        return CrmPropertyValue::query()
+            ->toBase()
+            ->whereNotNull('value')
+            ->where('value', '!=', '')
+            ->groupBy('crm_property_id')
+            ->selectRaw('crm_property_id, count(*) as filled_contacts')
+            ->pluck('filled_contacts', 'crm_property_id')
+            ->map(static fn (mixed $count): int => (int) $count)
+            ->all();
+    }
+
     public function destroy(CrmProperty $property): void
     {
-        if ($property->is_system) {
-            throw new CrmSettingLockedException(__('System properties cannot be deleted.'));
+        $blockReason = $this->deleteBlockReason($property);
+        if ($blockReason !== null) {
+            throw new CrmSettingLockedException($blockReason);
         }
 
         // Die Werte verschwinden per FK-Cascade; ihre Dateien würden sonst ohne Verweis liegen bleiben.

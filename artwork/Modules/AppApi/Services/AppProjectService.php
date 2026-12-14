@@ -61,8 +61,8 @@ class AppProjectService
             'state' => $this->serializeState($project->status),
             'team' => $this->serializeTeam($user, $project),
             'can_edit_team' => $user->can('update', $project),
+            // Reihenfolge aus den Projekt-Einstellungen (Spalte position)
             'project_roles' => ProjectRole::query()
-                ->orderBy('name')
                 ->get(['id', 'name'])
                 ->map(static fn (ProjectRole $role): array => ['id' => $role->id, 'name' => $role->name])
                 ->all(),

@@ -8,7 +8,7 @@
             <div class="flex items-end gap-x-4">
                 <div class="shrink-0">
                     <IconSelector
-                        :current-icon="eventPropertyToEdit ? eventPropertyToEdit.icon : null"
+                        :current-icon="eventPropertyForm.icon"
                         @update:model-value="addIconToForm"
                     />
                 </div>
@@ -18,7 +18,8 @@
                         v-model="eventPropertyForm.name"
                         label="Name"
                         required
-                        :error="eventPropertyForm.errors.name"
+                        :maxlength="255"
+                        :error="nameError"
                         autofocus
                     />
                 </div>
@@ -55,10 +56,12 @@
 <script setup>
 import {computed} from 'vue'
 import {useForm} from '@inertiajs/vue3'
+import {useI18n} from 'vue-i18n'
 import ArtworkBaseModal from '@/Artwork/Modals/ArtworkBaseModal.vue'
 import BaseInput from '@/Artwork/Inputs/BaseInput.vue'
 import BaseUIButton from '@/Artwork/Buttons/BaseUIButton.vue'
 import IconSelector from '@/Components/Icon/IconSelector.vue'
+import {isNewDuplicateName} from '@/Pages/Settings/EventType/eventSettingsLists.js'
 
 defineOptions({name: 'EventPropertyModal'})
 
@@ -68,17 +71,37 @@ const props = defineProps({
         required: false,
         default: null,
     },
+    /** Namen der übrigen Eigenschaften für die Dublettenprüfung */
+    otherNames: {
+        type: Array,
+        default: () => [],
+    },
 })
+
+const {t} = useI18n()
+
+/** Das Symbol, das die Auswahl ohne eigene Wahl zeigt: es wird dann auch gespeichert */
+const DEFAULT_ICON = 'IconPhotoCircle'
 
 const emit = defineEmits(['closeModal'])
 
 const eventPropertyForm = useForm({
     id: props.eventPropertyToEdit?.id ?? null,
     name: props.eventPropertyToEdit?.name ?? '',
-    icon: props.eventPropertyToEdit?.icon ?? null,
+    icon: props.eventPropertyToEdit?.icon ?? DEFAULT_ICON,
 })
 
-const canSubmit = computed(() => eventPropertyForm.name.trim() !== '' && !eventPropertyForm.processing)
+const isDuplicate = computed(() => (
+    isNewDuplicateName(props.otherNames, eventPropertyForm.name, props.eventPropertyToEdit?.name ?? '')
+))
+
+const nameError = computed(() => (
+    isDuplicate.value ? t('An event property with this name already exists.') : eventPropertyForm.errors.name
+))
+
+const canSubmit = computed(() => (
+    String(eventPropertyForm.name ?? '').trim() !== '' && !isDuplicate.value && !eventPropertyForm.processing
+))
 
 // Fehler, die nicht am Namensfeld hängen (z. B. Icon)
 const otherErrors = computed(() => Object.fromEntries(
@@ -112,7 +135,7 @@ function addOrUpdateEventProperty() {
     }
 
     eventPropertyForm.patch(
-        route('event_settings.event_properties.update', {id: props.eventPropertyToEdit.id}),
+        route('event_settings.event_properties.update', {eventProperty: props.eventPropertyToEdit.id}),
         options
     )
 }

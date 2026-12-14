@@ -70,9 +70,12 @@ class ChangeService
 
         return $this->activitiesFor($model)
             ->map(fn (Activity $activity): array => [
+                'id' => $activity->id,
                 'changes' => $this->frontendChanges($activity),
                 'change_by' => $activity->causer,
                 'created_at' => $this->formatTimestamp($activity),
+                // exakter Zeitpunkt: das Verlaufsfenster gliedert nach Tagen und bündelt dichte Folgen
+                'at' => $activity->created_at?->toIso8601String(),
                 ...$this->origin($activity, $viewerSeesAi),
             ])
             ->filter(fn (array $row): bool => $row['changes'] !== [])
@@ -141,8 +144,10 @@ class ChangeService
                 }, $this->frontendChanges($activity));
 
                 return [
+                    'id' => $activity->id,
                     'changes' => $changes,
                     'created_at' => $this->formatTimestamp($activity),
+                    'at' => $activity->created_at?->toIso8601String(),
                 ];
             })
             ->filter(fn (array $row): bool => $row['changes'] !== [])

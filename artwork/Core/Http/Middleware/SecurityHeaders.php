@@ -2,6 +2,7 @@
 
 namespace Artwork\Core\Http\Middleware;
 
+use Artwork\Modules\Inventory\Settings\InventoryLendingSettings;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Vite;
@@ -24,7 +25,11 @@ class SecurityHeaders
         $headers->set('X-Content-Type-Options', 'nosniff');
         $headers->set('Referrer-Policy', 'strict-origin-when-cross-origin');
         $headers->set('X-Frame-Options', 'SAMEORIGIN');
-        $headers->set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+        $scanningEnabled = $this->inventoryScanningEnabled();
+        $headers->set(
+            'Permissions-Policy',
+            'camera=(' . ($scanningEnabled ? 'self' : '') . '), microphone=(), geolocation=()'
+        );
 
         // HSTS nur auf https — sonst wuerde ein reiner http-Intranetbetrieb dauerhaft ausgesperrt.
         if ($request->isSecure()) {
@@ -33,13 +38,13 @@ class SecurityHeaders
 
         $headers->set(
             config('security.csp_enforce') ? 'Content-Security-Policy' : 'Content-Security-Policy-Report-Only',
-            $this->buildContentSecurityPolicy($nonce)
+            $this->buildContentSecurityPolicy($nonce, $scanningEnabled)
         );
 
         return $response;
     }
 
-    private function buildContentSecurityPolicy(string $nonce): string
+    private function buildContentSecurityPolicy(string $nonce, bool $scanningEnabled): string
     {
         $devOrigin = $this->viteDevOrigin();
         $dev = $devOrigin === null ? '' : ' ' . $devOrigin;
@@ -49,9 +54,12 @@ class SecurityHeaders
         // Stripe Connect embedded components (Auszahlungskonto unter Einstellungen → Artwork-Tickets).
         $stripe = ' https://connect-js.stripe.com https://js.stripe.com';
 
+        // Der Kamerascan erkennt Codes mit einem lokal ausgelieferten WebAssembly-Modul.
+        $wasm = $scanningEnabled ? " 'wasm-unsafe-eval'" : '';
+
         $directives = [
             "default-src 'self'",
-            "script-src 'self' 'nonce-{$nonce}'{$stripe}{$dev}",
+            "script-src 'self' 'nonce-{$nonce}'{$wasm}{$stripe}{$dev}",
             "frame-src 'self'{$stripe}",
             "style-src 'self' 'unsafe-inline'{$dev}",
             "img-src 'self' data: blob: https://*.stripe.com{$dev}",
@@ -64,6 +72,19 @@ class SecurityHeaders
         ];
 
         return implode('; ', $directives);
+    }
+
+    /**
+     * Kamera und WebAssembly werden nur freigegeben, wenn in den Inventar-Einstellungen ein
+     * Kennungsverfahren eingeschaltet ist. Ein Fehler beim Lesen der Einstellungen darf keine Antwort kosten.
+     */
+    private function inventoryScanningEnabled(): bool
+    {
+        return (bool) rescue(
+            static fn (): bool => app(InventoryLendingSettings::class)->enabledIdentifierTypes() !== [],
+            false,
+            false
+        );
     }
 
     /**

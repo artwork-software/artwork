@@ -764,6 +764,7 @@ class ProjectService
     {
         $project->groups()->attach($projectGroup->id);
         $project->save();
+        $this->budgetCacheService->forgetAfterGroupMembershipChange([$projectGroup->id], [$project->id]);
 
         // Update is_group flag of the project group to true
         if (!$projectGroup->is_group) {
@@ -984,9 +985,7 @@ class ProjectService
             $this->projectRepository->update($project, ['is_group' => $isGroup]);
         });
 
-        foreach ($affectedProjectIds as $affectedProjectId) {
-            $this->budgetCacheService->forgetBudgetPayload((int) $affectedProjectId);
-        }
+        $this->budgetCacheService->forgetAfterGroupMembershipChange($affectedProjectIds);
 
         return $project;
     }

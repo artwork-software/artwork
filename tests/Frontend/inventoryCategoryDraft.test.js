@@ -20,6 +20,7 @@ const property = (id, type = 'text', pivot = {}) => ({id, name: `P${id}`, type, 
 const serverCategory = () => ({
     id: 10,
     name: 'Bühne',
+    show_in_shop: 1,
     articles_count: 12,
     properties: [
         property(2, 'text', {position: 1}),
@@ -40,6 +41,7 @@ test('Entwurf übernimmt Reihenfolge, Standardwerte und Pflicht aus der Zuordnun
         {id: 1, defaultValue: true, isRequired: true},
         {id: 2, defaultValue: '', isRequired: false},
     ]);
+    assert.equal(draft.show_in_shop, true);
     assert.equal(draft.subcategories[0].properties[0].defaultValue, 7, 'Raum-Standard als Zahl');
     assert.notEqual(draft.subcategories[0].uid, draft.subcategories[1].uid);
 });

@@ -1,13 +1,19 @@
 <template>
-    <ShiftSettingsHeader :title="$t('Day Services')" :description="$t('Manage day services that can be assigned in the shift plan.')">
-        <!-- Actions -->
+    <ShiftSettingsHeader title="Day Services" description="Manage day services that can be assigned in the shift plan.">
         <template #actions>
-            <BaseUIButton label="New Day Service" use-translation is-add-button  @click="openNew"/>
+            <BaseUIButton
+                v-if="canEditDayServices"
+                variant="primary"
+                icon="IconCirclePlus"
+                label="New Day Service"
+                @click="editing = {dayService: null}"
+            />
         </template>
 
         <SettingsGuideBanner
             storage-key="settings-guide.shift.day-services"
             title="How day services work"
+            class="mb-4"
             :paragraphs="[
                 'Day services are assigned in the shift plan: switch to day service mode there and click on a person\'s day cell to assign a day service as a tile.',
                 'Assigned day services also appear in the PDF export of the operational plan.'
@@ -15,184 +21,156 @@
             footnote="Deleting a day service removes all of its assignments."
         />
 
-        <!-- Liste -->
-        <div class="mt-5">
-            <div
-                v-if="dayServices?.length"
-                class="grid grid-cols-1 gap-3"
+        <SettingsCard
+            :title="$t('Day Services')"
+            :description="$t('Each day service has a name, an icon and a colour for its tile in the shift plan.')"
+            :count="sortedDayServices.length"
+        >
+            <ul
+                v-if="sortedDayServices.length > 0"
+                class="divide-y divide-border-subtle border-y border-border-subtle"
             >
-                <div
-                    v-for="ds in dayServices"
-                    :key="ds.id ?? ds.name"
-                    class="group flex items-center justify-between rounded-xl border border-border-subtle bg-white p-3 shadow-xs transition hover:shadow-sm"
+                <SettingsRow
+                    v-for="dayService in sortedDayServices"
+                    :key="dayService.id"
+                    :name="dayService.name"
+                    :clickable="canEditDayServices"
+                    @open="editing = {dayService}"
                 >
-                    <div class="flex min-w-0 items-center gap-3">
-                        <!-- Icon Badge mit Farb-Tint -->
+                    <template #leading>
                         <span
-                            class="inline-flex size-9 items-center justify-center rounded border"
-                            :style="{ backgroundColor: ds.hex_color + '50', borderColor: ds.hex_color + '70', color: ds.hex_color }"
-                            :title="ds.hex_color"
+                            class="flex size-8 shrink-0 items-center justify-center rounded-md border"
+                            :style="iconStyle(dayService)"
                         >
-                          <PropertyIcon :name="ds.icon" stroke-width="1.5" class="size-5" />
+                            <PropertyIcon :name="dayService.icon" class="size-4.5" aria-hidden="true" />
                         </span>
-
-                        <div class="min-w-0">
-                            <div class="truncate text-sm font-medium text-text">
-                                {{ ds.name }}
-                            </div>
-                            <div class="mt-1 flex items-center gap-2">
-                                <span
-                                    class="inline-flex size-2.5 rounded-full"
-                                    :style="{ backgroundColor: ds.hex_color }"
-                                />
-                                <code class="text-[11px] text-text-subtle">{{ ds.hex_color }}</code>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="flex items-center gap-1">
-                        <ToolTipComponent
-                            direction="bottom"
-                            :tooltip-text="$t('Edit')"
-                            :icon="IconEdit"
-                            icon-size="h-5 w-5"
-                            classes-button="ui-button"
-                            @click="editDayService(ds)"
+                    </template>
+                    <template #meta>
+                        <span>{{ usageText(dayService) }}</span>
+                    </template>
+                    <template v-if="canEditDayServices" #actions>
+                        <SettingsRowAction
+                            icon="IconEdit"
+                            :label="$t('Edit')"
+                            :subject="dayService.name"
+                            @click="editing = {dayService}"
                         />
-                        <ToolTipComponent
-                            direction="bottom"
-                            :tooltip-text="$t('Delete')"
-                            :icon="IconTrash"
-                            icon-size="h-5 w-5 text-danger"
-                            classes-button="ui-button"
-                            @click="openDeleteDayServiceModal(ds)"
+                        <SettingsRowAction
+                            icon="IconTrash"
+                            :label="$t('Delete')"
+                            :subject="dayService.name"
+                            danger
+                            @click="deleting = dayService"
                         />
-                    </div>
-                </div>
-            </div>
+                    </template>
+                </SettingsRow>
+            </ul>
 
-            <!-- Empty state -->
-            <div v-else class="rounded-xl border border-dashed border-border-subtle bg-surface-sunken p-10 text-center">
-                <div class="mx-auto max-w-md">
-                    <div class="mx-auto mb-3 flex size-10 items-center justify-center rounded-full bg-white text-text-subtle shadow-inner">
-                        <IconCirclePlus class="size-5" />
-                    </div>
-                    <h3 class="text-sm font-semibold text-text">
-                        {{ $t('No day services yet') }}
-                    </h3>
-                    <p class="mt-1 text-xs text-text-subtle">
-                        {{ $t('Create your first day service to get started.') }}
-                    </p>
-                    <div class="mt-5">
-                        <BaseUIButton label="New Day Service" use-translation is-add-button @click="openNew"/>
-                    </div>
-                </div>
-            </div>
-        </div>
+            <SettingsListEmpty
+                v-else
+                :text="$t('No day services yet')"
+                :action-label="canEditDayServices ? 'New Day Service' : ''"
+                @action="editing = {dayService: null}"
+            />
+        </SettingsCard>
 
-        <!-- Modal -->
         <AddEditDayServiceModal
-            v-if="showAddEditDayServiceModal"
-            :dayServiceToEdit="dayServiceToEdit"
-            @closed="closeModal"
+            v-if="editing"
+            :key="editing.dayService?.id ?? 'new'"
+            :day-service-to-edit="editing.dayService"
+            :other-names="namesExcept(dayServices, editing.dayService?.id ?? null)"
+            @closed="editing = null"
         />
 
-        <ConfirmDeleteModal :title="$t(confirmDeleteTitle)" :description="$t(confirmDeleteDescription)" @closed="closedDeleteDayServiceModal" @delete="submitDelete" v-if="openConfirmDeleteModal" />
+        <ConfirmDeleteModal
+            v-if="deleting"
+            :title="$t('Delete Day Service')"
+            :description="deleteDescription"
+            :loading="deletingInProgress"
+            @delete="deleteDayService"
+            @closed="deleting = null"
+        />
     </ShiftSettingsHeader>
-
 </template>
 
-<script setup lang="ts">
-import { ref } from 'vue'
+<script setup>
+import {computed, ref} from 'vue'
+import {router} from '@inertiajs/vue3'
+import {useI18n} from 'vue-i18n'
 import ShiftSettingsHeader from '@/Pages/Settings/Components/ShiftSettingsHeader.vue'
 import AddEditDayServiceModal from '@/Pages/Settings/Components/AddEditDayServiceModal.vue'
+import SettingsGuideBanner from '@/Artwork/Guide/SettingsGuideBanner.vue'
+import SettingsCard from '@/Artwork/Settings/SettingsCard.vue'
+import SettingsRow from '@/Artwork/Settings/SettingsRow.vue'
+import SettingsRowAction from '@/Artwork/Settings/SettingsRowAction.vue'
+import SettingsListEmpty from '@/Artwork/Settings/SettingsListEmpty.vue'
+import BaseUIButton from '@/Artwork/Buttons/BaseUIButton.vue'
 import PropertyIcon from '@/Artwork/Icon/PropertyIcon.vue'
-import { IconCirclePlus, IconEdit, IconTrash } from '@tabler/icons-vue'
-import ConfirmDeleteModal from "@/Layouts/Components/ConfirmDeleteModal.vue";
-import {router} from "@inertiajs/vue3";
-import BaseUIButton from "@/Artwork/Buttons/BaseUIButton.vue";
-import ToolTipComponent from "@/Components/ToolTips/ToolTipComponent.vue";
-import SettingsGuideBanner from "@/Artwork/Guide/SettingsGuideBanner.vue";
+import ConfirmDeleteModal from '@/Layouts/Components/ConfirmDeleteModal.vue'
+import {useShiftSettingsAccess} from '@/Composeables/useShiftSettingsAccess.js'
+import {showAppToast} from '@/Helper/appToast.js'
+import {namesExcept, sortByName} from '@/Artwork/Settings/settingsList.js'
 
-defineOptions({ name: 'DayServiceIndex' })
+defineOptions({name: 'DayServiceIndex'})
 
-const props = defineProps<{
-    dayServices: Array<{
-        id?: number | string
-        name: string
-        icon?: unknown
-        hex_color: string
-    }>
-}>()
+const props = defineProps({
+    /** [{id, name, icon, hex_color}] */
+    dayServices: {type: Array, default: () => []},
+    /** Zuweisungen je Tagesdienst: {<id>: Anzahl} */
+    assignmentCounts: {type: [Object, Array], default: () => ({})},
+})
 
-const showAddEditDayServiceModal = ref(false)
-const dayServiceToEdit = ref<typeof props.dayServices[number] | null>(null)
+const {t} = useI18n()
+const {canEdit} = useShiftSettingsAccess()
 
-const openConfirmDeleteModal = ref(false)
-const dayServiceToDelete = ref<typeof props.dayServices[number] | null>(null)
-const confirmDeleteTitle = ref('')
-const confirmDeleteDescription = ref('')
+const canEditDayServices = computed(() => canEdit('day_services'))
+const sortedDayServices = computed(() => sortByName(props.dayServices ?? []))
 
-function openNew() {
-    dayServiceToEdit.value = null
-    showAddEditDayServiceModal.value = true
+function iconStyle(dayService) {
+    const color = dayService.hex_color || '#0d6be3'
+
+    return {backgroundColor: color + '30', borderColor: color + '70', color}
 }
 
-function editDayService(dayService: typeof props.dayServices[number]) {
-    dayServiceToEdit.value = dayService
-    showAddEditDayServiceModal.value = true
+function assignmentCount(dayService) {
+    return Number(props.assignmentCounts?.[dayService.id] ?? 0)
 }
 
-function closeModal() {
-    showAddEditDayServiceModal.value = false
-    dayServiceToEdit.value = null
+function usageText(dayService) {
+    const count = assignmentCount(dayService)
+
+    return count > 0 ? t('Assigned {count} times', {count}, count) : t('Not assigned yet')
 }
 
-function hexTint(hex: string, opacity = 0.1): string {
-    // Fallbacks & Normalisierung
-    if (!hex) return 'rgba(0,0,0,0.05)'
-    const h = hex.replace('#', '')
-    const bigint = parseInt(h.length === 3 ? h.split('').map(c => c + c).join('') : h, 16)
-    const r = (bigint >> 16) & 255
-    const g = (bigint >> 8) & 255
-    const b = bigint & 255
-    const r2 = Math.round(255 * opacity + r * (1 - opacity))
-    const g2 = Math.round(255 * opacity + g * (1 - opacity))
-    const b2 = Math.round(255 * opacity + b * (1 - opacity))
-    return `rgb(${r2}, ${g2}, ${b2})`
-}
+const editing = ref(null)
+const deleting = ref(null)
+const deletingInProgress = ref(false)
 
-function openDeleteDayServiceModal(dayService: typeof props.dayServices[number]) {
-    dayServiceToDelete.value = dayService
-    confirmDeleteTitle.value = 'Delete Day Service'
-    confirmDeleteDescription.value = 'Are you sure you want to delete the selected day service? All assignments to this day service will be removed.'
-    openConfirmDeleteModal.value = true
-}
-function closedDeleteDayServiceModal() {
-    openConfirmDeleteModal.value = false
-    dayServiceToDelete.value = null
-}
-function submitDelete() {
-    if (!dayServiceToDelete.value?.id) return
-    // @ts-ignore
-    router.delete(route('day-service.destroy', dayServiceToDelete.value.id), {
+const deleteDescription = computed(() => {
+    if (!deleting.value) return ''
+    const count = assignmentCount(deleting.value)
+    const text = t('The day service “{name}” is deleted permanently.', {name: deleting.value.name})
+    if (count === 0) {
+        return text + ' ' + t('It is not assigned to anyone.')
+    }
+
+    return text + ' ' + t('{count} assignments in the shift plan are removed.', {count}, count)
+})
+
+function deleteDayService() {
+    if (!deleting.value || deletingInProgress.value) return
+    const name = deleting.value.name
+    router.delete(route('day-service.destroy', deleting.value.id), {
         preserveScroll: true,
         preserveState: true,
+        onStart: () => {
+            deletingInProgress.value = true
+        },
+        onSuccess: () => showAppToast('success', t('“{name}” has been deleted.', {name})),
         onFinish: () => {
-            closedDeleteDayServiceModal()
-        }
+            deletingInProgress.value = false
+            deleting.value = null
+        },
     })
-
 }
 </script>
-
-<style scoped>
-/* sanftere Shadow-Variante */
-.shadow-xs {
-    --tw-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
-    --tw-shadow-colored: 0 1px 2px var(--tw-shadow-color);
-    box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000),
-    var(--tw-ring-shadow, 0 0 #0000),
-    var(--tw-shadow);
-}
-</style>

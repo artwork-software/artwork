@@ -60,6 +60,7 @@ import { computed, inject, ref } from "vue";
 import { usePage } from "@inertiajs/vue3";
 import { useI18n } from "vue-i18n";
 import { useColorHelper } from "@/Composeables/UseColorHelper.js";
+import { isEventTypeHighlighted, NEUTRAL_EVENT_COLOR } from "@/Helper/eventTypeHighlight.js";
 import { computeEventFormattedDates } from "@/Composeables/calendarDateUtils.js";
 import { IconTicket } from "@tabler/icons-vue";
 
@@ -99,6 +100,9 @@ const highContrastPercent = computed(() => getHighContrastPercent(calSettings.va
 // Hauptkategorie-Farbe je nach Anzeigeeinstellung)
 const baseColor = computed(() => {
     const settings = calSettings.value;
+    if (!isEventTypeHighlighted(props.event?.eventType, usePage().props.highlighted_event_type_ids)) {
+        return NEUTRAL_EVENT_COLOR;
+    }
     if (settings.use_main_category_color) {
         if (!props.event?.project) return '#9E9E9E';
         return props.event.project.mainCategoryColor ?? '#3A3A3A';

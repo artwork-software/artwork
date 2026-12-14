@@ -253,6 +253,19 @@
                                     <BaseInput type="time" v-model="artistResidency.departure_time" :label="$t('Departure time')" id="departure_time" class="w-full" />
                                 </div>
 
+                                <!-- Vertragspartner*in: bestimmt Tabelle und Seite im Per-Diem-Export -->
+                                <div v-if="contractPartners.length > 0" class="col-span-full">
+                                    <ArtworkBaseListbox
+                                        :model-value="selectedContractPartner"
+                                        :items="contractPartnerOptions"
+                                        by="id"
+                                        option-label="display_name"
+                                        :label="$t('Contract partner')"
+                                        :enable-search="false"
+                                        @update:model-value="artistResidency.contract_partner_crm_contact_id = $event?.id ?? null"
+                                    />
+                                </div>
+
                                 <!-- Costs -->
                                 <BaseInput
                                     type="number"
@@ -277,7 +290,8 @@
                                     v-model="artistResidency.additional_daily_allowance"
                                     :label="$t('Additional daily allowance')"
                                     id="additional_daily_allowance"
-                                    :step="1"
+                                    :step="0.5"
+                                    :min="0"
                                     :max="50000"
                                 />
 
@@ -335,7 +349,7 @@
                                             />
                                         </div>
                                         <div class="mt-2 text-sm/5 font-semibold text-text tabular-nums">
-                                            {{ calculateTotalNights() + Math.floor(artistResidency.additional_daily_allowance) }}
+                                            {{ calculateTotalNights() + (Number(artistResidency.additional_daily_allowance) || 0) }}
                                         </div>
                                     </div>
                                 </div>
@@ -407,7 +421,7 @@
                                         <dt class="text-sm text-text-muted">{{ $t('Daily allowance entitlement') }}</dt>
                                         <dd>
                                             <CountUp
-                                                :value="Number(calculateTotalNights() + Math.floor(artistResidency.additional_daily_allowance))"
+                                                :value="Number(calculateTotalNights() + (Number(artistResidency.additional_daily_allowance) || 0))"
                                                 :decimals="0"
                                                 :locale="numberLocale"
                                                 class="tabular-nums text-sm font-semibold text-text"
@@ -618,6 +632,18 @@ const props = defineProps({
         type: Boolean,
         required: false,
         default: false
+    },
+    /** Vertragspartner*innen des Projekts ({id, display_name}) */
+    contractPartners: {
+        type: Array,
+        required: false,
+        default: () => []
+    },
+    /** Vorbelegung beim Anlegen aus der Tabelle einer Vertragspartner*in */
+    defaultContractPartnerId: {
+        type: Number,
+        required: false,
+        default: null
     }
 })
 
@@ -725,8 +751,22 @@ const artistResidency = useForm({
     breakfast_count: props.artist_residency ? (props.artist_residency.breakfast_count ?? 0) : 0,
     breakfast_deduction_per_day: props.artist_residency ? (props.artist_residency.breakfast_deduction_per_day ?? props.defaultBreakfastDeduction) : accommodationDefaults(selectedAccommodation.value).breakfast_deduction_per_day,
     description: props.artist_residency ? props.artist_residency.description : '',
+    contract_partner_crm_contact_id: props.artist_residency
+        ? (props.artist_residency.contract_partner_crm_contact_id ?? null)
+        : props.defaultContractPartnerId,
     days: 0,
 })
+
+const contractPartnerOptions = computed(() => [
+    {id: null, display_name: $t('Without contract partner')},
+    ...props.contractPartners,
+])
+const selectedContractPartner = computed(() =>
+    contractPartnerOptions.value.find(
+        (partner) => Number(partner.id) === Number(artistResidency.contract_partner_crm_contact_id)
+            && partner.id !== null
+    ) ?? contractPartnerOptions.value[0]
+)
 
 const calculateTotalNights = () => {
     const arrivalDate = new Date(artistResidency.arrival_date)
@@ -747,7 +787,7 @@ const calculateTotalCost = computed(() => {
 })
 
 const calculateTotalDailyAllowance = computed(() => {
-    return (artistResidency.daily_allowance * (calculateTotalNights() + Math.floor(artistResidency.additional_daily_allowance)))
+    return (artistResidency.daily_allowance * (calculateTotalNights() + (Number(artistResidency.additional_daily_allowance) || 0)))
 })
 
 const calculateBreakfastDeduction = computed(() => {

@@ -2,6 +2,7 @@
 
 namespace Artwork\Modules\Budget\Services;
 
+use Artwork\Modules\Budget\Models\Column;
 use Artwork\Modules\Budget\Models\ColumnCell;
 use Artwork\Modules\Budget\Models\CollectiveBookings\CollectiveBooking;
 use Artwork\Modules\Budget\Models\SageAssignedData;
@@ -20,6 +21,7 @@ readonly class SageNotAssignedDataService implements CollectiveBookingService
     public function __construct(
         private SageNotAssignedDataRepository $sageNotAssignedDataRepository,
         private SageBookingLogRecorder $sageBookingLogRecorder,
+        private ColumnCellService $columnCellService,
     ) {
     }
 
@@ -148,30 +150,36 @@ readonly class SageNotAssignedDataService implements CollectiveBookingService
         return $this->sageNotAssignedDataRepository->restore($sageNotAssignedData);
     }
 
+    /**
+     * Ordnet eine nicht zugeordnete Buchung der Sage-Zelle einer Budgetzeile zu, wenn KTO und KST
+     * der Zeile zur Buchung passen.
+     *
+     * Verglichen wird mit den ersten beiden Spalten der Tabelle (KTO, KST). Als KTO der Buchung gilt
+     * das Sachkonto (sa_kto) oder das Soll-Konto (kto_soll). Die Listen "Sage-Daten" zeigen das Soll-Konto,
+     * wenn kein Sachkonto hinterlegt ist; der Import ordnet über das Soll-Konto zu. Beides muss hier passen,
+     * sonst lehnt der Drop eine Zeile ab, deren angezeigte Werte übereinstimmen.
+     */
     public function moveSageData(SageNotAssignedData $sageNotAssignedData, ColumnCell $columnCell)
     {
-        // get all cells on the same row
-        $columnCells = $columnCell->subPositionRow->cells()->get();
+        $rowCells = $columnCell->subPositionRow->cells()->get()->keyBy('column_id');
+        $keyColumnIds = Column::query()
+            ->where('table_id', $columnCell->column?->table_id)
+            ->orderBy('position')
+            ->limit(2)
+            ->pluck('id');
 
-        // check if any cell in $columnCells has a value with the same
-        // $sageNotAssignedData->sa_kto as $columnCell->value in the first three columns
-        $cellWithSameSaKto = $columnCells->first(
-            fn(ColumnCell $cell) => $cell->value === $sageNotAssignedData->sa_kto
+        $rowKto = trim((string) $rowCells->get($keyColumnIds->get(0))?->value);
+        $rowKst = trim((string) $rowCells->get($keyColumnIds->get(1))?->value);
+
+        $bookingKtos = array_filter(
+            [trim((string) $sageNotAssignedData->sa_kto), trim((string) $sageNotAssignedData->kto_soll)],
+            static fn (string $kto): bool => $kto !== ''
         );
 
-        // check if any cell in $columnCells has a value with the same
-        // $sageNotAssignedData->kst_stelle as $columnCell->value
-        $cellWithSameKstStelle = $columnCells->first(
-            fn(ColumnCell $cell) => $cell->value === $sageNotAssignedData->kst_stelle
-        );
+        $ktoMatches = $keyColumnIds->count() === 2 && in_array($rowKto, $bookingKtos, true);
+        $kstMatches = $rowKst !== '' && $rowKst === trim((string) $sageNotAssignedData->kst_stelle);
 
-        // now we can check if $cellWithSameSaKto and $cellWithSameKstStelle are not null
-        // and if they are not null we can check if they are not the same cell
-        if ($cellWithSameSaKto && $cellWithSameKstStelle) {
-            // create a new SageAssignedData with the values from $sageNotAssignedData
-            // and the values from $cellWithSameSaKto and $cellWithSameKstStelle
-
-            // now bind the $sageAssignedData to $columnCell
+        if ($ktoMatches && $kstMatches) {
             $columnCell->sageAssignedData()->create([
                 'sage_id' => $sageNotAssignedData->sage_id,
                 'tan' => $sageNotAssignedData->tan,
@@ -189,7 +197,6 @@ readonly class SageNotAssignedDataService implements CollectiveBookingService
                 'buchungsdatum' => $sageNotAssignedData->buchungsdatum,
             ]);
 
-            $currentCellValue = $columnCell->value;
             $columnCell->update(
                 [
                     'value' => floatval(str_replace(',', '.', $columnCell->value)) +
@@ -198,6 +205,9 @@ readonly class SageNotAssignedDataService implements CollectiveBookingService
             );
 
             $this->forceDelete($sageNotAssignedData);
+
+            // Summen- und Differenzspalten, die auf der Sage-Spalte aufbauen, mitziehen
+            $this->columnCellService->recalculateAutomaticColumns($columnCell->sub_position_row_id);
 
             return Redirect::back();
         } else {

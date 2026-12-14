@@ -1,95 +1,87 @@
 <template>
-    <BudgetSettingsHeader :title="$t('General')" :description="$t('Define settings for your budget.')">
+    <BudgetSettingsHeader
+        :title="$t('General')"
+        :description="$t('Set the names of the first three columns of new budget tables.')"
+    >
         <SettingsGuideBanner
             variant="banner"
             storage-key="settings-guide.budget.general"
             title="How the column names work"
             :paragraphs="guideParagraphs"
-            class="mb-6"
+            class="mb-4"
         />
-        <div class="text-sm/5 font-bold text-text-subtle mb-5">
-            {{ $t('Specify here what the first three columns of new budget tables should be called') }}
-        </div>
-        <div v-for="budgetColumnSetting in this.budgetColumnSettings"
-             class="flex flex-row items-center mb-2 gap-2">
-            <span class="text-sm/5 font-bold text-text-subtle w-20">{{ $t('Column') }} {{ budgetColumnSetting.id }}</span>
-            <input type="text" class="input w-52"  v-model="budgetColumnSetting.column_name"/>
-            <button :class="[
-                        budgetColumnSetting.column_name === '' ?
-                            'bg-text-subtle':
-                            'bg-accent-600 hover:bg-accent-700 focus:outline-none',
-                        'rounded-full ml-1 items-center text-sm p-1 border border-transparent uppercase shadow-sm text-white'
-                    ]"
-                :disabled="budgetColumnSetting.column_name === ''"
-                @click="this.saveBudgetColumnSetting(budgetColumnSetting)">
-                <IconCheck class="h-5 w-5"></IconCheck>
-            </button>
-        </div>
+
+        <SettingsCard
+            :title="$t('Column names of new budget tables')"
+            :description="$t('Specify here what the first three columns of new budget tables should be called')"
+        >
+            <form class="max-w-xl space-y-4" @submit.prevent="save">
+                <BaseInput
+                    v-for="(column, index) in form.columns"
+                    :id="'budget-column-' + column.id"
+                    :key="column.id"
+                    v-model="column.column_name"
+                    :label="$t('Column {number}', {number: index + 1})"
+                    without-translation
+                    required
+                    :error="form.errors['columns.' + index + '.column_name'] ?? ''"
+                />
+                <div class="flex flex-wrap items-center gap-3">
+                    <BaseUIButton
+                        variant="primary"
+                        type="submit"
+                        label="Save"
+                        icon="IconCheck"
+                        :disabled="!form.isDirty || hasEmptyName"
+                        :processing="form.processing"
+                    />
+                    <BaseUIButton
+                        v-if="form.isDirty"
+                        variant="ghost"
+                        label="Discard changes"
+                        hide-icon
+                        :disabled="form.processing"
+                        @click="form.reset()"
+                    />
+                    <span v-if="form.isDirty" class="text-xs text-warning" role="status">{{ $t('Unsaved changes') }}</span>
+                </div>
+            </form>
+        </SettingsCard>
     </BudgetSettingsHeader>
-    <success-modal v-if="this.$page.props.flash.success"
-                   :title="$t('Success')"
-                   :description="this.$page.props.flash.success"
-                   @closed="this.$page.props.flash.success = null"
-                   :button="$t('OK')"
-    />
-    <error-component v-if="this.$page.props.flash.error"
-                     :titel="$t('Error')"
-                     :description="this.$page.props.flash.error"
-                     @closed="this.$page.props.flash.error = null"
-                     :confirm="$t('OK')"
-    />
 </template>
 
-<script>
-import {IconCheck} from "@tabler/icons-vue";
-import {defineComponent} from "vue";
-import BudgetSettingsHeader from "@/Pages/BudgetSettings/BudgetSettingsHeader.vue";
-import InputComponent from "@/Layouts/Components/InputComponent.vue";
-import Button from "@/Jetstream/Button.vue";
-import {router} from "@inertiajs/vue3";
-import SuccessModal from "@/Layouts/Components/General/SuccessModal.vue";
-import ErrorComponent from "@/Layouts/Components/ErrorComponent.vue";
-import SettingsGuideBanner from "@/Artwork/Guide/SettingsGuideBanner.vue";
+<script setup>
+import {computed} from 'vue'
+import {useForm} from '@inertiajs/vue3'
+import BudgetSettingsHeader from '@/Pages/BudgetSettings/BudgetSettingsHeader.vue'
+import SettingsGuideBanner from '@/Artwork/Guide/SettingsGuideBanner.vue'
+import SettingsCard from '@/Artwork/Settings/SettingsCard.vue'
+import BaseInput from '@/Artwork/Inputs/BaseInput.vue'
+import BaseUIButton from '@/Artwork/Buttons/BaseUIButton.vue'
+import {useUnsavedChangesGuard} from '@/Composeables/useUnsavedChangesGuard.js'
 
-export default defineComponent({
-    components: {
-        SettingsGuideBanner,
-        ErrorComponent,
-        SuccessModal,
-        IconCheck,
-        Button,
-        BudgetSettingsHeader,
-        InputComponent
-    },
-    props: [
-        'budgetColumnSettings'
-    ],
-    data() {
-        return {
-            guideParagraphs: [
-                'The column names apply only to newly created budget tables — existing project budgets keep their names.',
-                'If account management is activated, columns 1 and 2 become select fields for accounts and cost units — the names entered here then only serve as headings.',
-            ],
-        };
-    },
-    methods: {
-        saveBudgetColumnSetting(budgetColumnSetting) {
-            router.patch(
-                route(
-                    'budget-settings.general.update',
-                    {
-                        budgetColumnSetting: budgetColumnSetting.id
-                    }
-                ),
-                {
-                    column_name: budgetColumnSetting.column_name
-                },
-                {
-                    preserveState: false,
-                    preserveScroll: true
-                }
-            )
-        }
-    }
+const props = defineProps({
+    budgetColumnSettings: {type: Array, default: () => []},
 })
+
+const guideParagraphs = [
+    'The column names apply only to newly created budget tables. Existing project budgets keep their names.',
+    'If account management is activated, columns 1 and 2 become select fields for accounts and cost units. The names entered here then only serve as headings.',
+]
+
+const form = useForm({
+    columns: props.budgetColumnSettings.map((setting) => ({id: setting.id, column_name: setting.column_name ?? ''})),
+})
+
+const hasEmptyName = computed(() => form.columns.some((column) => column.column_name.trim() === ''))
+
+useUnsavedChangesGuard(() => form.isDirty)
+
+function save() {
+    if (hasEmptyName.value || form.processing) return
+    form.patch(route('budget-settings.general.update-all'), {
+        preserveScroll: true,
+        onSuccess: () => form.defaults(),
+    })
+}
 </script>

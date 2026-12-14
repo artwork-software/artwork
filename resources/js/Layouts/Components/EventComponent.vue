@@ -811,7 +811,8 @@
                             {{ $t('The description could not be loaded. Please reopen the event before saving.') }}
                         </p>
 
-                        <div v-if="event?.occupancy_option" class="space-y-2">
+                        <!-- Antwort auf die Raumanfrage: nur für Personen, die sie beantworten dürfen, nicht für Anfragende -->
+                        <div v-if="answersRoomRequest" class="space-y-2">
                             <BaseTextarea
                                 :label="$t('Comment on the booking (inquirer will be notified)')"
                                 id="adminComment"
@@ -1801,6 +1802,9 @@ function loadFullDescription() {
             if (typeof data?.can_update === 'boolean') {
                 canEdit.value = data.can_update
             }
+            if (typeof data?.can_answer_room_request === 'boolean') {
+                canAnswerRoomRequest.value = data.can_answer_room_request
+            }
             canDelete.value = data?.can_delete === true
             approvedBooking.value = data?.approved_booking ?? null
             processChain.value = data?.process_chain ?? null
@@ -1821,6 +1825,9 @@ async function ensureDescriptionLoaded() {
     return !descriptionLoadFailed.value
 }
 const canEdit = ref(false)
+// Zusagen, optional zusagen und der Kommentar der Raumverwaltung: nur wer die Raumanfrage beantworten darf
+// (EventPolicy::answerRoomRequest), nicht die anfragende Person selbst
+const canAnswerRoomRequest = ref(false)
 // Ergebnis der EventPolicy (can_delete): der Knopf hing an einem Feld, das nie gesetzt wurde
 const canDelete = ref(false)
 const declinedRoomId = ref(null)
@@ -1917,6 +1924,7 @@ const adminIdsOf = (room) => (room?.admins ?? []).map((admin) => admin?.id ?? ad
 const isRoomAdmin = computed(() => {
     return adminIdsOf(roomsList.value.find(r => r.id === props.event?.roomId)).includes(page.props.auth.user.id)
 })
+const answersRoomRequest = computed(() => !!props.event?.occupancy_option && canAnswerRoomRequest.value)
 const isCreator = computed(() => (props.event ? props.event.created_by?.id === page.props.auth.user.id : false))
 const hasAdminRole = () => props.isAdmin || page.props.auth.user?.roles?.some?.(r => r.name?.toLowerCase?.().includes('admin'))
 
@@ -1933,7 +1941,8 @@ const modalTitle = computed(() => {
     if (chainEditingTrigger.value) return $t('Event')
     if (chain.value) return $t('Follow-up event')
     if (props.event?.id) {
-        if (props.event?.occupancy_option) return $t('Change & confirm occupancy')
+        if (answersRoomRequest.value) return $t('Change & confirm occupancy')
+        if (props.event?.occupancy_option && !props.event?.isPlanning) return $t('Room request')
         if (props.event?.isPlanning) return $t('Planned Event')
         return $t('Event')
     }
@@ -1946,7 +1955,8 @@ const modalDescription = computed(() => {
     if (chainStartState.value) return $t('Follow-up events are only created after you confirm them.')
     if (chainEditingTrigger.value) return $t('Here you can view and edit the details of the event. Make sure to save any changes you make.')
     if (props.event?.id) {
-        if (props.event?.occupancy_option) return $t('Please review the event details and confirm the booking by selecting "Commitments" or "Optional commitment". You can also send a message to the inquirer if needed.')
+        if (props.event?.occupancy_option && !props.event?.isPlanning && !answersRoomRequest.value) return $t('Room request: this event is not firmly booked until the request has been accepted.')
+        if (answersRoomRequest.value) return $t('Please review the event details and confirm the booking by selecting "Commitments" or "Optional commitment". You can also send a message to the inquirer if needed.')
         if (props.event?.isPlanning) return $t('Here you can view and edit the details of the planned event. Planned events are never room requests; saving keeps the event firmly planned.')
         return $t('Here you can view and edit the details of the event. Make sure to save any changes you make.')
     }
@@ -1992,13 +2002,13 @@ const isPrimaryDisabled = computed(() => {
     const invalidSeries = series.value && !seriesFieldsLocked.value && !seriesDefinitionValid.value
     const missingRoom = !selectedRoom.value
     const missingSubmit = !submit.value
-    const needDecision = props.event?.occupancy_option && accept.value === false && optionAccept.value === false && adminComment.value === ''
+    const needDecision = answersRoomRequest.value && accept.value === false && optionAccept.value === false && adminComment.value === ''
     return missingRoom || missingSubmit || invalidSeries || needDecision || isLoading.value
 })
 const primaryButtonText = computed(() => {
     if (chainEditingTrigger.value) return $t('Save and back to event chain')
     if (chain.value) return $t('Confirm')
-    if (!props.event?.occupancy_option) return $t('Save')
+    if (!answersRoomRequest.value) return $t('Save')
     if (accept.value) return $t('Commitments')
     if (optionAccept.value) return $t('Optional commitment')
     if (adminComment.value) return $t('Send message')
@@ -2140,6 +2150,10 @@ function openModal() {
     // Ergebnis der EventPolicy (can_update) nach, inkl. Projekt-Schreibrecht.
     canEdit.value = (!props.event?.id) || isCreator.value || isRoomAdmin.value || hasAdminRole() || can('create events without request')
         || (!!props.event?.isPlanning && can('can edit planning calendar'))
+    // Vorläufig und eng gefasst, damit die Antwortfelder bei Anfragenden nicht kurz aufblitzen; der Server
+    // liefert das Ergebnis der Policy nach (can_answer_room_request)
+    canAnswerRoomRequest.value = !props.event?.isPlanning
+        && (isRoomAdmin.value || hasAdminRole() || can('create events without request'))
     if (!props.event) {
         selectedEventType.value = props.eventTypes?.[0] ?? null
         selectedEventStatus.value = props.eventStatuses?.find(s => s.default) ?? props.eventStatuses?.[0] ?? null
@@ -2615,7 +2629,10 @@ function payload() {
             ? seriesDefinitionPayload()
             : { seriesFrequency: null, seriesEndDate: null, seriesWeekdays: null, seriesOccurrenceCount: null }),
         adminComment: adminComment.value,
-        optionString: optionAccept.value ? optionString.value : null,
+        // Ohne Antwortrecht weglassen: ein weggelassenes Feld lässt die Option im Backend unverändert
+        optionString: props.event?.occupancy_option && !answersRoomRequest.value
+            ? undefined
+            : (optionAccept.value ? optionString.value : null),
         accept: accept.value,
         optionAccept: optionAccept.value,
         allDay: allDayEvent.value,
@@ -3063,6 +3080,10 @@ async function updateOrCreateEvent(isOptionParam = false, chainToStart = null) {
         endTime.value = '23:59'
     }
     if (accept.value === false && optionAccept.value === false) {
+        isOption.value = true
+    }
+    // Eigene offene Anfrage bearbeiten ist keine Zusage: sie bleibt Anfrage (sonst lehnt der Server mit 403 ab)
+    if (props.event?.occupancy_option && !answersRoomRequest.value) {
         isOption.value = true
     }
 

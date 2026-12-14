@@ -2,6 +2,7 @@
 
 namespace Artwork\Modules\Inventory\Models;
 
+use Artwork\Modules\Inventory\Models\Traits\HasInventoryIdentifiers;
 use Artwork\Modules\Inventory\Models\Traits\HasInventoryProperties;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -11,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class InventoryDetailedQuantityArticle extends Model
 {
     use HasFactory;
+    use HasInventoryIdentifiers;
     use HasInventoryProperties;
     use SoftDeletes;
 
@@ -74,6 +76,14 @@ class InventoryDetailedQuantityArticle extends Model
             'name' => $manufacturer->display_name,
             'property_id' => $manufacturerProperty->id,
         ];
+    }
+
+    /**
+     * @return BelongsTo<InventoryArticle, $this>
+     */
+    public function article(): BelongsTo
+    {
+        return $this->belongsTo(InventoryArticle::class, 'inventory_article_id');
     }
 
     /**

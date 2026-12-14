@@ -33,6 +33,16 @@ export const PROPERTY_FLAGS = [
         label: 'Individual value',
         hint: 'Not copied when duplicating and not changed via multi-edit, for example serial numbers.',
     },
+    {
+        field: 'show_in_shop',
+        label: 'Show in the public shop',
+        hint: 'Should this property be visible to customers on the article page of the public shop? Internal information should stay switched off.',
+    },
+    {
+        field: 'shop_quick_filter',
+        label: 'Quick filter in the public shop',
+        hint: 'Shows the answers of this selection as buttons directly above the articles of the shop, for example the clothing size. It needs "Filterable" and "Show in the public shop".',
+    },
 ]
 
 export const activeFlags = (property) => PROPERTY_FLAGS.filter((flag) => Boolean(property?.[flag.field]))

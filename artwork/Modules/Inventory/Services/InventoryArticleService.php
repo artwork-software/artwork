@@ -6,6 +6,7 @@ use Artwork\Modules\ExternalIssue\Models\ExternalIssue;
 use Artwork\Modules\InternalIssue\Models\InternalIssue;
 use Carbon\Carbon;
 use Illuminate\Notifications\DatabaseNotification;
+use Artwork\Modules\Inventory\Enums\InventoryArticleImageRoleEnum;
 use Artwork\Modules\Inventory\Http\Requests\StoreInventoryArticleRequest;
 use Artwork\Modules\Inventory\Http\Requests\UpdateInventoryArticleRequest;
 use Artwork\Modules\Inventory\Models\InventoryArticle;
@@ -51,6 +52,41 @@ class InventoryArticleService
      * @return LengthAwarePaginator
      * @throws \JsonException
      */
+    /**
+     * Ein einzelner Artikel in derselben Form wie ein Eintrag der Artikelliste, etwa für das
+     * Artikel-Detail nach einem Scan.
+     */
+    public function findForDetail(int $articleId): ?InventoryArticle
+    {
+        return InventoryArticle::query()
+            ->with([
+                'category.properties',
+                'subCategory.properties',
+                'properties',
+                'images' => function ($query): void {
+                    $query->orderBy('is_main_image', 'desc')->orderBy('id');
+                },
+                'statusValues',
+                'detailedArticleQuantities.status',
+                'detailedArticleQuantities.properties',
+                'tags',
+                // nur die IDs: die Antwort geht an jede angemeldete Person
+                'tags.allowedUsers:id',
+                'tags.allowedDepartments:id',
+            ])
+            ->find($articleId);
+    }
+
+    /**
+     * Von Hand gesetzter Verleihpreis aus dem Formular; ein leeres Feld entfernt ihn.
+     */
+    private function priceOverrideFrom(\Illuminate\Http\Request $request): ?float
+    {
+        $value = $request->input('price_override');
+
+        return $value === null || $value === '' ? null : round((float) $value, 2);
+    }
+
     public function getArticleList(
         ?InventoryCategory $category = null,
         ?InventorySubCategory $subCategory = null,
@@ -556,6 +592,9 @@ class InventoryArticleService
                     : null,
                 'quantity' => $this->resolveArticleQuantity($request),
                 'is_detailed_quantity' => $request->boolean('is_detailed_quantity'),
+                'price_override' => $this->priceOverrideFrom($request),
+                // ohne Angabe gilt die Freigabe der Kategorie
+                'show_in_shop' => !$request->has('show_in_shop') || $request->boolean('show_in_shop'),
             ]);
 
             $this->assignInventoryNumber($article);
@@ -652,8 +691,18 @@ class InventoryArticleService
                 $data['inventory_sub_category_id'] = null;
             }
 
+            // Nur ändern, wenn das Formular den Preis mitschickt (leer = Preis aus den Eigenschaften)
+            if ($request->has('price_override')) {
+                $data['price_override'] = $this->priceOverrideFrom($request);
+            }
+
+            if ($request->has('show_in_shop')) {
+                $data['show_in_shop'] = $request->boolean('show_in_shop');
+            }
+
             $this->articleRepository->update($article, $data);
             $this->processRemovedImages($article, $request);
+            $this->processImageRoles($article, $request);
             $this->processArticleImages($article, $request);
 
             // Nur ersetzen, was der Request mitschickt: ein fehlendes Feld leerte vorher Eigenschaften,
@@ -1003,7 +1052,28 @@ class InventoryArticleService
             $mainImageIndex = $request->filled('main_image_index')
                 ? $request->integer('main_image_index')
                 : null;
-            $this->articleRepository->addImages($article, $images, $mainImageIndex);
+            $this->articleRepository->addImages(
+                $article,
+                $images,
+                $mainImageIndex,
+                (array) $request->input('new_image_roles', [])
+            );
+        }
+    }
+
+    /**
+     * Ansicht (Vorderseite, Rückseite …) der vorhandenen Bilder: Bild-ID => Ansicht, leer = keine.
+     */
+    protected function processImageRoles(InventoryArticle $article, UpdateInventoryArticleRequest $request): void
+    {
+        $roles = $request->input('image_roles');
+
+        if (!is_array($roles) || $roles === []) {
+            return;
+        }
+
+        foreach ($article->images()->whereIn('id', array_keys($roles))->get() as $image) {
+            $image->update(['role' => InventoryArticleImageRoleEnum::tryFrom((string) ($roles[$image->id] ?? ''))]);
         }
     }
 

@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use Artwork\Modules\Inventory\Support\ShopSender;
 use Artwork\Modules\ExternalUserManagement\Service\LoginAccountKey;
 use Artwork\Modules\ExternalUserManagement\Service\TrustedLoginSources;
 use Artwork\Modules\Project\Models\Project;
@@ -60,6 +61,9 @@ class RouteServiceProvider extends ServiceProvider
             Route::group([], base_path('routes/external-guest.php'));
             Route::group([], base_path('routes/external.php'));
 
+            // Öffentlicher Shop des Inventars mit eigener Middleware-Gruppe `shop`.
+            Route::group([], base_path('routes/shop.php'));
+
             // Entwicklungs-Stub der KI-Bar: nur lokal, nie in testing/production (core-ki-bar-ui).
             if ($this->app->environment('local')) {
                 Route::group([], base_path('routes/ai-dev-stub.php'));
@@ -78,6 +82,21 @@ class RouteServiceProvider extends ServiceProvider
 
     protected function configureRateLimiting(): void
     {
+        // Öffentlicher Shop: je Absender, ein IPv6-Netz zählt als ein Absender (siehe ShopSender)
+        RateLimiter::for('shop-read', function (Request $request) {
+            return Limit::perMinute(180)->by('shop-read:' . ShopSender::key($request->ip()));
+        });
+
+        // Anfragen: wenige je Minute und je Stunde, damit das Formular kein Spam-Kanal wird
+        RateLimiter::for('shop-request', function (Request $request) {
+            $sender = ShopSender::key($request->ip());
+
+            return [
+                Limit::perMinute(5)->by('shop-request-minute:' . $sender),
+                Limit::perHour(30)->by('shop-request-hour:' . $sender),
+            ];
+        });
+
         RateLimiter::for('api', function (Request $request) {
             return Limit::perMinute(60)->by($request->user()?->id ?: $request->ip());
         });

@@ -109,7 +109,7 @@ return [
     'foreign_tax_city' => 'Plaats buitenlandse belasting',
     'foreign_tax_country' => 'Land buitenlandse belasting',
     'reverse_charge_amount' => 'Bedrag verlegde btw',
-    'deadline_date' => 'Deadline',
+    'deadline_date' => 'Laatst bewerkt',
     'is_freed' => 'Vrijgegeven',
     'has_power_of_attorney' => 'Volmacht aanwezig',
     'creator' => 'Aangemaakt door',

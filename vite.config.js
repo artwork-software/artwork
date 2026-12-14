@@ -100,6 +100,7 @@ export default defineConfig({
             input: [
                 'resources/js/app.js',
                 'resources/js/app-external.js',
+                'resources/js/app-shop.js',
             ],
             refresh: true,
         }),

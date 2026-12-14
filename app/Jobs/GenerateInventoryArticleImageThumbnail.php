@@ -38,6 +38,8 @@ class GenerateInventoryArticleImageThumbnail implements ShouldQueue
             }
         }
 
+        $this->optimizeImage($imageService);
+
         if ($this->articleImage->thumbnail !== null) {
             return;
         }
@@ -46,6 +48,23 @@ class GenerateInventoryArticleImageThumbnail implements ShouldQueue
 
         if ($thumbnail !== null) {
             $this->articleImage->update(['thumbnail' => $thumbnail]);
+        }
+    }
+
+    /**
+     * Jedes neue Bild wird optimiert; das Original wird am selben Pfad ersetzt und nicht aufbewahrt.
+     */
+    private function optimizeImage(InventoryArticleImageService $imageService): void
+    {
+        if (!$this->articleImage->image || $this->articleImage->optimized_at !== null) {
+            return;
+        }
+
+        $outcome = $imageService->optimize($this->articleImage->image);
+
+        // Ohne die Verdichtungsprogramme bleibt das Bild offen: der Bestandslauf holt es nach, sobald sie da sind
+        if ($outcome['status'] !== InventoryArticleImageService::OPTIMIZE_FAILED && $imageService->canOptimize()) {
+            $this->articleImage->update(['optimized_at' => now()]);
         }
     }
 }

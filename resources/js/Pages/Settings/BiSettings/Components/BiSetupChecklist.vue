@@ -1,22 +1,16 @@
 <template>
-    <section class="rounded-2xl border border-border-subtle bg-white p-5 shadow-sm">
-        <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
-            <div>
-                <h3 class="text-sm font-semibold text-text">{{ $t('Setup checklist') }}</h3>
-                <p class="text-xs text-text-subtle">
-                    {{ $t('Everything the BI module needs, in one place — status is read live.') }}
-                </p>
-            </div>
-            <span
-                class="rounded-full px-2.5 py-0.5 text-xs font-medium"
-                :class="openItems === 0 ? 'bg-success-surface text-success' : 'bg-warning-surface text-warning'"
-            >
+    <SettingsCard
+        :title="$t('Setup checklist')"
+        :description="$t('Everything the BI module needs, in one place — status is read live.')"
+    >
+        <template #actions>
+            <BaseChip :variant="openItems === 0 ? 'success' : 'warning'">
                 {{ openItems === 0 ? $t('Everything set up') : `${openItems} ${$t('open')}` }}
-            </span>
-        </div>
+            </BaseChip>
+        </template>
 
-        <ol class="divide-y divide-border-subtle">
-            <li v-for="item in items" :key="item.key" class="flex items-start gap-3 py-3">
+        <ol class="divide-y divide-border-subtle border-y border-border-subtle">
+            <li v-for="item in items" :key="item.key" class="flex items-start gap-3 px-2 py-3">
                 <span
                     class="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full"
                     :class="statusClass(item)"
@@ -39,13 +33,15 @@
                 </Link>
             </li>
         </ol>
-    </section>
+    </SettingsCard>
 </template>
 
 <script setup>
 import { computed } from 'vue';
 import { Link } from '@inertiajs/vue3';
 import { IconCheck, IconMinus, IconAlertTriangle, IconArrowRight } from '@tabler/icons-vue';
+import SettingsCard from '@/Artwork/Settings/SettingsCard.vue';
+import BaseChip from '@/Artwork/Chips/BaseChip.vue';
 
 const props = defineProps({
     // [{ key, title, done, detail, href, actionLabel, soft? }] — aus BiComponentSettingsController::setupChecklist()

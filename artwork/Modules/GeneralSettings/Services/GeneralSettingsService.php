@@ -15,7 +15,14 @@ class GeneralSettingsService
     public function updateBudgetAccountManagementGlobalFromRequest(
         UpdateBudgetAccountManagementGlobalRequest $request
     ): void {
-        $this->generalSettings->budget_account_management_global = $request->get('enabled');
+        $this->generalSettings->budget_account_management_global = $request->boolean('enabled');
+
+        $this->generalSettings->save();
+    }
+
+    public function updateBudgetAccountDisplay(string $mode): void
+    {
+        $this->generalSettings->budget_account_display = $mode;
 
         $this->generalSettings->save();
     }
@@ -86,7 +93,7 @@ class GeneralSettingsService
     /* Update $event_time_length_minutes in GeneralSettings from Request */
     public function updateEventTimeLengthMinutesFromRequest(Request $request): void
     {
-        $this->generalSettings->event_time_length_minutes = $request->get('event_time_length_minutes');
+        $this->generalSettings->event_time_length_minutes = $request->integer('event_time_length_minutes');
         $this->generalSettings->save();
     }
 
@@ -99,7 +106,7 @@ class GeneralSettingsService
 
     public function updateEventAllDayDefaultFromRequest(Request $request): void
     {
-        $this->generalSettings->event_all_day_default = (bool) $request->get('event_all_day_default');
+        $this->generalSettings->event_all_day_default = $request->boolean('event_all_day_default');
         $this->generalSettings->save();
     }
 

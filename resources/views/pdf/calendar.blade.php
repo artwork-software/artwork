@@ -335,6 +335,11 @@
             }
         }
 
+        // Exportoption „Uhrzeit anzeigen“: ohne Uhrzeit bleibt nur ein eventueller Einlass stehen
+        if (!$display->shows('show_event_time')) {
+            $timeString = '';
+        }
+
         // Einlass (Instanz-Setting + Anzeigeeinstellung): nur am Starttag, Uhrzeit ohne Sekunden
         static $__admissionEnabled = null;
         if ($__admissionEnabled === null) {
@@ -344,7 +349,7 @@
             $__admissionEnabled && $display->shows('show_event_admission')
             && !empty($event->admission_time) && (!$isMultiDay || $isStartDay)
         ) {
-            $timeString .= ' · Einlass ' . substr((string) $event->admission_time, 0, 5);
+            $timeString = ltrim($timeString . ' · Einlass ' . substr((string) $event->admission_time, 0, 5), ' ·');
         }
 
         // Minuten

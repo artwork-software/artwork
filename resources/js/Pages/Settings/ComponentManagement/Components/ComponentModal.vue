@@ -3,9 +3,22 @@
         v-if="show"
         @close="closeModal"
         :title="isCreateMode ? $t('Create a new component') : $t('Edit component')"
-        :description="isCreateMode ? $t('Here you can create a new component.') : $t('Here you can edit the component {0}.', [componentToEdit?.name])"
+        :description="modalDescription"
     >
-        <div class="">
+        <!-- Ladezustand beim Bearbeiten: die Komponente wird mit ihren Berechtigungen nachgeladen -->
+        <div v-if="loading" class="flex items-center gap-2 py-10 text-sm text-text-subtle" role="status">
+            <PropertyIcon name="IconLoader2" class="size-5 animate-spin" aria-hidden="true" />
+            {{ $t('Loading') }}…
+        </div>
+        <div
+            v-else-if="loadFailed"
+            class="rounded-md border border-danger-border bg-danger-surface px-3 py-3 text-sm text-danger"
+            role="alert"
+        >
+            {{ $t('The component could not be loaded.') }}
+        </div>
+        <!-- Enter speichert hier bewusst nicht: der Dialog enthält Suchfelder und Optionslisten -->
+        <form v-else :id="formId" novalidate @submit.prevent>
             <div class="grid grid-cols-1 gap-6">
                 <!-- Typ-Auswahl (nur im Create) (neu) -->
                 <div v-if="isCreateMode">
@@ -19,6 +32,9 @@
                         :enable-search="true"
                         :search-keys="['name']"
                     />
+                    <p v-if="saveErrors.type" class="mt-1 text-[11.5px] text-danger" role="alert">
+                        {{ saveErrors.type }}
+                    </p>
                     <p class="mt-1.5 text-xs text-text-subtle">
                         {{ $t('The type cannot be changed once the component has been created.') }}
                     </p>
@@ -32,6 +48,8 @@
                             :label="$t('Name of the component')"
                             v-model="componentName"
                             id="componentName"
+                            required
+                            :error="nameError"
                         />
                         <div class="mb-2">
                             <ToolTipComponent
@@ -42,9 +60,6 @@
                             />
                         </div>
                     </div>
-                    <span v-if="helpTexts.name" class="mt-1 text-xs text-danger">
-            {{ helpTexts.name }}
-          </span>
                 </div>
 
                 <!-- Basisdaten (aus availableFields / data) -->
@@ -250,13 +265,17 @@
                                 icon-size="h-4 w-4"
                             />
                         </div>
-                        <input
+                        <BaseInput
                             id="max_items"
+                            class="mt-2"
                             type="number"
-                            min="1"
-                            max="200"
-                            v-model.number="textData.max_items"
-                            class="mt-2 w-full rounded-lg border border-border-subtle px-3 py-2 text-sm"
+                            :label="currentTypeName === 'PositionTable' ? 'Max positions' : 'Max links'"
+                            :show-label="false"
+                            :min="1"
+                            :max="200"
+                            :model-value="textData.max_items"
+                            :error="saveErrors['data.max_items'] ?? ''"
+                            @update:model-value="textData.max_items = toNumberOrNull($event)"
                         />
                     </div>
 
@@ -291,18 +310,18 @@
                             />
                         </div>
                         <div class="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                            <label
+                            <div
                                 v-for="contactType in crmContactTypeOptions"
                                 :key="contactType.id"
                                 class="flex items-center gap-2 rounded-lg border border-border-subtle px-3 py-2 text-sm text-text-muted"
                             >
-                                <input
-                                    type="checkbox"
-                                    class="input-checklist"
-                                    :checked="textData.contact_type_ids.includes(contactType.id)"
-                                    @change="toggleContactType(contactType.id, $event.target.checked)"
+                                <BaseCheckbox
+                                    :id="`contact-type-${contactType.id}`"
+                                    class="min-w-0 flex-1"
+                                    :label="$t(contactType.name)"
+                                    :model-value="textData.contact_type_ids.includes(contactType.id)"
+                                    @update:model-value="toggleContactType(contactType.id, $event)"
                                 />
-                                <span class="min-w-0 flex-1 truncate">{{ $t(contactType.name) }}</span>
                                 <span
                                     v-if="contactType.link_only"
                                     class="shrink-0 rounded-full bg-surface-sunken px-2 py-0.5 text-xs text-text-subtle"
@@ -310,7 +329,7 @@
                                 >
                                     {{ $t('Link only') }}
                                 </span>
-                            </label>
+                            </div>
                         </div>
                         <p v-if="!textData.contact_type_ids.length" class="mt-1.5 text-xs text-text-subtle">
                             {{ $t('Without a selection, contacts of all contact types can be added. Freelancers and service providers only if they are selected.') }}
@@ -319,10 +338,7 @@
 
                     <!-- Rollen (CRM-Kontaktliste) -->
                     <div v-if="'roles_enabled' in textData" class="flex items-center gap-2">
-                        <label class="flex items-center gap-2">
-                            <input v-model="textData.roles_enabled" type="checkbox" class="input-checklist" />
-                            <span class="text-sm text-text-muted">{{ $t('Use roles') }}</span>
-                        </label>
+                        <BaseCheckbox id="component-roles_enabled" v-model="textData.roles_enabled" :label="$t('Use roles')" />
                         <ToolTipComponent
                             direction="right"
                             :tooltip-text="$t(fieldTooltips.roles_enabled)"
@@ -344,14 +360,17 @@
                                 icon-size="h-4 w-4"
                             />
                         </div>
-                        <input
+                        <BaseInput
                             id="max_contacts"
+                            class="mt-2"
                             type="number"
-                            min="1"
-                            max="500"
-                            :value="textData.max_contacts ?? ''"
-                            @input="textData.max_contacts = $event.target.value === '' ? null : Number($event.target.value)"
-                            class="mt-2 w-full rounded-lg border border-border-subtle px-3 py-2 text-sm"
+                            label="Maximum number of contacts (optional)"
+                            :show-label="false"
+                            :min="1"
+                            :max="500"
+                            :model-value="textData.max_contacts ?? ''"
+                            :error="saveErrors['data.max_contacts'] ?? ''"
+                            @update:model-value="textData.max_contacts = toNumberOrNull($event)"
                         />
                     </div>
 
@@ -403,10 +422,7 @@
 
                     <!-- Show line -->
                     <div v-if="'showLine' in textData" class="flex items-center gap-2">
-                        <label class="flex items-center gap-2">
-                            <input v-model="textData.showLine" type="checkbox" class="input-checklist" />
-                            <span class="text-sm text-text-muted">{{ $t('Show a separator line') }}</span>
-                        </label>
+                        <BaseCheckbox id="component-showLine" v-model="textData.showLine" :label="$t('Show a separator line')" />
                         <ToolTipComponent
                             direction="right"
                             :tooltip-text="$t(fieldTooltips.showLine)"
@@ -417,10 +433,7 @@
 
                     <!-- Checked (default) -->
                     <div v-if="'checked' in textData" class="flex items-center gap-2">
-                        <label class="flex items-center gap-2">
-                            <input v-model="textData.checked" type="checkbox" class="input-checklist" />
-                            <span class="text-sm text-text-muted">{{ $t('This checkbox is activated by default') }}</span>
-                        </label>
+                        <BaseCheckbox id="component-checked" v-model="textData.checked" :label="$t('This checkbox is activated by default')" />
                         <ToolTipComponent
                             direction="right"
                             :tooltip-text="$t(fieldTooltips.checked)"
@@ -432,10 +445,7 @@
                     <!-- Mehrfachauswahl erlauben (DropDown) -->
                     <div v-if="'multiple' in textData">
                         <div class="flex items-center gap-2">
-                            <label class="flex items-center gap-2">
-                                <input v-model="textData.multiple" type="checkbox" class="input-checklist" />
-                                <span class="text-sm text-text-muted">{{ $t('Allow multiple selection') }}</span>
-                            </label>
+                            <BaseCheckbox id="component-multiple" v-model="textData.multiple" :label="$t('Allow multiple selection')" />
                             <ToolTipComponent
                                 direction="right"
                                 :tooltip-text="$t(fieldTooltips.multiple)"
@@ -633,7 +643,7 @@
                       {{ user.first_name }} {{ user.last_name }}
                     </span>
                                     </div>
-                                    <button type="button" @click="removeUser(user)" class="text-text-subtle hover:text-danger">
+                                    <button type="button" @click="removeUser(user)" class="text-text-subtle hover:text-danger" :aria-label="$t('Remove')">
                                         <IconX class="h-5 w-5" />
                                     </button>
                                 </div>
@@ -647,7 +657,7 @@
                                         <TeamIconCollection :iconName="department.svg_name" :alt="department.name" class="h-10 w-10" />
                                         <span class="text-sm font-medium text-text">{{ department.name }}</span>
                                     </div>
-                                    <button type="button" @click="removeDepartment(department)" class="text-text-subtle hover:text-danger">
+                                    <button type="button" @click="removeDepartment(department)" class="text-text-subtle hover:text-danger" :aria-label="$t('Remove')">
                                         <IconX class="h-5 w-5" />
                                     </button>
                                 </div>
@@ -715,14 +725,15 @@
                                         <span class="text-sm font-medium text-text">
                       {{ user.first_name }} {{ user.last_name }}
                     </span>
-                                        <label class="ml-2 flex items-center gap-2">
-                                            <input v-model="(user.pivot || (user.pivot = { can_write: false })).can_write" type="checkbox" class="input-checklist" />
-                                            <span :class="[user.pivot?.can_write ? 'text-accent-600 font-semibold' : 'text-text-subtle']" class="text-sm">
-                        {{ $t('Write permission') }}
-                      </span>
-                                        </label>
+                                        <BaseCheckbox
+                                            :id="`component-user-write-${user.id}`"
+                                            class="ml-2"
+                                            :label="$t('Write permission')"
+                                            :model-value="Boolean(user.pivot?.can_write)"
+                                            @update:model-value="setCanWrite(user, $event)"
+                                        />
                                     </div>
-                                    <button type="button" @click="removeUser(user)" class="text-text-subtle hover:text-danger">
+                                    <button type="button" @click="removeUser(user)" class="text-text-subtle hover:text-danger" :aria-label="$t('Remove')">
                                         <IconX class="h-5 w-5" />
                                     </button>
                                 </div>
@@ -735,14 +746,15 @@
                                     <div class="flex items-center gap-3">
                                         <TeamIconCollection :iconName="department.svg_name" :alt="department.name" class="h-10 w-10" />
                                         <span class="text-sm font-medium text-text">{{ department.name }}</span>
-                                        <label class="ml-2 flex items-center gap-2">
-                                            <input v-model="(department.pivot || (department.pivot = { can_write: false })).can_write" type="checkbox" class="input-checklist" />
-                                            <span :class="[department.pivot?.can_write ? 'text-accent-600 font-semibold' : 'text-text-subtle']" class="text-sm">
-                        {{ $t('Write permission') }}
-                      </span>
-                                        </label>
+                                        <BaseCheckbox
+                                            :id="`component-department-write-${department.id}`"
+                                            class="ml-2"
+                                            :label="$t('Write permission')"
+                                            :model-value="Boolean(department.pivot?.can_write)"
+                                            @update:model-value="setCanWrite(department, $event)"
+                                        />
                                     </div>
-                                    <button type="button" @click="removeDepartment(department)" class="text-text-subtle hover:text-danger">
+                                    <button type="button" @click="removeDepartment(department)" class="text-text-subtle hover:text-danger" :aria-label="$t('Remove')">
                                         <IconX class="h-5 w-5" />
                                     </button>
                                 </div>
@@ -760,17 +772,26 @@
                 </div>
             </div>
 
-            <!-- Footer -->
-            <div class="mt-6 flex items-center justify-between">
-                <BaseUIButton
-                    @click="updateOrSaveComponent"
-                    :label="isCreateMode ? $t('Create') : $t('Save')" is-add-button
-                />
-                <button class="text-sm text-text-subtle hover:text-text-muted" @click="closeModal">
-                    {{ $t('No, not really') }}
-                </button>
-            </div>
-        </div>
+            <!-- Fehler des Servers, die zu keinem sichtbaren Feld gehören -->
+            <ul
+                v-if="otherErrors.length > 0"
+                class="mt-4 space-y-1 rounded-md border border-danger-border bg-danger-surface px-3 py-2 text-xs text-danger"
+                role="alert"
+            >
+                <li v-for="message in otherErrors" :key="message">{{ message }}</li>
+            </ul>
+        </form>
+        <template #footer>
+            <BaseUIButton label="Cancel" is-cancel-button hide-icon :disabled="processing" @click="closeModal" />
+            <BaseUIButton
+                variant="primary"
+                :label="isCreateMode ? 'Create' : 'Save'"
+                icon="IconCheck"
+                :disabled="loading || loadFailed || duplicateName"
+                :processing="processing"
+                @click="updateOrSaveComponent"
+            />
+        </template>
     </ArtworkBaseModal>
 </template>
 
@@ -778,15 +799,13 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { router } from '@inertiajs/vue3'
 import axios from 'axios'
-import {
-    Listbox, ListboxButton, ListboxLabel, ListboxOption, ListboxOptions
-} from '@headlessui/vue'
-import { IconChevronDown, IconCircleCheck, IconX } from '@tabler/icons-vue'
+import { IconX } from '@tabler/icons-vue'
 
 import TeamIconCollection from '@/Layouts/Components/TeamIconCollection.vue'
 import ToolTipComponent from '@/Components/ToolTips/ToolTipComponent.vue'
-import FormButton from '@/Layouts/Components/General/Buttons/FormButton.vue'
 import BaseInput from '@/Artwork/Inputs/BaseInput.vue'
+import BaseCheckbox from '@/Artwork/Inputs/BaseCheckbox.vue'
+import PropertyIcon from '@/Artwork/Icon/PropertyIcon.vue'
 import BaseSortableList from '@/Artwork/Inputs/BaseSortableList.vue'
 import BaseTextarea from '@/Artwork/Inputs/BaseTextarea.vue'
 import { useColorHelper } from '@/Composeables/UseColorHelper.js'
@@ -796,6 +815,8 @@ import BaseUIButton from "@/Artwork/Buttons/BaseUIButton.vue";
 import ArtworkBaseListbox from "@/Artwork/Listbox/ArtworkBaseListbox.vue";
 import { useTranslation } from "@/Composeables/Translation.js";
 import { allowsMultipleSelection, selectedValues } from '@/Helper/ComponentSelection.js'
+import { showAppToast } from '@/Helper/appToast.js'
+import { isNewDuplicateName } from '@/Pages/Settings/ComponentManagement/componentSettingsList.js'
 
 const $t = useTranslation()
 
@@ -810,6 +831,13 @@ const props = defineProps({
     componentId: { type: [Number, String], default: null }, // New: for lazy loading
     storeRouteName: { type: String, default: 'component.store' },
     updateRouteName: { type: String, default: 'component.update' },
+    /** Route, die die Komponente mit Personen und Teams für das Bearbeiten liefert */
+    showRouteName: { type: String, default: 'component.show' },
+    /** Namen der übrigen Einträge für die Dublettenprüfung */
+    otherNames: { type: Array, default: () => [] },
+    /** Erfolgsmeldungen; leer, wenn der Server selbst eine Meldung flasht */
+    createdMessage: { type: String, default: 'Component created' },
+    savedMessage: { type: String, default: 'Component saved' },
 })
 const emit = defineEmits(['close'])
 
@@ -842,6 +870,19 @@ const modulePermissions = reactive({
     departments: []
 })
 
+/* Ladezustand (Bearbeiten lädt nach) und Speichern */
+const formId = `component-form-${Math.random().toString(36).slice(2, 9)}`
+const loading = ref(props.mode !== 'create' && Boolean(props.componentId))
+const loadFailed = ref(false)
+const processing = ref(false)
+const initialName = ref('')
+
+const modalDescription = computed(() => {
+    if (isCreateMode.value) return $t('Here you can create a new component.')
+    if (!componentToEdit.value?.name) return ''
+    return $t('Here you can edit the component {0}.', [componentToEdit.value.name])
+})
+
 /* Lazy Loading Logic */
 onMounted(async () => {
     if (isCreateMode.value) {
@@ -854,21 +895,25 @@ onMounted(async () => {
     } else if (props.componentId) {
         // Lazy load component data via API
         try {
-            const { data } = await axios.get(route('component.show', { component: props.componentId }))
+            const { data } = await axios.get(route(props.showRouteName, { component: props.componentId }))
             loadedComponent.value = data
 
             // Initialize form with loaded data
             componentName.value = data.name ?? ''
+            initialName.value = componentName.value
             textDataResetTo({ ...(FIELD_DEFAULTS_BY_TYPE[data.type] ?? {}), ...(data.data ?? {}) })
             modulePermissions.permission_type = data.permission_type ?? 'allSeeAndEdit'
             modulePermissions.users = deepClone(data.users ?? [])
             modulePermissions.departments = deepClone(data.departments ?? [])
         } catch (error) {
-            console.error('Failed to load component:', error)
+            loadFailed.value = true
+        } finally {
+            loading.value = false
         }
     } else if (props.componentToEdit) {
         // Legacy: use passed component object
         componentName.value = props.componentToEdit.name ?? ''
+        initialName.value = componentName.value
         textDataResetTo({ ...(FIELD_DEFAULTS_BY_TYPE[props.componentToEdit.type] ?? {}), ...(props.componentToEdit.data ?? {}) })
         modulePermissions.permission_type = props.componentToEdit.permission_type ?? 'allSeeAndEdit'
         modulePermissions.users = deepClone(props.componentToEdit.users ?? [])
@@ -1025,6 +1070,33 @@ watch(defaultSelectionIsMultiple, (isMultiple) => {
 /* Serverseitige Fehler beim Speichern (z. B. Mehrfachauswahl lässt sich nicht abschalten) */
 const saveErrors = ref({})
 
+/* Fehler am Namen: Pflichtfeld, Dublette, Meldung des Servers */
+const duplicateName = computed(() => isNewDuplicateName(props.otherNames, componentName.value, initialName.value))
+const nameError = computed(() => {
+    if (duplicateName.value) return $t('An entry with this name already exists.')
+    return helpTexts.name || saveErrors.value.name || ''
+})
+watch(componentName, () => {
+    helpTexts.name = null
+})
+
+/* Felder, deren Fehler direkt am Feld stehen; alle übrigen Meldungen sammelt die Liste über der Fußzeile */
+const ERRORS_SHOWN_AT_FIELD = ['name', 'type', 'data.multiple', 'data.max_items', 'data.max_contacts']
+const otherErrors = computed(() => Object.entries(saveErrors.value)
+    .filter(([field]) => !ERRORS_SHOWN_AT_FIELD.includes(field))
+    .map(([, message]) => (Array.isArray(message) ? message[0] : message))
+    .filter((message, index, all) => message && all.indexOf(message) === index))
+
+function toNumberOrNull(value) {
+    if (value === '' || value === null || value === undefined) return null
+    const number = Number(value)
+    return Number.isNaN(number) ? null : number
+}
+
+function setCanWrite(entry, value) {
+    entry.pivot = { ...(entry.pivot ?? {}), can_write: Boolean(value) }
+}
+
 /* CRM-Kontaktliste: erlaubte Kontakttypen */
 const crmContactTypeOptions = ref([])
 watch(
@@ -1059,19 +1131,26 @@ watch(selectedType, (val) => {
 
 /* Actions */
 function closeModal() {
+    if (processing.value) return
     emit('close')
 }
 
 function updateOrSaveComponent() {
+    if (processing.value || loading.value || loadFailed.value) return
     helpTexts.name = null
     if (!componentName.value?.trim()) {
         helpTexts.name = $t('Please enter a name.')
         return
     }
+    if (duplicateName.value) return
+    if (isCreateMode.value && !selectedType.value?.name) {
+        saveErrors.value = { type: $t('Please select a component type.') }
+        return
+    }
 
     const qualified = isQualifiedForPermissions.value
     const payload = {
-        name: componentName.value,
+        name: componentName.value.trim(),
         data: deepClone(textData),
         permission_type: qualified ? modulePermissions.permission_type : null,
         users: [],
@@ -1092,12 +1171,22 @@ function updateOrSaveComponent() {
     }
 
     saveErrors.value = {}
+    const successMessage = isCreateMode.value ? props.createdMessage : props.savedMessage
     const options = {
         preserveState: true,
         preserveScroll: true,
-        onSuccess: () => closeModal(),
+        onStart: () => {
+            processing.value = true
+        },
+        onSuccess: () => {
+            if (successMessage) showAppToast('success', $t(successMessage))
+            emit('close')
+        },
         onError: (errors) => {
             saveErrors.value = errors ?? {}
+        },
+        onFinish: () => {
+            processing.value = false
         },
     }
 

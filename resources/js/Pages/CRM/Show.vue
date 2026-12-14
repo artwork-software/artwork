@@ -136,7 +136,7 @@
             </div>
 
             <!-- Tabs (Projekte-Reiter nur, wenn Verknüpfungen existieren) -->
-            <div v-if="linkedProjects.length > 0" class="border-b border-border-subtle mb-6">
+            <div v-if="linkedProjects.length > 0 || showRentals" class="border-b border-border-subtle mb-6">
                 <nav class="-mb-px flex gap-x-6">
                     <button
                         type="button"
@@ -148,6 +148,7 @@
                         {{ $t('Information') }}
                     </button>
                     <button
+                        v-if="linkedProjects.length > 0"
                         type="button"
                         class="whitespace-nowrap border-b-2 px-1 py-3 text-sm font-medium transition-colors"
                         :class="activeTab === 'projects' ? 'border-accent-600 text-accent-600'
@@ -159,8 +160,21 @@
                             {{ linkedProjects.length }}
                         </span>
                     </button>
+                    <!-- Ausleihen aus dem Fundus (nur mit Verleih-Arbeitsplatz und Inventar-Disposition) -->
+                    <button
+                        v-if="showRentals"
+                        type="button"
+                        class="whitespace-nowrap border-b-2 px-1 py-3 text-sm font-medium transition-colors"
+                        :class="activeTab === 'rentals' ? 'border-accent-600 text-accent-600'
+                            : 'border-transparent text-text-subtle hover:text-text-muted hover:border-border'"
+                        @click="activeTab = 'rentals'"
+                    >
+                        {{ $t('Rentals') }}
+                    </button>
                 </nav>
             </div>
+
+            <ContactRentals v-if="activeTab === 'rentals' && showRentals" :contact-id="contact.id" />
 
             <!-- Projects tab -->
             <div v-if="activeTab === 'projects'" class="overflow-hidden shadow ring-1 ring-black ring-opacity-5 md:rounded-lg">
@@ -388,6 +402,7 @@ import CrmPropertyGroupSection from '@/Pages/CRM/Components/CrmPropertyGroupSect
 import ChangeContactTypeModal from '@/Pages/CRM/Components/ChangeContactTypeModal.vue'
 import InviteExternalModal from '@/Pages/CRM/Components/InviteExternalModal.vue'
 import TicketingCustomerPanel from '@/Pages/CRM/Components/TicketingCustomerPanel.vue'
+import ContactRentals from '@/Pages/CRM/Components/ContactRentals.vue'
 import { usePermission } from '@/Composeables/Permission.js'
 import {
     IconArrowLeft, IconEdit, IconCheck, IconInfoCircle, IconTrash, IconCirclePlus, IconX,
@@ -416,7 +431,10 @@ const $t = useTranslation()
 const activeTab = ref('info')
 
 // Externe Zugänge: Einladen nur mit Recht UND instanzweit freigeschaltetem Feature
-const { can: canPermission } = usePermission(usePage().props)
+const { can: canPermission, hasAdminRole: isAdminForRentals } = usePermission(usePage().props)
+// Reiter "Ausleihen": Verleih mit CRM eingeschaltet und Recht auf die Materialdisposition
+const showRentals = computed(() => !!usePage().props.inventoryRentalCrm
+    && (isAdminForRentals() || canPermission('inventory.disposition')))
 const canInviteExternal = computed(() => usePage().props.externalAccessEnabled === true && canPermission('can invite externals'))
 const showInviteModal = ref(false)
 const formatIsoDate = (iso) => (iso ? new Date(iso).toLocaleDateString() : '')

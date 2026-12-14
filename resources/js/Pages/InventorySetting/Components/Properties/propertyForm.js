@@ -115,3 +115,43 @@ export const blockingReason = ({name, type, rows}) => {
     }
     return null
 }
+
+/** Ein leerer Verleihpreis: ohne Betrag gilt für die Antwort kein Preis */
+export const emptyPrice = () => ({type: 'amount', amount: ''})
+
+/** Der gespeicherte Verleihpreis einer Antwort oder ein leerer */
+export const storedPrice = (rules, value) => {
+    const rule = value === null || value === undefined
+        ? null
+        : (Array.isArray(rules) ? rules : []).find((entry) => String(entry?.value) === String(value))
+    return rule ? {type: rule.type, amount: rule.amount} : emptyPrice()
+}
+
+const hasAmount = (price) => Boolean(price)
+    && price.amount !== ''
+    && price.amount !== null
+    && price.amount !== undefined
+    && !Number.isNaN(Number(price.amount))
+
+/**
+ * Die Verleihpreise, wie sie gespeichert werden: je Antwort einer Auswahl (unter ihrem aktuellen Namen)
+ * oder eine Regel für die angehakte Checkbox. Andere Typen führen keine Preise.
+ *
+ * @param {string} type
+ * @param {Array<{value: string, price?: {type: string, amount: number|string}}>} rows
+ * @param {{type: string, amount: number|string}} checkboxPrice
+ * @returns {Array<{value: string, type: string, amount: number}>}
+ */
+export const valuePrices = (type, rows, checkboxPrice) => {
+    if (type === 'checkbox') {
+        return hasAmount(checkboxPrice)
+            ? [{value: '1', type: checkboxPrice.type, amount: Number(checkboxPrice.amount)}]
+            : []
+    }
+    if (type !== 'selection') {
+        return []
+    }
+    return (rows ?? [])
+        .filter((row) => clean(row.value) !== '' && hasAmount(row.price))
+        .map((row) => ({value: clean(row.value), type: row.price.type, amount: Number(row.price.amount)}))
+}

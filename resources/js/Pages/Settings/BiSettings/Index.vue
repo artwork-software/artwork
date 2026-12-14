@@ -3,28 +3,29 @@
         :title="$t('BI Field Settings')"
         :description="$t('Setup checklist, audience categories and BI fields for Business Intelligence.')"
     >
+        <template #actions>
+            <BaseUIButton variant="primary" icon="IconCirclePlus" label="Create BI field" @click="openCreateModal" />
+        </template>
+
         <SettingsGuideBanner
             storage-key="settings-guide.project.bi-fields"
             title="How does this area work?"
             :paragraphs="[
                 'This tab bundles the BI setup: the checklist shows what the module still needs, audience categories structure how ticket numbers are recorded, BI fields are free additional fields for your projects.',
-                'This tab requires the permission “Tool settings”; BI tags are maintained under System → Events → BI tags.',
+                'Everyone who may change the project settings can maintain this tab. BI tags are maintained under System → Events → BI tags.',
             ]"
         />
 
-        <div class="mt-4 space-y-6">
+        <div class="mt-4 space-y-4">
             <BiSetupChecklist :items="setup" />
 
             <BiAudienceCategoryManager />
 
-            <div class="rounded-2xl border border-border-subtle bg-white p-5 shadow-xs">
-                <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
-                    <h3 class="text-sm font-semibold text-text">{{ $t('BI fields') }}</h3>
-                    <BaseUIButton variant="primary" hide-icon class="inline-flex items-center gap-2" @click="openCreateModal">
-                        <IconCirclePlus class="size-5" stroke-width="1" />
-                        {{ $t('Create BI field') }}
-                    </BaseUIButton>
-                </div>
+            <SettingsCard
+                :title="$t('BI fields')"
+                :description="$t('The order of this list is the order in the BI section of the project and in the BI export.')"
+                :count="orderedFields.length"
+            >
                 <SettingsGuideBanner
                     class="mb-4"
                     variant="inline"
@@ -36,160 +37,238 @@
                         'Only simple field types are available on purpose, so the values stay exportable.',
                     ]"
                 />
-                <div v-if="biFields.length === 0" class="text-center text-sm text-text-subtle py-8">
-                    {{ $t('No BI fields created yet.') }}
-                </div>
 
                 <draggable
-                    v-else
+                    v-if="orderedFields.length > 0"
                     v-model="orderedFields"
                     item-key="id"
                     handle=".drag-handle"
+                    ghost-class="opacity-50"
+                    tag="ul"
+                    class="divide-y divide-border-subtle border-y border-border-subtle"
+                    :disabled="reordering"
                     @end="saveOrder"
-                    tag="div"
-                    class="space-y-2"
                 >
                     <template #item="{ element }">
-                        <div class="flex items-center gap-3 rounded-lg border border-border-subtle bg-white p-3 hover:border-border transition">
-                            <IconGripVertical class="drag-handle size-5 text-text-subtle cursor-grab flex-shrink-0" />
-
-                            <ComponentIcons :type="element.type" class="flex-shrink-0" />
-
-                            <div class="flex-1 min-w-0">
-                                <p class="text-sm font-medium text-text truncate">{{ element.name }}</p>
-                                <p class="text-xs text-text-subtle">{{ $t(element.type) }}</p>
-                            </div>
-
-                            <div class="flex items-center gap-2 flex-shrink-0">
-                                <BaseUIButton
-                                    type="button"
-                                    hide-icon
-                                    class="bg-white hover:bg-surface-sunken transition"
+                        <SettingsRow
+                            :name="element.name"
+                            :sortable="true"
+                            :data-bi-field-row="element.id"
+                            @open="openEditModal(element)"
+                        >
+                            <template #leading>
+                                <span class="flex size-8 shrink-0 items-center justify-center rounded-md bg-surface-sunken text-text-subtle">
+                                    <PropertyIcon :name="iconOf(element)" class="size-4.5" aria-hidden="true" />
+                                </span>
+                            </template>
+                            <template #chips>
+                                <BaseChip>{{ $t(element.type) }}</BaseChip>
+                            </template>
+                            <template #meta>
+                                <span>{{ usageText(element) }}</span>
+                            </template>
+                            <template #actions>
+                                <SettingsRowAction
+                                    icon="IconEdit"
+                                    :label="$t('Edit')"
+                                    :subject="element.name"
                                     @click="openEditModal(element)"
-                                >
-                                    <IconEdit class="size-4 text-accent-600" />
-                                </BaseUIButton>
-                                <BaseUIButton
-                                    type="button"
-                                    hide-icon
-                                    class="!bg-danger-surface hover:!bg-danger-surface transition"
-                                    @click="confirmDelete(element)"
-                                >
-                                    <IconTrash class="size-4 text-danger" />
-                                </BaseUIButton>
-                            </div>
-                        </div>
+                                />
+                                <SettingsRowAction
+                                    icon="IconTrash"
+                                    :label="$t('Delete')"
+                                    :subject="element.name"
+                                    danger
+                                    @click="fieldToDelete = element"
+                                />
+                            </template>
+                        </SettingsRow>
                     </template>
                 </draggable>
-            </div>
+
+                <SettingsListEmpty
+                    v-else
+                    :text="$t('No BI fields created yet.')"
+                    action-label="Create BI field"
+                    @action="openCreateModal"
+                />
+            </SettingsCard>
         </div>
 
-        <!-- Create / Edit Modal -->
+        <!-- Anlegen und Bearbeiten: die Erfolgsmeldung flasht der Server -->
         <ComponentModal
             v-if="showModal"
+            :key="editingFieldId ?? 'new'"
             :show="showModal"
             :mode="modalMode"
             :tab-component-types="tabComponentTypes"
             :component-id="editingFieldId"
+            :other-names="otherNames"
+            show-route-name="bi.settings.show"
             store-route-name="bi.settings.store"
             update-route-name="bi.settings.update"
+            created-message=""
+            saved-message=""
             @close="closeModal"
         />
 
-        <!-- Delete Confirmation -->
         <ConfirmDeleteModal
-            v-if="showDeleteModal"
-            @closed="showDeleteModal = false"
-            @delete="deleteField"
+            v-if="fieldToDelete"
             :title="$t('Delete BI field')"
-            :description="$t('Are you sure you want to delete this BI field?')"
+            :description="deleteDescription"
+            :loading="deleting"
+            @closed="closeDelete"
+            @delete="deleteField"
         />
     </ProjectSettingsHeader>
 </template>
 
 <script setup>
-import { ref, watch } from 'vue';
-import { router } from '@inertiajs/vue3';
-import draggable from 'vuedraggable';
-import { IconCirclePlus, IconEdit, IconTrash, IconGripVertical } from '@tabler/icons-vue';
-import ProjectSettingsHeader from '@/Pages/Settings/Components/ProjectSettingsHeader.vue';
-import SettingsGuideBanner from '@/Artwork/Guide/SettingsGuideBanner.vue';
-import BaseUIButton from '@/Artwork/Buttons/BaseUIButton.vue';
-import BiAudienceCategoryManager from '@/Pages/Settings/BiSettings/Components/BiAudienceCategoryManager.vue';
-import BiSetupChecklist from '@/Pages/Settings/BiSettings/Components/BiSetupChecklist.vue';
-import ComponentModal from '@/Pages/Settings/ComponentManagement/Components/ComponentModal.vue';
-import ComponentIcons from '@/Components/Globale/ComponentIcons.vue';
-import ConfirmDeleteModal from '@/Layouts/Components/ConfirmDeleteModal.vue';
+import {computed, ref, watch} from 'vue'
+import {router} from '@inertiajs/vue3'
+import {useI18n} from 'vue-i18n'
+import draggable from 'vuedraggable'
+import ProjectSettingsHeader from '@/Pages/Settings/Components/ProjectSettingsHeader.vue'
+import SettingsGuideBanner from '@/Artwork/Guide/SettingsGuideBanner.vue'
+import SettingsCard from '@/Artwork/Settings/SettingsCard.vue'
+import SettingsRow from '@/Artwork/Settings/SettingsRow.vue'
+import SettingsRowAction from '@/Artwork/Settings/SettingsRowAction.vue'
+import SettingsListEmpty from '@/Artwork/Settings/SettingsListEmpty.vue'
+import BaseUIButton from '@/Artwork/Buttons/BaseUIButton.vue'
+import BaseChip from '@/Artwork/Chips/BaseChip.vue'
+import PropertyIcon from '@/Artwork/Icon/PropertyIcon.vue'
+import BiAudienceCategoryManager from '@/Pages/Settings/BiSettings/Components/BiAudienceCategoryManager.vue'
+import BiSetupChecklist from '@/Pages/Settings/BiSettings/Components/BiSetupChecklist.vue'
+import ComponentModal from '@/Pages/Settings/ComponentManagement/Components/ComponentModal.vue'
+import ConfirmDeleteModal from '@/Layouts/Components/ConfirmDeleteModal.vue'
+import {showAppToast} from '@/Helper/appToast.js'
+import {componentIcon} from '@/Pages/Projects/Tab/projectTabComponentRules.js'
+import {
+    firstError,
+    namesExcept,
+    orderChanged,
+    usageSummary,
+} from '@/Pages/Settings/ComponentManagement/componentSettingsList.js'
 
-defineOptions({ name: 'BiSettingsIndex' });
+defineOptions({name: 'BiSettingsIndex'})
 
 const props = defineProps({
-    biFields: { type: Array, default: () => [] },
-    tabComponentTypes: { type: Object, default: () => ({}) },
+    biFields: {type: Array, default: () => []},
+    /** component_id => Einsatzorte [{tab, folder, sidebar}] */
+    fieldUsages: {type: Object, default: () => ({})},
+    tabComponentTypes: {type: Object, default: () => ({})},
     // Einrichtungs-Checkliste (Status serverseitig ermittelt)
-    setup: { type: Array, default: () => [] },
-});
+    setup: {type: Array, default: () => []},
+})
 
-const orderedFields = ref([...props.biFields]);
+const {t} = useI18n()
 
-// Keep the list in sync when Inertia refreshes the biFields prop (e.g. after create/edit/delete)
+// Lokale Kopie für das Sortieren per Ziehen, nach jeder Server-Antwort neu aufgebaut
+const orderedFields = ref([...props.biFields])
 watch(() => props.biFields, (value) => {
-    orderedFields.value = [...value];
-});
-const showModal = ref(false);
-const modalMode = ref('create');
-const editingFieldId = ref(null);
-const showDeleteModal = ref(false);
-const fieldToDelete = ref(null);
+    orderedFields.value = [...(value ?? [])]
+})
+
+function iconOf(field) {
+    return componentIcon(field.type) ?? 'IconPuzzle'
+}
+
+function usageText(field) {
+    const {tabs} = usageSummary(props.fieldUsages?.[field.id])
+    return tabs > 0 ? t('Used in {count} tabs', {count: tabs}, tabs) : t('Not placed in any tab yet')
+}
+
+// --- Anlegen und Bearbeiten -------------------------------------------------------------------
+const showModal = ref(false)
+const modalMode = ref('create')
+const editingFieldId = ref(null)
+
+const otherNames = computed(() => namesExcept(orderedFields.value, editingFieldId.value))
 
 function openCreateModal() {
-    modalMode.value = 'create';
-    editingFieldId.value = null;
-    showModal.value = true;
+    modalMode.value = 'create'
+    editingFieldId.value = null
+    showModal.value = true
 }
 
 function openEditModal(field) {
-    modalMode.value = 'edit';
-    editingFieldId.value = field.id;
-    showModal.value = true;
+    modalMode.value = 'edit'
+    editingFieldId.value = field.id
+    showModal.value = true
 }
 
 function closeModal() {
-    showModal.value = false;
-    editingFieldId.value = null;
+    showModal.value = false
+    editingFieldId.value = null
 }
 
-function confirmDelete(field) {
-    fieldToDelete.value = field;
-    showDeleteModal.value = true;
+// --- Löschen ----------------------------------------------------------------------------------
+const fieldToDelete = ref(null)
+const deleting = ref(false)
+
+const deleteDescription = computed(() => {
+    if (!fieldToDelete.value) return ''
+    const {total} = usageSummary(props.fieldUsages?.[fieldToDelete.value.id])
+    const text = t(
+        'The BI field “{name}” is deleted permanently, together with all values entered for it in projects.',
+        {name: fieldToDelete.value.name},
+    )
+    if (total === 0) {
+        return text + ' ' + t('It is not placed anywhere.')
+    }
+    return text + ' ' + t('It is removed from {count} places.', {count: total}, total)
+})
+
+function closeDelete() {
+    if (!deleting.value) {
+        fieldToDelete.value = null
+    }
 }
 
 function deleteField() {
-    if (!fieldToDelete.value) return;
-    router.delete(route('bi.settings.destroy', { component: fieldToDelete.value.id }), {
+    if (!fieldToDelete.value || deleting.value) return
+    router.delete(route('bi.settings.destroy', {component: fieldToDelete.value.id}), {
         preserveScroll: true,
-        onSuccess: () => {
-            showDeleteModal.value = false;
-            fieldToDelete.value = null;
+        onStart: () => {
+            deleting.value = true
         },
-    });
+        onError: (errors) => {
+            showAppToast('error', firstError(errors) || t('The BI field could not be deleted.'))
+        },
+        onFinish: () => {
+            deleting.value = false
+            fieldToDelete.value = null
+        },
+    })
+}
+
+// --- Reihenfolge: bei Ablehnung zurück auf den Stand des Servers --------------------------------
+const reordering = ref(false)
+
+function restoreServerOrder() {
+    orderedFields.value = [...props.biFields]
 }
 
 function saveOrder() {
-    const ids = orderedFields.value.map(f => f.id);
-    router.post(route('bi.settings.update-order'), { ordered_ids: ids }, {
+    if (!orderChanged(props.biFields, orderedFields.value)) {
+        return
+    }
+    router.post(route('bi.settings.update-order'), {ordered_ids: orderedFields.value.map((field) => field.id)}, {
         preserveScroll: true,
         preserveState: true,
-    });
+        onStart: () => {
+            reordering.value = true
+        },
+        onError: () => {
+            restoreServerOrder()
+            showAppToast('error', t('The order could not be saved.'))
+        },
+        onFinish: (visit) => {
+            reordering.value = false
+            if (!visit.completed) {
+                restoreServerOrder()
+            }
+        },
+    })
 }
 </script>
-
-<style scoped>
-.shadow-xs {
-    --tw-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
-    --tw-shadow-colored: 0 1px 2px var(--tw-shadow-color);
-    box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000),
-    var(--tw-ring-shadow, 0 0 #0000),
-    var(--tw-shadow);
-}
-</style>

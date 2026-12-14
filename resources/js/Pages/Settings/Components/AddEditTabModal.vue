@@ -6,6 +6,9 @@ import { useForm } from "@inertiajs/vue3"
 import ArtworkBaseModal from "@/Artwork/Modals/ArtworkBaseModal.vue"
 import BaseInput from "@/Artwork/Inputs/BaseInput.vue"
 import BaseUIButton from "@/Artwork/Buttons/BaseUIButton.vue"
+import BaseCheckbox from "@/Artwork/Inputs/BaseCheckbox.vue"
+import { showAppToast } from "@/Helper/appToast.js"
+import { firstError, isNewDuplicateName } from "@/Pages/Settings/ComponentManagement/componentSettingsList.js"
 
 export default {
     name: "AddEditTabModal",
@@ -13,9 +16,14 @@ export default {
         ArtworkBaseModal,
         BaseInput,
         BaseUIButton,
+        BaseCheckbox,
     },
     emits: ["close"],
-    props: ["tabToEdit"],
+    props: {
+        tabToEdit: { type: Object, default: null },
+        /** Namen der übrigen Tabs für die Dublettenprüfung */
+        otherNames: { type: Array, default: () => [] },
+    },
 
     data() {
         return {
@@ -24,8 +32,9 @@ export default {
                 users: [],
                 departments: [],
             },
-            selectedVisibleUsers: this.tabToEdit?.visible_users ?? [],
-            selectedVisibleDepartments: this.tabToEdit?.visible_departments ?? [],
+            // Kopien: die Auswahl darf die Liste der Seite erst nach dem Speichern ändern
+            selectedVisibleUsers: [...(this.tabToEdit?.visible_users ?? [])],
+            selectedVisibleDepartments: [...(this.tabToEdit?.visible_departments ?? [])],
             _searchTimer: null,
 
             tabForm: useForm({
@@ -35,6 +44,21 @@ export default {
                 visible_department_ids: (this.tabToEdit?.visible_departments ?? []).map((d) => d.id),
             }),
         }
+    },
+
+    computed: {
+        duplicateName() {
+            return isNewDuplicateName(this.otherNames, this.tabForm.name, this.tabToEdit?.name ?? "")
+        },
+        nameError() {
+            if (this.duplicateName) return this.$t("A tab with this name already exists.")
+            if ((this.tabForm.name ?? "").length > 255) return this.$t("The name is too long.")
+            return this.tabForm.errors?.name ?? ""
+        },
+        canSave() {
+            const name = (this.tabForm.name ?? "").trim()
+            return name !== "" && name.length <= 255 && !this.duplicateName
+        },
     },
 
     watch: {
@@ -127,20 +151,29 @@ export default {
         },
 
         saveTab() {
+            if (!this.canSave || this.tabForm.processing) return
             this.syncIdsToForm()
 
+            const options = {
+                preserveState: true,
+                preserveScroll: true,
+                onSuccess: () => {
+                    showAppToast("success", this.$t(this.tabToEdit ? "Tab saved" : "Tab created"))
+                    this.closeModal(false)
+                },
+                onError: (errors) => {
+                    // Meldungen ohne sichtbares Feld (z. B. abgelaufene Sitzung) nicht verschlucken
+                    if (!errors?.name && !errors?.visible_user_ids && !errors?.visible_department_ids) {
+                        showAppToast("error", firstError(errors) || this.$t("Saving failed. Please try again."))
+                    }
+                },
+            }
+            const form = this.tabForm.transform((data) => ({ ...data, name: (data.name ?? "").trim() }))
+
             if (this.tabToEdit) {
-                this.tabForm.patch(route("tab.update", { projectTab: this.tabToEdit.id }), {
-                    preserveState: true,
-                    preserveScroll: true,
-                    onSuccess: () => this.closeModal(false),
-                })
+                form.patch(route("tab.update", { projectTab: this.tabToEdit.id }), options)
             } else {
-                this.tabForm.post(route("tab.store"), {
-                    preserveState: true,
-                    preserveScroll: true,
-                    onSuccess: () => this.closeModal(false),
-                })
+                form.post(route("tab.store"), options)
             }
         },
     },
@@ -153,7 +186,7 @@ export default {
         :description="tabToEdit ? $t('Update the tab name and visibility rules.') : $t('Create a new tab and define who can see it.')"
         @close="closeModal(false)"
     >
-        <div class="space-y-6">
+        <form id="add-edit-tab-form" class="space-y-6" novalidate @submit.prevent="saveTab">
             <!-- Name -->
             <div class="rounded-2xl border border-border-subtle/80 bg-white/70 backdrop-blur p-4 shadow-sm">
                 <div class="flex items-start justify-between gap-4">
@@ -166,10 +199,14 @@ export default {
                 </div>
 
                 <div class="mt-4">
-                    <BaseInput type="text" v-model="tabForm.name" :label="$t('Name')" id="tab_name" />
-                    <div v-if="tabForm.errors?.name" class="text-xs text-danger mt-1">
-                        {{ tabForm.errors.name }}
-                    </div>
+                    <BaseInput
+                        id="tab_name"
+                        v-model="tabForm.name"
+                        type="text"
+                        label="Name"
+                        required
+                        :error="nameError"
+                    />
                 </div>
             </div>
 
@@ -183,14 +220,12 @@ export default {
                         </div>
                     </div>
 
-                    <label class="inline-flex items-center gap-2 select-none">
-                        <input
-                            type="checkbox"
-                            v-model="tabForm.visible_for_all"
-                            class="h-4 w-4 rounded border-border"
-                        />
-                        <span class="text-sm text-text">{{ $t('Visible for all') }}</span>
-                    </label>
+                    <BaseCheckbox
+                        id="tab_visible_for_all"
+                        v-model="tabForm.visible_for_all"
+                        class="shrink-0"
+                        :label="$t('Visible for all')"
+                    />
                 </div>
 
                 <!-- Restricted -->
@@ -203,6 +238,7 @@ export default {
                             :label="$t('Visible for')"
                             id="tab_visible_for"
                             :placeholder="$t('Search users or teams…')"
+                            @keydown.enter.prevent
                         />
                         <div class="text-xs text-text-subtle mt-2">
                             {{ $t('Type to search users and teams, then click to add them.') }}
@@ -350,22 +386,25 @@ export default {
                 </div>
             </div>
 
-            <!-- Actions -->
-            <div class="flex justify-between items-center">
-                <BaseUIButton
-                    @click="saveTab"
-                    is-add-button
-                    :label="tabToEdit ? $t('Save changes') : $t('Create tab')"
-                    :disabled="tabForm.processing"
-                />
-
-                <BaseUIButton
-                    @click="closeModal(false)"
-                    is-cancel-button
-                    :label="$t('Cancel')"
-                />
-            </div>
-        </div>
+        </form>
+        <template #footer>
+            <BaseUIButton
+                label="Cancel"
+                is-cancel-button
+                hide-icon
+                :disabled="tabForm.processing"
+                @click="closeModal(false)"
+            />
+            <BaseUIButton
+                variant="primary"
+                type="submit"
+                form="add-edit-tab-form"
+                :label="tabToEdit ? 'Save' : 'Create tab'"
+                icon="IconCheck"
+                :disabled="!canSave"
+                :processing="tabForm.processing"
+            />
+        </template>
     </ArtworkBaseModal>
 </template>
 

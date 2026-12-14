@@ -12,6 +12,8 @@ use Artwork\Modules\Crm\Services\CrmPropertyGroupService;
 use Artwork\Modules\Currency\Models\Currency;
 use Artwork\Modules\DocumentRequest\Http\Resources\DocumentRequestResource;
 use Artwork\Modules\DocumentRequest\Models\DocumentRequest;
+use Artwork\Modules\DocumentRequest\Services\DocumentRequestAutoAssignService;
+use Artwork\Modules\EventType\Models\EventType;
 use Artwork\Modules\Notification\Enums\NotificationEnum;
 use Artwork\Modules\Notification\Services\NotificationService;
 use Artwork\Modules\Permission\Enums\PermissionEnum;
@@ -101,6 +103,8 @@ class DocumentRequestController extends Controller
                     ProjectTabComponentEnum::CALENDAR
                 ),
             'crmContactTypes' => $this->crmContactTypeService->getActive(),
+            // Der Projekt-Stichtag folgt dem frühesten Termin eines Stichtag-Termintyps („Erste Vorstellung“)
+            'budgetDeadlineFollowsEvents' => EventType::query()->where('use_as_budget_deadline', true)->exists(),
         ]);
     }
 
@@ -149,9 +153,13 @@ class DocumentRequestController extends Controller
 
         $this->authorizeProjectReference($validated['project_id'] ?? null);
 
+        // Niemand gewählt: die einzige Person mit der hinterlegten Projektrolle erhält die Anfrage
+        $requestedId = $validated['requested_id']
+            ?? app(DocumentRequestAutoAssignService::class)->resolveAssigneeId($validated['project_id'] ?? null);
+
         $documentRequest = DocumentRequest::create([
             'requester_id' => Auth::id(),
-            'requested_id' => $validated['requested_id'] ?? null,
+            'requested_id' => $requestedId,
             'project_id' => $validated['project_id'] ?? null,
             'status' => DocumentRequest::STATUS_OPEN,
             'contract_partner' => $validated['contract_partner'] ?? null,

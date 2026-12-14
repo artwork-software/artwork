@@ -1,14 +1,15 @@
 <template>
     <ProjectSettingsHeader
         :title="$t('Component Settings')"
-        :description="$t('Define global settings for projects.')"
+        :description="$t('Create the building blocks for project tabs, the print layout and the project overview.')"
     >
-        <!-- Actions -->
         <template #actions>
-            <BaseUIButton variant="primary" hide-icon class="inline-flex items-center gap-2" @click="showAddNewComponentModal = true">
-                <IconCirclePlus class="size-5" stroke-width="1" />
-                {{ $t('Create a new component') }}
-            </BaseUIButton>
+            <BaseUIButton
+                variant="primary"
+                icon="IconCirclePlus"
+                label="Create a new component"
+                @click="editing = {component: null}"
+            />
         </template>
 
         <SettingsGuideBanner
@@ -17,158 +18,270 @@
             :paragraphs="[
                 'Only the building blocks are created here — they become visible once you place them in the tab settings, the print layout or the project overview builder.',
                 'The builder chain: create building blocks in the component settings, build the project detail page in the tab settings, arrange the blocks for the PDF in the print layout, and turn them into columns of the project list in the overview builder. All four use the same component pool with different filters — that is why you do not see every component everywhere.',
-                '“0×” means the component exists but is not visible anywhere yet.',
+                '“Not placed anywhere yet” means the component exists but is not visible in any project.',
                 'Deleting a component also removes all values already entered in projects.',
             ]"
         />
 
-        <div class="mt-4">
-            <!-- Toolbar -->
-            <div class="mb-3 flex items-center justify-end">
-                <div class="w-44 md:w-56 lg:w-72">
-                    <BaseInput id="search" type="text" name="search" v-model="searchComponent" :label="$t('Search')" />
-                </div>
-            </div>
-
-            <!-- Karten -->
-            <div class="rounded-2xl border border-border-subtle bg-white p-5 shadow-xs">
-                <!-- Normale Komponenten (gruppiert) -->
-                <div v-if="Object.keys(filteredComponents).length > 0" class="mb-6">
-                    <div v-for="(componentsArray, groupKey) in filteredComponents" :key="groupKey">
-                        <h2 class="mb-2 pt-3 first:pt-0 text-sm font-semibold text-text">
-                            {{ $t(groupKey) }}
-                        </h2>
-
-                        <div class="flex flex-wrap gap-3 mb-3">
-                            <DropComponentsToolTip
-                                v-for="component in componentsArray"
-                                :key="component.id ?? component.name"
-                                :top="true"
-                                :tooltip-text="component.special ? $t(component.name) : component.name"
-                            >
-                                <div
-                                    class="group relative flex h-28 w-28 flex-col items-center justify-center truncate rounded-xl border border-border-subtle bg-white p-4 transition hover:border-border hover:shadow-sm"
-                                >
-                                    <SingleComponent :component="component" :usages="componentUsages?.[component.id] ?? []" />
-                                </div>
-                            </DropComponentsToolTip>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Fallback: Keine normalen Komponenten -->
-                <div v-else class="mb-6 text-center text-sm text-text-subtle py-8">
-                    {{ $t('No components found') }}
-                </div>
-
-                <!-- Special Components OHNE RecycleScroller -->
-                <div v-if="filteredSpecialComponents.length">
-                    <h2 class="mb-2 text-sm font-semibold text-text">
-                        {{ $t('Special components') }}
-                    </h2>
-
-                    <SettingsGuideBanner
-                        class="mb-3"
-                        variant="inline"
-                        storage-key="settings-guide.project.components.special"
-                        title="What are special components?"
-                        :paragraphs="[
-                            'Special components ship with the system and cannot be deleted. They bring their own logic — for example the calendar, budget or shift components.',
-                        ]"
+        <SettingsCard
+            class="mt-4"
+            :title="$t('Components')"
+            :description="$t('System components ship with the program: their permissions can be adjusted, but they cannot be deleted.')"
+            :count="rows.length"
+        >
+            <div class="flex flex-wrap items-center gap-3">
+                <div class="w-full max-w-md">
+                    <BaseInput
+                        id="component-search"
+                        v-model="query"
+                        label="Search components"
+                        :show-label="false"
+                        :placeholder="$t('Search components')"
+                        is-small
                     />
-
-                    <div class="flex flex-wrap gap-3 mb-3">
-                        <DropComponentsToolTip
-                            v-for="component in filteredSpecialComponents"
-                            :key="component.id ?? component.name"
-                            :top="true"
-                            :tooltip-text="component.special ? $t(component.name) : component.name"
-                        >
-                            <div
-                                class="group relative flex h-28 w-28 flex-col items-center justify-center truncate rounded-xl border border-border-subtle bg-white p-4 transition hover:border-border hover:shadow-sm"
-                            >
-                                <SingleComponent :component="component" :usages="componentUsages?.[component.id] ?? []" />
-                            </div>
-                        </DropComponentsToolTip>
-                    </div>
-                </div>
-
-
-                <!-- Fallback: Keine Special Komponenten -->
-                <div v-else-if="filteredSpecialComponents.length === 0 && Object.keys(filteredComponents).length === 0" class="text-center text-sm text-text-subtle py-8">
-                    {{ $t('No special components found') }}
                 </div>
             </div>
-        </div>
+            <SettingsFilterChips
+                class="mt-3"
+                :model-value="activeFilter"
+                :options="filterOptions"
+                :label="$t('Filter by component type')"
+                @update:model-value="filter = $event"
+            />
 
-        <!-- Modal: Neu anlegen -->
+            <ul
+                v-if="visibleRows.length > 0"
+                class="mt-4 divide-y divide-border-subtle border-y border-border-subtle"
+            >
+                <SettingsRow
+                    v-for="row in visibleRows"
+                    :key="row.key"
+                    :name="row.displayName"
+                    :clickable="Boolean(row.id)"
+                    :data-component-row="row.id"
+                    @open="editing = {component: row}"
+                >
+                    <template #leading>
+                        <span class="flex size-8 shrink-0 items-center justify-center rounded-md bg-surface-sunken text-text-subtle">
+                            <PropertyIcon :name="iconOf(row)" class="size-4.5" aria-hidden="true" />
+                        </span>
+                    </template>
+                    <template #chips>
+                        <BaseChip>{{ row.typeLabel }}</BaseChip>
+                        <BaseChip v-if="row.special" variant="accent">{{ $t('System component') }}</BaseChip>
+                    </template>
+                    <template #meta>
+                        <span
+                            v-if="row.usages.length > 0"
+                            v-tooltip.top="{ value: usageTooltip(row), class: 'aw-tooltip' }"
+                            class="cursor-help underline decoration-dotted underline-offset-2"
+                        >
+                            {{ usageText(row) }}
+                        </span>
+                        <span v-else>{{ $t('Not placed anywhere yet') }}</span>
+                        <template v-if="row.type === 'DisclosureComponent' && row.data?.label">
+                            <span aria-hidden="true">·</span>
+                            <span>{{ $t('Title in the project: {title}', {title: row.data.label}) }}</span>
+                        </template>
+                        <template v-if="row.data?.height">
+                            <span aria-hidden="true">·</span>
+                            <span>{{ row.data.height }} {{ $t('Pixel') }}</span>
+                        </template>
+                        <template v-if="row.data?.title_size">
+                            <span aria-hidden="true">·</span>
+                            <span>{{ row.data.title_size }} {{ $t('Pixel') }}</span>
+                        </template>
+                    </template>
+                    <template #actions>
+                        <SettingsRowAction
+                            icon="IconEdit"
+                            :label="$t('Edit')"
+                            :subject="row.displayName"
+                            :disabled="!row.id"
+                            @click="editing = {component: row}"
+                        />
+                        <SettingsRowAction
+                            icon="IconTrash"
+                            :label="$t('Delete')"
+                            :subject="row.displayName"
+                            danger
+                            :disabled="row.special || !row.id"
+                            :disabled-hint="$t('System components cannot be deleted.')"
+                            @click="deleting = row"
+                        />
+                    </template>
+                </SettingsRow>
+            </ul>
+
+            <SettingsListEmpty
+                v-else
+                class="mt-4"
+                :text="$t('No components yet.')"
+                :filtered-text="$t('No component matches your search or filter.')"
+                :filtered="filtered"
+                action-label="Create a new component"
+                @reset="resetFilter"
+                @action="editing = {component: null}"
+            />
+
+            <p v-if="filtered && visibleRows.length > 0" class="mt-3 text-xs text-text-subtle">
+                {{ $t('{shown} of {total} components', {shown: visibleRows.length, total: rows.length}) }}
+            </p>
+        </SettingsCard>
+
         <ComponentModal
-            v-if="showAddNewComponentModal"
-            :show="showAddNewComponentModal"
-            mode="create"
+            v-if="editing"
+            :key="editing.component?.id ?? 'new'"
+            :show="true"
+            :mode="editing.component ? 'edit' : 'create'"
             :tab-component-types="tabComponentTypes"
-            @close="showAddNewComponentModal = false"
+            :component-id="editing.component?.id ?? null"
+            :other-names="otherNames"
+            @close="editing = null"
+        />
+
+        <ConfirmDeleteModal
+            v-if="deleting"
+            :title="$t('Delete component')"
+            :description="deleteDescription"
+            :loading="deletingInProgress"
+            @delete="deleteComponent"
+            @closed="closeDelete"
         />
     </ProjectSettingsHeader>
 </template>
 
-<script setup lang="ts">
-import { computed, ref, getCurrentInstance } from 'vue'
+<script setup>
+import {computed, ref} from 'vue'
+import {router} from '@inertiajs/vue3'
+import {useI18n} from 'vue-i18n'
 import ProjectSettingsHeader from '@/Pages/Settings/Components/ProjectSettingsHeader.vue'
-import SingleComponent from '@/Pages/Settings/ComponentManagement/Components/SingleComponent.vue'
 import ComponentModal from '@/Pages/Settings/ComponentManagement/Components/ComponentModal.vue'
-import DropComponentsToolTip from '@/Components/ToolTips/DropComponentsToolTip.vue'
+import SettingsGuideBanner from '@/Artwork/Guide/SettingsGuideBanner.vue'
+import SettingsCard from '@/Artwork/Settings/SettingsCard.vue'
+import SettingsRow from '@/Artwork/Settings/SettingsRow.vue'
+import SettingsRowAction from '@/Artwork/Settings/SettingsRowAction.vue'
+import SettingsListEmpty from '@/Artwork/Settings/SettingsListEmpty.vue'
+import SettingsFilterChips from '@/Artwork/Settings/SettingsFilterChips.vue'
 import BaseInput from '@/Artwork/Inputs/BaseInput.vue'
 import BaseUIButton from '@/Artwork/Buttons/BaseUIButton.vue'
-import SettingsGuideBanner from '@/Artwork/Guide/SettingsGuideBanner.vue'
-import { IconCirclePlus } from '@tabler/icons-vue'
+import BaseChip from '@/Artwork/Chips/BaseChip.vue'
+import PropertyIcon from '@/Artwork/Icon/PropertyIcon.vue'
+import ConfirmDeleteModal from '@/Layouts/Components/ConfirmDeleteModal.vue'
+import {showAppToast} from '@/Helper/appToast.js'
+import {componentIcon} from '@/Pages/Projects/Tab/projectTabComponentRules.js'
+import {
+    FILTER_ALL,
+    buildComponentRows,
+    componentFilterOptions,
+    filterComponentRows,
+    firstError,
+    usageLines,
+    usageSummary,
+    validFilter,
+} from '@/Pages/Settings/ComponentManagement/componentSettingsList.js'
 
-defineOptions({ name: 'ComponentSettingsIndex' })
+defineOptions({name: 'ComponentSettingsIndex'})
 
-const props = defineProps<{
-    components: Record<string, Array<{ id?: number|string; name: string; special?: boolean; type?: string; data?: any }>>
-    componentsSpecial: Array<{ id?: number|string; name: string; special?: boolean; type?: string; data?: any }>
-    tabComponentTypes: Record<string, any>
-    componentUsages?: Record<string, Array<{ tab: string; folder: string|null; sidebar: string|null }>>
-}>()
-
-const searchComponent = ref('')
-const showAddNewComponentModal = ref(false)
-
-const { proxy } = getCurrentInstance() as any
-const t = (s: string) => (proxy?.$t ? proxy.$t(s) : s)
-
-/** Normale Komponenten gruppiert filtern */
-const filteredComponents = computed(() => {
-    const query = searchComponent.value.toLowerCase().trim()
-    const result: Record<string, any[]> = {}
-    if (!props.components) return result
-
-    for (const [key, list] of Object.entries(props.components)) {
-        const filtered = (list || []).filter((c) =>
-            (c?.name || '').toString().toLowerCase().includes(query)
-        )
-        if (filtered.length) result[key] = filtered
-    }
-    return result
+const props = defineProps({
+    /** Eigene Komponenten, nach Typ gruppiert */
+    components: {type: Object, default: () => ({})},
+    /** Feste Systemkomponenten */
+    componentsSpecial: {type: Array, default: () => []},
+    tabComponentTypes: {type: Object, default: () => ({})},
+    /** component_id => Einsatzorte [{tab, folder, sidebar}] */
+    componentUsages: {type: Object, default: () => ({})},
 })
 
-/** Specials filtern – inkl. Übersetzung im Namen */
-const filteredSpecialComponents = computed(() => {
-    const query = searchComponent.value.toLowerCase().trim()
-    return (props.componentsSpecial || []).filter((c) =>
-        t(c?.name || '').toLowerCase().includes(query)
-    )
-})
+const {t} = useI18n()
 
-</script>
+// --- Liste, Filter und Suche ------------------------------------------------------------------
+const rows = computed(() => buildComponentRows(props.components, props.componentsSpecial, props.componentUsages, t))
 
-<style scoped>
-.shadow-xs {
-    --tw-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
-    --tw-shadow-colored: 0 1px 2px var(--tw-shadow-color);
-    box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000),
-    var(--tw-ring-shadow, 0 0 #0000),
-    var(--tw-shadow);
+const query = ref('')
+const filter = ref(FILTER_ALL)
+
+const filterOptions = computed(() => componentFilterOptions(rows.value, {
+    all: t('All'),
+    system: t('System components'),
+    unused: t('Not used'),
+}))
+// Der letzte Eintrag eines Typs kann gelöscht worden sein: dann gilt wieder „alle“
+const activeFilter = computed(() => validFilter(filter.value, filterOptions.value))
+const visibleRows = computed(() => filterComponentRows(rows.value, activeFilter.value, query.value))
+const filtered = computed(() => query.value.trim() !== '' || activeFilter.value !== FILTER_ALL)
+
+function resetFilter() {
+    query.value = ''
+    filter.value = FILTER_ALL
 }
-</style>
+
+function iconOf(row) {
+    return componentIcon(row.type) ?? 'IconPuzzle'
+}
+
+function usageText(row) {
+    const {total, tabs} = usageSummary(row.usages)
+    const text = t('Used in {count} tabs', {count: tabs}, tabs)
+    // Mehrfach im selben Tab (Ordner, Seitenleiste): die Zahl der Platzierungen dazu
+    return total === tabs ? text : text + ' (' + t('{count} placements', {count: total}, total) + ')'
+}
+
+function usageTooltip(row) {
+    return usageLines(row.usages, {folder: t('Folder'), sidebar: t('Sidebar')}).join('\n')
+}
+
+// --- Anlegen und Bearbeiten -------------------------------------------------------------------
+const editing = ref(null)
+
+/** Namen der übrigen eigenen Komponenten für die Dublettenprüfung im Dialog */
+const otherNames = computed(() => rows.value
+    .filter((row) => !row.special && row.id !== (editing.value?.component?.id ?? null))
+    .map((row) => row.displayName))
+
+// --- Löschen ----------------------------------------------------------------------------------
+const deleting = ref(null)
+const deletingInProgress = ref(false)
+
+const deleteDescription = computed(() => {
+    if (!deleting.value) return ''
+    const {total} = usageSummary(deleting.value.usages)
+    const text = t(
+        'The component “{name}” is deleted permanently, together with all values entered for it in projects.',
+        {name: deleting.value.displayName},
+    )
+    if (total === 0) {
+        return text + ' ' + t('It is not placed anywhere.')
+    }
+    return text + ' ' + t('It is removed from {count} places.', {count: total}, total)
+})
+
+function closeDelete() {
+    if (!deletingInProgress.value) {
+        deleting.value = null
+    }
+}
+
+function deleteComponent() {
+    if (!deleting.value?.id || deletingInProgress.value) {
+        return
+    }
+    router.delete(route('component.destroy', {component: deleting.value.id}), {
+        preserveScroll: true,
+        preserveState: true,
+        onStart: () => {
+            deletingInProgress.value = true
+        },
+        onSuccess: () => {
+            showAppToast('success', t('Component deleted'))
+        },
+        onError: (errors) => {
+            showAppToast('error', firstError(errors) || t('The component could not be deleted.'))
+        },
+        onFinish: () => {
+            deletingInProgress.value = false
+            deleting.value = null
+        },
+    })
+}
+</script>

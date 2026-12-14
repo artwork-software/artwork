@@ -67,6 +67,7 @@ class ArtistResidencyUpdateRequest extends FormRequest
                 CrmContact::existsOfTypeRule(CrmSystemContactTypeEnum::ACCOMMODATION),
             ],
             'project_id' => 'required|integer|exists:projects,id',
+            'contract_partner_crm_contact_id' => 'nullable|integer|exists:crm_contacts,id',
             'arrival_date' => 'nullable|date',
             'arrival_time' => 'nullable|date_format:H:i',
             'departure_date' => 'nullable|date|after_or_equal:arrival_date',

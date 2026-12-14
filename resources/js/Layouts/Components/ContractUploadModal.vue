@@ -300,12 +300,6 @@
                     step="0.01"
                     label="Reverse Charge Amount"
                 />
-                <BaseInput
-                    id="contractUploadDeadlineDate"
-                    v-model="contractForm.deadline_date"
-                    type="date"
-                    label="Deadline date"
-                />
                 <BaseTextarea
                     id="contractUploadDescription"
                     v-model="description"
@@ -313,11 +307,7 @@
                     label="Comment / Note"
                     :rows="5"
                 />
-                <BaseInput
-                    id="contractUploadState"
-                    v-model="contractForm.contract_state"
-                    label="Contract status"
-                />
+                <ContractStatusSelect v-model="contractForm.contract_state" />
                 <BaseTextarea
                     id="contractUploadStateComment"
                     v-model="contractForm.contract_state_comment"
@@ -479,6 +469,7 @@ import ProjectSearch from "@/Components/SearchBars/ProjectSearch.vue";
 import MultiAlertComponent from "@/Components/Alerts/MultiAlertComponent.vue";
 import BaseAlertComponent from "@/Components/Alerts/BaseAlertComponent.vue";
 import BaseInput from "@/Artwork/Inputs/BaseInput.vue";
+import ContractStatusSelect from "@/Components/Contracts/ContractStatusSelect.vue";
 import BaseTextarea from "@/Artwork/Inputs/BaseTextarea.vue";
 import BaseCheckbox from "@/Artwork/Inputs/BaseCheckbox.vue";
 import ArtworkBaseListbox from "@/Artwork/Listbox/ArtworkBaseListbox.vue";
@@ -516,6 +507,7 @@ export default {
         ArtworkBaseListbox,
         BaseTextarea,
         BaseInput,
+        ContractStatusSelect,
         BaseCheckbox,
         BaseAlertComponent,
         MultiAlertComponent,
@@ -676,18 +668,6 @@ export default {
                 this.uploadDocumentFeedback = '';
             }
 
-            // Budget-Stichtag des Projekts als Frist vorschlagen
-            if (project?.id) {
-                axios.get(`/projects/${project.id}/basic`)
-                    .then(response => {
-                        if (response.data?.budget_deadline) {
-                            this.contractForm.deadline_date = response.data.budget_deadline;
-                        }
-                    })
-                    .catch(() => {
-                        // Frist lässt sich auch von Hand setzen
-                    });
-            }
         },
         removeProject() {
             this.selectedProject = null;

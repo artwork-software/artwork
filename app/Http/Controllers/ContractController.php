@@ -255,6 +255,32 @@ class ContractController extends Controller
         return Redirect::back();
     }
 
+    /**
+     * Vertrag als Vorlage kopieren (alle Felder und Zugriffe, keine Datei). Rechte wie beim Hochladen
+     * in das Projekt des Vertrags; ohne Projekt genügt das Vertragsrecht.
+     */
+    public function duplicate(Contract $contract, Request $request): RedirectResponse
+    {
+        $this->authorize('view', $contract);
+
+        $user = $request->user();
+        $project = $contract->project;
+        abort_unless(
+            $project !== null
+                ? $this->mayPlaceContractsIn($user, $project)
+                : $user->can(PermissionEnum::CONTRACT_EDIT_UPLOAD->value),
+            403
+        );
+
+        $this->contractService->duplicateContract($contract);
+
+        if ($contract->project_id) {
+            SafeBroadcast::send(new UpdateProjectContractsDocuments($contract->project_id));
+        }
+
+        return Redirect::back()->with('success', __('The contract was duplicated. Upload the file via “Edit”.'));
+    }
+
     public function storeFile(Request $request): void
     {
         // Fehlende Datei endete in einem TypeError (500), ein unbekannter Vertrag wurde still ignoriert

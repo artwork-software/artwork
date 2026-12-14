@@ -8,6 +8,8 @@ use Artwork\Modules\ExternalIssue\Models\ExternalIssue;
 use Artwork\Modules\InternalIssue\Models\InternalIssue;
 use Artwork\Modules\Inventory\Http\Requests\StoreInventoryArticleRequest;
 use Artwork\Modules\Inventory\Http\Requests\UpdateInventoryArticleRequest;
+use Artwork\Modules\Inventory\Settings\InventoryLendingSettings;
+use Artwork\Modules\Inventory\Services\InventoryIdentifierService;
 use Artwork\Modules\Inventory\Models\InventoryArticle;
 use Artwork\Modules\Inventory\Models\InventoryArticleProperties;
 use Artwork\Modules\Inventory\Models\InventoryArticleStatus;
@@ -109,9 +111,23 @@ class InventoryArticleController extends Controller
     /**
      * Store a newly created resource in storage.
      */
-    public function store(StoreInventoryArticleRequest $request): void
-    {
-        $this->inventoryArticleService->store($request);
+    public function store(
+        StoreInventoryArticleRequest $request,
+        InventoryLendingSettings $lendingSettings,
+        InventoryIdentifierService $identifierService
+    ): void {
+        $article = $this->inventoryArticleService->store($request);
+
+        // Einstellung "neue Artikel bekommen automatisch einen Code": für den Artikel bzw. jedes Einzelstück
+        $types = $lendingSettings->enabledIdentifierTypes();
+        if ($lendingSettings->identifier_auto_generate && $types !== []) {
+            rescue(fn () => $identifierService->ensureForArticles(
+                InventoryArticle::query()->whereKey($article->id)->get(),
+                $types[0],
+                $lendingSettings->defaultContentMode(),
+                $request->user()
+            ));
+        }
     }
     /**
      * Display the specified resource.
@@ -202,13 +218,26 @@ class InventoryArticleController extends Controller
         $articles = $this->selectedArticles($request);
 
         $validated = $request->validate([
-            'action' => ['required', 'in:category,add_tags,remove_tags'],
+            'action' => ['required', 'in:category,add_tags,remove_tags,show_in_shop,hide_in_shop'],
             'inventory_category_id' => ['required_if:action,category', 'integer', 'exists:inventory_categories,id'],
             'inventory_sub_category_id' => ['nullable', 'integer', 'exists:inventory_sub_categories,id'],
-            'tag_ids' => ['required_unless:action,category', 'array', 'min:1', 'max:' . self::MAX_BATCH_IDS],
+            'tag_ids' => [
+                'required_if:action,add_tags,remove_tags',
+                'array',
+                'min:1',
+                'max:' . self::MAX_BATCH_IDS,
+            ],
             'tag_ids.*' => ['integer'],
         ]);
         $this->ensureDistinctExistingIds($validated['tag_ids'] ?? [], 'inventory_tags', 'tag_ids');
+
+        if (in_array($validated['action'], ['show_in_shop', 'hide_in_shop'], true)) {
+            InventoryArticle::query()
+                ->whereIn('id', $articles->modelKeys())
+                ->update(['show_in_shop' => $validated['action'] === 'show_in_shop']);
+
+            return response()->json(['updated' => $articles->count()]);
+        }
 
         if ($validated['action'] === 'category') {
             $subCategoryId = $validated['inventory_sub_category_id'] ?? null;
@@ -330,6 +359,19 @@ class InventoryArticleController extends Controller
         $article = InventoryArticle::onlyTrashed()->findOrFail($inventoryArticle);
         $this->authorizeTagAccess($article);
         $this->inventoryArticleService->restore($article);
+    }
+
+    /**
+     * Ein Artikel in Listenform, damit das Artikel-Detail auch ohne geladene Liste geöffnet werden kann
+     * (Scan, Link aus einem Code).
+     */
+    public function detail(int $inventoryArticle): \Illuminate\Http\JsonResponse
+    {
+        $article = $this->inventoryArticleService->findForDetail($inventoryArticle);
+
+        abort_if($article === null, 404);
+
+        return response()->json($article);
     }
 
     public function availableStock(InventoryArticle $inventoryArticle, string $startDate, string $endDate)

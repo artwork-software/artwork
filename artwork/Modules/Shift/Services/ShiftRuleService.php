@@ -38,6 +38,14 @@ class ShiftRuleService
         return $this->shiftRuleRepository->getAllWithRelations();
     }
 
+    /**
+     * Regeln mit Zählern offener Verstöße für die Einstellungsliste (siehe Repository).
+     */
+    public function getAllForSettings(): EloquentCollection
+    {
+        return $this->shiftRuleRepository->getAllForSettings();
+    }
+
     public function getActiveRules(array $columns = ['*']): EloquentCollection
     {
         return $this->shiftRuleRepository->getActive($columns);
@@ -76,6 +84,30 @@ class ShiftRuleService
 
         // Geänderter Wert/Status oder geänderte Vertragszuordnung: alte UND neue Verträge neu prüfen.
         $this->revalidationService->revalidateForContracts(array_merge($previousContractIds, $contractIds ?? []));
+
+        return $rule;
+    }
+
+    /**
+     * Regel ein- oder ausschalten. Eine ausgeschaltete Regel wird nicht mehr ausgewertet und erzeugt
+     * keine neuen Verstöße (getRulesForContract() lädt nur aktive Regeln). Ihre bestehenden offenen
+     * Verstöße bleiben stehen (removeStaleViolations() fasst sie nicht an) und sind in der Liste als
+     * „Regel deaktiviert“ erkennbar. Beim Einschalten werden die Personen der zugeordneten Verträge
+     * neu geprüft: Das räumt überholte Verstöße auf und legt fehlende an.
+     */
+    public function setRuleActive(ShiftRule $rule, bool $active): ShiftRule
+    {
+        if ((bool) $rule->is_active === $active) {
+            return $rule;
+        }
+
+        $this->shiftRuleRepository->update($rule, ['is_active' => $active]);
+
+        if ($active) {
+            $this->revalidationService->revalidateForContracts(
+                $rule->contracts()->pluck('user_contracts.id')->all()
+            );
+        }
 
         return $rule;
     }
@@ -536,6 +568,8 @@ class ShiftRuleService
      *  (f) in diesem Lauf nicht erzeugt/bestätigt wurden ($keptViolationIds).
      * Verstöße zu Regeln, die der Person nicht mehr zugeordnet sind (oder ohne Vertrag), werden im
      * gesamten Zeitraum gelöscht. Bearbeitete (resolved) und ignorierte Verstöße bleiben unberührt.
+     * Verstöße deaktivierter Regeln bleiben ebenfalls stehen: Die Regel wird nicht ausgewertet, also
+     * kann der Lauf nicht beurteilen, ob sie noch gelten (siehe setRuleActive()).
      * Manuelle Verstöße (auch ohne Regel) werden nie angefasst.
      *
      * Eine Abfrage über die Vereinigung aller Fenster, Zuordnung je Regel im Speicher.
@@ -565,6 +599,7 @@ class ShiftRuleService
             ->where('status', 'active')
             ->where('is_manual', false)
             ->whereNotNull('shift_rule_id')
+            ->whereNotIn('shift_rule_id', ShiftRule::query()->where('is_active', false)->select('id'))
             ->whereNull('parent_violation_id')
             ->whereDoesntHave('compensationDayOffs')
             ->when($keptViolationIds !== [], fn ($q) => $q->whereNotIn('id', $keptViolationIds))
@@ -791,6 +826,8 @@ class ShiftRuleService
                 ? $violation->user->assignedCrafts->pluck('name')->values()->all()
                 : [],
             'rule_name' => $violation->shiftRule?->name,
+            // Regel ausgeschaltet: Der Verstoß bleibt offen, wird aber nicht mehr neu geprüft
+            'rule_inactive' => $violation->shiftRule !== null && !$violation->shiftRule->is_active,
             // Manuelle Verstöße ohne Regel tragen einen eigenen Titel
             'title' => $violation->title,
             'display_name' => $violation->getDisplayName(),

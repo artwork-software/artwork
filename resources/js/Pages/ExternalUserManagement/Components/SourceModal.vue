@@ -5,7 +5,7 @@
         :title="modalTitle"
         :description="modalDescription"
     >
-        <form @submit.prevent="saveSource" class="space-y-6">
+        <form id="externalUserSourceForm" @submit.prevent="saveSource" class="space-y-6">
             <!-- Name -->
             <div>
                 <BaseInput
@@ -19,31 +19,22 @@
 
             <!-- Type -->
             <div>
-                <label for="type" class="block text-sm font-medium text-text mb-1">
-                    {{ $t('Source Type') }}
-                </label>
-                <select
-                    id="type"
-                    v-model="form.type"
-                    class="block w-full rounded-lg border-border text-sm focus:border-accent-600 focus:ring-accent-600"
-                >
-                    <option value="ldap">{{ $t('LDAP / Active Directory') }}</option>
-                    <option value="identity_provider">{{ $t('Identity Provider (OIDC / SSO)') }}</option>
-                </select>
+                <ArtworkBaseListbox
+                    v-model="selectedType"
+                    :items="typeOptions"
+                    option-key="id"
+                    by="id"
+                    label="Source Type"
+                />
+                <p v-if="form.errors.type" class="mt-1 text-[11.5px] text-danger" role="alert">{{ form.errors.type }}</p>
             </div>
 
             <!-- Active Toggle -->
-            <div class="flex items-center">
-                <input
-                    type="checkbox"
-                    id="active"
-                    v-model="form.active"
-                    class="h-4 w-4 text-accent-600 focus:ring-accent-600 border-border rounded"
-                />
-                <label for="active" class="ml-2 block text-sm text-text">
-                    {{ $t('Active') }}
-                </label>
-            </div>
+            <BaseCheckbox
+                id="active"
+                v-model="form.active"
+                :label="$t('Active')"
+            />
 
             <!-- ==================== LDAP ==================== -->
             <template v-if="form.type === 'ldap'">
@@ -124,29 +115,16 @@
 
                 <!-- SSL/TLS Options -->
                 <div class="space-y-3">
-                    <div class="flex items-center">
-                        <input
-                            type="checkbox"
-                            id="use_ssl"
-                            v-model="form.config.use_ssl"
-                            class="h-4 w-4 text-accent-600 focus:ring-accent-600 border-border rounded"
-                        />
-                        <label for="use_ssl" class="ml-2 block text-sm text-text">
-                            {{ $t('Use SSL (LDAPS)') }}
-                        </label>
-                    </div>
-
-                    <div class="flex items-center">
-                        <input
-                            type="checkbox"
-                            id="use_tls"
-                            v-model="form.config.use_tls"
-                            class="h-4 w-4 text-accent-600 focus:ring-accent-600 border-border rounded"
-                        />
-                        <label for="use_tls" class="ml-2 block text-sm text-text">
-                            {{ $t('Use StartTLS') }}
-                        </label>
-                    </div>
+                    <BaseCheckbox
+                        id="use_ssl"
+                        v-model="form.config.use_ssl"
+                        :label="$t('Use SSL (LDAPS)')"
+                    />
+                    <BaseCheckbox
+                        id="use_tls"
+                        v-model="form.config.use_tls"
+                        :label="$t('Use StartTLS')"
+                    />
                     <p class="text-xs text-warning">
                         {{ $t('Recommended: the bind sends the password in clear text – use SSL (LDAPS) or StartTLS.') }}
                     </p>
@@ -200,17 +178,16 @@
 
                 <!-- Default Role -->
                 <div>
-                    <label for="ldap_default_role" class="block text-sm font-medium text-text mb-1">
-                        {{ $t('Default Role') }}
-                    </label>
-                    <select
-                        id="ldap_default_role"
-                        v-model="form.config.default_role_id"
-                        class="block w-full rounded-lg border-border text-sm focus:border-accent-600 focus:ring-accent-600"
-                    >
-                        <option :value="null">{{ $t('No default role') }}</option>
-                        <option v-for="role in roles" :key="role.id" :value="role.id">{{ role.name }}</option>
-                    </select>
+                    <ArtworkBaseListbox
+                        v-model="selectedDefaultRole"
+                        :items="roleOptions"
+                        option-key="key"
+                        by="key"
+                        label="Default Role"
+                    />
+                    <p v-if="form.errors['config.default_role_id']" class="mt-1 text-[11.5px] text-danger" role="alert">
+                        {{ form.errors['config.default_role_id'] }}
+                    </p>
                     <p class="mt-1 text-xs text-text-subtle">
                         {{ $t('Role assigned to accounts newly provisioned through this connection.') }}
                     </p>
@@ -221,23 +198,11 @@
             <template v-else>
                 <!-- Provider preset selection -->
                 <div>
-                    <label class="block text-sm font-medium text-text mb-2">
-                        {{ $t('Provider') }}
-                    </label>
-                    <div class="grid grid-cols-3 gap-3">
-                        <button
-                            v-for="preset in providerPresets"
-                            :key="preset.value"
-                            type="button"
-                            @click="form.config.provider_preset = preset.value"
-                            class="rounded-lg border px-3 py-3 text-sm font-medium transition"
-                            :class="form.config.provider_preset === preset.value
-                                ? 'border-accent-600 bg-accent-50 text-accent-700 ring-1 ring-accent-600'
-                                : 'border-border text-text-muted hover:bg-surface-sunken'"
-                        >
-                            {{ preset.label }}
-                        </button>
-                    </div>
+                    <SettingsSegmented
+                        v-model="form.config.provider_preset"
+                        :options="providerPresets"
+                        :label="$t('Provider')"
+                    />
                 </div>
 
                 <!-- Microsoft Tenant ID -->
@@ -314,16 +279,13 @@
 
                     <!-- Identifier Claim -->
                     <div>
-                        <label for="oidc_identifier_attribute" class="block text-sm font-medium text-text mb-1">
-                            {{ $t('Identifier Claim') }}
-                        </label>
-                        <select
-                            id="oidc_identifier_attribute"
-                            v-model="form.config.identifier_attribute"
-                            class="block w-full rounded-lg border-border text-sm focus:border-accent-600 focus:ring-accent-600"
-                        >
-                            <option v-for="claim in oidcIdentifierOptions" :key="claim" :value="claim">{{ claim }}</option>
-                        </select>
+                        <ArtworkBaseListbox
+                            v-model="selectedIdentifierClaim"
+                            :items="identifierClaimOptions"
+                            option-key="id"
+                            by="id"
+                            label="Identifier Claim"
+                        />
                         <p v-if="form.errors['config.identifier_attribute']" class="mt-1 text-xs text-danger">
                             {{ form.errors['config.identifier_attribute'] }}
                         </p>
@@ -366,17 +328,11 @@
 
                 <!-- Trust IdP email -->
                 <div>
-                    <div class="flex items-center">
-                        <input
-                            type="checkbox"
-                            id="trust_idp_email"
-                            v-model="form.config.trust_idp_email"
-                            class="h-4 w-4 text-accent-600 focus:ring-accent-600 border-border rounded"
-                        />
-                        <label for="trust_idp_email" class="ml-2 block text-sm text-text">
-                            {{ $t('Trust email addresses from this identity provider') }}
-                        </label>
-                    </div>
+                    <BaseCheckbox
+                        id="trust_idp_email"
+                        v-model="form.config.trust_idp_email"
+                        :label="$t('Trust email addresses from this identity provider')"
+                    />
                     <p class="mt-1 text-xs text-text-subtle">
                         {{ $t('Without this option, new accounts are only created if the identity provider confirms the email address (email_verified). Microsoft Entra usually does not send this confirmation – enable the option only if the connection is limited to your own tenant or directory.') }}
                     </p>
@@ -384,17 +340,16 @@
 
                 <!-- Default Role -->
                 <div>
-                    <label for="oidc_default_role" class="block text-sm font-medium text-text mb-1">
-                        {{ $t('Default Role') }}
-                    </label>
-                    <select
-                        id="oidc_default_role"
-                        v-model="form.config.default_role_id"
-                        class="block w-full rounded-lg border-border text-sm focus:border-accent-600 focus:ring-accent-600"
-                    >
-                        <option :value="null">{{ $t('No default role') }}</option>
-                        <option v-for="role in roles" :key="role.id" :value="role.id">{{ role.name }}</option>
-                    </select>
+                    <ArtworkBaseListbox
+                        v-model="selectedDefaultRole"
+                        :items="roleOptions"
+                        option-key="key"
+                        by="key"
+                        label="Default Role"
+                    />
+                    <p v-if="form.errors['config.default_role_id']" class="mt-1 text-[11.5px] text-danger" role="alert">
+                        {{ form.errors['config.default_role_id'] }}
+                    </p>
                     <p class="mt-1 text-xs text-text-subtle">
                         {{ $t('Role assigned to accounts newly provisioned through this connection.') }}
                     </p>
@@ -411,8 +366,9 @@
             </template>
 
             <!-- Connection Test Result -->
-            <div v-if="testResult" class="p-3 rounded"
-                 :class="testResult.success ? 'bg-success-surface text-success' : 'bg-danger-surface text-danger'">
+            <div v-if="testResult" class="rounded border p-3 text-sm"
+                 :class="testResult.success ? 'border-border-subtle bg-surface-sunken text-text' : 'border-danger-border bg-danger-surface text-danger'"
+                 :role="testResult.success ? 'status' : 'alert'">
                 <p>{{ testResult.message }}</p>
 
                 <!-- First found users (LDAP preview) -->
@@ -441,35 +397,34 @@
                     </li>
                 </ul>
             </div>
-
-            <!-- Footer -->
-            <div class="flex items-center justify-between pt-4 border-t">
-                <div class="flex items-center gap-3">
-                    <BaseUIButton
-                        :label="source ? $t('Save') : $t('Create')"
-                        is-add-button
-                        type="submit"
-                        :disabled="form.processing || testingConnection"
-                    />
-                    <button
-                        type="button"
-                        @click="testConnection"
-                        :disabled="testingConnection || !canTestConnection"
-                        class="px-4 py-2 text-sm bg-accent-50 text-accent-700 rounded hover:bg-accent-100 disabled:text-text-subtle disabled:cursor-not-allowed"
-                    >
-                        <span v-if="testingConnection">{{ $t('Testing...') }}</span>
-                        <span v-else>{{ $t('Test Connection') }}</span>
-                    </button>
-                </div>
-                <button
-                    type="button"
-                    class="text-sm text-text-subtle hover:text-text-muted"
-                    @click="$emit('close')"
-                >
-                    {{ $t('Cancel') }}
-                </button>
-            </div>
         </form>
+
+        <template #footer>
+            <BaseUIButton
+                label="Cancel"
+                is-cancel-button
+                hide-icon
+                :disabled="form.processing"
+                @click="$emit('close')"
+            />
+            <BaseUIButton
+                label="Test Connection"
+                variant="secondary"
+                icon="IconPlugConnected"
+                :processing="testingConnection"
+                :disabled="testingConnection || form.processing || !canTestConnection"
+                @click="testConnection"
+            />
+            <BaseUIButton
+                type="submit"
+                form="externalUserSourceForm"
+                :label="source ? 'Save' : 'Create'"
+                variant="primary"
+                icon="IconDeviceFloppy"
+                :processing="form.processing"
+                :disabled="form.processing || testingConnection"
+            />
+        </template>
     </ArtworkBaseModal>
 </template>
 
@@ -481,6 +436,9 @@ import ArtworkBaseModal from "@/Artwork/Modals/ArtworkBaseModal.vue";
 import BaseInput from "@/Artwork/Inputs/BaseInput.vue";
 import BaseTextarea from "@/Artwork/Inputs/BaseTextarea.vue";
 import BaseUIButton from "@/Artwork/Buttons/BaseUIButton.vue";
+import BaseCheckbox from "@/Artwork/Inputs/BaseCheckbox.vue";
+import ArtworkBaseListbox from "@/Artwork/Listbox/ArtworkBaseListbox.vue";
+import SettingsSegmented from "@/Artwork/Settings/SettingsSegmented.vue";
 
 function defaultConfig() {
     return {
@@ -515,6 +473,9 @@ export default defineComponent({
         BaseInput,
         BaseTextarea,
         BaseUIButton,
+        BaseCheckbox,
+        ArtworkBaseListbox,
+        SettingsSegmented,
     },
     props: {
         show: {
@@ -553,6 +514,49 @@ export default defineComponent({
                 { value: 'microsoft', label: this.$t('Microsoft') },
                 { value: 'custom', label: this.$t('Custom') },
             ];
+        },
+        typeOptions() {
+            return [
+                { id: 'ldap', name: this.$t('LDAP / Active Directory') },
+                { id: 'identity_provider', name: this.$t('Identity Provider (OIDC / SSO)') },
+            ];
+        },
+        selectedType: {
+            get() {
+                return this.typeOptions.find((option) => option.id === this.form.type) ?? this.typeOptions[0];
+            },
+            set(option) {
+                this.form.type = option?.id ?? 'ldap';
+            }
+        },
+        // `key` statt `id`: „Keine Standardrolle“ hat die Rollen-ID null
+        roleOptions() {
+            return [
+                { key: 'none', id: null, name: this.$t('No default role') },
+                ...this.roles.map((role) => ({ key: 'role-' + role.id, id: role.id, name: role.name })),
+            ];
+        },
+        selectedDefaultRole: {
+            get() {
+                const roleId = this.form.config.default_role_id;
+                return this.roleOptions.find((option) => option.id !== null && String(option.id) === String(roleId))
+                    ?? this.roleOptions[0];
+            },
+            set(option) {
+                this.form.config.default_role_id = option?.id ?? null;
+            }
+        },
+        identifierClaimOptions() {
+            return this.oidcIdentifierOptions.map((claim) => ({ id: claim, name: claim }));
+        },
+        selectedIdentifierClaim: {
+            get() {
+                return this.identifierClaimOptions.find((option) => option.id === this.form.config.identifier_attribute)
+                    ?? null;
+            },
+            set(option) {
+                this.form.config.identifier_attribute = option?.id ?? 'sub';
+            }
         },
         modalTitle() {
             if (this.isOidc) {

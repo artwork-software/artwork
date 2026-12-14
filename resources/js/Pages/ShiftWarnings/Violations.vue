@@ -256,6 +256,14 @@
                                         :style="{ backgroundColor: violation.warning_color || '#ff0000' }"
                                     ></span>
                                     {{ violation.display_name || violation.rule_name }}
+                                    <!-- Regel ausgeschaltet: Der Verstoß bleibt offen, wird aber nicht mehr neu geprüft -->
+                                    <span
+                                        v-if="violation.rule_inactive"
+                                        class="inline-flex rounded-full bg-surface-sunken px-2 py-0.5 text-[11px] font-semibold text-text-muted"
+                                        v-tooltip.top="{ value: $t('This rule is deactivated. The violation stays open until you process or ignore it; it is no longer re-checked.'), class: 'aw-tooltip' }"
+                                    >
+                                        {{ $t('Rule deactivated') }}
+                                    </span>
                                 </div>
                             </td>
                             <td class="px-4 py-3 whitespace-nowrap text-sm text-text-subtle">

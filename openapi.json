@@ -4946,6 +4946,12 @@
                     "overdue": {
                         "type": "boolean"
                     },
+                    "last_edited": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
                     "amount": {
                         "type": [
                             "string",

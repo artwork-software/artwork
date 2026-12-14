@@ -43,6 +43,7 @@ class ArtistResidency extends Model
         'artist_crm_contact_id',
         'accommodation_id',
         'accommodation_crm_contact_id',
+        'contract_partner_crm_contact_id',
         'project_id',
         'arrival_date',
         'arrival_time',
@@ -124,6 +125,16 @@ class ArtistResidency extends Model
 
         return $this->artistContact?->display_name
             ?? $this->artist?->display_name;
+    }
+
+    /**
+     * Vertragspartner*in dieses Aufenthalts (CRM-Kontakt); null = „Ohne Vertragspartner*in“.
+     *
+     * @return BelongsTo<CrmContact, $this>
+     */
+    public function contractPartner(): BelongsTo
+    {
+        return $this->belongsTo(CrmContact::class, 'contract_partner_crm_contact_id');
     }
 
     /**

@@ -1020,6 +1020,7 @@ import {
 import { Menu, MenuButton, MenuItem, MenuItems, Popover, PopoverButton, PopoverPanel } from "@headlessui/vue";
 import { useI18n } from "vue-i18n";
 import { useColorHelper } from "@/Composeables/UseColorHelper.js";
+import { isEventTypeHighlighted, NEUTRAL_EVENT_COLOR } from "@/Helper/eventTypeHighlight.js";
 import { can } from "laravel-permission-to-vuejs";
 import BaseMenu from "@/Components/Menu/BaseMenu.vue";
 import ConvertToPlanningModal from "@/Components/Modals/ConvertToPlanningModal.vue";
@@ -1510,6 +1511,9 @@ const textColorWithDarken = computed(() => {
 
 const getColorBasedOnUserSettings = computed(() => {
     const settings = calSettings.value;
+    if (!isEventTypeHighlighted(props.event?.eventType, usePage().props.highlighted_event_type_ids)) {
+        return NEUTRAL_EVENT_COLOR;
+    }
     if (settings.use_main_category_color) {
         if (!props.event?.project) {
             return '#9E9E9E'; // grey for events without project

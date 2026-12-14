@@ -718,6 +718,95 @@ final class InventoryPropertySettingsTest extends FeatureTestCase
         $this->assertSame(['B', 'A'], array_column($preset->fresh()->filters, 'value'));
     }
 
+    #[Test]
+    public function shopFlagsAndRentalPricesAreStoredWithTheProperty(): void
+    {
+        $this->post(route('inventory-management.settings.properties.create'), $this->payload([
+            'name' => 'Preisklasse',
+            'type' => 'selection',
+            'select_values' => ['PK 1', 'PK 2'],
+            'show_in_shop' => true,
+            'shop_quick_filter' => true,
+            'value_prices' => [['value' => 'PK 1', 'type' => 'amount', 'amount' => 20]],
+        ]))->assertSessionHasNoErrors();
+
+        $property = InventoryArticleProperties::query()->where('name', 'Preisklasse')->firstOrFail();
+        $this->assertTrue($property->show_in_shop);
+        $this->assertTrue($property->shop_quick_filter);
+        $this->assertSame([['value' => 'PK 1', 'type' => 'amount', 'amount' => 20]], $property->value_prices);
+    }
+
+    #[Test]
+    public function aRenamedAnswerKeepsItsRentalPriceAndARemovedAnswerLosesIt(): void
+    {
+        $property = $this->property('Preisklasse', [
+            'type' => 'selection',
+            'select_values' => ['PK 1', 'PK 2', 'PK 3'],
+            'value_prices' => [
+                ['value' => 'PK 1', 'type' => 'amount', 'amount' => 20],
+                ['value' => 'PK 2', 'type' => 'amount', 'amount' => 30],
+                ['value' => 'PK 3', 'type' => 'percent', 'amount' => 10],
+            ],
+        ]);
+
+        // ohne mitgeschickte Preise (Preisermittlung aus): der Server zieht die gespeicherten nach
+        $this->patch($this->updateRoute($property), $this->payload([
+            'id' => $property->id,
+            'name' => 'Preisklasse',
+            'type' => 'selection',
+            'select_values' => ['Preisklasse 1', 'PK 3'],
+            'select_value_renames' => [['from' => 'PK 1', 'to' => 'Preisklasse 1']],
+        ]))->assertSessionHasNoErrors();
+
+        $this->assertSame(
+            [
+                ['value' => 'Preisklasse 1', 'type' => 'amount', 'amount' => 20],
+                ['value' => 'PK 3', 'type' => 'percent', 'amount' => 10],
+            ],
+            $property->fresh()->value_prices
+        );
+    }
+
+    #[Test]
+    public function sentRentalPricesAreKeptOnlyForAnswersOfTheList(): void
+    {
+        $property = $this->property('Preisklasse', ['type' => 'selection', 'select_values' => ['PK 1']]);
+
+        $this->patch($this->updateRoute($property), $this->payload([
+            'id' => $property->id,
+            'name' => 'Preisklasse',
+            'type' => 'selection',
+            'select_values' => ['PK 1'],
+            'value_prices' => [
+                ['value' => 'PK 1', 'type' => 'amount', 'amount' => 20],
+                ['value' => 'Gibt es nicht', 'type' => 'amount', 'amount' => 99],
+            ],
+        ]))->assertSessionHasNoErrors();
+
+        $this->assertSame(
+            [['value' => 'PK 1', 'type' => 'amount', 'amount' => 20]],
+            $property->fresh()->value_prices
+        );
+    }
+
+    #[Test]
+    public function aTypeWithoutPricesDropsTheRentalPrices(): void
+    {
+        $property = $this->property('Preisklasse', [
+            'type' => 'selection',
+            'select_values' => ['PK 1'],
+            'value_prices' => [['value' => 'PK 1', 'type' => 'amount', 'amount' => 20]],
+        ]);
+
+        $this->patch($this->updateRoute($property), $this->payload([
+            'id' => $property->id,
+            'name' => 'Preisklasse',
+            'type' => 'text',
+        ]))->assertSessionHasNoErrors();
+
+        $this->assertNull($property->fresh()->value_prices);
+    }
+
     /**
      * @param array<string, mixed> $overrides
      * @return array<string, mixed>

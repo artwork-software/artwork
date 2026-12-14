@@ -193,4 +193,9 @@ return [
         'return_due_description' => 'The external material issue to ":externalName" was due for return on :date. '
             . 'Please confirm the return or report that the material has not been returned yet.',
     ],
+    'inventory_shop_request' => [
+        'title' => 'New shop request from :name',
+        'description' => ':name requested :count articles via the shop.',
+        'link' => 'Open shop requests',
+    ],
 ];

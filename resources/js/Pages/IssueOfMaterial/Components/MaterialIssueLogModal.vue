@@ -245,8 +245,11 @@ import ArtworkBaseListbox from "@/Artwork/Listbox/ArtworkBaseListbox.vue"
 import BaseInput from "@/Artwork/Inputs/BaseInput.vue"
 import BaseUIButton from "@/Artwork/Buttons/BaseUIButton.vue"
 import ToolTipComponent from "@/Components/ToolTips/ToolTipComponent.vue"
+import { useInstanceFormat } from '@/Composeables/InstanceFormat.js'
+import { paymentMethodLabel } from './rentalDeskTools.js'
 
 const { t } = useI18n()
+const { formatCurrency } = useInstanceFormat()
 
 type ProjectLite = { id: number; name: string }
 
@@ -392,6 +395,9 @@ const fieldLabelMap: Record<string, string> = {
     material_value: 'Material value',
     return_remarks: 'Return remarks',
     return_status: 'Return status',
+    payment_method: 'Payment method',
+    paid_amount: 'Amount',
+    signed_name: 'Signed by',
 }
 
 const fieldLabel = (field: string): string => {
@@ -401,6 +407,12 @@ const fieldLabel = (field: string): string => {
 const formatFieldValue = (field: string, value: any) => {
     if (field === 'return_status' && value) {
         return t(value === 'returned' ? 'Returned' : 'Not returned')
+    }
+    if (field === 'payment_method' && value) {
+        return t(paymentMethodLabel(value) || value)
+    }
+    if (field === 'paid_amount' && value !== null && value !== undefined && value !== '') {
+        return formatCurrency(Number(value))
     }
     return value
 }

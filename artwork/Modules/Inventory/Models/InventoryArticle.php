@@ -5,6 +5,7 @@ namespace Artwork\Modules\Inventory\Models;
 use Artwork\Core\Casts\TranslatedDateTimeCast;
 use Artwork\Modules\ExternalIssue\Models\ExternalIssue;
 use Artwork\Modules\InternalIssue\Models\InternalIssue;
+use Artwork\Modules\Inventory\Models\Traits\HasInventoryIdentifiers;
 use Artwork\Modules\Inventory\Models\Traits\HasInventoryProperties;
 use Artwork\Modules\Crm\Models\CrmContact;
 use Artwork\Modules\Room\Models\Room;
@@ -15,6 +16,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Artwork\Modules\Inventory\Services\InventoryPriceCalculator;
 use Artwork\Modules\Inventory\Services\TypeNumberGenerator;
 use Illuminate\Support\Collection;
 use Laravel\Scout\Searchable;
@@ -44,10 +46,12 @@ use Illuminate\Database\Eloquent\Relations\MorphToMany;
  * @uses \Artwork\Modules\Inventory\Models\InventoryArticleFactory
  * @property-read InventoryCategory|null $category
  * @property-read InventorySubCategory|null $subCategory
+ * @property bool $show_in_shop
  */
 class InventoryArticle extends Model
 {
     use HasFactory;
+    use HasInventoryIdentifiers;
     use HasInventoryProperties;
     use Searchable;
     use SoftDeletes;
@@ -58,14 +62,23 @@ class InventoryArticle extends Model
         'inventory_category_id',
         'inventory_sub_category_id',
         'quantity',
+        'price_override',
+        'show_in_shop',
         'is_detailed_quantity',
         'external_id',
         'inventory_number',
     ];
 
+    /** Spiegelt den Standardwert der Spalte: ein frisch angelegter Artikel kennt ihn sonst erst nach dem Neuladen. */
+    protected $attributes = [
+        'show_in_shop' => true,
+    ];
+
     protected $casts = [
         'is_detailed_quantity' => 'boolean',
+        'show_in_shop' => 'boolean',
         'quantity' => 'integer',
+        'price_override' => 'decimal:2',
         'inventory_category_id' => 'integer',
         'inventory_sub_category_id' => 'integer',
         'created_at' => TranslatedDateTimeCast::class,
@@ -73,7 +86,25 @@ class InventoryArticle extends Model
         'deleted_at' => TranslatedDateTimeCast::class,
     ];
 
-    protected $appends = ['room', 'manufacturer', 'category', 'subCategory'];
+    protected $appends = ['room', 'manufacturer', 'category', 'subCategory', 'pricing'];
+
+    /**
+     * Verleihpreis aus den Eigenschaften samt Aufschlüsselung; null bei abgeschalteter Preisermittlung
+     * oder ohne geladene Eigenschaften (lädt bewusst nichts nach).
+     *
+     * @return array<string, mixed>|null
+     */
+    public function getPricingAttribute(): ?array
+    {
+        if (
+            !$this->relationLoaded('properties')
+            || !app(\Artwork\Modules\Inventory\Settings\InventoryLendingSettings::class)->pricing_enabled
+        ) {
+            return null;
+        }
+
+        return app(InventoryPriceCalculator::class)->forArticle($this);
+    }
 
     public static function boot(): void
     {

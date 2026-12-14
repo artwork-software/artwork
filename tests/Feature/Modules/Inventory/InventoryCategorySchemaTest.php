@@ -26,7 +26,7 @@ final class InventoryCategorySchemaTest extends FeatureTestCase
         parent::setUp();
 
         $this->actingAsAdmin();
-        $this->category = InventoryCategory::factory()->create(['name' => 'Licht']);
+        $this->category = InventoryCategory::factory()->create(['name' => 'Licht', 'show_in_shop' => true]);
         $this->subCategory = InventorySubCategory::factory()->create([
             'name' => 'Traversen',
             'inventory_category_id' => $this->category->id,
@@ -34,7 +34,7 @@ final class InventoryCategorySchemaTest extends FeatureTestCase
     }
 
     #[Test]
-    public function the_settings_page_delivers_the_whole_tree_with_counts(): void
+    public function the_settings_page_delivers_the_whole_tree_with_shop_flag_and_counts(): void
     {
         $property = $this->property('Gewicht');
         $this->category->properties()->attach($property->id, ['value' => '5', 'position' => 0, 'is_required' => true]);
@@ -48,6 +48,7 @@ final class InventoryCategorySchemaTest extends FeatureTestCase
         $categories = collect($response->viewData('page')['props']['categories']);
         $category = $categories->firstWhere('id', $this->category->id);
 
+        $this->assertTrue($category['show_in_shop']);
         $this->assertSame(2, $category['articles_count']);
         $this->assertSame(1, $category['subcategories'][0]['articles_count']);
         $this->assertSame(1, $category['properties'][0]['pivot']['is_required']);
@@ -55,13 +56,14 @@ final class InventoryCategorySchemaTest extends FeatureTestCase
     }
 
     #[Test]
-    public function saving_stores_order_default_and_required_per_assignment(): void
+    public function saving_keeps_the_shop_flag_and_stores_order_default_and_required_per_assignment(): void
     {
         $weight = $this->property('Gewicht');
         $length = $this->property('Länge');
 
         $this->patch($this->updateRoute(), [
             'name' => 'Licht',
+            'show_in_shop' => true,
             'properties' => [
                 ['id' => $length->id, 'defaultValue' => '2', 'isRequired' => true],
                 ['id' => $weight->id, 'defaultValue' => '', 'isRequired' => false],
@@ -70,6 +72,7 @@ final class InventoryCategorySchemaTest extends FeatureTestCase
         ])->assertRedirect();
 
         $properties = $this->category->fresh()->properties;
+        $this->assertTrue($this->category->fresh()->show_in_shop);
         $this->assertSame([$length->id, $weight->id], $properties->modelKeys());
         $this->assertSame('2', $properties[0]->pivot->value);
         $this->assertTrue((bool) $properties[0]->pivot->is_required);
@@ -294,6 +297,7 @@ final class InventoryCategorySchemaTest extends FeatureTestCase
 
         $response = $this->post(route('inventory-management.settings.categories.create'), [
             'name' => 'Ton',
+            'show_in_shop' => false,
             'properties' => [['id' => $length->id, 'isRequired' => true]],
             'subcategories' => [['id' => null, 'name' => 'Mikrofone', 'properties' => [['id' => $length->id]]]],
         ]);
@@ -320,6 +324,7 @@ final class InventoryCategorySchemaTest extends FeatureTestCase
         $response->assertRedirect(route('inventory-management.settings.category', ['category' => $copy->id]));
         $this->assertStringStartsWith('Licht', $copy->name);
         $this->assertNotSame('Licht', $copy->name);
+        $this->assertFalse($copy->show_in_shop);
         $this->assertSame('5', $copy->properties->first()->pivot->value);
         $this->assertTrue((bool) $copy->properties->first()->pivot->is_required);
         $this->assertSame([$length->id], $copy->subCategories->first()->properties->modelKeys());

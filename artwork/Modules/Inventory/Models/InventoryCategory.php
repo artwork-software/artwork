@@ -23,10 +23,12 @@ class InventoryCategory extends Model
 
     protected $fillable = [
         'name',
+        'show_in_shop',
     ];
 
     protected $casts = [
         'created_at' => TranslatedDateTimeCast::class,
+        'show_in_shop' => 'boolean',
     ];
 
     /**

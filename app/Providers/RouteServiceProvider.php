@@ -60,6 +60,9 @@ class RouteServiceProvider extends ServiceProvider
             Route::group([], base_path('routes/external-guest.php'));
             Route::group([], base_path('routes/external.php'));
 
+            // Öffentlicher Shop des Inventars mit eigener Middleware-Gruppe `shop`.
+            Route::group([], base_path('routes/shop.php'));
+
             // Entwicklungs-Stub der KI-Bar: nur lokal, nie in testing/production (core-ki-bar-ui).
             if ($this->app->environment('local')) {
                 Route::group([], base_path('routes/ai-dev-stub.php'));

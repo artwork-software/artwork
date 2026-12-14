@@ -141,6 +141,7 @@ class InventoryCategoryService
 
             $copy = $this->categoryRepository->create([
                 'name' => $this->copyName($category->name),
+                'show_in_shop' => false,
             ]);
             $copy->properties()->sync($this->pivotPayloadOf($category->properties));
 

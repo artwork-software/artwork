@@ -191,4 +191,9 @@ return [
         'return_due_description' => 'De externe materiaaluitgifte aan ":externalName" had op :date retour moeten zijn.'
             . 'Bevestig de retourontvangst of meld dat het materiaal nog niet is teruggebracht.',
     ],
+    'inventory_shop_request' => [
+        'title' => 'Nieuwe shopaanvraag van :name',
+        'description' => ':name heeft :count artikelen via de shop aangevraagd.',
+        'link' => 'Shopaanvragen openen',
+    ],
 ];

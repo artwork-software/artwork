@@ -19,8 +19,8 @@ class ExternalIssueListExport implements FromArray, WithHeadings, ShouldAutoSize
     use Exportable;
 
     /**
-     * @param Collection<int, ExternalIssue> $issues mit geladenen issuedBy, receivedBy, project,
-     *                                               articles, specialItems, files
+     * @param Collection<int, ExternalIssue> $issues mit geladenen issuedBy, receivedBy, project und den
+     *                                               Anzahlen articles, specialItems, files (withCount)
      */
     public function __construct(private readonly Collection $issues)
     {
@@ -64,9 +64,9 @@ class ExternalIssueListExport implements FromArray, WithHeadings, ShouldAutoSize
                 $this->fullName($issue->issuedBy),
                 $this->fullName($issue->receivedBy),
                 $issue->project?->name,
-                $issue->articles->count(),
-                $issue->specialItems->count(),
-                $issue->files->count(),
+                (int) ($issue->articles_count ?? $issue->articles->count()),
+                (int) ($issue->special_items_count ?? $issue->specialItems->count()),
+                (int) ($issue->files_count ?? $issue->files->count()),
                 $issue->return_remarks,
             ])
             ->values()

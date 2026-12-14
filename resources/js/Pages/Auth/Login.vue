@@ -104,6 +104,12 @@
                         </form>
                     </div>
 
+                    <!-- Shop als Startseite: Wer etwas ausleihen möchte, braucht kein Konto -->
+                    <p v-if="shopUrl" class="mt-6 rounded-md bg-surface-sunken px-3 py-2 text-xs text-text-muted">
+                        {{ $t('Looking to borrow something? No account is needed for that.') }}
+                        <a :href="shopUrl" class="font-semibold text-accent-600 hover:text-accent-700">{{ $t('To the shop') }}</a>
+                    </p>
+
                     <!-- SSO / OIDC Login -->
                     <div v-if="identityProviderSources && identityProviderSources.length" class="mt-6">
                         <div class="relative flex items-center">
@@ -174,6 +180,7 @@ defineProps<{
     canResetPassword: boolean
     status?: string
     identityProviderSources?: { id: number; name: string }[]
+    shopUrl?: string | null
 }>()
 
 const page = usePage()

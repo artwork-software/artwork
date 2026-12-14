@@ -2,6 +2,7 @@
 
 namespace Artwork\Modules\Inventory\Http\Requests;
 
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
 
 /**
@@ -20,6 +21,9 @@ trait InventoryPropertyDefinitionRules
         'select_values',
         'across_articles',
         'individual_value',
+        'show_in_shop',
+        'shop_quick_filter',
+        'value_prices',
     ];
 
     /**
@@ -51,6 +55,11 @@ trait InventoryPropertyDefinitionRules
             $input['is_filterable'] = false;
         }
 
+        // Verleihpreise gibt es nur je Antwort einer Auswahl und für eine angehakte Checkbox
+        if ($this->has('value_prices') && !in_array($this->input('type'), ['selection', 'checkbox'], true)) {
+            $input['value_prices'] = null;
+        }
+
         $this->merge($input);
     }
 
@@ -68,6 +77,14 @@ trait InventoryPropertyDefinitionRules
             'individual_value' => ['required', 'boolean'],
             'select_values' => ['nullable', 'array', 'max:200', 'required_if:type,selection'],
             'select_values.*' => ['required', 'string', 'max:255', 'distinct:ignore_case'],
+            // Eigenschaft in der Außensicht (öffentlicher Shop) zeigen
+            'show_in_shop' => ['sometimes', 'boolean'],
+            'shop_quick_filter' => ['sometimes', 'boolean'],
+            // Preise je Antwort (Auswahl) bzw. für "angehakt" (Checkbox)
+            'value_prices' => ['sometimes', 'nullable', 'array', 'max:200'],
+            'value_prices.*.value' => ['required', 'string', 'max:255'],
+            'value_prices.*.type' => ['required', Rule::in(['amount', 'percent'])],
+            'value_prices.*.amount' => ['required', 'numeric', 'min:-999999.99', 'max:999999.99'],
         ];
     }
 

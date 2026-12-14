@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Actions\Fortify\PasswordValidationRules;
 use App\Providers\RouteServiceProvider;
 use Artwork\Modules\GeneralSettings\Models\GeneralSettings;
+use Artwork\Modules\Inventory\Services\InventoryShopStartPage;
 use Artwork\Modules\GeneralSettings\Services\SetupTokenService;
 use Artwork\Modules\Role\Enums\RoleEnum;
 use Artwork\Modules\User\Http\Requests\UserCreateRequest;
@@ -170,10 +171,17 @@ class AppController extends Controller
         return $this->redirector->route('shifts.plan');
     }
 
-    public function index(GeneralSettings $settings): RedirectResponse
-    {
-        //setup process finished
-        return $settings->setup_finished ? Redirect::route('login') : Redirect::route('setup');
+    public function index(
+        Request $request,
+        GeneralSettings $settings,
+        InventoryShopStartPage $shopStartPage
+    ): RedirectResponse {
+        if (!$settings->setup_finished) {
+            return Redirect::route('setup');
+        }
+
+        // Shop als Startseite: Besucher*innen ohne Anmeldung landen im Shop, Geräte des Hauses bei der Anmeldung
+        return $shopStartPage->sendsToShop($request) ? Redirect::route('shop.index') : Redirect::route('login');
     }
 
     public function showSetupPage(

@@ -196,4 +196,9 @@ return [
         'return_due_description' => 'Die externe Materialausgabe an ":externalName" sollte bis zum :date zurückgegeben sein. '
             . 'Bitte bestätige die Rückgabe oder melde, dass das Material noch nicht zurück ist.',
     ],
+    'inventory_shop_request' => [
+        'title' => 'Neue Shop-Anfrage von :name',
+        'description' => '„:name“ hat :count Artikel über den Shop angefragt.',
+        'link' => 'Shop-Anfragen öffnen',
+    ],
 ];

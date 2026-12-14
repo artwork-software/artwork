@@ -168,6 +168,8 @@ use Artwork\Modules\Inventory\Http\Controllers\InventoryArticleController;
 use Artwork\Modules\Inventory\Http\Controllers\InventoryArticlePropertiesController;
 use Artwork\Modules\Inventory\Http\Controllers\InventoryArticleStatusController;
 use Artwork\Modules\Inventory\Http\Controllers\InventoryCategoryController;
+use Artwork\Modules\Inventory\Http\Controllers\InventoryIdentifierController;
+use Artwork\Modules\Inventory\Http\Controllers\InventoryImageOptimizationController;
 use Artwork\Modules\Inventory\Http\Controllers\InventorySubCategoryController;
 use Artwork\Modules\Inventory\Http\Controllers\InventoryTagController;
 use Artwork\Modules\Inventory\Http\Controllers\InventoryTagGroupController;
@@ -255,6 +257,14 @@ Route::post('/users/invitations/accept', [InvitationController::class, 'createUs
     ->name('invitation.accept');
 
 Route::get('/reset-password', [UserController::class, 'resetPassword'])->name('reset_user_password');
+
+// Ziel gescannter Inventar-Codes mit Adresse. Ohne Login erreichbar, weil die Handykamera den Link
+// direkt öffnet; der Controller entscheidet nach Anmeldung und Recht, wohin es geht.
+Route::get('/i/{code}', [InventoryIdentifierController::class, 'open'])
+    ->where('code', '[^/]+')
+    // eigener Zähler: ohne Präfix teilte er sich den Zähler mit anderen gedrosselten Routen derselben Adresse
+    ->middleware('throttle:120,1,identifier-open')
+    ->name('inventory.identifiers.open');
 
 // OIDC / SSO Login (guest) - Authorization-Code-Flow gegen einen Identity Provider
 Route::middleware(['guest', 'throttle:20,1'])->group(function (): void {
@@ -3643,6 +3653,50 @@ Route::group(['middleware' => ['auth']], function (): void {
             ->middleware('can:' . PermissionEnum::INVENTORY_DELETE->value)
             ->name('articles.restore');
 
+        Route::get('/articles/{inventoryArticle}/detail', [InventoryArticleController::class, 'detail'])
+            ->whereNumber('inventoryArticle')
+            ->name('inventory.articles.detail');
+
+        // Kennungen (Data Matrix, später QR-Code/Barcode/RFID). Lesen und Auflösen bleiben offen wie die
+        // übrigen Artikel-Endpunkte; Anlegen, Löschen und Drucken brauchen das Bearbeiten-Recht.
+        Route::get('/articles/{inventoryArticle}/identifiers', [InventoryIdentifierController::class, 'index'])
+            ->name('inventory.identifiers.index');
+        Route::post('/identifiers/resolve', [InventoryIdentifierController::class, 'resolve'])
+            ->middleware('throttle:240,1,identifier-resolve')
+            ->name('inventory.identifiers.resolve');
+        Route::post('/identifiers', [InventoryIdentifierController::class, 'store'])
+            ->middleware('can:' . PermissionEnum::INVENTORY_CREATE_EDIT->value)
+            ->name('inventory.identifiers.store');
+        Route::post('/identifiers/assignable', [InventoryIdentifierController::class, 'assignable'])
+            ->middleware('can:' . PermissionEnum::INVENTORY_CREATE_EDIT->value)
+            ->name('inventory.identifiers.assignable');
+        Route::delete('/identifiers/{inventoryIdentifier}', [InventoryIdentifierController::class, 'destroy'])
+            ->middleware('can:' . PermissionEnum::INVENTORY_CREATE_EDIT->value)
+            ->name('inventory.identifiers.destroy');
+        Route::post('/identifiers/labels', [InventoryIdentifierController::class, 'labels'])
+            ->middleware('can:' . PermissionEnum::INVENTORY_CREATE_EDIT->value)
+            ->name('inventory.identifiers.labels');
+
+        // Anfragen aus dem öffentlichen Shop: ansehen, in eine Ausgabe übernehmen oder ablehnen
+        Route::middleware('can:' . PermissionEnum::INVENTORY_DISPOSITION->value)->group(function (): void {
+            Route::get('/shop-requests', [
+                \Artwork\Modules\Inventory\Http\Controllers\InventoryShopRequestController::class,
+                'index',
+            ])->name('inventory.shop-requests.index');
+            Route::get('/shop-requests/count', [
+                \Artwork\Modules\Inventory\Http\Controllers\InventoryShopRequestController::class,
+                'count',
+            ])->name('inventory.shop-requests.count');
+            Route::post('/shop-requests/{inventoryShopRequest}/decline', [
+                \Artwork\Modules\Inventory\Http\Controllers\InventoryShopRequestController::class,
+                'decline',
+            ])->name('inventory.shop-requests.decline');
+            Route::post('/shop-requests/{inventoryShopRequest}/reopen', [
+                \Artwork\Modules\Inventory\Http\Controllers\InventoryShopRequestController::class,
+                'reopen',
+            ])->name('inventory.shop-requests.reopen');
+        });
+
         //inventory.filter.store
         Route::post('/filter/store', [InventoryUserFilterController::class, 'store'])
             ->name('inventory.filter.store');
@@ -3778,6 +3832,9 @@ Route::group(['middleware' => ['auth']], function (): void {
             ->middleware('can:crm manager')->name('crm.contacts.restore');
         Route::get('/contact-mask', [CrmContactController::class, 'createMask'])
             ->middleware('can:can view crm')->name('crm.contacts.mask');
+        // Ausleihen aus dem Fundus im Kontaktprofil (nur mit Verleih-Arbeitsplatz)
+        Route::get('/contacts/{crmContact}/rentals', [ExternalIssueController::class, 'contactRentals'])
+            ->middleware('can:can view crm')->name('crm.contacts.rentals');
         Route::get('/contacts/{crmContact}/data', [CrmContactController::class, 'getData'])
             ->middleware('can:crm.contacts.lookup')->name('crm.contacts.data');
         // Tooltip bekommt den Kontakt mit: Mitglieder eines sichtbaren Projektteams sind auch ohne Lookup-Recht erlaubt
@@ -3987,6 +4044,33 @@ Route::group(['middleware' => ['auth']], function (): void {
                     'updateInventoryArticleImageMaxSize',
                 ])
                 ->name('inventory-management.settings.general.update-article-image-max-size');
+
+                Route::get('/general/article-image-optimization', [
+                    InventoryImageOptimizationController::class,
+                    'status',
+                ])
+                ->name('inventory-management.settings.general.article-image-optimization.status');
+
+                Route::patch('/general/identifiers', [InventoryIdentifierController::class, 'updateSettings'])
+                ->name('inventory-management.settings.general.update-identifiers');
+
+                Route::patch('/general/shop', [
+                    \Artwork\Modules\Inventory\Http\Controllers\InventoryLendingSettingsController::class,
+                    'updateShop',
+                ])
+                ->name('inventory-management.settings.general.update-shop');
+
+                Route::patch('/general/rental', [
+                    \Artwork\Modules\Inventory\Http\Controllers\InventoryLendingSettingsController::class,
+                    'updateRental',
+                ])
+                ->name('inventory-management.settings.general.update-rental');
+
+                Route::patch('/general/pricing', [
+                    \Artwork\Modules\Inventory\Http\Controllers\InventoryLendingSettingsController::class,
+                    'updatePricing',
+                ])
+                ->name('inventory-management.settings.general.update-pricing');
 
                 Route::get('/categories', [InventoryCategoryController::class, 'settings'])
                 ->name('inventory-management.settings.category');
@@ -4323,6 +4407,19 @@ Route::group(['middleware' => ['auth']], function (): void {
         Route::get('/search/for-copy', 'searchForCopy')->name('extern-issue-of-material.search-for-copy');
         Route::get('/export', 'export')->name('extern-issue-of-material.export');
         Route::get('/print-many', 'printMany')->name('extern-issue-of-material.print-many');
+        Route::get('/lent-overview', 'lentOverview')->name('extern-issue-of-material.lent-overview');
+        Route::get('/rental-desk', 'rentalDesk')->name('extern-issue-of-material.rental-desk');
+        Route::get('/payments', 'payments')->name('extern-issue-of-material.payments');
+        Route::get('/payments/export', 'paymentsExport')->name('extern-issue-of-material.payments.export');
+        Route::get('/{externalIssue}/return-options', 'returnOptions')
+            ->name('extern-issue-of-material.return-options');
+        Route::post('/{externalIssue}/extend', 'extend')->name('extern-issue-of-material.extend');
+        Route::post('/{externalIssue}/signature', 'sign')->name('extern-issue-of-material.signature');
+        Route::delete('/{externalIssue}/signature', 'unsign')->name('extern-issue-of-material.signature.destroy');
+        Route::get('/customer-contact/{crmContact}', 'customerContact')
+            ->name('extern-issue-of-material.customer-contact');
+        Route::post('/{externalIssue}/payment', 'payment')->name('extern-issue-of-material.payment');
+        Route::get('/statement/{externalIssue}', 'statement')->name('extern-issue-of-material.statement');
         Route::post('/bulk-delete', 'bulkDestroy')->name('extern-issue-of-material.bulk-delete');
         Route::post('/store', 'store')->name('extern-issue-of-material.store');
         Route::match(['patch', 'post'], '/{externalIssue}/update', 'update')->name('extern-issue-of-material.update');

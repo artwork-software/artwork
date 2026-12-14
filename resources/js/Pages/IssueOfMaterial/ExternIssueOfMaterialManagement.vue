@@ -18,6 +18,22 @@
                         classes-button="select-none size-[30px] min-h-0 p-0 inline-flex items-center justify-center rounded-md bg-white/8 hover:bg-white/16 cursor-pointer transition-[background-color] duration-150 ease-out"
                         @click="exportIssues()"
                     />
+                    <BaseUIButton v-if="rentalEnabled" on-band hide-icon @click="showLentOverview = true">
+                        <component :is="IconListDetails" stroke-width="1" class="size-5" />
+                        {{ $t('Lent items') }}
+                    </BaseUIButton>
+                    <BaseUIButton
+                        v-if="shopRequestsAvailable"
+                        on-band
+                        hide-icon
+                        @click="showShopRequestsModal = true"
+                    >
+                        <component :is="IconShoppingBag" stroke-width="1" class="size-5" />
+                        {{ $t('Shop requests') }}
+                        <span v-if="openShopRequestCount > 0" class="ml-1 inline-flex min-w-5 items-center justify-center rounded-full bg-accent-500 px-1.5 text-xs font-semibold tabular-nums text-white">
+                            {{ openShopRequestCount }}
+                        </span>
+                    </BaseUIButton>
                     <BaseUIButton variant="primary" on-band hide-icon @click="openIssueOfMaterialModal">
                         <component :is="IconCirclePlus" stroke-width="1" class="size-5" />
                         {{ $t('New issue of material') }}
@@ -65,6 +81,13 @@
                     class="w-full sm:w-52"
                     @article-selected="addArticleNameToFilter"
                 />
+                <!-- Rückgabe per Scan: zeigt die offenen Ausgaben, in denen das gescannte Stück steckt -->
+                <InventoryScanField
+                    id="extern-issue-filter-scan"
+                    :show-label="false"
+                    width-class="w-full sm:w-44"
+                    @resolved="filterOpenIssuesByScannedArticle"
+                />
                 <button
                     type="button"
                     class="ui-button sm:hidden!"
@@ -106,8 +129,8 @@
                         <button v-for="option in returnStateOptions" :key="option.value ?? 'all'"
                                 type="button"
                                 class="rounded-md px-2.5 py-1 text-xs transition"
-                                :class="filters.return_state === option.value ? 'bg-accent-50 font-semibold text-accent-700' : 'text-text-muted hover:bg-surface-sunken'"
-                                :aria-pressed="filters.return_state === option.value"
+                                :class="isReturnStateActive(option.value) ? 'bg-accent-50 font-semibold text-accent-700' : 'text-text-muted hover:bg-surface-sunken'"
+                                :aria-pressed="isReturnStateActive(option.value)"
                                 :title="option.value === 'overdue' ? $t('Shows issues whose return date has passed and for which no return has been entered.') : null"
                                 @click="filters.return_state = option.value">
                             {{ $t(option.label) }}
@@ -122,6 +145,17 @@
                     >
                         <component :is="IconAlertTriangle" class="size-4" stroke-width="1.5"/>
                         {{ $t('Special items open') }}
+                    </button>
+                    <!-- nur mit eingeschaltetem Verleih-Arbeitsplatz: Ausleihen des Verleihs von anderen Ausgaben trennen -->
+                    <button
+                        v-if="rentalEnabled"
+                        type="button"
+                        class="ui-button"
+                        :class="filters.rental_only ? 'border-accent-200! bg-accent-50! text-accent-700!' : ''"
+                        :aria-pressed="filters.rental_only"
+                        @click="filters.rental_only = !filters.rental_only"
+                    >
+                        {{ $t('Rentals only') }}
                     </button>
                 </div>
                 <button
@@ -177,7 +211,9 @@
                         selectable
                         :selected="selectedIds[issueOfMaterial.id] === true"
                         :first-project-tab-id="first_project_tab_id"
+                        :auto-open-return="autoReturnIssueId === issueOfMaterial.id"
                         @toggle-select="toggleSelected(issueOfMaterial.id, $event)"
+                        @return-opened="autoReturnIssueId = null"
                     />
                 </template>
                 <div v-else class="mt-6">
@@ -211,8 +247,18 @@
         <issue-of-material-modal
             v-if="showIssueOfMaterialModal"
             :issue-of-material="null"
+            :extern-material-issue="issueFromShopRequest ?? undefined"
             :is-extern-or-intern="true"
-            @close="showIssueOfMaterialModal = false"
+            @close="closeIssueOfMaterialModal"
+            @saved="loadOpenShopRequestCount"
+        />
+
+        <LentOverviewModal v-if="showLentOverview" @close="showLentOverview = false" />
+        <ShopRequestsModal
+            v-if="showShopRequestsModal"
+            @close="showShopRequestsModal = false"
+            @changed="loadOpenShopRequestCount"
+            @convert="createIssueFromShopRequest"
         />
     </AppLayout>
 </template>
@@ -227,9 +273,9 @@ import IssueTabs from "@/Pages/IssueOfMaterial/Components/IssueTabs.vue";
 import IssueOfMaterialModal from "@/Pages/IssueOfMaterial/IssueOfMaterialModal.vue";
 import SingleExternMaterialIssue from "@/Pages/IssueOfMaterial/Components/SingleExternMaterialIssue.vue";
 import { router, usePage } from "@inertiajs/vue3";
-import { computed, provide, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from "vue";
 import { can, is } from "laravel-permission-to-vuejs";
-import {IconAlertTriangle, IconCirclePlus, IconFilter, IconFilterOff, IconMenu4, IconX} from "@tabler/icons-vue";
+import {IconAlertTriangle, IconCirclePlus, IconFilter, IconFilterOff, IconListDetails, IconMenu4, IconShoppingBag, IconX} from "@tabler/icons-vue";
 import axios from "axios";
 import {toastValidationFailure} from "@/Helper/appToast";
 import ToolTipComponent from "@/Components/ToolTips/ToolTipComponent.vue";
@@ -245,6 +291,11 @@ import {
 import ToolbarHeader from "@/Artwork/Toolbar/ToolbarHeader.vue";
 import SearchableSelect from "@/Artwork/Listbox/SearchableSelect.vue";
 import BaseInput from "@/Artwork/Inputs/BaseInput.vue";
+import InventoryScanField from "@/Pages/Inventory/Identifiers/InventoryScanField.vue";
+import ShopRequestsModal from "@/Pages/IssueOfMaterial/Components/ShopRequestsModal.vue";
+import LentOverviewModal from "@/Pages/IssueOfMaterial/Components/LentOverviewModal.vue";
+import {shopRequestToIssue} from "@/Pages/IssueOfMaterial/Components/shopRequestToIssue.js";
+import {useTranslation} from "@/Composeables/Translation.js";
 import IssueDateRangeFilter from "@/Pages/IssueOfMaterial/Components/IssueDateRangeFilter.vue";
 
 const props = defineProps({
@@ -258,10 +309,43 @@ const props = defineProps({
 provide("materialSets", props.materialSets);
 
 const page = usePage();
+const $t = useTranslation();
 const users = computed(() => page.props.users ?? []); // angenommen via Inertia geteilt
 
 const showIssueOfMaterialModal = ref(false);
 const openIssueOfMaterialModal = () => { showIssueOfMaterialModal.value = true; };
+const closeIssueOfMaterialModal = () => {
+    showIssueOfMaterialModal.value = false;
+    issueFromShopRequest.value = null;
+};
+
+/**
+ * Anfragen aus dem öffentlichen Shop: Liste öffnen und aus einer Anfrage eine vorbelegte Ausgabe bauen.
+ */
+const shopRequestsAvailable = computed(() => !!page.props.inventoryShopEnabled
+    && (can('inventory.disposition') || is('artwork admin')));
+const showShopRequestsModal = ref(page.props.urlParameters?.shop_requests === '1' && shopRequestsAvailable.value);
+const openShopRequestCount = ref(0);
+const showLentOverview = ref(false);
+const rentalEnabled = computed(() => !!page.props.inventoryRentalEnabled);
+const issueFromShopRequest = ref(null);
+const loadOpenShopRequestCount = async () => {
+    if (!shopRequestsAvailable.value) {
+        return;
+    }
+    try {
+        const { data } = await axios.get(route('inventory.shop-requests.count'), { skipErrorToast: true });
+        openShopRequestCount.value = data.count;
+    } catch (error) {
+        // die Zahl ist nur ein Hinweis; die Liste selbst meldet Fehler
+    }
+};
+const createIssueFromShopRequest = (request) => {
+    issueFromShopRequest.value = shopRequestToIssue(request, $t('Shop request'));
+    showShopRequestsModal.value = false;
+    showIssueOfMaterialModal.value = true;
+};
+onMounted(loadOpenShopRequestCount);
 
 // Artikel-Filter (Chips)
 const articleNamesForFilter = ref(props.articlesInFilter ?? []);
@@ -281,6 +365,45 @@ const filterIssueByArticleIds = () => {
     });
 };
 watch(articleNamesForFilter, () => filterIssueByArticleIds(), { deep: true });
+// Rückgabe per Scan: Die Liste zeigt die offenen Ausgaben mit dem gescannten Stück. Steckt es in genau einer,
+// öffnet sich deren Rückgabe direkt, bei mehreren bleibt die Auswahl in der Liste.
+const scannedReturnArticleId = ref(null);
+const autoReturnIssueId = ref(null);
+let scannedReturnTimeout = null;
+const openReturnForScannedArticle = () => {
+    const articleId = scannedReturnArticleId.value;
+    const filtered = (props.articlesInFilter ?? []).map(article => Number(article.id));
+    if (articleId === null || filtered.length !== 1 || filtered[0] !== articleId) {
+        return;
+    }
+    const openIssues = (props.issues?.data ?? []).filter(issue => !issue.received_by && issue.counts_as_returned !== true);
+    if (openIssues.length === 1 && props.issues.data.length === 1) {
+        autoReturnIssueId.value = openIssues[0].id;
+        scannedReturnArticleId.value = null;
+    }
+};
+const filterOpenIssuesByScannedArticle = (resolved) => {
+    scannedReturnArticleId.value = Number(resolved.article.id);
+    autoReturnIssueId.value = null;
+    // die Filter laden die Liste neu; kommt keine eindeutige Ausgabe heraus, verfällt der Wunsch
+    clearTimeout(scannedReturnTimeout);
+    scannedReturnTimeout = setTimeout(() => { scannedReturnArticleId.value = null; }, 8000);
+
+    // alle noch nicht zurückgegebenen Ausgaben, auch überfällige: das Stück kommt oft verspätet zurück
+    if (!['open', 'overdue', 'unreturned'].includes(filters.value.return_state)) {
+        filters.value.return_state = 'unreturned';
+    }
+    const alreadyFiltered = articleNamesForFilter.value.length === 1
+        && Number(articleNamesForFilter.value[0].id) === scannedReturnArticleId.value;
+    if (alreadyFiltered) {
+        openReturnForScannedArticle();
+    } else {
+        // nur das gescannte Stück: frühere Artikel-Filter würden die Ausgabe verdecken
+        articleNamesForFilter.value = [{ id: resolved.article.id, name: resolved.article.name }];
+    }
+};
+watch(() => props.issues, openReturnForScannedArticle);
+onBeforeUnmount(() => clearTimeout(scannedReturnTimeout));
 
 // Filter-Status
 const initial = page.props.urlParameters ?? {};
@@ -293,9 +416,13 @@ const filters = ref({
     // der frühere Schalter "Nur überfällige" (auch im Link der Erinnerung) entspricht dem Status "overdue"
     return_state: initialOverdue ? 'overdue' : (initial.return_state ?? null),
     special_open: initial.special_open === true || initial.special_open === '1' || initial.special_open === 1,
+    rental_only: initial.rental_only === true || initial.rental_only === '1' || initial.rental_only === 1,
     q: initial.q ?? ""
 });
 
+// "unreturned" (nach einem Scan) umfasst ausgegebene und überfällige Ausgaben: beide Knöpfe sind dann markiert
+const isReturnStateActive = (value) => filters.value.return_state === value
+    || (filters.value.return_state === 'unreturned' && (value === 'open' || value === 'overdue'));
 const returnStateOptions = [
     { value: null, label: 'All' },
     { value: 'open', label: 'Issued' },
@@ -320,6 +447,7 @@ const currentQuery = () => compactIssueQuery({
     received_by_id: filters.value.received_by_id,
     return_state: filters.value.return_state,
     special_open: filters.value.special_open,
+    rental_only: filters.value.rental_only,
     q: filters.value.q,
     sort: sorting.value.sort,
     direction: sorting.value.sort ? sorting.value.direction : null,
@@ -330,7 +458,7 @@ const applyFilters = () => {
     // Nicht mehr gesetzte Filter ausdrücklich leeren: reload führt die Daten mit der Adresse zusammen
     const cleared = Object.fromEntries(
         ['article_ids', 'date_from', 'date_to', 'issued_by_id', 'received_by_id', 'return_state', 'overdue_only',
-            'special_open', 'q', 'sort', 'direction']
+            'special_open', 'rental_only', 'q', 'sort', 'direction']
             .filter(key => !(key in query))
             .map(key => [key, undefined])
     );
@@ -389,7 +517,7 @@ watch(filters, () => {
 }, { deep: true });
 
 const resetFilters = () => {
-    filters.value = { date_from: "", date_to: "", issued_by_id: "", received_by_id: "", return_state: null, special_open: false, q: "" };
+    filters.value = { date_from: "", date_to: "", issued_by_id: "", received_by_id: "", return_state: null, special_open: false, rental_only: false, q: "" };
     if (articleNamesForFilter.value.length) {
         articleNamesForFilter.value = [];
     }
@@ -397,7 +525,7 @@ const resetFilters = () => {
 };
 
 const hasAnyFilter = computed(() =>
-    !!(filters.value.date_from || filters.value.date_to || filters.value.issued_by_id || filters.value.received_by_id || filters.value.return_state || filters.value.special_open || filters.value.q || articleNamesForFilter.value.length)
+    !!(filters.value.date_from || filters.value.date_to || filters.value.issued_by_id || filters.value.received_by_id || filters.value.return_state || filters.value.special_open || filters.value.rental_only || filters.value.q || articleNamesForFilter.value.length)
 );
 
 /** Anzahl gesetzter Filter für das Badge am mobilen Filter-Button */
@@ -408,6 +536,7 @@ const activeFilterCount = computed(() =>
         filters.value.received_by_id,
         filters.value.return_state,
         filters.value.special_open,
+        filters.value.rental_only,
     ].filter(Boolean).length
 );
 

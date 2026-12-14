@@ -30,6 +30,29 @@ class InventoryArticleImageService
     public const MAX_PIXELS = 25_000_000;
 
     /**
+     * Verkleinerte Speicherung: längste Kante und Qualität. Gemessen an echten Handyfotos (12 bis 20 MP)
+     * bleibt davon rund ein Viertel der Dateigröße übrig, in Bildschirmgröße ohne sichtbaren Unterschied.
+     */
+    public const DOWNSCALE_MAX_DIMENSION = 2400;
+
+    public const DOWNSCALE_QUALITY = 85;
+
+    public const OPTIMIZE_SHRUNK = 'shrunk';
+
+    public const OPTIMIZE_UNCHANGED = 'unchanged';
+
+    public const OPTIMIZE_FAILED = 'failed';
+
+    /**
+     * Formate, die optimiert werden. Das Format bleibt erhalten, der Pfad ändert sich also nie.
+     */
+    private const OPTIMIZE_FORMATS = ['JPEG' => 'jpeg', 'PNG' => 'png', 'WEBP' => 'webp'];
+
+    public function __construct(private readonly InventoryImageCompressor $compressor)
+    {
+    }
+
+    /**
      * Store an uploaded article image as-is. Thumbnail generation and HEIC→JPEG conversion run in
      * the queued job; decoding never happens inside the request.
      *
@@ -127,6 +150,175 @@ class InventoryArticleImageService
         } catch (Throwable) {
             return null;
         }
+    }
+
+    /**
+     * Optimiert ein gespeichertes Bild und ersetzt die Datei am selben Pfad, wenn das Ergebnis kleiner ist.
+     *
+     * Imagick arbeitet nur, wenn es nötig ist: Bilder über DOWNSCALE_MAX_DIMENSION werden verkleinert,
+     * JPEGs mit Drehung in den Aufnahmedaten aufgerichtet. Danach verdichtet der Compressor (JPEG, PNG);
+     * ein JPEG, das Imagick nicht neu kodiert hat und besser als Qualität 85 ist, wird auf 85 gesetzt,
+     * übrige JPEGs werden verlustfrei verdichtet, PNGs auf eine Farbpalette reduziert (pngquant, mit
+     * sichtbarem Verlust nur bei Fotos als PNG). Animierte Bilder,
+     * SVG, andere Formate und nicht lesbare Dateien bleiben unangetastet.
+     *
+     * @return array{status: string, bytes_before: int, bytes_after: int}
+     */
+    /**
+     * Stehen Imagick und die Verdichtungsprogramme bereit? Ohne sie bliebe `optimize()` ganz oder zum Teil
+     * wirkungslos: ein Bild darf dann nicht als geprüft gelten.
+     */
+    public function canOptimize(): bool
+    {
+        return class_exists(\Imagick::class) && $this->compressor->isAvailable();
+    }
+
+    public function optimize(string $imagePath): array
+    {
+        $disk = Storage::disk('public');
+        $result = static fn (string $status, int $before = 0, ?int $after = null): array => [
+            'status' => $status,
+            'bytes_before' => $before,
+            'bytes_after' => $after ?? $before,
+        ];
+
+        if (!class_exists(\Imagick::class) || !$disk->exists($imagePath)) {
+            return $result(self::OPTIMIZE_FAILED);
+        }
+
+        $absolutePath = $disk->path($imagePath);
+        $bytesBefore = (int) filesize($absolutePath);
+        // Eindeutiger Name: Upload-Job und Bestandslauf können dasselbe Bild gleichzeitig bearbeiten.
+        $temporaryPath = $absolutePath . '.optimizing-' . Str::random(8);
+
+        try {
+            $size = $this->readDimensions($absolutePath);
+            if ($size === null) {
+                return $result(self::OPTIMIZE_UNCHANGED, $bytesBefore);
+            }
+
+            $this->assertPixelBudget($absolutePath);
+
+            $ping = new \Imagick();
+            self::applyImagickResourceLimits($ping);
+            $ping->pingImage($absolutePath);
+            $format = self::OPTIMIZE_FORMATS[strtoupper($ping->getImageFormat())] ?? null;
+            $frames = $ping->getNumberImages();
+            $orientation = $ping->getImageOrientation();
+            $quality = $ping->getImageCompressionQuality();
+            $ping->clear();
+
+            if ($format === null || $frames > 1) {
+                return $result(self::OPTIMIZE_UNCHANGED, $bytesBefore);
+            }
+
+            $needsResize = max($size) > self::DOWNSCALE_MAX_DIMENSION;
+            $needsTurning = $format === 'jpeg'
+                && !in_array($orientation, [\Imagick::ORIENTATION_TOPLEFT, \Imagick::ORIENTATION_UNDEFINED], true);
+
+            if (!$needsResize && !$needsTurning && $format === 'webp') {
+                return $result(self::OPTIMIZE_UNCHANGED, $bytesBefore);
+            }
+
+            if ($needsResize || $needsTurning) {
+                $this->reduceWithImagick($absolutePath, $temporaryPath, $format, $needsResize);
+            } else {
+                copy($absolutePath, $temporaryPath);
+            }
+
+            if ($format === 'jpeg') {
+                // Nur besser als Qualität 85 gespeicherte Quellen verlustbehaftet verdichten: jpegoptim -m85
+                // kodiert sonst auch schon optimierte Bilder bei jedem Durchlauf erneut.
+                $allowLossy = !$needsResize && !$needsTurning && $quality > self::DOWNSCALE_QUALITY;
+                $this->compressor->compressJpeg($temporaryPath, $allowLossy);
+            } elseif ($format === 'png') {
+                $this->compressor->compressPng($temporaryPath);
+            }
+
+            clearstatcache(true, $temporaryPath);
+            $bytesAfter = (int) filesize($temporaryPath);
+
+            // Ein abgebrochenes Programm kann eine halbe Datei hinterlassen: sie ist kleiner, aber kein Bild
+            // mehr und darf das Original nicht ersetzen
+            if ($this->readDimensions($temporaryPath) === null) {
+                unlink($temporaryPath);
+
+                return $result(self::OPTIMIZE_FAILED, $bytesBefore);
+            }
+
+            if ($bytesAfter >= $bytesBefore) {
+                unlink($temporaryPath);
+
+                return $result(self::OPTIMIZE_UNCHANGED, $bytesBefore);
+            }
+
+            // Erst daneben schreiben, dann umbenennen: die Datei ist nie halb geschrieben sichtbar.
+            rename($temporaryPath, $absolutePath);
+            clearstatcache(true, $absolutePath);
+
+            return $result(self::OPTIMIZE_SHRUNK, $bytesBefore, $bytesAfter);
+        } catch (Throwable) {
+            if (is_file($temporaryPath)) {
+                unlink($temporaryPath);
+            }
+
+            return $result(self::OPTIMIZE_FAILED, $bytesBefore);
+        }
+    }
+
+    /**
+     * Imagick-Strecke: Drehung aus den Aufnahmedaten in die Pixel übernehmen, Farbprofil behalten, übrige
+     * Metadaten (Aufnahmeort, Gerät) entfernen, bei Bedarf auf DOWNSCALE_MAX_DIMENSION verkleinern.
+     */
+    private function reduceWithImagick(string $sourcePath, string $targetPath, string $format, bool $resize): void
+    {
+        $image = new \Imagick();
+        self::applyImagickResourceLimits($image);
+        $image->readImage($sourcePath);
+
+        $image->autoOrient();
+        $profiles = $image->getImageProfiles('icc', true);
+        $image->stripImage();
+        if (isset($profiles['icc'])) {
+            $image->profileImage('icc', $profiles['icc']);
+        }
+
+        if ($resize) {
+            $landscape = $image->getImageWidth() >= $image->getImageHeight();
+            $image->resizeImage(
+                $landscape ? self::DOWNSCALE_MAX_DIMENSION : 0,
+                $landscape ? 0 : self::DOWNSCALE_MAX_DIMENSION,
+                \Imagick::FILTER_LANCZOS,
+                1
+            );
+        }
+
+        $image->setImageFormat($format);
+        if ($format === 'jpeg') {
+            $image->setInterlaceScheme(\Imagick::INTERLACE_JPEG);
+        }
+        if ($format !== 'png') {
+            $image->setImageCompressionQuality(self::DOWNSCALE_QUALITY);
+        }
+
+        file_put_contents($targetPath, $image->getImageBlob());
+        $image->clear();
+    }
+
+    /**
+     * Breite und Höhe aus dem Dateikopf. Null bei Dateien, die kein lesbares Rasterbild sind (SVG, defekt).
+     *
+     * @return array{0: int, 1: int}|null
+     */
+    private function readDimensions(string $absolutePath): ?array
+    {
+        try {
+            $size = getimagesize($absolutePath);
+        } catch (Throwable) {
+            return null;
+        }
+
+        return $size === false ? null : [(int) $size[0], (int) $size[1]];
     }
 
     /**

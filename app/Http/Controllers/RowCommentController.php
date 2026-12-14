@@ -29,7 +29,7 @@ class RowCommentController extends Controller
 
     public function destroy(RowComment $rowComment): RedirectResponse
     {
-        $this->rowCommentService->delete($rowComment);
+        $this->rowCommentService->softDelete($rowComment);
 
         return Redirect::back();
     }

@@ -40,11 +40,21 @@ final class RowCommentControllerTest extends FeatureTestCase
     #[Test]
     public function guest_cannot_destroy_row_comment(): void
     {
-        // SERVICE-BUG: RowCommentService::delete() does not exist (RowCommentController.php:33).
-        // Only test that route is auth-protected; destroy happy-path is impossible until service is fixed.
         $comment = RowComment::factory()->create();
 
         $this->delete(route('project.budget.row.comment.delete', $comment))
             ->assertRedirect(route('login'));
+    }
+
+    #[Test]
+    public function admin_can_destroy_row_comment(): void
+    {
+        $this->actingAsAdmin();
+        $comment = RowComment::factory()->create();
+
+        $this->delete(route('project.budget.row.comment.delete', $comment))
+            ->assertRedirect();
+
+        $this->assertSoftDeleted('row_comments', ['id' => $comment->id]);
     }
 }

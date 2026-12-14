@@ -53,6 +53,17 @@ final class SecurityScanDateRangeRegressionTest extends FeatureTestCase
         $this->app->instance(PdfWrapper::class, $pdf);
     }
 
+    /**
+     * Die Monatsübersicht führt eine fortlaufende Tagesliste: der erste Tag jedes Monats trägt dessen
+     * Überschrift.
+     *
+     * @param array<string, mixed> $viewData
+     */
+    private function exportedMonths(array $viewData): int
+    {
+        return collect($viewData['days'])->whereNotNull('monthLabel')->count();
+    }
+
     private function actingAsShiftPlanAdmin(): User
     {
         $admin = $this->actingAsAdmin();
@@ -325,7 +336,7 @@ final class SecurityScanDateRangeRegressionTest extends FeatureTestCase
             'dpi' => 5,
         ])->assertRedirect();
 
-        $this->assertCount(60, $capturedViewData['pages']);
+        $this->assertSame(60, $this->exportedMonths($capturedViewData));
         $this->assertSame(72, $capturedOptions['dpi']);
     }
 
@@ -348,7 +359,7 @@ final class SecurityScanDateRangeRegressionTest extends FeatureTestCase
 
         $this->post(route('calendar.export.monthly-pdf'), ['project' => $project->id])->assertRedirect();
 
-        $this->assertCount(CalendarPeriodLimit::MAX_MONTHS, $capturedViewData['pages']);
+        $this->assertSame(CalendarPeriodLimit::MAX_MONTHS, $this->exportedMonths($capturedViewData));
     }
 
     #[Test]

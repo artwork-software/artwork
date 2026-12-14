@@ -5,6 +5,7 @@ namespace Artwork\Modules\EventType\Models;
 use Artwork\Core\Database\QueryBuilders\PositionOrderedBuilder;
 use Artwork\Modules\BusinessIntelligence\Models\BiEventTypeTag;
 use Artwork\Modules\Event\Models\Event;
+use Artwork\Modules\Event\Services\IncomingRequestService;
 use Artwork\Modules\ShiftPreset\Models\ShiftPreset;
 use Artwork\Modules\User\Models\User;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -79,6 +80,9 @@ class EventType extends Model
                 $eventType->setAttribute('position', ((int) static::query()->max('position')) + 1);
             }
         });
+        // Der Überprüfungsmodus entscheidet, ob das Haus Terminprüfungen nutzt
+        static::saved(static fn () => IncomingRequestService::forgetSourcesInUse());
+        static::deleted(static fn () => IncomingRequestService::forgetSourcesInUse());
     }
 
     /**

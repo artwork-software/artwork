@@ -8,7 +8,7 @@ use Artwork\Core\Localization\SupportedLocales;
 use Artwork\Modules\AiAssistant\Services\AiAssistantAccess;
 use Artwork\Modules\ExternalAccess\Services\ExternalAccessSettingsResolver;
 use Artwork\Modules\Craft\Models\Craft;
-use Artwork\Modules\Event\Models\Event;
+use Artwork\Modules\Event\Services\IncomingRequestService;
 use Artwork\Modules\GeneralSettings\Models\GeneralSettings;
 use Artwork\Modules\ModuleSettings\Services\ModuleSettingsService;
 use Artwork\Modules\Permission\Enums\PermissionEnum;
@@ -16,7 +16,6 @@ use Artwork\Modules\Permission\Models\Permission;
 use Artwork\Modules\Project\Services\ProjectService;
 use Artwork\Modules\Role\Enums\RoleEnum;
 use Artwork\Modules\EventType\Models\EventType;
-use Artwork\Modules\Room\Models\Room;
 use Artwork\Modules\SageApiSettings\Services\SageApiSettingsService;
 use Artwork\Modules\Shift\Models\ShiftCommitWorkflowUser;
 use Artwork\Modules\Ticketing\Services\TicketingConnectionService;
@@ -244,23 +243,12 @@ class HandleInertiaRequests extends Middleware
             )
             : false;
 
-        // "Terminüberprüfungen" nur für Personen, die dort etwas finden: eingehende Anfragen beantworten,
-        // selbst anfragen dürfen (Spiegel von EventPolicy::create) oder schon Anfragen gestellt haben.
+        // "Terminüberprüfungen" nur für Personen, die dort etwas finden: offene Vorgänge, oder das Haus nutzt
+        // Raumanfragen bzw. Terminprüfungen und die Person ist daran beteiligt (IncomingRequestService).
         // Ein reiner Lese-Zugang (z. B. Technik-Bildschirm) sieht den Menüpunkt nicht. Lazy, damit JSON-Antworten
         // ohne Inertia-Seite die Abfragen nicht auslösen.
-        $canSeeEventVerifications = static fn (): bool => $user && !$alwaysDirectBooking && (
-            $canSeeIncomingRequests
-            || $user->can(PermissionEnum::EVENT_REQUEST->value)
-            || $user->can(PermissionEnum::CREATE_EVENTS_WITHOUT_REQUEST->value)
-            || $user->can(PermissionEnum::CAN_EDIT_PLANNING_CALENDAR->value)
-            || $user->can(PermissionEnum::CAN_PLAN_FIXED_IN_PLANNING_CALENDAR->value)
-            || Cache::remember(
-                "user:{$user->id}:can_request_events",
-                now()->addMinutes(5),
-                static fn (): bool => Room::query()->requestableByUser($user->id)->exists()
-                    || Event::query()->where('user_id', $user->id)->where('occupancy_option', true)->exists()
-            )
-        );
+        $canSeeEventVerifications = static fn (): bool => $user && !$alwaysDirectBooking
+            && app(IncomingRequestService::class)->seesEventVerificationsMenu($user);
 
         $canViewBiDashboard = $user && (
             $user->hasRole(RoleEnum::ARTWORK_ADMIN->value)

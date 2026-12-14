@@ -258,6 +258,9 @@ export default {
         'type',
         'hasBudgetAccess',
     ],
+    inject: {
+        budgetGroupData: {default: null},
+    },
     emits:[
         'openDeleteModal',
         'openErrorModal',
@@ -400,7 +403,7 @@ export default {
             }, 150);
         },
         calculateRelevantBudgetDataSumFormProjectsInGroupMainPosition() {
-            const data = this.$page.props.loadedProjectInformation?.BudgetTab?.projectGroupRelevantBudgetData;
+            const data = this.budgetGroupData;
             if (!data || !Array.isArray(data[this.mainPosition?.type])) return this.toCurrencyString(0);
             const relevantData = data[this.mainPosition.type].filter(item =>
                 item?.mainPositionId === this.mainPosition?.id && item?.type === this.mainPosition?.type

@@ -1187,6 +1187,8 @@ Route::group(['middleware' => ['auth']], function (): void {
 
     Route::get('/projects/{project}/history', [ProjectController::class, 'history'])
         ->name('projects.history')
+        // der Projekt-Papierkorb öffnet dasselbe Verlaufsfenster
+        ->withTrashed()
         ->middleware(CanViewProject::class);
 
     //ProjectFiles

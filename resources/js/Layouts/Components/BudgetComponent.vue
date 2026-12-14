@@ -925,7 +925,7 @@ import BaseMenuItem from "@/Components/Menu/BaseMenuItem.vue";
 import VerifiedRequestModal from "@/Layouts/Components/VerifiedRequestModal.vue";
 import draggable from 'vuedraggable';
 import NotificationToast from "@/Artwork/Feedback/NotificationToast.vue";
-import {nextTick} from "vue";
+import {computed, nextTick} from "vue";
 import BaseInput from "@/Artwork/Inputs/BaseInput.vue";
 import {findBudgetSearchMatches, summarizeBudgetSelection} from "@/Layouts/Components/Budget/budgetTableTools.js";
 import {
@@ -1089,9 +1089,17 @@ export default {
         'sageNotAssigned',
         'first_project_budget_tab_id',
         'isInTrash',
-        'canEditComponent'
+        'canEditComponent',
+        // Gruppenbudget: Beträge der Unterprojekte je Gruppenzeile. Kommt mit den per axios geladenen
+        // Budgetdaten, nicht über die Seiten-Props.
+        'projectGroupRelevantBudgetData'
     ],
     emits: ['changeProjectHeaderVisualisation', 'budget-updated', 'sumDetailLoaded'],
+    provide() {
+        return {
+            budgetGroupData: computed(() => this.projectGroupRelevantBudgetData ?? null),
+        };
+    },
     computed: {
         computedSortedColumns: function () {
             // Kopie statt in-place-sort: das computed darf die Prop nicht mutieren
@@ -1151,7 +1159,7 @@ export default {
                 }
             }
 
-            const groupData = this.$page.props.loadedProjectInformation?.BudgetTab?.projectGroupRelevantBudgetData;
+            const groupData = this.projectGroupRelevantBudgetData;
             const groupSum = (type, commented) => {
                 if (!groupData || !Array.isArray(groupData[type])) {
                     return 0;

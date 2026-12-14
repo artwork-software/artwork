@@ -9,6 +9,7 @@ use App\Listeners\UpdateUserOnLogout;
 use Artwork\Modules\Budget\Events\BudgetUpdated;
 use Artwork\Modules\Budget\Listeners\BudgetModelObserver;
 use Artwork\Modules\Budget\Listeners\InvalidateBudgetCache;
+use Artwork\Modules\Budget\Listeners\BudgetHistoryObserver;
 use Artwork\Modules\Budget\Listeners\StaticLookupObserver;
 use Artwork\Modules\Budget\Models\Column;
 use Artwork\Modules\Budget\Models\ColumnCell;
@@ -68,6 +69,8 @@ class EventServiceProvider extends ServiceProvider
         $this->app->scoped(\Artwork\Modules\Event\Services\RoomRequestInboxNotifier::class);
         // je Request eine gebündelte Meldung über neue Regelverstöße (siehe ShiftRuleViolationNotifier)
         $this->app->scoped(\Artwork\Modules\Shift\Services\ShiftRuleViolationNotifier::class);
+        // je Request gesammelte Verlaufseinträge des Budgets (siehe BudgetHistoryRecorder)
+        $this->app->scoped(\Artwork\Modules\Budget\Services\BudgetHistoryRecorder::class);
     }
 
     public function boot(): void
@@ -81,6 +84,30 @@ class EventServiceProvider extends ServiceProvider
         Table::observe($budgetObserver);
         SageAssignedData::observe($budgetObserver);
         SageNotAssignedData::observe($budgetObserver);
+
+        // Budgetänderungen im Projektverlauf: je Anfrage gesammelt, am Ende geschrieben
+        foreach (
+            [
+                ColumnCell::class,
+                SubPositionRow::class,
+                SubPosition::class,
+                MainPosition::class,
+                Column::class,
+                Table::class,
+                SageAssignedData::class,
+                SageNotAssignedData::class,
+                \Artwork\Modules\Budget\Models\CellCalculation::class,
+                \Artwork\Modules\Budget\Models\CellComment::class,
+                \Artwork\Modules\Budget\Models\RowComment::class,
+                \Artwork\Modules\Budget\Models\SageAssignedDataComment::class,
+            ] as $budgetModel
+        ) {
+            $budgetModel::observe(BudgetHistoryObserver::class);
+        }
+        \Illuminate\Support\Facades\Event::listen(
+            \Illuminate\Foundation\Http\Events\RequestHandled::class,
+            static fn () => app(\Artwork\Modules\Budget\Services\BudgetHistoryRecorder::class)->flush()
+        );
 
         $staticObserver = StaticLookupObserver::class;
         ContractType::observe($staticObserver);

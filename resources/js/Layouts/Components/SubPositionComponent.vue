@@ -336,7 +336,7 @@
 
                                     <div v-else class="flex items-center gap-x-1" :class="cell.column.color !== 'whiteColumn' ? cell.column.color : ''">
                                         <PropertyIcon name="IconList" @click="openRelevantBudgetDataSumModalForCell(cell)"
-                                                   v-if="calculateRelevantBudgetDataSumFormProjectsInGroup(cell) > 0"
+                                                   v-if="calculateRelevantBudgetDataSumFormProjectsInGroup(cell) !== 0"
                                                    class="h-5 w-5 mr-1 cursor-pointer border-2 rounded-md bg-accent-50 text-accent-600 border-accent-600"/>
                                         {{ toCurrencyString(calculateRelevantBudgetDataSumFormProjectsInGroup(cell)) }}
                                     </div>
@@ -441,7 +441,9 @@
                                     class="h-4 w-4"/>
                 </div>
             </div>
-            <SageDataDropElement v-if="!isClosed && $page.props.sageApiEnabled" :row="null" :tableId="table.id"
+            <!-- Unter der letzten Zeile ablegen heißt: ans Ende. Ohne Zeile (row = null) käme die neue Zeile nach oben. -->
+            <SageDataDropElement v-if="!isClosed && $page.props.sageApiEnabled"
+                                 :row="subPosition.sub_position_rows?.at(-1) ?? null" :tableId="table.id"
                                  :sub-position-id="subPosition.id" @budget-updated="$emit('budget-updated')"/>
             <tr class=" text-sm/5 font-semibold text-text flex h-10 w-full text-right">
                 <td class="w-48"></td>
@@ -529,6 +531,7 @@ import {budgetCellFocus} from "@/Layouts/Components/Budget/budgetCellFocus.js";
 import axios from "axios";
 import {isBudgetEntryClosed, toggleBudgetEntryClosed} from "@/Layouts/Components/Budget/budgetCollapseState.js";
 import {budgetCellRange} from "@/Layouts/Components/Budget/budgetTableTools.js";
+import {setLatestChange} from "@/Pages/Projects/projectLatestChange.js";
 import {
     budgetCellSelection,
     budgetPendingDeletes,
@@ -550,6 +553,9 @@ export default {
         ConfirmationComponent,
     },
     props: ['subPosition', 'mainPosition', 'allMainPositions', 'columns', 'project', 'table', 'projectManagers', 'hasBudgetAccess'],
+    inject: {
+        budgetGroupData: {default: null},
+    },
     emits: [
         'openDeleteModal',
         'openVerifiedModal',
@@ -775,8 +781,8 @@ export default {
             }, 150);
         },
         openRelevantBudgetDataSumModalForCell(cell) {
-            const data = this.$page.props.loadedProjectInformation?.BudgetTab?.projectGroupRelevantBudgetData;
-            if (!data || !Array.isArray(data[this.mainPosition?.type])) return this.toCurrencyString(0);
+            const data = this.budgetGroupData;
+            if (!data || !Array.isArray(data[this.mainPosition?.type])) return false;
             const relevantData = data[this.mainPosition.type].filter(item => Number(item?.groupRowId) === Number(cell?.sub_position_row_id));
 
             if (!relevantData.length) return false;
@@ -787,7 +793,7 @@ export default {
         // BudgetService::enrichProjectGroupSubprojectsColumnValues). Vorher fiel die Anzeige ohne Treffer auf den
         // Zellwert zurück, der Eigenwert und Sage-Buchungen der Gruppenzeile enthielt.
         calculateRelevantBudgetDataSumFormProjectsInGroup(cell) {
-            const data = this.$page.props.loadedProjectInformation?.BudgetTab?.projectGroupRelevantBudgetData;
+            const data = this.budgetGroupData;
 
             if (!data || !Array.isArray(data[this.mainPosition?.type])) {
                 // Ohne DTO-Daten bleibt der vom Backend gesetzte Zellwert (dieselbe Summe)
@@ -804,7 +810,7 @@ export default {
             return sum;
         },
         calculateRelevantBudgetDataSumFormProjectsInGroupSubPosition() {
-            const data = this.$page.props.loadedProjectInformation?.BudgetTab?.projectGroupRelevantBudgetData;
+            const data = this.budgetGroupData;
             if (!data || !Array.isArray(data[this.mainPosition?.type])) return this.toCurrencyString(0);
             const relevantData = data[this.mainPosition.type].filter(item =>
                 item?.subPositionId === this.subPosition?.id && item?.type === this.mainPosition?.type
@@ -959,7 +965,7 @@ export default {
             this.$inertia.post(route('project.budget.sub-position-row.add'), {
                 table_id: this.table.id,
                 sub_position_id: subPosition.id,
-                positionBefore: row ? row.position : -1
+                positionBefore: row ? (row.order ?? row.position) : -1
             }, {
                 preserveState: true,
                 preserveScroll: true,
@@ -1025,6 +1031,8 @@ export default {
             if (!patch || !Array.isArray(patch.rowCells)) {
                 return;
             }
+
+            setLatestChange(this.project?.id, patch.latestChange);
 
             const freshCellsById = new Map(patch.rowCells.map(c => [c.id, c]));
 

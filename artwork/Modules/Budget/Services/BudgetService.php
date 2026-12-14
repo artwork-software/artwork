@@ -106,7 +106,7 @@ class BudgetService
             $costMainPosition = $this->mainPositionService->createMainPosition(
                 table: $table,
                 budgetTypesEnum: BudgetTypeEnum::BUDGET_TYPE_COST,
-                name: 'Hauptpostion',
+                name: 'Hauptposition',
                 position: $table->mainPositions()
                     ->where('type', BudgetTypeEnum::BUDGET_TYPE_COST)
                     ->max('position') + 1
@@ -115,7 +115,7 @@ class BudgetService
             $earningMainPosition = $this->mainPositionService->createMainPosition(
                 table: $table,
                 budgetTypesEnum: BudgetTypeEnum::BUDGET_TYPE_EARNING,
-                name: 'Hauptpostion',
+                name: 'Hauptposition',
                 position: $table->mainPositions()
                     ->where('type', BudgetTypeEnum::BUDGET_TYPE_EARNING)
                     ->max('position') + 1

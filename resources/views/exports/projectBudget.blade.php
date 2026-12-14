@@ -85,7 +85,7 @@
             @endforeach
             <tr>
                 <td style="background-color: #CECDD8;" colspan="3"></td>
-                <td style="background-color: #CECDD8;" align="right">SUM</td>
+                <td style="background-color: #CECDD8;" align="right">{{ __('SUM') }}</td>
                 @foreach($subPositionRowSumCellsCollection as $columnId => $subPositionRowSumCells)
                     @continue($loop->index <= 2)
                     @php
@@ -104,7 +104,7 @@
         @endforeach
         <tr>
             <td style="color:#FFFFFF; background-color: #27233C;" colspan="3"></td>
-            <td style="color:#FFFFFF; background-color: #27233C;" align="right">SUM</td>
+            <td style="color:#FFFFFF; background-color: #27233C;" align="right">{{ __('SUM') }}</td>
             @foreach($subPositionSumCellsCollection as $columnId => $subPositionSumCells)
                 @php
                     $mainPositionSumCellsCollection[$columnId][] = $formulaService->determineExcelColumn(
@@ -122,7 +122,7 @@
     @endforeach
     <tr>
         <td colspan="3"></td>
-        <td align="right">SUM</td>
+        <td align="right">{{ __('SUM') }}</td>
         @foreach($mainPositionSumCellsCollection as $columnId => $mainPositionSumCells)
             @php
                 $budgetTypeCostDeterminedCellsCollection[$columnId] = $formulaService->determineExcelColumn(
@@ -213,7 +213,7 @@
             @endforeach
             <tr>
                 <td style="background-color: #CECDD8;" colspan="3"></td>
-                <td style="background-color: #CECDD8;" align="right">SUM</td>
+                <td style="background-color: #CECDD8;" align="right">{{ __('SUM') }}</td>
                 @foreach($subPositionRowSumCellsCollection as $columnId => $subPositionRowSumCells)
                     @continue($loop->index <= 2)
                     @php
@@ -232,7 +232,7 @@
         @endforeach
         <tr>
             <td style="color:#FFFFFF; background-color: #27233C;" colspan="3"></td>
-            <td style="color:#FFFFFF; background-color: #27233C;" align="right">SUM</td>
+            <td style="color:#FFFFFF; background-color: #27233C;" align="right">{{ __('SUM') }}</td>
             @foreach($subPositionSumCellsCollection as $columnId => $subPositionSumCells)
                 @php
                     $mainPositionSumCellsCollection[$columnId][] = $formulaService->determineExcelColumn(
@@ -250,7 +250,7 @@
     @endforeach
     <tr>
         <td colspan="3"></td>
-        <td align="right">SUM</td>
+        <td align="right">{{ __('SUM') }}</td>
         @foreach($mainPositionSumCellsCollection as $columnId => $mainPositionSumCells)
             @php
                 $budgetTypeEarningDeterminedCellsCollection[$columnId] = $formulaService->determineExcelColumn(
@@ -271,7 +271,7 @@
     </tr>
     <tr>
         <td colspan="3" align="center">Einnahmen - Ausgaben</td>
-        <td align="right">SUM</td>
+        <td align="right">{{ __('SUM') }}</td>
         @foreach($budgetTypeCostDeterminedCellsCollection as $columnId => $budgetTypeCostDeterminedCell)
             <td data-type="f">
                 @if(isset($budgetTypeEarningDeterminedCellsCollection[$columnId]))

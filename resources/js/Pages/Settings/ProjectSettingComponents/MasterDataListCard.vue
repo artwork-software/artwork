@@ -207,8 +207,10 @@ const deletingInProgress = ref(false)
 
 const deleteDescription = computed(() => {
     if (!deleting.value) return ''
-    return t('“{name}” is moved to the trash and can be restored from there.', {name: deleting.value.name})
-        + ' ' + usageText(deleting.value)
+    const text = props.list.noTrash
+        ? t('“{name}” is removed from the selection. Contracts that carry it keep the text.', {name: deleting.value.name})
+        : t('“{name}” is moved to the trash and can be restored from there.', {name: deleting.value.name})
+    return text + ' ' + usageText(deleting.value)
 })
 
 function closeDeleting() {

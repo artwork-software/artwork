@@ -87,9 +87,14 @@
                                 </div>
                             </div>
                         </div>
-                        <button v-else type="button" @click="showCrmSearch = true" class="text-xs text-accent-600 hover:text-accent-700 hover:underline">
-                            {{ $t('Link CRM contact') }}
-                        </button>
+                        <div v-else class="flex flex-wrap items-center gap-x-4 gap-y-1">
+                            <button type="button" @click="showCrmSearch = true" class="text-xs text-accent-600 hover:text-accent-700 hover:underline">
+                                {{ $t('Link CRM contact') }}
+                            </button>
+                            <button v-if="$can('can view crm')" type="button" @click="showCreateCrmArtist = true" class="text-xs text-accent-600 hover:text-accent-700 hover:underline">
+                                {{ $t('Create artist directly in CRM') }}
+                            </button>
+                        </div>
                     </div>
                 </div>
 
@@ -254,11 +259,7 @@
 
                 <!-- Contract State -->
                 <div class="">
-                    <BaseInput
-                        id="contractStateEdit"
-                        v-model="form.contract_state"
-                        :label="$t('Contract status')"
-                    />
+                    <ContractStatusSelect v-model="form.contract_state" />
                 </div>
                 <div class="col-span-full">
                     <BaseTextarea
@@ -286,6 +287,12 @@
             @close="showCrmSearch = false"
             @contact-selected="onCrmContactSelected"
         />
+        <!-- Künstler*in direkt im CRM anlegen und als Vertragspartner*in übernehmen -->
+        <CreateCrmArtistModal
+            v-if="showCreateCrmArtist"
+            @close="showCreateCrmArtist = false"
+            @created="onCrmContactSelected"
+        />
     </ArtworkBaseModal>
 </template>
 
@@ -299,10 +306,14 @@ import BaseUIButton from "@/Artwork/Buttons/BaseUIButton.vue";
 import PropertyIcon from "@/Artwork/Icon/PropertyIcon.vue";
 import UserSearch from "@/Components/SearchBars/UserSearch.vue";
 import CrmContactSearchModal from "./CrmContactSearchModal.vue";
+import CreateCrmArtistModal from "@/Components/Crm/CreateCrmArtistModal.vue";
+import ContractStatusSelect from "@/Components/Contracts/ContractStatusSelect.vue";
+import Permissions from "@/Mixins/Permissions.vue";
 import CrmPropertyGroupSection from "@/Pages/CRM/Components/CrmPropertyGroupSection.vue";
 
 export default {
     name: "DocumentRequestEditModal",
+    mixins: [Permissions],
     emits: ['close'],
     props: {
         show: Boolean,
@@ -323,6 +334,8 @@ export default {
     components: {
         CrmPropertyGroupSection,
         CrmContactSearchModal,
+        CreateCrmArtistModal,
+        ContractStatusSelect,
         PropertyIcon,
         UserSearch,
         BaseUIButton,
@@ -342,6 +355,7 @@ export default {
             selectedLegalForm: this.documentRequest?.company_type || null,
             selectedContractType: this.documentRequest?.contract_type || null,
             showCrmSearch: false,
+            showCreateCrmArtist: false,
             selectedCrmContact: this.documentRequest?.crm_contact || null,
             showCrmDetails: false,
             loadingCrmDetails: false,

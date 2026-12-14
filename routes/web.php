@@ -12,6 +12,7 @@ use App\Http\Controllers\BiExportController;
 use App\Http\Controllers\BiProjectDataController;
 use App\Http\Controllers\BiSnapshotController;
 use App\Http\Controllers\BiTimeEffortController;
+use App\Http\Controllers\ArtistResidencyContractPartnerController;
 use App\Http\Controllers\ArtistResidencyController;
 use App\Http\Controllers\AvailabilityController;
 use App\Http\Controllers\BudgetAccountManagementController;
@@ -32,6 +33,7 @@ use App\Http\Controllers\CompanyTypeController;
 use App\Http\Controllers\ComponentController;
 use App\Http\Controllers\ContractController;
 use App\Http\Controllers\ContractModuleController;
+use App\Http\Controllers\ContractStatusController;
 use App\Http\Controllers\ContractTypeController;
 use App\Http\Controllers\DocumentRequestController;
 use App\Http\Controllers\CraftController;
@@ -191,6 +193,7 @@ use Artwork\Modules\ModuleSettings\Http\Controller\ModuleSettingsController;
 use Artwork\Modules\Project\Http\Controllers\ProjectContentExportController;
 use Artwork\Modules\Project\Http\Controllers\ProjectPlanExportController;
 use Artwork\Modules\Project\Http\Controllers\ProjectSimilarNamesController;
+use Artwork\Modules\Project\Http\Controllers\BudgetDeadlineExportTemplateController;
 use Artwork\Modules\Project\Http\Controllers\ProjectContentExportTemplateController;
 use Artwork\Modules\Project\Http\Controllers\ProjectRoleMatrixExportController;
 use Artwork\Modules\Project\Http\Middleware\CanEditProject;
@@ -1029,6 +1032,23 @@ Route::group(['middleware' => ['auth']], function (): void {
     )->name('projects.export.budgetByBudgetDeadline')
         // Liest Budgets ALLER Projekte im Zeitraum — nur globale Budgetverwaltung
         ->middleware('can:can manage global project budgets');
+    // Vorlagen des Budget-Exports nach Stichtag (Spaltenreihenfolge und Zeitraum)
+    Route::prefix('/projects/export/budget-templates')
+        ->middleware('can:can manage global project budgets')
+        ->group(function (): void {
+            Route::get('/', [BudgetDeadlineExportTemplateController::class, 'index'])
+                ->name('projects.export.budget-templates.index');
+            Route::post('/', [BudgetDeadlineExportTemplateController::class, 'store'])
+                ->name('projects.export.budget-templates.store');
+            Route::patch(
+                '/{budgetDeadlineExportTemplate}',
+                [BudgetDeadlineExportTemplateController::class, 'update']
+            )->name('projects.export.budget-templates.update');
+            Route::delete(
+                '/{budgetDeadlineExportTemplate}',
+                [BudgetDeadlineExportTemplateController::class, 'destroy']
+            )->name('projects.export.budget-templates.destroy');
+        });
     Route::post('/projects/{project}/updateKeyVisual', [ProjectController::class, 'updateKeyVisual'])
         ->name('projects_key_visual.update');
     Route::post('/projects/{project}/duplicate', [ProjectController::class, 'duplicate'])->name('projects.duplicate');
@@ -1888,6 +1908,8 @@ Route::group(['middleware' => ['auth']], function (): void {
     Route::get('/contracts/export/excel', [ContractController::class, 'export'])->name('contracts.export');
     Route::patch('/contracts/{contract}', [ContractController::class, 'update'])->name('contracts.update');
     Route::delete('/contracts/{contract}', [ContractController::class, 'destroy'])->name('contract.delete');
+    Route::post('/contracts/{contract}/duplicate', [ContractController::class, 'duplicate'])
+        ->name('contracts.duplicate');
     Route::post('/contract', [ContractController::class, 'storeFile'])->name('contracts.store.file');
     Route::post('/contracts/filter/save', [ContractController::class, 'saveFilter'])->name('contracts.filter.save');
 
@@ -2075,6 +2097,14 @@ Route::group(['middleware' => ['auth']], function (): void {
 
         Route::group(['prefix' => 'artist-residencies'], function (): void {
             // store
+            Route::post(
+                '/{project}/contract-partners',
+                [ArtistResidencyContractPartnerController::class, 'store']
+            )->name('artist-residencies.contract-partners.store');
+            Route::delete(
+                '/{project}/contract-partners/{crmContact}',
+                [ArtistResidencyContractPartnerController::class, 'destroy']
+            )->name('artist-residencies.contract-partners.destroy');
             Route::post('/{project}/artist-residencies', [ArtistResidencyController::class, 'store'])
                 ->middleware(CanViewProject::class)
                 ->name('artist-residencies.store');
@@ -2458,6 +2488,11 @@ Route::group(['middleware' => ['auth']], function (): void {
             ]
         )->middleware('can:change budget settings')
             ->name('budget-settings.account-management.updateBudgetAccountManagementGlobal');
+        Route::patch(
+            '/account-management/display',
+            [GeneralSettingsController::class, 'updateBudgetAccountDisplay']
+        )->middleware('can:change budget settings')
+            ->name('budget-settings.account-management.updateDisplay');
         Route::post(
             '/account-management/account',
             [
@@ -2598,6 +2633,15 @@ Route::group(['middleware' => ['auth']], function (): void {
         ->middleware('can:change project settings')->name('contract_types.force');
     Route::patch('/contract_types/{contract_type}/update', [ContractTypeController::class, 'update'])
         ->middleware('can:change project settings')->name('contract_types.update');
+
+    // Vertragsstatus (Auswahlliste für Verträge und Dokumentenanfragen)
+    Route::get('/contract_statuses', [ContractStatusController::class, 'index'])->name('contract_statuses.index');
+    Route::post('/contract_statuses', [ContractStatusController::class, 'store'])
+        ->middleware('can:change project settings')->name('contract_statuses.store');
+    Route::patch('/contract_statuses/{contract_status}/update', [ContractStatusController::class, 'update'])
+        ->middleware('can:change project settings')->name('contract_statuses.update');
+    Route::delete('/contract_statuses/{contract_status}', [ContractStatusController::class, 'destroy'])
+        ->middleware('can:change project settings')->name('contract_statuses.delete');
 
     // CompanyTypes
     Route::post('/company_types', [CompanyTypeController::class, 'store'])
@@ -3432,6 +3476,11 @@ Route::group(['middleware' => ['auth']], function (): void {
     Route::patch('project-roles/reorder', [ProjectRoleController::class, 'reorder'])
         ->middleware('can:change project settings')
         ->name('project-roles.reorder');
+    Route::patch(
+        'project-roles/document-request-auto-assign',
+        [ProjectRoleController::class, 'updateDocumentRequestAutoAssignRole']
+    )->middleware('can:change project settings')
+        ->name('project-roles.document-request-auto-assign');
     Route::resource('project-roles', ProjectRoleController::class)
         ->only(['index', 'store', 'update', 'destroy'])
         ->middleware('can:change project settings');

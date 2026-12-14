@@ -223,10 +223,12 @@
                     label="Reverse Charge Amount"
                 />
                 <BaseInput
-                    id="contractEditDeadlineDate"
-                    v-model="deadlineDate"
+                    id="contractEditLastEdited"
+                    :model-value="deadlineDate"
                     type="date"
-                    label="Deadline date"
+                    label="Last edited"
+                    disabled
+                    :title="$t('Set automatically when a file is uploaded.')"
                 />
                 <BaseTextarea
                     id="contractEditDescription"
@@ -235,11 +237,7 @@
                     label="Comment / Note"
                     :rows="5"
                 />
-                <BaseInput
-                    id="contractEditState"
-                    v-model="contractState"
-                    label="Contract status"
-                />
+                <ContractStatusSelect v-model="contractState" />
                 <BaseTextarea
                     id="contractEditStateComment"
                     v-model="contractStateComment"
@@ -406,6 +404,7 @@ import UserSearch from "@/Components/SearchBars/UserSearch.vue";
 import MultiAlertComponent from "@/Components/Alerts/MultiAlertComponent.vue";
 import BaseAlertComponent from "@/Components/Alerts/BaseAlertComponent.vue";
 import BaseInput from "@/Artwork/Inputs/BaseInput.vue";
+import ContractStatusSelect from "@/Components/Contracts/ContractStatusSelect.vue";
 import BaseTextarea from "@/Artwork/Inputs/BaseTextarea.vue";
 import BaseCheckbox from "@/Artwork/Inputs/BaseCheckbox.vue";
 import ArtworkBaseListbox from "@/Artwork/Listbox/ArtworkBaseListbox.vue";
@@ -437,6 +436,7 @@ export default {
         ArtworkBaseListbox,
         BaseTextarea,
         BaseInput,
+        ContractStatusSelect,
         BaseCheckbox,
         BaseAlertComponent,
         MultiAlertComponent,

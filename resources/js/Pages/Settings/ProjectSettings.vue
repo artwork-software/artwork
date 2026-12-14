@@ -58,6 +58,7 @@ defineProps({
     categories: {type: Array, default: () => []},
     sectors: {type: Array, default: () => []},
     states: {type: Array, default: () => []},
+    contractStatuses: {type: Array, default: () => []},
     contractTypes: {type: Array, default: () => []},
     companyTypes: {type: Array, default: () => []},
     currencies: {type: Array, default: () => []},

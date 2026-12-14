@@ -34,30 +34,49 @@ class BudgetsByBudgetDeadlineExport implements FromView, ShouldAutoSize, WithSty
     public static function availableColumns(): array
     {
         return [
+            'cost_center' => 'KTR',
             'premiere' => 'Premiere',
             'project_name' => 'Projektname Originalsprache',
             'artist_or_group' => 'Künstler*innen',
-            'cost_center' => 'KTR',
             'project_state' => 'Projektstatus',
             'forecast_costs' => 'Vorschau Kosten',
             'forecast_earnings' => 'Vorschau Erlöse',
-            'forecast_outcome' => 'Vorschau Resultat',
-            'sage' => 'Sage',
-            'sage_revenue' => 'Sage Erlöse',
-            'sage_result' => 'Sage Ergebnis',
+            'forecast_outcome' => 'Vorschau Ergebnis',
+            'sage' => 'Ist Kosten',
+            'sage_revenue' => 'Ist Erlöse',
+            'sage_result' => 'Ist Ergebnis',
+            'variance_costs' => 'Varianz Kosten',
+            'variance_earnings' => 'Varianz Erlöse',
+            'variance_outcome' => 'Varianz Ergebnis',
         ];
+    }
+
+    /**
+     * Gewählte Spalten in der gewünschten Reihenfolge; ohne Auswahl alle in Standardreihenfolge.
+     *
+     * @param array<string, string> $columns
+     * @param array<int, string>|null $desiredColumns
+     * @return array<string, string>
+     */
+    public static function orderColumns(array $columns, ?array $desiredColumns): array
+    {
+        if ($desiredColumns === null) {
+            return $columns;
+        }
+
+        $ordered = [];
+        foreach ($desiredColumns as $key) {
+            if (array_key_exists($key, $columns)) {
+                $ordered[$key] = $columns[$key];
+            }
+        }
+
+        return $ordered;
     }
 
     public function view(): View
     {
-        $columns = self::availableColumns();
-        if ($this->desiredColumns !== null) {
-            $columns = array_filter(
-                $columns,
-                fn(string $key) => in_array($key, $this->desiredColumns, true),
-                ARRAY_FILTER_USE_KEY
-            );
-        }
+        $columns = self::orderColumns(self::availableColumns(), $this->desiredColumns);
 
         return view('exports.projectBudgetsByBudgetDeadline', [
             'columns' => $columns,
@@ -79,8 +98,11 @@ class BudgetsByBudgetDeadlineExport implements FromView, ShouldAutoSize, WithSty
                 ->orderBy('budget_deadline')
                 ->get() as $project
         ) {
-            /** @var Table $projectBudgetTable */
+            /** @var Table|null $projectBudgetTable */
             $projectBudgetTable = $project->table()->with(['columns'])->first();
+            if ($projectBudgetTable === null) {
+                continue;
+            }
 
             $sageColumn = $projectBudgetTable->getAttribute('columns')->first(
                 function (Column $column) {
@@ -107,6 +129,9 @@ class BudgetsByBudgetDeadlineExport implements FromView, ShouldAutoSize, WithSty
                     'sage' => 'Keine Daten vorhanden',
                     'sage_revenue' => 'Keine Daten vorhanden',
                     'sage_result' => 'Keine Daten vorhanden',
+                    'variance_costs' => 'Keine Daten vorhanden',
+                    'variance_earnings' => 'Keine Daten vorhanden',
+                    'variance_outcome' => 'Keine Daten vorhanden',
                 ];
 
                 continue;
@@ -154,6 +179,11 @@ class BudgetsByBudgetDeadlineExport implements FromView, ShouldAutoSize, WithSty
                         'sage' => $sage,
                         'sage_revenue' => $sageRevenue,
                         'sage_result' => ($sageRevenue - $sage),
+                        // Varianz = Ist − Vorschau
+                        'variance_costs' => $sage - $costSumOfLastColumn,
+                        'variance_earnings' => $sageRevenue - $earningSumOfLastColumn,
+                        'variance_outcome' => ($sageRevenue - $sage)
+                            - ($earningSumOfLastColumn - $costSumOfLastColumn),
                     ]
                 );
             }

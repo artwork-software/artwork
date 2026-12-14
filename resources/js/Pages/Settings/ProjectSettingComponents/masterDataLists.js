@@ -3,6 +3,7 @@
  * Besonderheiten. Die Reihenfolge ist die Reihenfolge der Karten auf der Seite.
  *
  * `usage`: worauf sich `usage_count` bezieht ('projects' oder 'contracts').
+ * `noTrash`: Gelöschte Einträge landen nicht im Papierkorb (Verträge behalten den Text).
  * `planningFlag`: Die Liste hat das Kennzeichen „zählt als in Planung“ (nur Projektstatus).
  */
 export const MASTER_DATA_LISTS = [
@@ -51,6 +52,16 @@ export const MASTER_DATA_LISTS = [
         description: 'Define contract types that can be assigned to contracts later.',
         usage: 'contracts',
         routes: {store: 'contract_types.store', update: 'contract_types.update', destroy: 'contract_types.delete'},
+    },
+    {
+        key: 'contract-statuses',
+        prop: 'contractStatuses',
+        title: 'Contract statuses',
+        singular: 'Contract status entry',
+        description: 'Define the statuses that can be selected for contracts and document requests.',
+        usage: 'contracts',
+        noTrash: true,
+        routes: {store: 'contract_statuses.store', update: 'contract_statuses.update', destroy: 'contract_statuses.delete'},
     },
     {
         key: 'company-types',

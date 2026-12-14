@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use Artwork\Modules\Category\Models\Category;
 use Artwork\Modules\CompanyType\Models\CompanyType;
+use Artwork\Modules\Contract\Models\ContractStatus;
 use Artwork\Modules\Contract\Models\ContractType;
 use Artwork\Modules\Currency\Models\Currency;
 use Artwork\Modules\Genre\Models\Genre;
@@ -53,6 +54,7 @@ class CategoryController extends Controller
                 'contracts',
                 'currency_id'
             ),
+            'contractStatuses' => $this->contractStatusesWithUsage(),
             'states' => $this->withUsageCount(
                 ProjectState::query()->select(['id', 'name', 'color', 'is_planning'])->orderBy('name')->get(),
                 'projects',
@@ -113,6 +115,29 @@ class CategoryController extends Controller
 
         return $items->each(
             static fn (Model $item) => $item->setAttribute('usage_count', (int) ($counts[$item->getKey()] ?? 0))
+        );
+    }
+
+    /**
+     * Vertragsstatus: gespeichert wird am Vertrag der Name, die Verwendung zählt daher über den Text.
+     *
+     * @return Collection<int, ContractStatus>
+     */
+    private function contractStatusesWithUsage(): Collection
+    {
+        $statuses = ContractStatus::query()->select(['id', 'name', 'color'])->orderBy('name')->get();
+        $counts = DB::table('contracts')
+            ->whereNull('deleted_at')
+            ->whereIn('contract_state', $statuses->pluck('name'))
+            ->groupBy('contract_state')
+            ->selectRaw('contract_state, count(*) as usage_count')
+            ->pluck('usage_count', 'contract_state');
+
+        return $statuses->each(
+            static fn (ContractStatus $status) => $status->setAttribute(
+                'usage_count',
+                (int) ($counts[$status->name] ?? 0)
+            )
         );
     }
 

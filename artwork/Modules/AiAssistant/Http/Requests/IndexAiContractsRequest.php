@@ -4,6 +4,8 @@ namespace Artwork\Modules\AiAssistant\Http\Requests;
 
 /**
  * GET /api/v1/ai/contracts?due_before=&project_id=&q=&limit= (ai-scenarios-4 S15).
+ *
+ * Vertraege haben keinen Stichtag mehr: mit `due_before` ist die Liste leer.
  */
 class IndexAiContractsRequest extends AiLookupRequest
 {

@@ -122,6 +122,11 @@ class EventServiceProvider extends ServiceProvider
             \Artwork\Modules\Project\Observers\ProjectDayAssignmentEventObserver::class
         );
 
+        // Stichtag des Projekts folgt dem frühesten Termin eines Stichtag-Termintyps
+        \Artwork\Modules\Event\Models\Event::observe(
+            \Artwork\Modules\Project\Observers\ProjectBudgetDeadlineEventObserver::class
+        );
+
         // Seite "Eingehende Anfragen": Raumbelegungsanfragen live halten
         \Artwork\Modules\Event\Models\Event::observe(
             \Artwork\Modules\Event\Observers\RoomRequestInboxObserver::class

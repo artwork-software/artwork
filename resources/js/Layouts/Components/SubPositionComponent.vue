@@ -530,7 +530,7 @@ import BaseMenuItem from "@/Components/Menu/BaseMenuItem.vue";
 import {budgetCellFocus} from "@/Layouts/Components/Budget/budgetCellFocus.js";
 import axios from "axios";
 import {isBudgetEntryClosed, toggleBudgetEntryClosed} from "@/Layouts/Components/Budget/budgetCollapseState.js";
-import {budgetCellRange} from "@/Layouts/Components/Budget/budgetTableTools.js";
+import {budgetCellRange, formatAccountDisplay} from "@/Layouts/Components/Budget/budgetTableTools.js";
 import {setLatestChange} from "@/Pages/Projects/projectLatestChange.js";
 import {
     budgetCellSelection,
@@ -1511,8 +1511,8 @@ export default {
             cell.searchHighlightIndex = -1;
 
             cell.value = value;
-            // Gleiches Format wie BudgetService::enrichAccountManagementDisplayValues („Nummer – Name“)
-            cell.display_value = displayValue ? `${value} – ${displayValue}` : null;
+            // Gleiches Format wie BudgetService::formatAccountDisplayValue (instanzweite Anzeige-Einstellung)
+            cell.display_value = formatAccountDisplay(value, displayValue, this.$page.props.budgetAccountDisplay);
 
             this.updateCellValue(cell, mainPositionIsVerified, subPositionIsVerified);
         },

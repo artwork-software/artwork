@@ -372,7 +372,11 @@
             </section>
 
             <!-- Anzeigeeinstellungen (vorbelegt aus dem Kalender, pro Export anpassbar) -->
-            <ExportDisplaySettings v-model="displaySettings" id-prefix="pdfMonthly" />
+            <ExportDisplaySettings
+                v-model="displaySettings"
+                :show-day-remarks="dayRemarksAvailable"
+                id-prefix="pdfMonthly"
+            />
 
             <!-- Export -->
             <section class="flex items-center justify-end">
@@ -475,6 +479,10 @@ const pdf = useForm({
     filter: {} as Record<string, number[] | null>,
     displaySettings: null as Record<string, boolean> | null
 })
+
+// Tagesbemerkungen nur anbieten, wenn Feature aktiv und User sie sehen darf
+const dayRemarksState = (usePage().props.day_remarks ?? { enabled: false, can_view: false }) as any
+const dayRemarksAvailable = computed(() => !!dayRemarksState.enabled && !!dayRemarksState.can_view)
 
 // Anzeigeeinstellungen (v-model der ExportDisplaySettings-Sektion)
 const displaySettings = ref<Record<string, boolean> | null>(null)

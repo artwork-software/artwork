@@ -100,6 +100,24 @@
             </p>
         </SettingsCard>
 
+        <SettingsCard
+            class="mt-4"
+            :title="$t('Assign document requests automatically')"
+            :description="$t('If nobody is chosen in a new document request and exactly one person in the project team holds this role, the request is assigned to that person. With no or several such persons it stays unassigned.')"
+        >
+            <div class="max-w-md">
+                <BaseCombobox
+                    :model-value="autoAssignRoleId ?? NO_AUTO_ASSIGN_ROLE"
+                    :items="autoAssignRoleOptions"
+                    option-key="id"
+                    option-label="name"
+                    :label="$t('Project role')"
+                    :disabled="!canEdit || savingAutoAssignRole"
+                    @update:model-value="saveAutoAssignRole"
+                />
+            </div>
+        </SettingsCard>
+
         <SettingsNameModal
             v-if="editing"
             :key="editing.projectRole?.id ?? 'new'"
@@ -137,6 +155,7 @@ import SettingsListEmpty from '@/Artwork/Settings/SettingsListEmpty.vue'
 import SettingsNameModal from '@/Artwork/Settings/SettingsNameModal.vue'
 import BaseUIButton from '@/Artwork/Buttons/BaseUIButton.vue'
 import BaseInput from '@/Artwork/Inputs/BaseInput.vue'
+import BaseCombobox from '@/Artwork/Inputs/BaseCombobox.vue'
 import ConfirmDeleteModal from '@/Layouts/Components/ConfirmDeleteModal.vue'
 import {usePermission} from '@/Composeables/Permission.js'
 import {showAppToast, toastValidationErrors} from '@/Helper/appToast.js'
@@ -151,7 +170,36 @@ defineOptions({name: 'ProjectRoles'})
 const props = defineProps({
     /** Rollen in ihrer Reihenfolge, je Rolle mit usage_count (Zahl der Teamzuordnungen) */
     projectRoles: {type: Array, required: true},
+    /** Rolle, deren einzige Inhaber*in neue Dokumentenanfragen automatisch erhält (null = aus) */
+    documentRequestAutoAssignRoleId: {type: Number, default: null},
 })
+
+// --- Dokumentenanfragen automatisch zuweisen: speichert sofort ---------------------------------
+const NO_AUTO_ASSIGN_ROLE = 'none'
+const {t: translateOption} = useI18n()
+const autoAssignRoleId = ref(props.documentRequestAutoAssignRoleId)
+const savingAutoAssignRole = ref(false)
+const autoAssignRoleOptions = computed(() => [
+    {id: NO_AUTO_ASSIGN_ROLE, name: translateOption('No automatic assignment')},
+    ...props.projectRoles.map((projectRole) => ({id: projectRole.id, name: projectRole.name})),
+])
+
+function saveAutoAssignRole(value) {
+    const previous = autoAssignRoleId.value
+    autoAssignRoleId.value = value === NO_AUTO_ASSIGN_ROLE ? null : Number(value)
+    savingAutoAssignRole.value = true
+    router.patch(
+        route('project-roles.document-request-auto-assign'),
+        {project_role_id: autoAssignRoleId.value},
+        {
+            preserveScroll: true,
+            onError: () => { autoAssignRoleId.value = previous },
+            onFinish: () => { savingAutoAssignRole.value = false },
+        }
+    )
+}
+
+watch(() => props.documentRequestAutoAssignRoleId, (value) => { autoAssignRoleId.value = value })
 
 const {t} = useI18n()
 const {can, hasAdminRole} = usePermission(usePage().props)

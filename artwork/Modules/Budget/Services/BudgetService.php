@@ -879,9 +879,9 @@ class BudgetService
      * Attribut `display_value` an.
      */
     /**
-     * Bei aktiver Kontenverwaltung: KTO-/KST-Zellen bekommen `display_value` = „Nummer – Name“
-     * (Entscheidung 14.09.2026: immer beides, kein Nutzer-Schalter mehr). Ohne hinterlegtes
-     * Konto bleibt display_value null → Frontend zeigt die Rohnummer.
+     * Bei aktiver Kontenverwaltung: KTO-/KST-Zellen bekommen `display_value` gemäß der instanzweiten
+     * Anzeige-Einstellung (Nummer – Name, nur Name oder nur Nummer; siehe formatAccountDisplayValue).
+     * Ohne hinterlegtes Konto bleibt display_value null → Frontend zeigt die Rohnummer.
      */
     private function enrichAccountManagementDisplayValues(?Table $table): void
     {
@@ -967,15 +967,19 @@ class BudgetService
     }
 
     /**
-     * Einheitliche Darstellung „Nummer – Name“ für KTO/KST (Tabelle, Suche und Excel-Export nutzen dasselbe Format).
+     * Einheitliche Darstellung von KTO/KST (Tabelle, Suche und Excel-Export nutzen dasselbe Format),
+     * gemäß instanzweiter Einstellung: „Nummer – Name“ (both), nur Name (name) oder nur Nummer
+     * (number). null bedeutet: Rohnummer anzeigen (auch ohne hinterlegten Namen).
      */
-    public static function formatAccountDisplayValue(string $number, ?string $title): ?string
+    public static function formatAccountDisplayValue(string $number, ?string $title, ?string $mode = null): ?string
     {
-        if ($title === null || trim($title) === '') {
+        $mode ??= app(GeneralSettings::class)->budget_account_display;
+
+        if ($mode === 'number' || $title === null || trim($title) === '') {
             return null;
         }
 
-        return $number . ' – ' . $title;
+        return $mode === 'name' ? $title : $number . ' – ' . $title;
     }
 
     /**

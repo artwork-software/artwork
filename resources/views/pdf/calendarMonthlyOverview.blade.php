@@ -28,15 +28,6 @@
             -webkit-font-smoothing: antialiased;
         }
 
-        .page {
-            page-break-after: always;
-            position: relative;
-            width: 100%;
-            height: 100%;
-            overflow: hidden;
-        }
-        .page:last-child { page-break-after: auto; }
-
         /* HEADER – only first page */
         .page-header {
             width: 100%;
@@ -97,13 +88,9 @@
             border: 1.5px solid #404040;
         }
 
-        /* Make table fill remaining page height */
-        .first-page table.monthly {
-            height: calc(100% - 22px);
-        }
-        .subsequent-page table.monthly {
-            height: 100%;
-        }
+        /* Fortlaufender Kalender: Kopfzeile wiederholt sich je Seite, Zeilen brechen nicht um */
+        table.monthly thead { display: table-header-group; }
+        table.monthly tr { page-break-inside: avoid; }
 
         table.monthly th,
         table.monthly td {
@@ -138,9 +125,23 @@
             white-space: nowrap;
             padding: 1px 3px;
             vertical-align: middle;
-            width: 75px;
-            min-width: 75px;
-            max-width: 75px;
+            width: 90px;
+            min-width: 90px;
+            max-width: 90px;
+        }
+
+        table.monthly tbody td.day-remark {
+            width: 130px;
+            font-size: {{ $s(9) }};
+            line-height: 1.2;
+            vertical-align: middle;
+        }
+
+        table.monthly tbody tr.month-row td {
+            background: #e5e7eb;
+            font-weight: 700;
+            font-size: {{ $s(11) }};
+            padding: 2px 4px;
         }
 
         .weekend-bg { background-color: #f4f4f5; }
@@ -159,7 +160,7 @@
 
         .evt-line1 {
             font-size: {{ $s(10) }};
-            font-weight: 800;
+            font-weight: 400;
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
@@ -168,15 +169,16 @@
 
         .evt-line2 {
             font-size: {{ $s(10) }};
-            font-weight: 700;
+            font-weight: 400;
             overflow: hidden;
             color: #000000 !important;
             word-break: break-word;
             line-height: 1.2;
         }
 
-        .abbr {
-            font-weight: 900;
+        /* Nur Künstler:innen und Projektname sind fett */
+        .evt-strong {
+            font-weight: 800;
         }
     </style>
 </head>
@@ -186,44 +188,56 @@
     $__admissionEnabled = (bool) app(\App\Settings\EventSettings::class)->enable_admission;
 @endphp
 
-@foreach($pages as $pageIndex => $page)
-    <div class="page {{ $pageIndex === 0 ? 'first-page' : 'subsequent-page' }}">
-        @if($pageIndex === 0)
-            <div class="page-header">
-                <table>
-                    <tr>
-                        <td class="header-left">
-                            <span class="header-title">{{ $title }}</span>
-                        </td>
-                        <td class="header-center">
-                            <span class="header-subtitle">{{ __('Created on :date by :name', ['date' => $created_date, 'name' => $created_by]) }}</span>
-                        </td>
-                        <td class="header-right">
-                            @if($bigLogoBase64)
-                                <img src="{{ $bigLogoBase64 }}" alt="Logo" />
-                            @endif
-                        </td>
-                    </tr>
-                </table>
-            </div>
-        @endif
+@php
+    $showDayRemarks = (bool) ($showDayRemarks ?? false);
+    $columnCount = count($rooms) + 1 + ($showDayRemarks ? 1 : 0);
+@endphp
 
-        <table class="monthly">
-            <thead>
-                <tr>
-                    <th class="corner" style="width: 75px; white-space: nowrap;">{{ $page['monthLabel'] ?? $title }}</th>
-                    @foreach($rooms as $room)
-                        <th>{{ $room->name }}</th>
-                    @endforeach
-                </tr>
-            </thead>
-            <tbody>
-                @foreach($page['days'] as $day)
+<div class="page-header">
+    <table>
+        <tr>
+            <td class="header-left">
+                <span class="header-title">{{ $title }}</span>
+            </td>
+            <td class="header-center">
+                <span class="header-subtitle">{{ __('Created on :date by :name', ['date' => $created_date, 'name' => $created_by]) }}</span>
+            </td>
+            <td class="header-right">
+                @if($bigLogoBase64)
+                    <img src="{{ $bigLogoBase64 }}" alt="Logo" />
+                @endif
+            </td>
+        </tr>
+    </table>
+</div>
+
+<table class="monthly">
+    <thead>
+        <tr>
+            <th class="corner" style="width: 90px; white-space: nowrap;">{{ __('Date') }}</th>
+            @if($showDayRemarks)
+                <th style="width: 130px;">{{ __('Day remarks') }}</th>
+            @endif
+            @foreach($rooms as $room)
+                <th>{{ $room->name }}</th>
+            @endforeach
+        </tr>
+    </thead>
+    <tbody>
+                @foreach($days as $day)
                     @php
                         $bgClass = $day['isWeekend'] ? 'weekend-bg' : 'weekday-bg';
                     @endphp
+                    @if(!empty($day['monthLabel']))
+                        <tr class="month-row">
+                            <td colspan="{{ $columnCount }}">{{ $day['monthLabel'] }}</td>
+                        </tr>
+                    @endif
                     <tr>
                         <td class="day-label {{ $bgClass }}">{{ $day['display'] }}</td>
+                        @if($showDayRemarks)
+                            <td class="day-remark {{ $bgClass }}">{{ $dayRemarks[$day['fullDay']] ?? '' }}</td>
+                        @endif
                         @foreach($rooms as $room)
                             @php
                                 $events = $calendarLookup[$room->id][$day['fullDay']]['events'] ?? [];
@@ -268,27 +282,32 @@
                                         $borderRGB = "rgba($r,$g,$b,0.95)";
                                         $leftRGB = "rgba($r,$g,$b,1)";
 
-                                        // Gleiche Kürzel/Namen (Terminart, Projekt/Termin) nur einmal ausgeben
+                                        // Gleiche Kürzel/Namen (Terminart, Projekt/Termin) nur einmal ausgeben;
+                                        // Uhrzeit nur mit eingeschalteter Exportoption
+                                        $timePart = $display->shows('show_event_time')
+                                            ? $startFormatted . '-' . $endFormatted . $admissionSuffix
+                                            : ltrim($admissionSuffix, ' ·');
                                         $line1 = trim(
-                                            $startFormatted . '-' . $endFormatted . $admissionSuffix . ' '
-                                            . implode(' ', $display->distinctParts([$abbr, $eventTypeName]))
+                                            $timePart . ' ' . implode(' ', $display->distinctParts([$abbr, $eventTypeName]))
                                         );
 
-                                        $line2 = implode(', ', $display->distinctParts([$projectName, $eventName]));
-                                        if (mb_strlen($line2) > 60) {
-                                            $line2 = mb_substr($line2, 0, 60) . '…';
-                                        }
+                                        // Künstler:innen vor Projektname (fett), Terminname normal
+                                        $titleParts = $display->monthlyTitleParts($event);
 
-                                        // Zusatzinfos gemäß Anzeigeeinstellungen (Künstler:innen, Status, Beschreibung, …)
-                                        $line3 = implode(' · ', $extraLines);
+                                        // Zusatzinfos gemäß Anzeigeeinstellungen (Status, Beschreibung, …);
+                                        // Künstler:innen stehen bereits in der Titelzeile
+                                        $line3 = implode(' · ', array_filter(
+                                            $extraLines,
+                                            static fn ($line) => $line !== ($event->artistNames ?? null)
+                                        ));
                                     @endphp
                                     <div class="evt" style="background:{{ $bgRGB }}; border-color:{{ $borderRGB }}; border-left-color:{{ $leftRGB }};">
                                         <div class="evt-line1">
                                             {{ $line1 }}
                                         </div>
-                                        @if($line2)
+                                        @if($titleParts['strong'] !== '' || $titleParts['rest'] !== '')
                                             <div class="evt-line2">
-                                                {{ $line2 }}
+                                                <span class="evt-strong">{{ $titleParts['strong'] }}</span>{{ $titleParts['strong'] !== '' && $titleParts['rest'] !== '' ? ', ' : '' }}{{ $titleParts['rest'] }}
                                             </div>
                                         @endif
                                         @if($line3)
@@ -302,10 +321,8 @@
                         @endforeach
                     </tr>
                 @endforeach
-            </tbody>
-        </table>
-    </div>
-@endforeach
+    </tbody>
+</table>
 
 </body>
 </html>

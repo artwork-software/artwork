@@ -121,3 +121,16 @@ export function summarizeBudgetSelection(mainPositions, selectedIds) {
 
     return {count, sum, average: count > 0 ? sum / count : 0};
 }
+
+/**
+ * Anzeige von Sachkonto und Kostenstelle gemäß instanzweiter Einstellung, Gegenstück zu
+ * BudgetService::formatAccountDisplayValue: „Nummer – Name“ (both), nur Name (name) oder nur Nummer
+ * (number). null bedeutet: Rohnummer anzeigen.
+ */
+export function formatAccountDisplay(number, title, mode = 'both') {
+    if (mode === 'number' || title === null || title === undefined || String(title).trim() === '') {
+        return null;
+    }
+
+    return mode === 'name' ? String(title) : `${number} – ${title}`;
+}

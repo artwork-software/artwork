@@ -109,6 +109,7 @@ use Artwork\Modules\Project\Services\ProjectHistoryService;
 use Artwork\Modules\Project\Services\ProjectService;
 use Artwork\Modules\Project\Services\ProjectSettingsService;
 use Artwork\Modules\Project\Services\ProjectStateService;
+use Artwork\Modules\Project\Services\ProjectBudgetDeadlineService;
 use Artwork\Modules\Project\Services\ProjectTeamService;
 use Artwork\Modules\Project\Services\ProjectManagementBuilderService;
 use Artwork\Modules\Project\Services\ProjectPrintLayoutService;
@@ -818,6 +819,8 @@ class ProjectController extends Controller
             'id' => $project->id,
             'name' => $project->name,
             'budget_deadline' => $budgetDeadline,
+            // Ein Termin eines Stichtag-Termintyps gibt den Stichtag vor: Feld gesperrt
+            'budget_deadline_locked' => app(ProjectBudgetDeadlineService::class)->isDeterminedByEvents($project),
         ]);
     }
 
@@ -3463,6 +3466,7 @@ class ProjectController extends Controller
                     'is_freed' => $contract->is_freed,
                     // Kalenderdatum (Y-m-d) – ein Carbon-Objekt würde als UTC-Zeitpunkt des Vortags serialisiert
                     'deadline_date' => $contract->deadline_date?->format('Y-m-d'),
+                    'has_file' => (bool) $contract->basename,
                     'amount' => $contract->amount,
                     'description' => $contract->description,
                     'currency_id' => $contract->currency_id,
@@ -3539,6 +3543,7 @@ class ProjectController extends Controller
             'companyTypes' => $companyTypeService->getAll(),
             'currencies' => $currencyService->getAll(),
             'crmContactTypes' => app(\Artwork\Modules\Crm\Services\CrmContactTypeService::class)->getActive(),
+            'budgetDeadlineFollowsEvents' => EventType::query()->where('use_as_budget_deadline', true)->exists(),
         ];
     }
 
@@ -3594,6 +3599,9 @@ class ProjectController extends Controller
             'project' => $request->project ? [
                 'id' => $request->project->id,
                 'name' => $request->project->name,
+                'budget_deadline' => $request->project->budget_deadline
+                    ? Carbon::parse($request->project->budget_deadline)->format('Y-m-d')
+                    : null,
             ] : null,
             'contract' => $request->contract ? [
                 'id' => $request->contract->id,
@@ -3718,7 +3726,10 @@ class ProjectController extends Controller
         $this->projectService->updateProject($project, [
             'name' => $request->string('name'),
             'artists' => $request->string('artists'),
-            'budget_deadline' => $request->get('budget_deadline'),
+            // Gibt ein Termin den Stichtag vor, bleibt der gespeicherte Wert stehen
+            'budget_deadline' => app(ProjectBudgetDeadlineService::class)->isDeterminedByEvents($project)
+                ? $project->budget_deadline
+                : $request->get('budget_deadline'),
             //'state' => $request->integer('state'),
             'cost_center_id' => $request->string('cost_center') !== null ?
                 $this->costCenterService->findOrCreateCostCenter($request->string('cost_center'))?->id : null,
@@ -3888,6 +3899,14 @@ class ProjectController extends Controller
                     (int) $memberId,
                     $pivotData,
                     $currentPivots->get((int) $memberId)
+                );
+                $pivotData = $projectTeamService->restrictToOwnRoles(
+                    $project,
+                    $actor,
+                    (int) $memberId,
+                    $pivotData,
+                    $currentPivots->get((int) $memberId),
+                    $currentPivots->get($actor->id)
                 );
 
                 return ProjectTeamService::withManagerWriteRight($pivotData);

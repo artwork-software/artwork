@@ -70,6 +70,7 @@ class ContractListResource extends JsonResource
             'foreign_tax' => $contract->foreign_tax,
             // Kalenderdatum (Y-m-d) – ein Carbon-Objekt würde als UTC-Zeitpunkt des Vortags serialisiert
             'deadline_date' => $contract->deadline_date?->format('Y-m-d'),
+            'has_file' => (bool) $contract->basename,
             'description' => $contract->description,
             'contract_state' => $contract->contract_state,
             'contract_state_comment' => $contract->contract_state_comment,

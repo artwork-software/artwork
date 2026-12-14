@@ -2,7 +2,9 @@
 
 namespace Artwork\Modules\Calendar\Services;
 
+use Artwork\Modules\EventType\Models\EventType;
 use Artwork\Modules\User\Models\UserCalendarSettings;
+use Illuminate\Support\Str;
 
 /**
  * Anzeigeeinstellungen eines Kalender-Exports: die Kalender-Anzeigeeinstellungen des Users
@@ -26,6 +28,7 @@ class EventExportDisplaySettings
         'show_event_admission',
         'show_event_status',
         'show_day_remarks',
+        'show_event_time',
         'hide_unoccupied_rooms',
         'show_planned_events',
     ];
@@ -35,7 +38,14 @@ class EventExportDisplaySettings
         'event_name' => true,
         'show_event_admission' => true,
         'show_day_remarks' => true,
+        'show_event_time' => true,
     ];
+
+    /** Farbe für Termine, deren Typ nicht hervorgehoben wird (wie Termine ohne Projekt). */
+    public const NEUTRAL_COLOR = '#9E9E9E';
+
+    /** @var array<int, int>|null */
+    private ?array $highlightedEventTypeIds = null;
 
     private function __construct(private readonly UserCalendarSettings $settings)
     {
@@ -93,6 +103,10 @@ class EventExportDisplaySettings
         ?string $mainCategoryColor,
         string $fallback = '#9E9E9E'
     ): string {
+        if (!$this->isHighlighted($eventType)) {
+            return self::NEUTRAL_COLOR;
+        }
+
         if ($this->shows('use_main_category_color')) {
             if (!$hasProject) {
                 return '#9E9E9E';
@@ -109,6 +123,31 @@ class EventExportDisplaySettings
     }
 
     /**
+     * Termintypen mit „Farbig hervorheben“ festlegen (sonst werden sie beim ersten Zugriff geladen).
+     *
+     * @param array<int, int> $eventTypeIds
+     */
+    public function highlightOnlyEventTypes(array $eventTypeIds): self
+    {
+        $this->highlightedEventTypeIds = array_map('intval', $eventTypeIds);
+
+        return $this;
+    }
+
+    /**
+     * Ohne markierte Termintypen sind alle Termine farbig; sonst nur die der markierten Typen.
+     */
+    public function isHighlighted(?object $eventType): bool
+    {
+        if ($this->highlightedEventTypeIds === null) {
+            $this->highlightedEventTypeIds = app()->bound('db') ? EventType::highlightedIds() : [];
+        }
+
+        return $this->highlightedEventTypeIds === []
+            || in_array((int) ($eventType->id ?? 0), $this->highlightedEventTypeIds, true);
+    }
+
+    /**
      * Primärer Kachelname: Künstler:innen statt Termintitel, wenn eingestellt;
      * ohne aktives event_name-Flag entfällt der Terminname.
      */
@@ -119,6 +158,33 @@ class EventExportDisplaySettings
         }
 
         return $this->shows('event_name') ? $eventName : null;
+    }
+
+    /**
+     * Titelzeile der Monatsübersicht: zuerst die Künstler:innen, dann der Projektname (beide
+     * hervorgehoben), danach der Terminname in normaler Schrift. Künstler:innen erscheinen, wenn sie
+     * als Titel oder als Zusatzinhalt eingeschaltet sind.
+     *
+     * @return array{strong: string, rest: string}
+     */
+    public function monthlyTitleParts(object $event): array
+    {
+        $artistNames = $event->artistNames ?? null;
+        $showsArtists = $artistNames
+            && ($this->shows('show_artist_names_as_title') || $this->shows('project_artists'));
+
+        $strong = $this->distinctParts([$showsArtists ? $artistNames : null, $event->project->name ?? null]);
+        $eventName = $this->shows('event_name') ? ($event->eventName ?? null) : null;
+        $rest = array_values(array_udiff(
+            $this->distinctParts([$eventName]),
+            $strong,
+            static fn (string $a, string $b): int => mb_strtolower($a) <=> mb_strtolower($b)
+        ));
+
+        return [
+            'strong' => Str::limit(implode(', ', $strong), 60, '…'),
+            'rest' => Str::limit(implode(', ', $rest), 60, '…'),
+        ];
     }
 
     /**

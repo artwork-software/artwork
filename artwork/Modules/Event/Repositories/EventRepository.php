@@ -2,6 +2,7 @@
 
 namespace Artwork\Modules\Event\Repositories;
 
+use Artwork\Modules\Project\Services\ProjectBudgetDeadlineService;
 use Artwork\Core\Carbon\Service\CarbonService;
 use Artwork\Core\Database\Models\CanSubstituteBaseModel;
 use Artwork\Core\Database\Models\Model;
@@ -304,11 +305,17 @@ class EventRepository extends BaseRepository
 
     public function deleteEvents(SupportCollection $eventIds): void
     {
+        // Massenlöschung feuert keine Modell-Ereignisse: Stichtage der betroffenen Projekte von Hand nachziehen
+        $projectIds = Event::whereIn('id', $eventIds)->whereNotNull('project_id')->distinct()->pluck('project_id');
+
         DB::transaction(function () use (
             $eventIds
         ): void {
             Event::whereIn('id', $eventIds)->delete();
         });
+
+        $budgetDeadlineService = app(ProjectBudgetDeadlineService::class);
+        $projectIds->each(static fn ($projectId) => $budgetDeadlineService->syncProject($projectId));
     }
 
     /**

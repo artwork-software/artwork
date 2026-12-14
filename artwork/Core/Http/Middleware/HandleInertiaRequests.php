@@ -15,6 +15,7 @@ use Artwork\Modules\Permission\Enums\PermissionEnum;
 use Artwork\Modules\Permission\Models\Permission;
 use Artwork\Modules\Project\Services\ProjectService;
 use Artwork\Modules\Role\Enums\RoleEnum;
+use Artwork\Modules\EventType\Models\EventType;
 use Artwork\Modules\Room\Models\Room;
 use Artwork\Modules\SageApiSettings\Services\SageApiSettingsService;
 use Artwork\Modules\Shift\Models\ShiftCommitWorkflowUser;
@@ -323,6 +324,7 @@ class HandleInertiaRequests extends Middleware
                 'letterheadCity' => $generalSettings->letterhead_city,
                 'letterheadEmail' => $generalSettings->letterhead_email,
                 'budgetAccountManagementGlobal' => $generalSettings->budget_account_management_global,
+                'budgetAccountDisplay' => $generalSettings->budget_account_display,
                 'inventoryDetailedArticlesAlwaysQuantityOne' =>
                     $generalSettings->inventory_detailed_articles_always_quantity_one,
                 'inventoryShowInventoryNumberAsName' => $generalSettings->inventory_show_inventory_number_as_name,
@@ -347,6 +349,7 @@ class HandleInertiaRequests extends Middleware
                 ],
                 'event_status_module' => $eventSettings->enable_status,
                 'event_admission_module' => $eventSettings->enable_admission,
+                'highlighted_event_type_ids' => $user ? EventType::highlightedIds() : [],
                 'event_direct_booking_only' => $alwaysDirectBooking,
                 // false = Termin-Dialoge bieten nur „Bestehendes Projekt“ an (Kalender-Einstellung)
                 'project_creation_from_events_enabled' => (bool) (

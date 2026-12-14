@@ -85,7 +85,7 @@ test('Kopf: übergebene Texte gewinnen, allgemeine Texte weichen den Texten des 
 test('Stammdatenlisten: jede Liste kennt ihre drei Routen und ihre Zählbasis', () => {
     assert.deepEqual(
         MASTER_DATA_LISTS.map((list) => list.prop),
-        ['genres', 'categories', 'sectors', 'states', 'contractTypes', 'companyTypes', 'currencies'],
+        ['genres', 'categories', 'sectors', 'states', 'contractTypes', 'contractStatuses', 'companyTypes', 'currencies'],
     )
     for (const list of MASTER_DATA_LISTS) {
         assert.deepEqual(Object.keys(list.routes), ['store', 'update', 'destroy'], list.key)

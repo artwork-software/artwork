@@ -45,6 +45,8 @@ class StoreOrUpdateEventTypeRequest extends FormRequest
             'project_mandatory' => ['nullable', 'boolean'],
             'individual_name' => ['nullable', 'boolean'],
             'relevant_for_project_period' => ['nullable', 'boolean'],
+            'highlight_color' => ['nullable', 'boolean'],
+            'use_as_budget_deadline' => ['nullable', 'boolean'],
             'verification_mode' => ['sometimes', 'nullable', 'string', 'max:255', Rule::in(self::VERIFICATION_MODES)],
             'specific_verifier_id' => ['nullable', 'integer', 'exists:users,id'],
             'users' => ['nullable', 'array'],

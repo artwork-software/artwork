@@ -42,11 +42,11 @@ class DetailedBudgetsByBudgetDeadlineExport implements FromView, ShouldAutoSize,
     public static function availableColumnKeys(): array
     {
         return [
+            'cost_center',
             'premiere',
             'project_name',
             'artist_or_group',
             'project_state',
-            'cost_center',
             'kst',
             'kst_name',
             'real_account',
@@ -59,6 +59,7 @@ class DetailedBudgetsByBudgetDeadlineExport implements FromView, ShouldAutoSize,
             'sage_revenue',
             'sage_result',
             'source',
+            'booking_text',
         ];
     }
 
@@ -84,11 +85,11 @@ class DetailedBudgetsByBudgetDeadlineExport implements FromView, ShouldAutoSize,
     private function getColumns(array $columnNames): array
     {
         $columns = [
+            'cost_center' => 'KTR',
             'premiere' => 'Premiere',
             'project_name' => 'Projektname Originalsprache',
             'artist_or_group' => 'Künstler*innen',
             'project_state' => 'Projektstatus',
-            'cost_center' => 'KTR',
             'kst' => $columnNames[1] ?? 'Kst',
         ];
 
@@ -106,22 +107,15 @@ class DetailedBudgetsByBudgetDeadlineExport implements FromView, ShouldAutoSize,
         $columns += [
             'forecast_costs' => 'Vorschau Kosten',
             'forecast_earnings' => 'Vorschau Erlöse',
-            'forecast_outcome' => 'Vorschau Resultat',
-            'sage' => 'Ist - Sage',
+            'forecast_outcome' => 'Vorschau Ergebnis',
+            'sage' => 'Ist Kosten',
             'sage_revenue' => 'Ist Erlöse',
-            'sage_result' => 'Ist Resultat',
+            'sage_result' => 'Ist Ergebnis',
             'source' => 'Quelle (Name der Spalte im Budget)',
+            'booking_text' => 'Buchungstext',
         ];
 
-        if ($this->desiredColumns !== null) {
-            $columns = array_filter(
-                $columns,
-                fn(string $key) => in_array($key, $this->desiredColumns, true),
-                ARRAY_FILTER_USE_KEY
-            );
-        }
-
-        return $columns;
+        return BudgetsByBudgetDeadlineExport::orderColumns($columns, $this->desiredColumns);
     }
 
     /**
@@ -151,8 +145,11 @@ class DetailedBudgetsByBudgetDeadlineExport implements FromView, ShouldAutoSize,
         ) {
 
 
-            /** @var Table $projectBudgetTable */
+            /** @var Table|null $projectBudgetTable */
             $projectBudgetTable = $project->getRelation('table');
+            if ($projectBudgetTable === null) {
+                continue;
+            }
             $tableColumns = $projectBudgetTable->getRelation('columns');
 
             $sageColumn = $tableColumns->first(
@@ -298,7 +295,9 @@ class DetailedBudgetsByBudgetDeadlineExport implements FromView, ShouldAutoSize,
                     'sage' => 0,
                     'sage_revenue' => 0,
                     'sage_result' => 0,
-                    'source' => Carbon::now()->format('Y')
+                    'source' => Carbon::now()->format('Y'),
+                    // Zeilen ohne Sage-Buchung haben keinen Buchungstext
+                    'booking_text' => '',
                 ];
 
                 $rows[] = $row;
@@ -313,7 +312,7 @@ class DetailedBudgetsByBudgetDeadlineExport implements FromView, ShouldAutoSize,
                         ->first(
                             fn(ColumnCell $columnCell) =>
                                 $columnCell->getAttribute('column_id') === $sageColumn->getAttribute('id')
-                        )->getAttribute('sageAssignedData') as $sageAssignedData
+                        )?->getAttribute('sageAssignedData') ?? [] as $sageAssignedData
                 ) {
                     $sageValue = (float) $sageAssignedData->getAttribute('buchungsbetrag');
 
@@ -342,7 +341,8 @@ class DetailedBudgetsByBudgetDeadlineExport implements FromView, ShouldAutoSize,
                         'sage_result' => $isCostsMainPosition ?
                             (0 - $sageValue) :
                             $sageValue,
-                        'source' => 'Sage Abgleich'
+                        'source' => 'Sage Abgleich',
+                        'booking_text' => (string) $sageAssignedData->getAttribute('buchungstext'),
                     ];
                 }
             }

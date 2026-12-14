@@ -8,10 +8,12 @@ use Artwork\Modules\Budget\Models\BudgetManagementCostUnit;
 use Artwork\Modules\Budget\Models\Column;
 use Artwork\Modules\Budget\Models\ColumnCell;
 use Artwork\Modules\Budget\Models\Table;
+use Artwork\Modules\Budget\Services\BudgetService;
 use Artwork\Modules\Checklist\Models\ChecklistTemplate;
 use Artwork\Modules\GeneralSettings\Models\GeneralSettings;
 use Artwork\Modules\MoneySource\Models\MoneySourceCategory;
 use Artwork\Modules\Permission\Enums\PermissionEnum;
+use Artwork\Modules\User\Models\User;
 use Inertia\Testing\AssertableInertia;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Feature\FeatureTestCase;
@@ -192,6 +194,49 @@ final class BudgetSettingsUxTest extends FeatureTestCase
             ['enabled' => false]
         )->assertSessionHasNoErrors();
         $this->assertFalse(app(GeneralSettings::class)->refresh()->budget_account_management_global);
+    }
+
+    #[Test]
+    public function account_display_mode_is_saved_instance_wide_and_shared_with_the_frontend(): void
+    {
+        $this->actingAsUserWith([PermissionEnum::BUDGET_SETTINGS_UPDATE->value]);
+        $this->assertSame('both', app(GeneralSettings::class)->refresh()->budget_account_display);
+
+        $this->patch(route('budget-settings.account-management.updateDisplay'), ['mode' => 'name'])
+            ->assertSessionHasNoErrors()
+            ->assertSessionHas('success');
+        $this->assertSame('name', app(GeneralSettings::class)->refresh()->budget_account_display);
+
+        $this->get(route('budget-settings.account-management'))
+            ->assertInertia(fn (AssertableInertia $page) => $page->where('budgetAccountDisplay', 'name'));
+
+        $this->patch(route('budget-settings.account-management.updateDisplay'), ['mode' => 'bogus'])
+            ->assertSessionHasErrors('mode');
+        $this->assertSame('name', app(GeneralSettings::class)->refresh()->budget_account_display);
+    }
+
+    #[Test]
+    public function account_display_mode_requires_the_budget_settings_permission(): void
+    {
+        $this->actingAs(User::factory()->create());
+
+        $this->patch(route('budget-settings.account-management.updateDisplay'), ['mode' => 'name'])
+            ->assertForbidden();
+    }
+
+    #[Test]
+    public function account_display_value_follows_the_chosen_mode(): void
+    {
+        $this->assertSame('5400 – Bühnenbild', BudgetService::formatAccountDisplayValue('5400', 'Bühnenbild', 'both'));
+        $this->assertSame('Bühnenbild', BudgetService::formatAccountDisplayValue('5400', 'Bühnenbild', 'name'));
+        // null = das Frontend zeigt die Rohnummer
+        $this->assertNull(BudgetService::formatAccountDisplayValue('5400', 'Bühnenbild', 'number'));
+        $this->assertNull(BudgetService::formatAccountDisplayValue('5400', null, 'name'));
+
+        $settings = app(GeneralSettings::class);
+        $settings->budget_account_display = 'name';
+        $settings->save();
+        $this->assertSame('Bühnenbild', BudgetService::formatAccountDisplayValue('5400', 'Bühnenbild'));
     }
 
     #[Test]

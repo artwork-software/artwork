@@ -59,6 +59,38 @@
                         ]"
                     />
                 </div>
+                <div>
+                    <BaseCheckbox
+                        id="eventTypeHighlightColor"
+                        v-model="eventTypeForm.highlight_color"
+                        :label="$t('Highlight in colour')"
+                    />
+                    <SettingsGuideBanner
+                        class="mt-2"
+                        variant="static"
+                        title="Effect on colours in calendar and exports"
+                        :paragraphs="[
+                            'As soon as at least one event type is marked, only events of marked types are shown in colour in the calendar and in the calendar exports. All other events appear in neutral grey.',
+                            'If no type is marked, all events keep their colour as before.',
+                        ]"
+                    />
+                </div>
+                <div v-if="$page.props.createSettings?.budget_deadline ?? true">
+                    <BaseCheckbox
+                        id="eventTypeUseAsBudgetDeadline"
+                        v-model="eventTypeForm.use_as_budget_deadline"
+                        :label="$t('Use as budget deadline by default')"
+                    />
+                    <SettingsGuideBanner
+                        class="mt-2"
+                        variant="static"
+                        title="Effect on the budget deadline"
+                        :paragraphs="[
+                            'The date of the earliest event of this type in a project is entered automatically as the budget deadline of the project and follows when the event is moved.',
+                            'While such an event exists, the budget deadline cannot be changed by hand. Planned events do not count.',
+                        ]"
+                    />
+                </div>
                 <div v-if="$page.props.ticketing?.active">
                     <BaseCheckbox
                         id="eventTypeRelevantForTicketing"
@@ -253,6 +285,8 @@ const eventTypeForm = useForm({
     hex_code: props.eventType?.hex_code ?? '#EC7A3D',
     relevant_for_project_period: props.eventType?.relevant_for_project_period ?? false,
     relevant_for_ticketing: props.eventType?.relevant_for_ticketing ?? false,
+    highlight_color: props.eventType?.highlight_color ?? false,
+    use_as_budget_deadline: props.eventType?.use_as_budget_deadline ?? false,
     svg_name: props.eventType?.svg_name ?? 'IconPhoto',
     users: [...(props.eventType?.users ?? [])],
     verification_mode: props.eventType?.verification_mode ?? 'none',

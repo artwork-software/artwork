@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use Artwork\Modules\Project\Services\ProjectBudgetDeadlineService;
 use Artwork\Modules\EventType\Cache\EventTypeArrayCache;
 use Artwork\Modules\EventType\Http\Requests\StoreOrUpdateEventTypeRequest;
 use Artwork\Modules\EventType\Http\Resources\EventTypeResource;
@@ -71,8 +72,14 @@ class EventTypeController extends Controller
         $previousSpecificVerifierId = $eventType->getOriginal('specific_verifier_id');
         $previousVerifierIds = $eventType->verifiers()->pluck('users.id')->all();
 
+        $wasBudgetDeadlineType = (bool) $eventType->use_as_budget_deadline;
         $eventType = $eventTypeService->save($this->setProperties($eventType, $request));
         $newVerifierIds = $this->syncVerifiers($eventType, $request);
+
+        // Neu als Stichtag-Typ markiert: Stichtage aller Projekte einmalig nachziehen
+        if (!$wasBudgetDeadlineType && $eventType->use_as_budget_deadline) {
+            app(ProjectBudgetDeadlineService::class)->syncAllProjects();
+        }
 
         // Verifier-Status beeinflusst den gecachten canSeeIncomingRequests-Flag
         User::forgetCachedShareDataForIds(array_unique(array_filter([
@@ -181,6 +188,11 @@ class EventTypeController extends Controller
         $eventType->relevant_for_ticketing = $request->boolean(
             'relevant_for_ticketing',
             (bool) $eventType->relevant_for_ticketing
+        );
+        $eventType->highlight_color = $request->boolean('highlight_color', (bool) $eventType->highlight_color);
+        $eventType->use_as_budget_deadline = $request->boolean(
+            'use_as_budget_deadline',
+            (bool) $eventType->use_as_budget_deadline
         );
         $eventType->verification_mode = $request->validated('verification_mode')
             ?? $eventType->verification_mode

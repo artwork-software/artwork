@@ -43,7 +43,7 @@
                         <div class="flex items-center">
                             <div class="mx-2">
                                 <p class="text-accent-600 text-xs group-hover:text-accent-600">
-                                    {{ $t('Deadline') }}: {{ localFilterState.dateFrom || '...' }} - {{ localFilterState.dateTo || '...' }}
+                                    {{ $t('Last edited') }}: {{ localFilterState.dateFrom || '...' }} - {{ localFilterState.dateTo || '...' }}
                                 </p>
                             </div>
                             <button type="button" @click="clearDateRange">

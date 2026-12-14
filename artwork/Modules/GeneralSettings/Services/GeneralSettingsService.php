@@ -149,4 +149,15 @@ class GeneralSettingsService
             (int) $validated['inventory_article_image_max_size_mb'];
         $this->generalSettings->save();
     }
+
+    public function updateInventoryArticleImageKeepOriginal(Request $request): void
+    {
+        $validated = $request->validate([
+            'inventory_article_image_keep_original' => ['required', 'boolean'],
+        ]);
+
+        $this->generalSettings->inventory_article_image_keep_original =
+            (bool) $validated['inventory_article_image_keep_original'];
+        $this->generalSettings->save();
+    }
 }

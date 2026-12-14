@@ -4045,6 +4045,12 @@ Route::group(['middleware' => ['auth']], function (): void {
                 ])
                 ->name('inventory-management.settings.general.update-article-image-max-size');
 
+                Route::patch('/general/article-image-keep-original', [
+                    GeneralSettingsController::class,
+                    'updateInventoryArticleImageKeepOriginal',
+                ])
+                ->name('inventory-management.settings.general.update-article-image-keep-original');
+
                 Route::get('/general/article-image-optimization', [
                     InventoryImageOptimizationController::class,
                     'status',

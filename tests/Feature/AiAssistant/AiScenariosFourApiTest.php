@@ -13,6 +13,7 @@ use Artwork\Modules\Craft\Models\Craft;
 use Artwork\Modules\Event\Models\Event;
 use Artwork\Modules\Permission\Enums\PermissionEnum;
 use Artwork\Modules\Project\Models\Project;
+use Artwork\Modules\Project\Models\ProjectCreateSettings;
 use Artwork\Modules\Project\Models\ProjectState;
 use Artwork\Modules\Room\Models\Room;
 use Artwork\Modules\Shift\Models\Shift;
@@ -605,6 +606,32 @@ final class AiScenariosFourApiTest extends TestCase
         $this->postJson('/api/v1/ai/projects', ['name' => ''])->assertUnprocessable();
         $this->postJson('/api/v1/ai/projects', ['name' => 'X', 'state_id' => 999999])->assertUnprocessable();
         $this->postJson('/api/v1/ai/projects', ['name' => 'X', 'budget_deadline' => '31.03.2027'])->assertUnprocessable();
+    }
+
+    #[Test]
+    public function creating_a_project_requires_a_state_when_the_project_settings_demand_one(): void
+    {
+        $editor = $this->grant(
+            User::factory()->create(),
+            PermissionEnum::WRITE_PROJECTS->value,
+            PermissionEnum::PROJECT_VIEW->value
+        );
+        $this->actingAsToken($editor);
+        $state = ProjectState::factory()->create();
+        $settings = app(ProjectCreateSettings::class);
+
+        // Statusfeld im Anlage-Dialog ausgeblendet: die Pflicht greift wie in der Oberfläche nicht
+        $settings->state = false;
+        $settings->state_required = true;
+        $settings->save();
+        $this->postJson('/api/v1/ai/projects', ['name' => 'Ohne Status'])->assertOk();
+
+        $settings->state = true;
+        $settings->save();
+        $this->postJson('/api/v1/ai/projects', ['name' => 'Ohne Status'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['state_id' => 'state_id']);
+        $this->postJson('/api/v1/ai/projects', ['name' => 'Mit Status', 'state_id' => $state->id])->assertOk();
     }
 
     #[Test]

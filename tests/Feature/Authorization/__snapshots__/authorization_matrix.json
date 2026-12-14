@@ -680,6 +680,7 @@
     "PATCH genres/{genre}/restore": "forbidden",
     "PATCH individual-times/{individualTime}/update-single": "forbidden",
     "PATCH inventory-management/settings/categories/{inventoryCategory}/update": "forbidden",
+    "PATCH inventory-management/settings/general/article-image-keep-original": "forbidden",
     "PATCH inventory-management/settings/general/article-image-max-size": "forbidden",
     "PATCH inventory-management/settings/general/detailed-articles-always-quantity-one": "forbidden",
     "PATCH inventory-management/settings/general/identifiers": "forbidden",

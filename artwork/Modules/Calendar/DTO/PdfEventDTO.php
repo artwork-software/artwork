@@ -2,6 +2,7 @@
 
 namespace Artwork\Modules\Calendar\DTO;
 
+use App\Settings\GeneralCalendarSettings;
 use Artwork\Modules\Calendar\Services\EventCalendarDays;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
@@ -64,10 +65,11 @@ class PdfEventDTO
         $this->projectStatus = $projectStatus;
         $this->projectLeaders = $projectLeaders;
         $this->admission_time = $admissionTime;
+        $overnightUntil = app(GeneralCalendarSettings::class)->overnightCutoff();
         // Mit Export-Zeitraum nur die Tage der Schnittmenge (Termin über Jahrtausende nicht Tag für Tag)
         $days = $windowStart !== null && $windowEnd !== null
-            ? EventCalendarDays::betweenWithin($startTime, $endTime, $windowStart, $windowEnd)
-            : EventCalendarDays::between($startTime, $endTime);
+            ? EventCalendarDays::betweenWithin($startTime, $endTime, $windowStart, $windowEnd, $overnightUntil)
+            : EventCalendarDays::between($startTime, $endTime, $overnightUntil);
         $this->daysOfEvent = collect($days)
             ->map(fn($d) => $d->format('d.m.Y'))
             ->values()

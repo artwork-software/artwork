@@ -630,7 +630,7 @@ final class AiScenariosFourApiTest extends TestCase
         $settings->save();
         $this->postJson('/api/v1/ai/projects', ['name' => 'Ohne Status'])
             ->assertUnprocessable()
-            ->assertJsonValidationErrors('state_id');
+            ->assertJsonValidationErrors(['state_id' => 'state_id']);
         $this->postJson('/api/v1/ai/projects', ['name' => 'Mit Status', 'state_id' => $state->id])->assertOk();
     }
 

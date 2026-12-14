@@ -2,6 +2,7 @@
 
 namespace Artwork\Modules\Inventory\Services;
 
+use Artwork\Modules\GeneralSettings\Models\GeneralSettings;
 use App\Jobs\OptimizeInventoryArticleImages;
 use Artwork\Modules\Inventory\Models\InventoryArticleImage;
 use Illuminate\Support\Carbon;
@@ -65,12 +66,25 @@ class InventoryImageOptimizationService
     }
 
     /**
-     * Was dem Lauf im Weg steht, oder null. Ohne Imagick und die Verdichtungsprogramme bliebe er wirkungslos
-     * und vermerkte trotzdem jedes Bild als geprüft. Mit der Warteschlange `sync` liefe der ganze Bestand
-     * im Aufruf selbst, beim Update also vor dem Start der Anwendung.
+     * Inventar-Einstellung „Originale behalten“: Artikelbilder bleiben, wie sie hochgeladen wurden.
+     */
+    public function keepsOriginals(): bool
+    {
+        return app(GeneralSettings::class)->inventory_article_image_keep_original;
+    }
+
+    /**
+     * Was dem Lauf im Weg steht, oder null. Mit „Originale behalten“ läuft er gar nicht. Ohne Imagick und
+     * die Verdichtungsprogramme bliebe er wirkungslos und vermerkte trotzdem jedes Bild als geprüft. Mit
+     * der Warteschlange `sync` liefe der ganze Bestand im Aufruf selbst, beim Update also vor dem Start
+     * der Anwendung.
      */
     public function blocker(): ?string
     {
+        if ($this->keepsOriginals()) {
+            return 'keep_original';
+        }
+
         if (!$this->imageService->canOptimize()) {
             return 'tools';
         }
@@ -153,6 +167,15 @@ class InventoryImageOptimizationService
     public function processBlock(string $runId, int $afterId): ?int
     {
         if (!$this->isCurrentRun($runId)) {
+            return null;
+        }
+
+        // „Originale behalten“ wurde während des Laufs eingeschaltet: sofort aufhören, der Rest bleibt offen
+        if ($this->keepsOriginals()) {
+            $this->putState(
+                ['status' => self::STATUS_FINISHED, 'finished_at' => now()->toIso8601String()] + $this->state()
+            );
+
             return null;
         }
 

@@ -4,6 +4,7 @@ namespace Tests\Feature\Modules\Inventory;
 
 use App\Jobs\GenerateInventoryArticleImageThumbnail;
 use App\Jobs\OptimizeInventoryArticleImages;
+use Artwork\Modules\GeneralSettings\Models\GeneralSettings;
 use Artwork\Modules\Inventory\Models\InventoryArticle;
 use Artwork\Modules\Inventory\Models\InventoryArticleImage;
 use Artwork\Modules\Inventory\Models\InventoryCategory;
@@ -47,6 +48,15 @@ final class InventoryArticleImageOptimizationTest extends FeatureTestCase
         });
         $this->actingAsAdmin();
         $this->article = InventoryArticle::factory()->create();
+        // Die Abläufe unten prüfen das Verkleinern; der Standard „Originale behalten“ hat eigene Tests
+        $this->keepOriginals(false);
+    }
+
+    private function keepOriginals(bool $keep): void
+    {
+        $settings = app(GeneralSettings::class);
+        $settings->inventory_article_image_keep_original = $keep;
+        $settings->save();
     }
 
     /**
@@ -534,7 +544,62 @@ final class InventoryArticleImageOptimizationTest extends FeatureTestCase
     }
 
     #[Test]
-    public function newUploadsAreAlwaysOptimized(): void
+    public function withOriginalsKeptUploadsStayUntouchedAndTheRunNeverStarts(): void
+    {
+        $this->keepOriginals(true);
+        $waiting = $this->imageRow($this->putPhoto('bestand.jpg', 2600, 200));
+
+        $this->post(route('inventory-management.articles.store'), $this->uploadPayload())
+            ->assertSessionHasNoErrors();
+        $image = $this->processUpload();
+
+        $this->assertSame([3000, 2000], $this->dimensions($image->image));
+        $this->assertNull($image->optimized_at);
+        $this->assertNotNull($image->thumbnail);
+
+        $this->assertSame('keep_original', $this->optimization()->blocker());
+        $this->assertFalse($this->optimization()->start());
+        $this->artisan('artwork:inventory:optimize-article-images')->assertSuccessful();
+        Bus::assertNotDispatched(OptimizeInventoryArticleImages::class);
+        $this->assertNull($waiting->fresh()->optimized_at);
+    }
+
+    #[Test]
+    public function switchingToKeepOriginalsStopsARunningRunBeforeTheNextImage(): void
+    {
+        $waiting = $this->imageRow($this->putPhoto('wartet.jpg', 2600, 200));
+        $this->assertTrue($this->optimization()->start());
+        $runId = $this->optimization()->status()['run_id'];
+
+        $this->keepOriginals(true);
+
+        $this->assertNull($this->optimization()->processBlock($runId, 0));
+        $this->assertNull($waiting->fresh()->optimized_at);
+        $this->assertSame([2600, 200], $this->dimensions($waiting->image));
+        $this->assertSame(
+            InventoryImageOptimizationService::STATUS_FINISHED,
+            $this->optimization()->status()['status']
+        );
+    }
+
+    #[Test]
+    public function theSwitchIsSavedByTheInventorySettingsAndDefaultsToKeepingOriginals(): void
+    {
+        $this->assertTrue(
+            (new \ReflectionProperty(GeneralSettings::class, 'inventory_article_image_keep_original'))
+                ->getDefaultValue()
+        );
+
+        $route = route('inventory-management.settings.general.update-article-image-keep-original');
+        $this->patch($route, ['inventory_article_image_keep_original' => true])->assertRedirect();
+        $this->assertTrue(app(GeneralSettings::class)->refresh()->inventory_article_image_keep_original);
+
+        $this->patch($route, ['inventory_article_image_keep_original' => 'vielleicht'])
+            ->assertSessionHasErrors('inventory_article_image_keep_original');
+    }
+
+    #[Test]
+    public function newUploadsAreOptimizedWhenOriginalsAreNotKept(): void
     {
         $this->post(route('inventory-management.articles.store'), $this->uploadPayload())
             ->assertSessionHasNoErrors();
@@ -687,7 +752,7 @@ final class InventoryArticleImageOptimizationTest extends FeatureTestCase
         $this->get(route('inventory-management.settings.general'))
             ->assertOk()
             ->assertInertia(fn ($page) => $page
-                ->missing('inventoryArticleImageKeepOriginal')
+                ->where('inventoryArticleImageKeepOriginal', false)
                 ->where('imageOptimization.status', InventoryImageOptimizationService::STATUS_IDLE)
                 ->where('imageOptimization.total', 1)
                 ->where('imageOptimization.remaining', 1)

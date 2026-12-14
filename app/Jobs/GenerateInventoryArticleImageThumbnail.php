@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use Artwork\Modules\GeneralSettings\Models\GeneralSettings;
 use Artwork\Modules\Inventory\Models\InventoryArticleImage;
 use Artwork\Modules\Inventory\Services\InventoryArticleImageService;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -58,11 +59,16 @@ class GenerateInventoryArticleImageThumbnail implements ShouldQueue
     }
 
     /**
-     * Jedes neue Bild wird optimiert; das Original wird am selben Pfad ersetzt und nicht aufbewahrt.
+     * Neue Bilder werden optimiert, sofern die Inventar-Einstellung „Originale behalten“ aus ist; das
+     * Original wird dann am selben Pfad ersetzt und nicht aufbewahrt.
      */
     private function optimizeImage(InventoryArticleImageService $imageService): void
     {
-        if (!$this->articleImage->image || $this->articleImage->optimized_at !== null) {
+        if (
+            !$this->articleImage->image
+            || $this->articleImage->optimized_at !== null
+            || app(GeneralSettings::class)->inventory_article_image_keep_original
+        ) {
             return;
         }
 

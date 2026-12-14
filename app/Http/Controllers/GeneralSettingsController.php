@@ -66,6 +66,8 @@ class GeneralSettingsController extends Controller
                 $generalSettings->inventory_number_prefix,
             'inventoryArticleImageMaxSizeMb' =>
                 $generalSettings->inventory_article_image_max_size_mb,
+            'inventoryArticleImageKeepOriginal' =>
+                $generalSettings->inventory_article_image_keep_original,
             'imageOptimization' => app(InventoryImageOptimizationService::class)->status(),
             'shopSettings' => [
                 'shop_enabled' => $lendingSettings->shop_enabled,
@@ -138,6 +140,13 @@ class GeneralSettingsController extends Controller
     public function updateInventoryArticleImageMaxSize(Request $request): RedirectResponse
     {
         $this->generalSettingsService->updateInventoryArticleImageMaxSize($request);
+
+        return Redirect::back();
+    }
+
+    public function updateInventoryArticleImageKeepOriginal(Request $request): RedirectResponse
+    {
+        $this->generalSettingsService->updateInventoryArticleImageKeepOriginal($request);
 
         return Redirect::back();
     }

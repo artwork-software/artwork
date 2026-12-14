@@ -90,6 +90,14 @@
                             'While such an event exists, the budget deadline cannot be changed by hand. Planned events do not count.',
                         ]"
                     />
+                    <!-- Neu eingeschaltet: beim Speichern werden die Stichtage bestehender Projekte nachgezogen -->
+                    <BaseAlertComponent
+                        v-if="overwritesExistingBudgetDeadlines"
+                        class="mt-2"
+                        type="warning"
+                        :use-translation="true"
+                        message="When you save, the budget deadline of every project that already contains an event of this type is set to the date of its earliest such event. Deadlines entered by hand in these projects are overwritten and cannot be restored."
+                    />
                 </div>
                 <div v-if="$page.props.ticketing?.active">
                     <BaseCheckbox
@@ -292,6 +300,13 @@ const eventTypeForm = useForm({
     verification_mode: props.eventType?.verification_mode ?? 'none',
     specific_verifier_id: props.eventType?.specific_verifier_id ?? null,
 })
+
+// Der Schalter war bisher aus und wird jetzt eingeschaltet: der Server überschreibt beim Speichern die
+// Stichtage aller Projekte mit einem Termin dieses Typs (ProjectBudgetDeadlineService::syncAllProjects)
+const overwritesExistingBudgetDeadlines = computed(
+    () => eventTypeForm.use_as_budget_deadline && !(props.eventType?.use_as_budget_deadline ?? false)
+)
+
 
 const isDuplicate = computed(() => isNewDuplicateName(props.otherNames, eventTypeForm.name, props.eventType?.name ?? ''))
 

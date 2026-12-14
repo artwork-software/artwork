@@ -84,12 +84,17 @@ final class BudgetSettingsUxTest extends FeatureTestCase
     public function account_number_must_be_unique_and_is_trimmed(): void
     {
         $this->actingAsAdmin();
-        BudgetManagementAccount::factory()->create(['account_number' => '4711']);
+        BudgetManagementAccount::factory()->create(['account_number' => '4711', 'title' => 'Gagen']);
 
-        $this->post(route('budget-settings.account-management.store-account'), [
+        $response = $this->post(route('budget-settings.account-management.store-account'), [
             'account_number' => ' 4711 ',
             'title' => 'Doppelt',
         ])->assertSessionHasErrors('account_number');
+
+        // Die Meldung nennt die Nummer und den Eintrag, der sie schon trägt
+        $message = $response->getSession()->get('errors')->first('account_number');
+        $this->assertStringContainsString('4711', $message);
+        $this->assertStringContainsString('Gagen', $message);
 
         $this->assertSame(1, BudgetManagementAccount::query()->where('account_number', '4711')->count());
     }

@@ -2,12 +2,15 @@
 
 namespace Artwork\Modules\Budget\Http\Requests;
 
+use Artwork\Modules\Budget\Models\BudgetManagementAccount;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 class UpdateBudgetManagementAccountRequest extends FormRequest
 {
+    use DescribesDuplicateBudgetNumber;
+
     /**
      * Nummer und Bezeichnung ohne Leerzeichen am Rand, damit „4711 “ nicht als zweite Nummer durchgeht.
      */
@@ -39,6 +42,20 @@ class UpdateBudgetManagementAccountRequest extends FormRequest
             ],
             'title' => ['required', 'string', 'max:255'],
             'is_account_for_revenue' => ['boolean'],
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            'account_number.unique' => $this->duplicateNumberMessage(
+                BudgetManagementAccount::class,
+                'account_number',
+                'Saving is not possible: the account number :number is already assigned to ":title". Each account number can only exist once.'
+            ),
         ];
     }
 }

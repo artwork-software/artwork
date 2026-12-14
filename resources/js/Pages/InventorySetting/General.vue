@@ -75,7 +75,18 @@
                         {{ imageSizeForm.errors.inventory_article_image_max_size_mb }}
                     </p>
                 </div>
-                <ArticleImageOptimization :initial-state="imageOptimization" />
+                <div>
+                    <BaseCheckbox
+                        :model-value="keepOriginalForm.inventory_article_image_keep_original"
+                        :label="$t('Keep original article images')"
+                        :description="$t('Article images stay exactly as they were uploaded. If you switch this off, new images are reduced to a longest edge of {0} pixels and compressed after upload, and existing images are processed in the background with the next update. That saves a lot of storage, but cannot be undone: the original files are replaced.', [imageOptimization.max_dimension])"
+                        @update:model-value="saveKeepOriginal($event)"
+                    />
+                </div>
+                <ArticleImageOptimization
+                    v-if="!keepOriginalForm.inventory_article_image_keep_original"
+                    :initial-state="imageOptimization"
+                />
             </div>
         </div>
 
@@ -499,6 +510,10 @@ const props = defineProps({
         type: Number,
         default: 10
     },
+    inventoryArticleImageKeepOriginal: {
+        type: Boolean,
+        default: true
+    },
     imageOptimization: {
         type: Object,
         required: true
@@ -549,6 +564,17 @@ const imageSizeForm = useForm({
 
 const saveImageMaxSize = () => {
     imageSizeForm.patch(route('inventory-management.settings.general.update-article-image-max-size'), {
+        preserveScroll: true
+    })
+}
+
+const keepOriginalForm = useForm({
+    inventory_article_image_keep_original: props.inventoryArticleImageKeepOriginal
+})
+
+const saveKeepOriginal = (keepOriginal) => {
+    keepOriginalForm.inventory_article_image_keep_original = keepOriginal
+    keepOriginalForm.patch(route('inventory-management.settings.general.update-article-image-keep-original'), {
         preserveScroll: true
     })
 }

@@ -18,6 +18,12 @@ class OptimizeInventoryArticleImagesCommand extends Command
 
     public function handle(InventoryImageOptimizationService $optimizationService): int
     {
+        if ($optimizationService->keepsOriginals()) {
+            $this->info('Original article images are kept (inventory setting); nothing to do.');
+
+            return self::SUCCESS;
+        }
+
         $remaining = $optimizationService->status()['remaining'];
 
         if ($remaining === 0) {

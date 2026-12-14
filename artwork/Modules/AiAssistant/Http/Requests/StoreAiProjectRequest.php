@@ -35,6 +35,20 @@ class StoreAiProjectRequest extends AiWriteRequest
         ]);
     }
 
+    /**
+     * Die Meldung liest der Assistent: sie sagt ihm, dass er den Status erfragen muss.
+     *
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            'state_id.required' => __(
+                'A project status is required for new projects. Ask which status the project should get and send it as state_id.'
+            ),
+        ];
+    }
+
     public function name(): string
     {
         return trim((string) $this->validated('name'));

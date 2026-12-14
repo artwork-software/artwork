@@ -2,12 +2,15 @@
 
 namespace Artwork\Modules\Budget\Http\Requests;
 
+use Artwork\Modules\Budget\Models\BudgetManagementCostUnit;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 class UpdateBudgetManagementCostUnitRequest extends FormRequest
 {
+    use DescribesDuplicateBudgetNumber;
+
     /**
      * Nummer und Bezeichnung ohne Leerzeichen am Rand, damit „4711 “ nicht als zweite Nummer durchgeht.
      */
@@ -38,6 +41,20 @@ class UpdateBudgetManagementCostUnitRequest extends FormRequest
                     ->ignore($this->route('budgetManagementCostUnit')),
             ],
             'title' => ['required', 'string', 'max:255'],
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            'cost_unit_number.unique' => $this->duplicateNumberMessage(
+                BudgetManagementCostUnit::class,
+                'cost_unit_number',
+                'Saving is not possible: the cost unit number :number is already assigned to ":title". Each cost unit number can only exist once.'
+            ),
         ];
     }
 }

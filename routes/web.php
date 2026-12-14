@@ -1093,6 +1093,9 @@ Route::group(['middleware' => ['auth']], function (): void {
         ->name('events.bulk.store');
 
     //ProjectTabs
+    Route::get('/projects/{project}/neighbors', [ProjectController::class, 'neighbors'])
+        ->name('projects.neighbors')
+        ->middleware(CanViewProject::class);
     Route::get('/projects/{project}/tab/{projectTab}', [ProjectController::class, 'projectTab'])
         ->name('projects.tab')
         ->middleware(CanViewProject::class);

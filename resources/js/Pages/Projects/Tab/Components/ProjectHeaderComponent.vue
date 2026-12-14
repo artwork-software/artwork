@@ -72,6 +72,28 @@
                                     </div>
                                 </div>
                             </button>
+
+                            <!-- Blättern in der Reihenfolge der Projektübersicht, der Reiter bleibt -->
+                            <div v-if="neighborProjects.previous || neighborProjects.next" class="flex items-center shrink-0">
+                                <ToolTipComponent
+                                    :tooltip-text="$t('Previous project in the project list')"
+                                    icon="IconChevronLeft"
+                                    direction="bottom"
+                                    :disabled="!neighborProjects.previous"
+                                    :class="{ 'opacity-30 pointer-events-none': !neighborProjects.previous }"
+                                    @click="goToNeighborProject(neighborProjects.previous)"
+                                    stroke="2"
+                                />
+                                <ToolTipComponent
+                                    :tooltip-text="$t('Next project in the project list')"
+                                    icon="IconChevronRight"
+                                    direction="bottom"
+                                    :disabled="!neighborProjects.next"
+                                    :class="{ 'opacity-30 pointer-events-none': !neighborProjects.next }"
+                                    @click="goToNeighborProject(neighborProjects.next)"
+                                    stroke="2"
+                                />
+                            </div>
                         </div>
 
                         <!-- Right: Meta + Actions -->
@@ -650,6 +672,28 @@ function closeProjectSwitcher() {
 function goToProject(projectId) {
     closeProjectSwitcher();
     router.visit(route("projects.tab", { project: projectId, projectTab: props.headerObject?.currentTabId || props.first_project_tab_id }));
+}
+
+const neighborProjects = ref({ previous: null, next: null });
+
+function loadNeighborProjects(projectId) {
+    neighborProjects.value = { previous: null, next: null };
+    if (!projectId) return;
+
+    axios.get(route("projects.neighbors", { project: projectId }))
+        .then(({ data }) => {
+            if (props.project?.id === projectId) {
+                neighborProjects.value = { previous: data?.previous ?? null, next: data?.next ?? null };
+            }
+        })
+        .catch(() => {});
+}
+
+watch(() => props.project?.id, (projectId) => loadNeighborProjects(projectId), { immediate: true });
+
+function goToNeighborProject(projectId) {
+    if (!projectId) return;
+    goToProject(projectId);
 }
 
 function openCreateNewProjectInGroupModal() {

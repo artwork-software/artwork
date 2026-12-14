@@ -429,6 +429,7 @@
     "GET projects/{project}/day-assignments/worker-options": "forbidden",
     "GET projects/{project}/export/budget": "forbidden",
     "GET projects/{project}/history": "forbidden",
+    "GET projects/{project}/neighbors": "forbidden",
     "GET projects/{project}/plans/artist-plan": "forbidden",
     "GET projects/{project}/plans/event-plan": "forbidden",
     "GET projects/{project}/plans/options": "forbidden",

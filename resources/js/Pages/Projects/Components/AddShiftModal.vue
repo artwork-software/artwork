@@ -1614,8 +1614,8 @@ const lockOrUnlockShift = (commit = false) => {
                                 <div v-else class="flex flex-wrap items-center gap-2 text-xs text-text-subtle">
                                     <span>{{ searchTimePreset ? $t('No time presets match your search.') : $t('No time presets yet. Time presets fill start, end and break with one click.') }}</span>
                                     <a
-                                        v-if="!searchTimePreset && canOpenGeneralShiftSettings"
-                                        :href="route('shift.settings')"
+                                        v-if="!searchTimePreset && canOpenGeneralShiftSettings && canOpenShiftTemplates"
+                                        :href="route('single-shift-presets.index', {tab: 'time-presets'})"
                                         target="_blank"
                                         rel="noopener"
                                         class="inline-flex items-center gap-1 font-medium text-accent-600 hover:text-accent-700"

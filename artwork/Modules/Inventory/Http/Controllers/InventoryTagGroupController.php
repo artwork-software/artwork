@@ -24,8 +24,13 @@ class InventoryTagGroupController extends Controller
     public function index(): \Inertia\Response
     {
         return Inertia::render('InventorySetting/TagGroupIndex', [
-            'tagGroups' => InventoryTagGroup::with('tags')->orderBy('position')->get(),
-            'tags'      => InventoryTag::with(['allowedUsers', 'allowedDepartments'])->orderBy('position')->get(),
+            'tagGroups' => InventoryTagGroup::query()->orderBy('position')->orderBy('name')->get(),
+            'tags'      => InventoryTag::query()
+                ->with(['allowedUsers', 'allowedDepartments'])
+                ->withCount('articles')
+                ->orderBy('position')
+                ->orderBy('name')
+                ->get(),
         ]);
     }
 
@@ -80,7 +85,9 @@ class InventoryTagGroupController extends Controller
      */
     public function destroy(InventoryTagGroup $inventoryTagGroup): void
     {
-        $inventoryTagGroup->delete();
+        $this->tagService->deleteGroup($inventoryTagGroup);
+
+        session()->flash('success', __('Tag group deleted'));
     }
 
     public function reorderGroups(Request $request): void

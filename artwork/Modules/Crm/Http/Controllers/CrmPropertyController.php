@@ -54,7 +54,7 @@ class CrmPropertyController extends Controller
 
         SafeBroadcast::send(new CrmSettingsChanged());
 
-        return redirect()->back();
+        return redirect()->back()->with('success', __('Property created'));
     }
 
     public function update(Request $request, CrmProperty $crmProperty): RedirectResponse
@@ -88,7 +88,7 @@ class CrmPropertyController extends Controller
 
         SafeBroadcast::send(new CrmSettingsChanged());
 
-        return redirect()->back();
+        return redirect()->back()->with('success', __('Property saved'));
     }
 
     public function destroy(CrmProperty $crmProperty): RedirectResponse
@@ -97,6 +97,6 @@ class CrmPropertyController extends Controller
 
         SafeBroadcast::send(new CrmSettingsChanged());
 
-        return redirect()->back();
+        return redirect()->back()->with('success', __('Property deleted'));
     }
 }

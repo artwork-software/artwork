@@ -20,7 +20,8 @@ final class EventStatusServiceTest extends TestCase
     #[Test]
     public function create_persists_event_status_with_order(): void
     {
-        EventStatus::factory()->count(2)->create();
+        // neue Status landen hinter der höchsten vergebenen Stelle
+        EventStatus::factory()->count(2)->sequence(['order' => 1], ['order' => 2])->create();
 
         $status = $this->service->create([
             'name' => 'In Progress',

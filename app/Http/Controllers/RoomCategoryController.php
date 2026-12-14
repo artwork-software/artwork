@@ -19,7 +19,7 @@ class RoomCategoryController extends Controller
 
         RoomCategory::create(['name' => $validated['name']]);
 
-        return Redirect::back();
+        return Redirect::back()->with('success', __('Room category created'));
     }
 
     public function update(Request $request, RoomCategory $roomCategory): RedirectResponse
@@ -35,7 +35,7 @@ class RoomCategoryController extends Controller
 
         $roomCategory->update(['name' => $validated['name']]);
 
-        return Redirect::back();
+        return Redirect::back()->with('success', __('Room category saved'));
     }
 
     public function destroy(RoomCategory $roomCategory): RedirectResponse
@@ -50,6 +50,6 @@ class RoomCategoryController extends Controller
 
         $roomCategory->delete();
 
-        return Redirect::back();
+        return Redirect::back()->with('success', __('Room category deleted'));
     }
 }

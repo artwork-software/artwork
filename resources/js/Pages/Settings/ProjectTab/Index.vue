@@ -6,16 +6,18 @@ import SingleTabComponent from "@/Pages/Settings/Components/SingleTabComponent.v
 import DragComponentElement from "@/Pages/Settings/Components/DragComponentElement.vue";
 import AddEditTabModal from "@/Pages/Settings/Components/AddEditTabModal.vue";
 import TabTemplatesModal from "@/Pages/Settings/Components/TabTemplatesModal.vue";
-import PlusButton from "@/Layouts/Components/General/Buttons/PlusButton.vue";
 import BaseInput from "@/Artwork/Inputs/BaseInput.vue";
 import BaseUIButton from "@/Artwork/Buttons/BaseUIButton.vue";
+import SettingsCard from "@/Artwork/Settings/SettingsCard.vue";
+import SettingsListEmpty from "@/Artwork/Settings/SettingsListEmpty.vue";
 
 import { computed, ref, watch } from "vue";
 import { router } from "@inertiajs/vue3";
 import { useI18n } from "vue-i18n";
-import {IconCirclePlus, IconChevronDown} from "@tabler/icons-vue";
-import PropertyIcon from "@/Artwork/Icon/PropertyIcon.vue";
+import { IconChevronDown } from "@tabler/icons-vue";
 import SettingsGuideBanner from "@/Artwork/Guide/SettingsGuideBanner.vue";
+import { showAppToast } from "@/Helper/appToast.js";
+import { namesExcept, orderChanged } from "@/Pages/Settings/ComponentManagement/componentSettingsList.js";
 
 // Props
 const props = defineProps({
@@ -156,38 +158,63 @@ const guideSteps = [
     },
 ];
 
-// Reorder-Handler
-function updateComponentOrder(components) {
-    // lokale Reihenfolge aktualisieren
-    components.forEach((component, index) => {
-        component.order = index + 1;
-    });
+// Namen aller Tabs für die Dublettenprüfung beim Anlegen
+const tabNames = computed(() => namesExcept(tabsLocal.value));
 
-    // Minimal-Payload
-    const minimalComponents = components.map((c) => ({
-        id: c.id,
-        order: c.order,
-    }));
+// Reihenfolge der Tabs: bei Ablehnung zurück auf den Stand des Servers
+const reordering = ref(false);
+
+function restoreServerOrder() {
+    tabsLocal.value = [...props.tabs];
+}
+
+function persistTabOrder() {
+    if (!orderChanged(props.tabs, tabsLocal.value)) {
+        return;
+    }
 
     router.post(
         route("tab.reorder"),
-        { components: minimalComponents },
-        { preserveScroll: true }
+        { components: tabsLocal.value.map((tab, index) => ({ id: tab.id, order: index + 1 })) },
+        {
+            preserveScroll: true,
+            onStart: () => {
+                reordering.value = true;
+            },
+            onError: () => {
+                restoreServerOrder();
+                showAppToast("error", t("The order could not be saved."));
+            },
+            onFinish: (visit) => {
+                reordering.value = false;
+                if (!visit.completed) {
+                    restoreServerOrder();
+                }
+            },
+        }
     );
 }
 </script>
 
 <template>
-    <ProjectSettingsHeader :title="t('Tab Settings')" :description="t('Define global settings for projects.')">
+    <ProjectSettingsHeader
+        :title="t('Tab Settings')"
+        :description="t('Build the tabs of the project page from components and decide which tab opens first.')"
+    >
         <template #actions>
-            <BaseUIButton v-if="tabTemplates.length" variant="secondary" hide-icon @click="showTemplatesModal = true">
-                <PropertyIcon name="IconTemplate" stroke-width="1" class="size-5" />
-                {{ t('Create tab from template') }}
-            </BaseUIButton>
-            <BaseUIButton variant="primary" hide-icon @click="showAddEditModal = true">
-                <PropertyIcon name="IconCirclePlus" stroke-width="1" class="size-5" />
-                {{ t('Create tab') }}
-            </BaseUIButton>
+            <BaseUIButton
+                v-if="tabTemplates.length"
+                variant="secondary"
+                icon="IconTemplate"
+                label="Create tab from template"
+                @click="showTemplatesModal = true"
+            />
+            <BaseUIButton
+                variant="primary"
+                icon="IconCirclePlus"
+                label="Create tab"
+                @click="showAddEditModal = true"
+            />
         </template>
         <SettingsGuideBanner
             class="mb-6"
@@ -199,45 +226,58 @@ function updateComponentOrder(components) {
             ]"
         />
         <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
-            <!-- Tab components -->
-            <div class="w-full col-span-1">
-
-                <div class="rounded-lg bg-surface border border-border-subtle w-full shadow-raised p-5">
-                    <draggable
-                        ghost-class="opacity-50"
-                        key="draggableKey"
-                        item-key="id"
-                        :list="tabsLocal"
-                        @start="dragging = true"
-                        @end="dragging = false"
-                        @change="updateComponentOrder(tabsLocal)"
-                    >
-                        <template #item="{ element }">
-                            <div class="mb-2">
-                                <div :class="dragging ? 'cursor-grabbing' : 'cursor-grab'">
-                                    <SingleTabComponent :all-tabs="tabsLocal" :tab="element" />
-                                </div>
+            <!-- Tabs -->
+            <SettingsCard
+                class="col-span-1 self-start"
+                :title="t('Tabs')"
+                :description="t('The order here is the order of the tabs in the project. The default tab opens first.')"
+                :count="tabsLocal.length"
+            >
+                <draggable
+                    v-if="tabsLocal.length > 0"
+                    v-model="tabsLocal"
+                    ghost-class="opacity-50"
+                    item-key="id"
+                    :disabled="reordering"
+                    @start="dragging = true"
+                    @end="dragging = false; persistTabOrder()"
+                >
+                    <template #item="{ element }">
+                        <div class="mb-2">
+                            <div :class="dragging ? 'cursor-grabbing' : 'cursor-grab'">
+                                <SingleTabComponent :all-tabs="tabsLocal" :tab="element" />
                             </div>
-                        </template>
-                    </draggable>
-                </div>
-            </div>
+                        </div>
+                    </template>
+                </draggable>
+                <SettingsListEmpty
+                    v-else
+                    :text="t('No tabs yet.')"
+                    action-label="Create tab"
+                    @action="showAddEditModal = true"
+                />
+            </SettingsCard>
 
-            <!-- Components List -->
-            <div class="col-span-1 rounded-lg bg-surface border border-border-subtle shadow-raised p-5 sticky top-4 max-h-[calc(100vh-12rem)] overflow-y-auto">
-                <div class="rounded-lg bg-surface border border-border-subtle w-full shadow-raised p-5 space-y-3">
+            <!-- Palette der Komponenten -->
+            <SettingsCard
+                class="col-span-1 sticky top-4 max-h-[calc(100vh-12rem)] overflow-y-auto"
+                :title="t('Component palette')"
+                :description="t('Drag a component into a tab or use the plus button.')"
+            >
+                <div class="space-y-3">
                     <!-- Suche bleibt beim Scrollen der Palette sichtbar -->
-                    <div class="sticky top-0 z-10 -mx-5 px-5 -mt-5 pt-5 pb-3 bg-white border-b border-border-subtle">
-                        <div class="flex items-center justify-end w-full">
-                            <div class="w-44 md:w-56 lg:w-72">
-                                <BaseInput
-                                    id="search"
-                                    type="text"
-                                    name="search"
-                                    v-model="searchComponent"
-                                    :label="t('Search')"
-                                />
-                            </div>
+                    <div class="sticky top-0 z-10 -mx-5 border-b border-border-subtle bg-surface px-5 pt-2 pb-3">
+                        <div class="w-full max-w-md">
+                            <BaseInput
+                                id="search"
+                                v-model="searchComponent"
+                                type="text"
+                                name="search"
+                                label="Search components"
+                                :show-label="false"
+                                :placeholder="t('Search components')"
+                                is-small
+                            />
                         </div>
                     </div>
 
@@ -306,9 +346,9 @@ function updateComponentOrder(components) {
                         </div>
                     </div>
                 </div>
-            </div>
+            </SettingsCard>
         </div>
-        <AddEditTabModal v-if="showAddEditModal" @close="showAddEditModal = false" />
+        <AddEditTabModal v-if="showAddEditModal" :other-names="tabNames" @close="showAddEditModal = false" />
         <TabTemplatesModal
             v-if="showTemplatesModal"
             :templates="tabTemplates"
@@ -316,7 +356,3 @@ function updateComponentOrder(components) {
         />
     </ProjectSettingsHeader>
 </template>
-
-<style scoped>
-/* optional: styles bleiben wie gehabt */
-</style>

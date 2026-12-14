@@ -16,7 +16,7 @@ class CreateDayServiceRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'name' => 'required',
+            'name' => ['required', 'string', 'max:255'],
             'icon' => ['required', 'string', new IconNameRule()],
             'hex_color' => ['required', 'string', new HexColorRule()],
         ];

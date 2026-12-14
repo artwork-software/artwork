@@ -3,18 +3,11 @@
 namespace Artwork\Modules\Inventory\Http\Requests;
 
 use Artwork\Core\Validation\Rules\HexColorRule;
-use Illuminate\Foundation\Http\FormRequest;
+use Artwork\Modules\Inventory\Models\InventoryTag;
+use Illuminate\Validation\Rule;
 
-class UpdateInventoryTagRequest extends FormRequest
+class UpdateInventoryTagRequest extends StoreInventoryTagRequest
 {
-    /**
-     * Determine if the user is authorized to make this request.
-     */
-    public function authorize(): bool
-    {
-        return true;
-    }
-
     /**
      * Get the validation rules that apply to the request.
      *
@@ -24,7 +17,7 @@ class UpdateInventoryTagRequest extends FormRequest
     {
         return [
             'id'                     => ['required', 'integer', 'exists:inventory_tags,id'],
-            'name'                   => ['required', 'string', 'max:255'],
+            'name'                   => $this->nameRules(),
             'color'                  => ['required', 'string', 'max:7', new HexColorRule()],
             'has_restricted_permissions' => ['boolean'],
             'permission_mode'        => ['nullable', 'in:all_can_edit,restricted_edit'],
@@ -35,5 +28,28 @@ class UpdateInventoryTagRequest extends FormRequest
             'department_ids'  => ['array'],
             'department_ids.*' => ['integer', 'exists:departments,id'],
         ];
+    }
+
+    /**
+     * Die Dublettenprüfung greift nur, wenn der Name geändert wird: bestehende gleichnamige Tags
+     * bleiben bearbeitbar.
+     *
+     * @return array<int, mixed>
+     */
+    private function nameRules(): array
+    {
+        $rules = ['required', 'string', 'max:255'];
+        $tag = $this->route('inventoryTag');
+        $name = $this->input('name');
+
+        if (
+            $tag instanceof InventoryTag
+            && is_string($name)
+            && mb_strtolower(trim($name)) !== mb_strtolower(trim((string) $tag->name))
+        ) {
+            $rules[] = Rule::unique('inventory_tags', 'name')->ignore($tag->id);
+        }
+
+        return $rules;
     }
 }

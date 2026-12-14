@@ -1,59 +1,128 @@
 <template>
-    <div class="rounded-lg bg-surface border border-border-subtle w-full shadow-raised p-5 mt-10">
-        <div class="flex items-center justify-between">
-            <BasePageTitle class=""
-                           :title="$t('Global qualifications')"
-                           :description="$t('Here you can manage the global qualifications that can be assigned to shifts.')"
+    <SettingsCard
+        :title="$t('Global qualifications')"
+        :description="$t('Global qualifications are cross-craft attributes of people, for example a driving licence or first aid training. They do not create any demand of their own.')"
+        :count="sortedQualifications.length"
+    >
+        <template v-if="canEdit" #actions>
+            <BaseUIButton
+                variant="primary"
+                icon="IconCirclePlus"
+                label="New global qualification"
+                @click="editing = {globalQualification: null}"
             />
-            <BaseUIButton @click="showCreateOrUpdateGlobalQualificationModal = true" label="New global qualification" use-translation is-add-button />
-        </div>
-        <div class="mt-5">
-            <div class="mb-5 text-sm/5 font-bold text-text-subtle" v-if="globalQualifications.length === 0">
-                {{$t('No qualifications have been created yet.')}}
-            </div>
-            <ul v-else role="list" class="w-full">
-                <li v-for="(globalQualification) in globalQualifications"
-                    :key="globalQualification.id"
+        </template>
 
-                    class="cursor-pointer py-4 pr-4 flex justify-between items-center border-b border-border-subtle"
-                >
-                    <SingleGlobalQualification :global-qualification="globalQualification" />
+        <ul
+            v-if="sortedQualifications.length > 0"
+            class="divide-y divide-border-subtle border-y border-border-subtle"
+        >
+            <SettingsRow
+                v-for="globalQualification in sortedQualifications"
+                :key="globalQualification.id"
+                :name="globalQualification.name"
+                :icon="globalQualification.icon ?? ''"
+                :clickable="canEdit"
+                @open="editing = {globalQualification}"
+            >
+                <template v-if="canEdit" #actions>
+                    <SettingsRowAction
+                        icon="IconEdit"
+                        :label="$t('Edit')"
+                        :subject="globalQualification.name"
+                        @click="editing = {globalQualification}"
+                    />
+                    <SettingsRowAction
+                        icon="IconTrash"
+                        :label="$t('Delete')"
+                        :subject="globalQualification.name"
+                        danger
+                        @click="deleting = globalQualification"
+                    />
+                </template>
+            </SettingsRow>
+        </ul>
 
-                </li>
-            </ul>
-        </div>
-    </div>
+        <SettingsListEmpty
+            v-else
+            :text="$t('No global qualifications have been created yet.')"
+            :action-label="canEdit ? 'New global qualification' : ''"
+            @action="editing = {globalQualification: null}"
+        />
 
-    <CreateOrUpdateGlobalQualificationModal
-        v-if="showCreateOrUpdateGlobalQualificationModal"
-        @close="showCreateOrUpdateGlobalQualificationModal = false"
+        <CreateOrUpdateGlobalQualificationModal
+            v-if="editing"
+            :key="editing.globalQualification?.id ?? 'new'"
+            v-bind="editing.globalQualification ? {globalQualification: editing.globalQualification} : {}"
+            :other-names="namesExcept(globalQualifications, editing.globalQualification?.id ?? null)"
+            @close="editing = null"
+        />
 
-    />
-
+        <ConfirmDeleteModal
+            v-if="deleting"
+            :title="$t('Delete global qualification')"
+            :description="deleteDescription"
+            :loading="deletingInProgress"
+            @delete="deleteGlobalQualification"
+            @closed="deleting = null"
+        />
+    </SettingsCard>
 </template>
 
 <script setup>
+import {computed, defineAsyncComponent, ref} from 'vue'
+import {router} from '@inertiajs/vue3'
+import {useI18n} from 'vue-i18n'
+import SettingsCard from '@/Artwork/Settings/SettingsCard.vue'
+import SettingsRow from '@/Artwork/Settings/SettingsRow.vue'
+import SettingsRowAction from '@/Artwork/Settings/SettingsRowAction.vue'
+import SettingsListEmpty from '@/Artwork/Settings/SettingsListEmpty.vue'
+import BaseUIButton from '@/Artwork/Buttons/BaseUIButton.vue'
+import ConfirmDeleteModal from '@/Layouts/Components/ConfirmDeleteModal.vue'
+import {showAppToast} from '@/Helper/appToast.js'
+import {namesExcept, sortByName} from '@/Artwork/Settings/settingsList.js'
 
-import BaseUIButton from "@/Artwork/Buttons/BaseUIButton.vue";
-import BasePageTitle from "@/Artwork/Titles/BasePageTitle.vue";
-import SingleGlobalQualification
-    from "@/Pages/Settings/ShiftSettingsComponents/Components/SingleGlobalQualification.vue";
-import {defineAsyncComponent, ref} from "vue";
+/**
+ * Globale Qualifikationen der Schicht-Einstellungen: Zeilenliste mit Anlegen, Bearbeiten und Löschen.
+ */
+defineOptions({name: 'GlobalQualificationsSettingsCard'})
 
 const props = defineProps({
-    globalQualifications: {
-        type: Object,
-        required: true,
-    }
+    globalQualifications: {type: Array, default: () => []},
+    canEdit: {type: Boolean, default: false},
 })
-
-const showCreateOrUpdateGlobalQualificationModal = ref(false);
 
 const CreateOrUpdateGlobalQualificationModal = defineAsyncComponent({
     loader: () => import('@/Pages/Settings/ShiftSettingsComponents/Components/CreateOrUpdateGlobalQualificationModal.vue'),
     delay: 200,
 })
-</script>
-<style scoped>
 
-</style>
+const {t} = useI18n()
+
+const sortedQualifications = computed(() => sortByName(props.globalQualifications ?? []))
+
+const editing = ref(null)
+const deleting = ref(null)
+const deletingInProgress = ref(false)
+
+const deleteDescription = computed(() => deleting.value
+    ? t('The global qualification “{name}” is deleted permanently.', {name: deleting.value.name})
+    : '')
+
+function deleteGlobalQualification() {
+    if (!deleting.value || deletingInProgress.value) return
+    const name = deleting.value.name
+    router.delete(route('global-qualification.delete', {globalQualification: deleting.value.id}), {
+        preserveScroll: true,
+        preserveState: true,
+        onStart: () => {
+            deletingInProgress.value = true
+        },
+        onSuccess: () => showAppToast('success', t('“{name}” has been deleted.', {name})),
+        onFinish: () => {
+            deletingInProgress.value = false
+            deleting.value = null
+        },
+    })
+}
+</script>

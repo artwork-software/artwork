@@ -27,7 +27,7 @@ class GeneralSettingsController extends Controller
 
         $this->generalSettingsService->updateBudgetAccountManagementGlobalFromRequest($request);
 
-        return Redirect::back();
+        return Redirect::back()->with('success', __('flash-messages.budget-general-setting.success.update'));
     }
 
     public function inventoryGeneral(): \Inertia\Response

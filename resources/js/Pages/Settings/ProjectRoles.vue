@@ -1,196 +1,298 @@
 <template>
-    <ProjectSettingsHeader :title="$t('Project Role Settings')">
+    <ProjectSettingsHeader
+        title="Project roles"
+        description="Define the roles that people and contacts can take on in a project team, and their order."
+    >
         <template #actions>
-            <BaseUIButton variant="primary" hide-icon @click="showAddProjectRoleModal = true">
-                <PropertyIcon name="IconCirclePlus" stroke-width="1" class="size-5" />
-                {{ $t('Add Project Role') }}
-            </BaseUIButton>
-        </template>
-            <SettingsGuideBanner
-                class="mb-6"
-                storage-key="settings-guide.project.roles"
-                title="What are project roles?"
-                :paragraphs="[
-                    'Project roles are plain labels such as project management, technology or dramaturgy — they are independent of system permissions and do not grant any rights.',
-                    'You assign them per person in the project team. They are visible in the user profile and in the project role matrix export.',
-                    'If the option “CRM contacts in project team” is enabled, roles can also be assigned to CRM contacts in the team.',
-                ]"
+            <BaseUIButton
+                v-if="canEdit"
+                variant="primary"
+                icon="IconCirclePlus"
+                label="Add Project Role"
+                @click="openCreate"
             />
-            <div v-for="role in projectRoles" :key="role.id">
-                <div class="rounded-lg bg-surface-sunken px-4 py-5 mb-3">
-                    <div class="flex items-center justify-between">
-                        <div>
-                            <div class="font-semibold text-lg">
-                                {{role.name}}
-                            </div>
-                        </div>
-                        <div class="flex gap-x-1">
-                            <button
-                                type="button"
-                                class="inline-flex size-8 cursor-pointer items-center justify-center rounded-md text-text-muted transition-colors duration-150 hover:bg-surface-hover hover:text-text motion-reduce:transition-none"
-                                :aria-label="$t('Edit project role')"
-                                @click="openRoleEditForm(role)"
-                            >
-                                <PropertyIcon name="IconEdit" class="size-5" stroke-width="1.5" aria-hidden="true"/>
-                            </button>
-                            <button
-                                type="button"
-                                class="inline-flex size-8 cursor-pointer items-center justify-center rounded-md text-text-muted transition-colors duration-150 hover:bg-surface-hover hover:text-danger motion-reduce:transition-none"
-                                :aria-label="$t('Delete project role')"
-                                @click="openDeleteRoleModal(role)"
-                            >
-                                <PropertyIcon name="IconTrash" class="size-5" stroke-width="1.5" aria-hidden="true"/>
-                            </button>
-                        </div>
-                    </div>
-                </div>
+        </template>
+
+        <SettingsGuideBanner
+            class="mb-4"
+            storage-key="settings-guide.project.roles"
+            title="What are project roles?"
+            :paragraphs="[
+                'Project roles are plain labels such as project management, technology or dramaturgy — they are independent of system permissions and do not grant any rights.',
+                'You assign them per person in the project team. They are visible in the user profile and in the project role matrix export.',
+                'If the option “CRM contacts in project team” is enabled, roles can also be assigned to CRM contacts in the team.',
+            ]"
+        />
+
+        <SettingsCard
+            :title="$t('Project roles')"
+            :description="$t('The order of this list is the order in which the roles are offered in the project team. Drag a role to move it.')"
+            :count="localRoles.length"
+        >
+            <div v-if="needsSearch(localRoles)" class="max-w-md">
+                <BaseInput
+                    id="project-role-search"
+                    v-model="query"
+                    label="Search project roles"
+                    :show-label="false"
+                    :placeholder="$t('Search project roles')"
+                    is-small
+                />
             </div>
 
-        <ArtworkBaseModal
-            v-if="showAddProjectRoleModal"
-            :title="projectRoleForm.id ? 'Edit project role' : 'Add Project Role'"
-            :description="projectRoleForm.id ? '' : 'Add a new project role.'"
-            modal-size="sm:max-w-lg"
-            @close="closeAddProjectRoleModal"
-        >
-            <form id="projectRoleForm" @submit.prevent="addProjectRole">
-                <BaseInput
-                    id="projectRoleName"
-                    v-model="projectRoleForm.name"
-                    label="Name"
-                    required
-                    :error="projectRoleForm.errors.name"
-                    autofocus
-                />
-            </form>
-            <template #footer>
-                <BaseUIButton
-                    label="Cancel"
-                    is-cancel-button
-                    hide-icon
-                    :disabled="projectRoleForm.processing"
-                    @click="closeAddProjectRoleModal"
-                />
-                <BaseUIButton
-                    type="submit"
-                    form="projectRoleForm"
-                    label="Save"
-                    variant="primary"
-                    icon="IconDeviceFloppy"
-                    :processing="projectRoleForm.processing"
-                    :disabled="projectRoleForm.processing || projectRoleForm.name.trim().length < 1"
-                />
-            </template>
-        </ArtworkBaseModal>
+            <draggable
+                v-if="visibleRoles.length > 0"
+                v-model="draggableRoles"
+                item-key="id"
+                handle=".drag-handle"
+                ghost-class="opacity-50"
+                tag="ul"
+                class="divide-y divide-border-subtle border-y border-border-subtle"
+                :class="needsSearch(localRoles) ? 'mt-4' : ''"
+                :disabled="!canEdit || filtered || reordering"
+                @end="persistOrder"
+            >
+                <template #item="{ element: projectRole }">
+                    <SettingsRow
+                        :name="projectRole.name"
+                        icon="IconUserStar"
+                        :sortable="canEdit ? !filtered : null"
+                        :clickable="canEdit"
+                        :data-project-role-row="projectRole.id"
+                        @open="openEdit(projectRole)"
+                    >
+                        <template #meta>
+                            <span>{{ usageText(projectRole) }}</span>
+                        </template>
+                        <template v-if="canEdit" #actions>
+                            <SettingsRowAction
+                                icon="IconEdit"
+                                :label="$t('Rename')"
+                                :subject="projectRole.name"
+                                @click="openEdit(projectRole)"
+                            />
+                            <SettingsRowAction
+                                icon="IconTrash"
+                                :label="$t('Delete')"
+                                :subject="projectRole.name"
+                                danger
+                                @click="deleting = projectRole"
+                            />
+                        </template>
+                    </SettingsRow>
+                </template>
+            </draggable>
+
+            <SettingsListEmpty
+                v-else
+                :class="needsSearch(localRoles) ? 'mt-4' : ''"
+                :text="$t('No project roles yet.')"
+                :filtered-text="$t('No project role matches your search.')"
+                :filtered="filtered"
+                :action-label="canEdit ? 'Add Project Role' : ''"
+                @reset="query = ''"
+                @action="openCreate"
+            />
+
+            <p v-if="filtered && visibleRoles.length > 0" class="mt-3 text-xs text-text-subtle">
+                {{ $t('{shown} of {total} entries', {shown: visibleRoles.length, total: localRoles.length}) }}
+                · {{ $t('The order can only be changed without search and filter.') }}
+            </p>
+        </SettingsCard>
+
+        <SettingsNameModal
+            v-if="editing"
+            :key="editing.projectRole?.id ?? 'new'"
+            :title="editing.projectRole ? 'Edit project role' : 'Add Project Role'"
+            :initial-name="editing.projectRole?.name ?? ''"
+            :other-names="namesExcept(localRoles, editing.projectRole?.id ?? null)"
+            :error="form.errors.name ?? ''"
+            :processing="form.processing"
+            @save="save"
+            @close="closeEditing"
+        />
 
         <ConfirmDeleteModal
-            v-if="showDeleteRoleModal"
+            v-if="deleting"
             :title="$t('Delete project role')"
-            :description="$t('Do you really want to delete this project role?')"
-            @closed="closeDeleteRoleModal"
+            :description="deleteDescription"
+            :loading="deletingInProgress"
             @delete="deleteRole"
+            @closed="closeDeleting"
         />
     </ProjectSettingsHeader>
 </template>
 
-<script>
-import ProjectSettingsHeader from "@/Pages/Settings/Components/ProjectSettingsHeader.vue";
-import {useForm} from "@inertiajs/vue3";
-import ArtworkBaseModal from "@/Artwork/Modals/ArtworkBaseModal.vue";
-import BaseInput from "@/Artwork/Inputs/BaseInput.vue";
-import PropertyIcon from "@/Artwork/Icon/PropertyIcon.vue";
-import SettingsGuideBanner from "@/Artwork/Guide/SettingsGuideBanner.vue";
-import ConfirmDeleteModal from "@/Layouts/Components/ConfirmDeleteModal.vue";
-import BaseUIButton from "@/Artwork/Buttons/BaseUIButton.vue";
+<script setup>
+import {computed, ref, watch} from 'vue'
+import {router, useForm, usePage} from '@inertiajs/vue3'
+import {useI18n} from 'vue-i18n'
+import draggable from 'vuedraggable'
+import ProjectSettingsHeader from '@/Pages/Settings/Components/ProjectSettingsHeader.vue'
+import SettingsGuideBanner from '@/Artwork/Guide/SettingsGuideBanner.vue'
+import SettingsCard from '@/Artwork/Settings/SettingsCard.vue'
+import SettingsRow from '@/Artwork/Settings/SettingsRow.vue'
+import SettingsRowAction from '@/Artwork/Settings/SettingsRowAction.vue'
+import SettingsListEmpty from '@/Artwork/Settings/SettingsListEmpty.vue'
+import SettingsNameModal from '@/Artwork/Settings/SettingsNameModal.vue'
+import BaseUIButton from '@/Artwork/Buttons/BaseUIButton.vue'
+import BaseInput from '@/Artwork/Inputs/BaseInput.vue'
+import ConfirmDeleteModal from '@/Layouts/Components/ConfirmDeleteModal.vue'
+import {usePermission} from '@/Composeables/Permission.js'
+import {showAppToast, toastValidationErrors} from '@/Helper/appToast.js'
+import {matchesQuery, namesExcept} from '@/Artwork/Settings/settingsList.js'
+import {idsInOrder, needsSearch, orderChanged} from '@/Pages/Settings/ProjectSettingComponents/masterDataLists.js'
 
-export default {
-    name: "ProjectRoles",
-    components: {
-        ArtworkBaseModal,
-        BaseUIButton,
-        ConfirmDeleteModal,
-        SettingsGuideBanner,
-        PropertyIcon,
-        ProjectSettingsHeader,
-        BaseInput,
-    },
-    props: {
-        projectRoles: {
-            type: Array,
-            required: true
+/**
+ * Projekt-Einstellungen, Reiter „Projektrollen“: sortierbare Zeilenliste mit Verwendungszahl.
+ */
+defineOptions({name: 'ProjectRoles'})
+
+const props = defineProps({
+    /** Rollen in ihrer Reihenfolge, je Rolle mit usage_count (Zahl der Teamzuordnungen) */
+    projectRoles: {type: Array, required: true},
+})
+
+const {t} = useI18n()
+const {can, hasAdminRole} = usePermission(usePage().props)
+const canEdit = computed(() => hasAdminRole() || can('change project settings'))
+
+// --- Liste ----------------------------------------------------------------------------------
+// Lokale Kopie für das Sortieren per Ziehen, nach jeder Server-Antwort neu aufgebaut
+const localRoles = ref([...props.projectRoles])
+watch(() => props.projectRoles, (value) => {
+    localRoles.value = [...(value ?? [])]
+})
+
+const query = ref('')
+const filtered = computed(() => query.value.trim() !== '')
+const visibleRoles = computed(() => matchesQuery(localRoles.value, query.value))
+
+/** Die Liste für vuedraggable. Geschrieben wird nur ungefiltert: dann ist sie die ganze Reihenfolge. */
+const draggableRoles = computed({
+    get: () => visibleRoles.value,
+    set: (value) => {
+        if (!filtered.value) {
+            localRoles.value = value
         }
     },
-    data() {
-        return {
-            projectRoleForm: useForm({
-                id: null,
-                name: '',
-            }),
-            showAddProjectRoleModal: false,
-            showDeleteRoleModal: false,
-            roleToDelete: null,
-        }
-    },
-    methods: {
-        closeAddProjectRoleModal() {
-            this.showAddProjectRoleModal = false;
-            // sonst bleibt nach "Bearbeiten" die id stehen und "Hinzufügen" überschreibt die alte Rolle
-            this.projectRoleForm.reset();
-            this.projectRoleForm.clearErrors();
-        },
-        addProjectRole() {
-            if (this.projectRoleForm.processing || this.projectRoleForm.name.trim().length < 1) {
-                return;
-            }
-            if (this.projectRoleForm.id) {
-                this.projectRoleForm.patch(
-                    route('project-roles.update', {project_role: this.projectRoleForm.id}),
-                    {
-                        preserveScroll: true,
-                        onSuccess: () => {
-                            this.showAddProjectRoleModal = false;
-                            this.projectRoleForm.reset();
-                        }
-                    }
-                );
+})
 
-                return;
-            }
+function usageText(projectRole) {
+    const count = projectRole.usage_count ?? 0
+    return count > 0
+        ? t('Assigned in {count} project teams', {count}, count)
+        : t('Not assigned in any project team yet')
+}
 
-            this.projectRoleForm.post(route('project-roles.store'), {
-                preserveScroll: true,
-                onSuccess: () => {
-                    this.showAddProjectRoleModal = false;
-                    this.projectRoleForm.reset();
-                }
-            });
-        },
-        openRoleEditForm(role) {
-            this.projectRoleForm.id = role.id;
-            this.projectRoleForm.name = role.name;
-            this.showAddProjectRoleModal = true;
-        },
-        openDeleteRoleModal(role) {
-            this.roleToDelete = role;
-            this.showDeleteRoleModal = true;
-        },
-        closeDeleteRoleModal() {
-            this.showDeleteRoleModal = false;
-            this.roleToDelete = null;
-        },
-        deleteRole() {
-            if (!this.roleToDelete) {
-                return;
-            }
+// --- Reihenfolge ----------------------------------------------------------------------------
+const reordering = ref(false)
 
-            this.projectRoleForm.delete(route('project-roles.destroy', {project_role: this.roleToDelete.id}), {
-                preserveScroll: true,
-                onSuccess: () => {
-                    this.projectRoleForm.reset();
-                    this.closeDeleteRoleModal();
-                }
-            });
-        }
+function restoreServerOrder() {
+    localRoles.value = [...props.projectRoles]
+}
+
+function persistOrder() {
+    if (filtered.value || !orderChanged(props.projectRoles, localRoles.value)) {
+        return
     }
+    let saved = false
+    router.patch(route('project-roles.reorder'), {ids: idsInOrder(localRoles.value)}, {
+        preserveScroll: true,
+        preserveState: true,
+        onStart: () => {
+            reordering.value = true
+        },
+        onSuccess: () => {
+            saved = true
+        },
+        onError: () => showAppToast('error', t('The order could not be saved.')),
+        // Abgelehnt oder nicht angekommen: die Liste zeigt wieder die Reihenfolge des Servers
+        onFinish: () => {
+            reordering.value = false
+            if (!saved) {
+                restoreServerOrder()
+            }
+        },
+    })
+}
+
+// --- Anlegen und Umbenennen -----------------------------------------------------------------
+const editing = ref(null)
+const form = useForm({name: ''})
+
+function openCreate() {
+    form.clearErrors()
+    editing.value = {projectRole: null}
+}
+
+function openEdit(projectRole) {
+    form.clearErrors()
+    editing.value = {projectRole}
+}
+
+function closeEditing() {
+    editing.value = null
+    form.clearErrors()
+}
+
+function save({name}) {
+    if (form.processing || !editing.value) return
+    form.name = name
+    const options = {
+        preserveScroll: true,
+        onSuccess: closeEditing,
+        onError: (errors) => {
+            if (!errors?.name) {
+                toastValidationErrors(errors)
+            }
+        },
+    }
+    if (editing.value.projectRole) {
+        form.patch(route('project-roles.update', {project_role: editing.value.projectRole.id}), options)
+        return
+    }
+    form.post(route('project-roles.store'), options)
+}
+
+// --- Löschen --------------------------------------------------------------------------------
+const deleting = ref(null)
+const deletingInProgress = ref(false)
+
+const deleteDescription = computed(() => {
+    if (!deleting.value) return ''
+    const count = deleting.value.usage_count ?? 0
+    const text = t('The project role “{name}” is deleted permanently.', {name: deleting.value.name})
+    return count > 0
+        ? text + ' ' + t('It is removed from {count} project team assignments.', {count}, count)
+        : text + ' ' + t('It is not assigned in any project team.')
+})
+
+function closeDeleting() {
+    if (!deletingInProgress.value) {
+        deleting.value = null
+    }
+}
+
+function deleteRole() {
+    if (!deleting.value || deletingInProgress.value) return
+    let deleted = false
+    router.delete(route('project-roles.destroy', {project_role: deleting.value.id}), {
+        preserveScroll: true,
+        onStart: () => {
+            deletingInProgress.value = true
+        },
+        onSuccess: () => {
+            deleted = true
+        },
+        onError: (errors) => toastValidationErrors(errors, 'The entry could not be deleted.'),
+        onFinish: () => {
+            deletingInProgress.value = false
+            // Bei einem Fehler bleibt der Dialog offen: erneut versuchen oder abbrechen
+            if (deleted) {
+                deleting.value = null
+            }
+        },
+    })
 }
 </script>

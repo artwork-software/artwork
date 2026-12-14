@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use Artwork\Modules\Area\Models\Area;
 use Artwork\Modules\Area\Services\AreaService;
+use Artwork\Modules\Event\Models\Event;
 use Artwork\Modules\Room\Http\Resources\RoomIndexResource;
 use Artwork\Modules\Room\Services\RoomService;
 use Artwork\Modules\Room\Models\RoomAttribute;
@@ -53,8 +54,35 @@ class AreaController extends Controller
             ]),
             'opened_areas' => User::where('id', Auth::id())->first()->opened_areas,
             'room_categories' => RoomCategory::all(),
-            'room_attributes' => RoomAttribute::all()
+            'room_attributes' => RoomAttribute::all(),
+            'room_event_counts' => $this->upcomingEventCounts(
+                $areas->flatMap(fn (Area $area) => $area->rooms->modelKeys())->all()
+            ),
         ]);
+    }
+
+    /**
+     * Zahl der laufenden und künftigen Termine je Raum für die Löschrückfrage: eine gruppierte Abfrage
+     * für alle Räume der Seite. Räume ohne solche Termine fehlen in der Liste.
+     *
+     * @param array<int, int> $roomIds
+     * @return array<int, int>
+     */
+    private function upcomingEventCounts(array $roomIds): array
+    {
+        if ($roomIds === []) {
+            return [];
+        }
+
+        return Event::query()
+            ->toBase()
+            ->whereIn('room_id', $roomIds)
+            ->where('end_time', '>=', now())
+            ->groupBy('room_id')
+            ->selectRaw('room_id, count(*) as upcoming_events')
+            ->pluck('upcoming_events', 'room_id')
+            ->map(static fn (mixed $count): int => (int) $count)
+            ->all();
     }
 
     public function store(Request $request): RedirectResponse
@@ -67,7 +95,7 @@ class AreaController extends Controller
         ]);
 
         $this->areaService->createByRequest($request);
-        return Redirect::route('areas.management');
+        return Redirect::route('areas.management')->with('success', __('Area created'));
     }
 
     public function update(Request $request, Area $area): RedirectResponse
@@ -78,7 +106,7 @@ class AreaController extends Controller
         ]);
 
         $this->areaService->updateByRequest($area, $request);
-        return Redirect::route('areas.management');
+        return Redirect::route('areas.management')->with('success', __('Area saved'));
     }
 
     public function updateOrder(Request $request): RedirectResponse
@@ -92,7 +120,7 @@ class AreaController extends Controller
 
         $this->areaService->saveOrder($validated['areas']);
 
-        return Redirect::back();
+        return Redirect::back()->with('success', __('Order saved'));
     }
 
     public function duplicate(Area $area, RoomService $roomService): RedirectResponse
@@ -100,7 +128,7 @@ class AreaController extends Controller
         $this->authorize('create', Area::class);
 
         $this->areaService->duplicateByAreaModel($area, $roomService);
-        return Redirect::route('areas.management');
+        return Redirect::route('areas.management')->with('success', __('Area duplicated'));
     }
 
     public function destroy(Area $area): RedirectResponse
@@ -109,7 +137,8 @@ class AreaController extends Controller
             $this->roomService->delete($room);
         }
         $this->areaService->delete($area);
-        return Redirect::route('areas.management');
+        return Redirect::route('areas.management')
+            ->with('success', __('The area and its rooms were moved to the recycle bin.'));
     }
 
     public function forceDelete(int $id): RedirectResponse

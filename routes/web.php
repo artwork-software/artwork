@@ -382,6 +382,11 @@ Route::group(['middleware' => ['auth']], function (): void {
             \Artwork\Modules\Shift\Http\Controllers\ShiftRuleController::class,
             'destroy',
         ])->middleware('shift-settings-area:rules,edit')->name('shift-rules.destroy');
+        // Schalter „aktiv“ der Regelliste: gleiche Rechte wie das Bearbeiten
+        Route::patch('/{shiftRule}/active', [
+            \Artwork\Modules\Shift\Http\Controllers\ShiftRuleController::class,
+            'updateActive',
+        ])->middleware('shift-settings-area:rules,edit')->name('shift-rules.active.update');
         Route::post('/{shiftRule}/contracts', [
             \Artwork\Modules\Shift\Http\Controllers\ShiftRuleController::class,
             'assignContracts',
@@ -534,6 +539,9 @@ Route::group(['middleware' => ['auth']], function (): void {
             ->name('tool.branding');
         Route::put('/branding', [ToolSettingsBrandingController::class, 'update'])
             ->name('tool.branding.update');
+        Route::delete('/branding/{image}', [ToolSettingsBrandingController::class, 'destroy'])
+            ->whereIn('image', ['smallLogo', 'bigLogo', 'banner'])
+            ->name('tool.branding.destroy');
         Route::get('/external-user-management', [ToolSettingsExternalUserManagementController::class, 'index'])
             ->name('tool.external-user-management');
 
@@ -1282,6 +1290,8 @@ Route::group(['middleware' => ['auth']], function (): void {
     Route::get('/settings/projects', [CategoryController::class, 'index'])->name('project.settings');
     Route::get('/settings/projects/artist-residencies', [CategoryController::class, 'artistResidencySettings'])
         ->name('project.settings.artist_residencies');
+    Route::get('/settings/projects/creation', [CategoryController::class, 'creationSettings'])
+        ->name('project.settings.creation');
     Route::post('/categories', [CategoryController::class, 'store'])->name('categories.store');
     Route::patch('/categories/{category}', [CategoryController::class, 'update'])->name('categories.update');
     Route::delete('/categories/{category}', [CategoryController::class, 'destroy'])->name('categories.destroy');
@@ -1713,6 +1723,9 @@ Route::group(['middleware' => ['auth']], function (): void {
         Route::get('/event_types/bi-tags', [EventTypeController::class, 'biTags'])
             ->name('event_types.bi_tags')
             ->can('change event settings');
+        Route::patch('/event_types/reorder', [EventTypeController::class, 'reorder'])
+            ->name('event_types.reorder')
+            ->can('change event settings');
         // Feiertagsseite: Termin-Einstellungen ODER Dienstplanung (read-only + Sondertag-Häkchen);
         // Spatie-"permission"-Middleware = ODER-Verknüpfung, geht über canAny() (Admin via Gate::before)
         Route::get('/holiday', [HolidayController::class, 'index'])
@@ -1725,6 +1738,9 @@ Route::group(['middleware' => ['auth']], function (): void {
         Route::post('/holiday/api', [HolidayController::class, 'create'])
             ->can('change event settings')
             ->name('holiday.api.call');
+        Route::post('/holiday/api/preview', [HolidayController::class, 'previewImport'])
+            ->can('change event settings')
+            ->name('holiday.api.preview');
         Route::post('/holiday/store', [HolidayController::class, 'store'])
             ->can('change event settings')
             ->name('holiday.store');
@@ -1755,6 +1771,10 @@ Route::group(['middleware' => ['auth']], function (): void {
             Route::post('/create', [EventStatusController::class, 'store'])
                 ->name('event_status.store');
 
+            // event_status.set_default
+            Route::patch('/{eventStatus}/default', [EventStatusController::class, 'setDefault'])
+                ->name('event_status.set_default');
+
             //event_status.update
             Route::patch('/{eventStatus}', [EventStatusController::class, 'update'])
                 ->name('event_status.update');
@@ -1769,6 +1789,8 @@ Route::group(['middleware' => ['auth']], function (): void {
                 ->name('event_settings.event_properties.index');
             Route::post('/', [EventPropertyController::class, 'store'])
                 ->name('event_settings.event_properties.store');
+            Route::patch('/reorder', [EventPropertyController::class, 'reorder'])
+                ->name('event_settings.event_properties.reorder');
             Route::patch('/{eventProperty}', [EventPropertyController::class, 'update'])
                 ->name('event_settings.event_properties.update');
             Route::delete('/{eventProperty}', [EventPropertyController::class, 'destroy'])
@@ -1844,6 +1866,9 @@ Route::group(['middleware' => ['auth']], function (): void {
     Route::post('/money_source/categories', [MoneySourceCategoryController::class, 'store'])
         ->middleware('can:change money source settings')
         ->name('money_source_categories.store');
+    Route::patch('/money_source/categories/{moneySourceCategory}', [MoneySourceCategoryController::class, 'update'])
+        ->middleware('can:change money source settings')
+        ->name('money_source_categories.update');
     Route::delete('/money_source/categories/{moneySourceCategory}', [MoneySourceCategoryController::class, 'destroy'])
         ->middleware('can:change money source settings')
         ->name('money_source_categories.destroy');
@@ -2413,6 +2438,9 @@ Route::group(['middleware' => ['auth']], function (): void {
         Route::get('/general', [BudgetGeneralController::class, 'index'])
             ->middleware('can:change budget settings')
             ->name('budget-settings.general');
+        Route::patch('/general', [BudgetGeneralController::class, 'updateAll'])
+            ->middleware('can:change budget settings')
+            ->name('budget-settings.general.update-all');
         Route::patch('/general/{budgetColumnSetting}', [BudgetGeneralController::class, 'update'])
             ->middleware('can:change budget settings')
             ->name('budget-settings.general.update');
@@ -2426,7 +2454,8 @@ Route::group(['middleware' => ['auth']], function (): void {
                 GeneralSettingsController::class,
                 'updateBudgetAccountManagementGlobal'
             ]
-        )->name('budget-settings.account-management.updateBudgetAccountManagementGlobal');
+        )->middleware('can:change budget settings')
+            ->name('budget-settings.account-management.updateBudgetAccountManagementGlobal');
         Route::post(
             '/account-management/account',
             [
@@ -2937,6 +2966,10 @@ Route::group(['middleware' => ['auth']], function (): void {
                 Route::post('settings/inventory-tags/reorder', [InventoryTagController::class, 'reorderTags'])
                 ->name('settings.inventory-tags.reorder');
 
+            // settings.inventory-tags.move (Ziehen: Gruppe und Reihenfolge eines Tags)
+                Route::post('/move', [InventoryTagController::class, 'move'])
+                ->name('settings.inventory-tags.move');
+
             // settings.inventory-tag-groups.destroy
                 Route::delete('/tag-groups/{inventoryTagGroup}/delete', [InventoryTagGroupController::class, 'destroy'])
                 ->name('settings.inventory-tag-groups.destroy');
@@ -3393,6 +3426,10 @@ Route::group(['middleware' => ['auth']], function (): void {
         )->name('user.calendar.abo.renew');
     });
 
+    // Reihenfolge der Projektrollen (bewusst vor der Resource-Route mit {project_role})
+    Route::patch('project-roles/reorder', [ProjectRoleController::class, 'reorder'])
+        ->middleware('can:change project settings')
+        ->name('project-roles.reorder');
     Route::resource('project-roles', ProjectRoleController::class)
         ->only(['index', 'store', 'update', 'destroy'])
         ->middleware('can:change project settings');
@@ -4485,7 +4522,8 @@ Route::group(['middleware' => ['auth']], function (): void {
     Route::patch(
         '/shift-settings/update-warn-multiple-assignments',
         [ShiftSettingsController::class, 'saveWarningMultipleAssignments']
-    )->middleware('shift-settings-area:general,edit')->name('shift-settings.update-warn-multiple-assignments');
+    )->middleware('shift-settings-area:shift-groups,edit')
+        ->name('shift-settings.update-warn-multiple-assignments');
 
     Route::prefix('shifts/approvals')->name('shifts.approvals.')->group(function (): void {
         Route::get('/review', [\App\Http\Controllers\ShiftPlanRequestController::class, 'index'])
@@ -4810,32 +4848,37 @@ Route::middleware(['auth'])->prefix('bi/export')->group(function (): void {
         ->name('bi.export.presets.destroy');
 });
 
-// BI Component Settings (Custom Fields)
-Route::middleware(['auth', 'can:change tool settings'])->prefix('settings/bi')->group(function (): void {
-    Route::get('/', [BiComponentSettingsController::class, 'index'])->name('bi.settings.index');
+// BI Component Settings (Custom Fields): Reiter der Projekt-Einstellungen, deshalb genügt auch deren Recht
+Route::middleware(['auth', 'permission:change tool settings|change project settings'])
+    ->prefix('settings/bi')
+    ->group(function (): void {
+        Route::get('/', [BiComponentSettingsController::class, 'index'])->name('bi.settings.index');
 
-    // Besucher*innen-Kategorien (Order-Route bewusst vor der {biAudienceCategory}-Route)
-    Route::get('/audience-categories', [BiAudienceCategoryController::class, 'index'])
-        ->name('bi.audience-categories.index');
-    Route::post('/audience-categories/order', [BiAudienceCategoryController::class, 'updateOrder'])
-        ->name('bi.audience-categories.order');
-    Route::post('/audience-categories', [BiAudienceCategoryController::class, 'store'])
-        ->name('bi.audience-categories.store');
-    Route::patch('/audience-categories/{biAudienceCategory}', [BiAudienceCategoryController::class, 'update'])
-        ->name('bi.audience-categories.update');
-    Route::delete('/audience-categories/{biAudienceCategory}', [BiAudienceCategoryController::class, 'destroy'])
-        ->name('bi.audience-categories.destroy');
-    Route::post('/fields', [BiComponentSettingsController::class, 'store'])->name('bi.settings.store');
-    Route::post('/fields/order', [
-        BiComponentSettingsController::class,
-        'updateOrder',
-    ])->name('bi.settings.update-order');
-    Route::patch('/fields/{component}', [BiComponentSettingsController::class, 'update'])->name('bi.settings.update');
-    Route::delete('/fields/{component}', [
-        BiComponentSettingsController::class,
-        'destroy',
-    ])->name('bi.settings.destroy');
-});
+        // Besucher*innen-Kategorien (Order-Route bewusst vor der {biAudienceCategory}-Route)
+        Route::get('/audience-categories', [BiAudienceCategoryController::class, 'index'])
+            ->name('bi.audience-categories.index');
+        Route::post('/audience-categories/order', [BiAudienceCategoryController::class, 'updateOrder'])
+            ->name('bi.audience-categories.order');
+        Route::post('/audience-categories', [BiAudienceCategoryController::class, 'store'])
+            ->name('bi.audience-categories.store');
+        Route::patch('/audience-categories/{biAudienceCategory}', [BiAudienceCategoryController::class, 'update'])
+            ->name('bi.audience-categories.update');
+        Route::delete('/audience-categories/{biAudienceCategory}', [BiAudienceCategoryController::class, 'destroy'])
+            ->name('bi.audience-categories.destroy');
+        Route::post('/fields', [BiComponentSettingsController::class, 'store'])->name('bi.settings.store');
+        Route::post('/fields/order', [
+            BiComponentSettingsController::class,
+            'updateOrder',
+        ])->name('bi.settings.update-order');
+        Route::get('/fields/{component}', [BiComponentSettingsController::class, 'show'])
+            ->name('bi.settings.show');
+        Route::patch('/fields/{component}', [BiComponentSettingsController::class, 'update'])
+            ->name('bi.settings.update');
+        Route::delete('/fields/{component}', [
+            BiComponentSettingsController::class,
+            'destroy',
+        ])->name('bi.settings.destroy');
+    });
 
 // Design-Katalog (Design-Basis v1) — Vergleichsbasis für den Design-System-Umbau, nur lokal erreichbar
 if (app()->environment('local')) {

@@ -5,7 +5,10 @@ namespace App\Http\Controllers;
 use Artwork\Modules\Project\Http\Requests\StoreProjectRoleRequest;
 use Artwork\Modules\Project\Models\ProjectRole;
 use Artwork\Modules\Project\Services\ProjectRoleService;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Redirect;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 
 class ProjectRoleController extends Controller
@@ -17,12 +20,22 @@ class ProjectRoleController extends Controller
     }
 
     /**
-     * Display a listing of the resource.
+     * Rollen in ihrer Reihenfolge, je Rolle mit der Zahl der Teamzuordnungen (`usage_count`).
      */
     public function index(): \Inertia\Response
     {
+        $usageCounts = $this->projectRoleService->usageCounts();
+
         return Inertia::render('Settings/ProjectRoles', [
-            'projectRoles' => ProjectRole::all()
+            'projectRoles' => ProjectRole::query()
+                ->get(['id', 'name', 'position'])
+                ->map(static fn (ProjectRole $projectRole): array => [
+                    'id' => $projectRole->id,
+                    'name' => $projectRole->name,
+                    'position' => $projectRole->position,
+                    'usage_count' => $usageCounts[$projectRole->id] ?? 0,
+                ])
+                ->values(),
         ]);
     }
 
@@ -40,6 +53,8 @@ class ProjectRoleController extends Controller
     public function store(StoreProjectRoleRequest $request): void
     {
         $this->projectRoleService->createByRequest($request->validated());
+
+        session()->flash('success', __('Project role created'));
     }
 
     /**
@@ -64,6 +79,23 @@ class ProjectRoleController extends Controller
     public function update(StoreProjectRoleRequest $request, ProjectRole $projectRole): void
     {
         $this->projectRoleService->updateByRequest($projectRole, $request->validated());
+
+        session()->flash('success', __('Project role saved'));
+    }
+
+    /**
+     * Speichert die Reihenfolge: `ids` sind die Rollen in der gewünschten Reihenfolge.
+     */
+    public function reorder(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'ids' => ['required', 'array'],
+            'ids.*' => ['required', 'integer', 'distinct', Rule::exists('project_roles', 'id')],
+        ]);
+
+        $this->projectRoleService->reorder(array_map('intval', $validated['ids']));
+
+        return Redirect::back()->with('success', __('Order saved'));
     }
 
     /**
@@ -72,5 +104,7 @@ class ProjectRoleController extends Controller
     public function destroy(ProjectRole $projectRole): void
     {
         $this->projectRoleService->delete($projectRole);
+
+        session()->flash('success', __('Project role deleted'));
     }
 }

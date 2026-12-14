@@ -3,7 +3,7 @@
         :title="$t('Shift warnings - rules')"
         :description="$t('Shift warnings are used to monitor and enforce compliance with labor regulations and internal policies.')"
     >
-        <template #actions>
+        <template v-if="canEdit" #actions>
             <div class="flex flex-wrap items-center justify-end gap-2">
                 <!-- Gleiche Rechte wie „Regel anlegen" (Route-Middleware rules,edit) -->
                 <BaseUIButton
@@ -16,7 +16,13 @@
                     :icon="ruleSet.icon"
                     class="whitespace-nowrap"
                 />
-                <BaseUIButton @click="openCreateModal" label="Create new rule" use-translation is-add-button class="whitespace-nowrap" />
+                <BaseUIButton
+                    variant="primary"
+                    icon="IconCirclePlus"
+                    label="Create new rule"
+                    class="whitespace-nowrap"
+                    @click="openCreateModal"
+                />
             </div>
         </template>
 
@@ -33,79 +39,78 @@
 
         <RuleViewSwitch current="rules" class="mb-4" />
 
-        <div class="rounded-lg bg-surface border border-border-subtle w-full shadow-raised p-5">
-            <!-- Leerzustand -->
-            <div v-if="!rules || rules.length === 0" class="flex flex-col items-center justify-center py-12 text-center">
-                <IconShieldCheck class="h-10 w-10 text-text-subtle mb-3" stroke-width="1.5" />
-                <p class="text-sm font-medium text-text">{{ $t('No rules yet') }}</p>
-                <p class="mt-1 text-xs text-text-subtle max-w-md">
-                    {{ $t('Create a rule to have the shift plan checked automatically — e.g. daily maximum hours, rest times or work on Sundays and special days.') }}
-                </p>
-                <BaseUIButton class="mt-4" @click="openCreateModal" label="Create rule" use-translation is-add-button />
+        <SettingsCard :title="$t('Rules')" :count="ruleList.length">
+            <div v-if="ruleList.length > 5" class="max-w-md">
+                <BaseInput
+                    id="shift-rule-search"
+                    v-model="query"
+                    label="Search rules"
+                    :show-label="false"
+                    :placeholder="$t('Search rules')"
+                    is-small
+                />
             </div>
 
-            <div v-else class="overflow-x-auto">
-                <table class="min-w-full divide-y divide-border-subtle">
-                    <thead class="bg-surface-sunken">
-                        <tr>
-                            <th class="px-6 py-3 text-left text-xs font-medium text-text-subtle uppercase tracking-wider">
-                                {{ $t('Name') }}
-                            </th>
-                            <th class="px-6 py-3 text-left text-xs font-medium text-text-subtle uppercase tracking-wider">
-                                {{ $t('Type') }}
-                            </th>
-                            <th class="px-6 py-3 text-left text-xs font-medium text-text-subtle uppercase tracking-wider">
-                                {{ $t('Value') }}
-                            </th>
-                            <th class="px-6 py-3 text-left text-xs font-medium text-text-subtle uppercase tracking-wider">
-                                {{ $t('Warning color') }}
-                            </th>
-                            <th class="px-6 py-3 text-left text-xs font-medium text-text-subtle uppercase tracking-wider">
-                                {{ $t('Contracts') }}
-                            </th>
-                            <th class="px-6 py-3 text-left text-xs font-medium text-text-subtle uppercase tracking-wider">
-                                {{ $t('Actions') }}
-                            </th>
-                        </tr>
-                    </thead>
-                    <tbody class="bg-surface divide-y divide-border-subtle">
-                        <tr v-for="rule in rules" :key="rule.id">
-                            <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-text">
-                                {{ rule.name }}
-                            </td>
-                            <td class="px-6 py-4 whitespace-nowrap text-sm text-text-subtle">
-                                {{ formatTriggerType(rule.trigger_type) }}
-                            </td>
-                            <td class="px-6 py-4 whitespace-nowrap text-sm text-text-subtle">
-                                {{ formatRuleValue(rule, $t) }}
-                            </td>
-                            <td class="px-6 py-4 whitespace-nowrap text-sm text-text-subtle">
-                                <div
-                                    class="w-6 h-6 rounded-full border border-border"
-                                    :style="{ backgroundColor: rule.warning_color }"
-                                ></div>
-                            </td>
-                            <td class="px-6 py-4 whitespace-nowrap text-sm text-text-subtle">
-                                <span v-if="rule.contracts.length > 0">
-                                    {{ rule.contracts.length }} {{ $t('Contract(s)')}}
-                                </span>
-                                <span v-else class="text-text-subtle">{{ $t('No assignments') }}</span>
-                            </td>
-                            <td class="px-6 py-4 whitespace-nowrap text-sm font-medium flex justify-end items-center">
-                                <BaseMenu white-menu-background has-no-offset >
-                                    <BaseMenuItem white-menu-background title="Edit" @click="editRule(rule)" />
-                                    <BaseMenuItem white-menu-background title="Delete" icon="IconTrash" @click="deleteRule(rule)" />
-                                </BaseMenu>
-                            </td>
-                        </tr>
-                    </tbody>
-                </table>
-            </div>
-        </div>
+            <ul
+                v-if="visibleRules.length > 0"
+                class="divide-y divide-border-subtle border-y border-border-subtle"
+                :class="ruleList.length > 5 ? 'mt-4' : ''"
+            >
+                <SettingsRow
+                    v-for="rule in visibleRules"
+                    :key="rule.id"
+                    :name="rule.name"
+                    :color="rule.warning_color || '#ff0000'"
+                    :clickable="canEdit"
+                    :muted="!isRuleActive(rule)"
+                    @open="editRule(rule)"
+                >
+                    <template #chips>
+                        <BaseChip>{{ formatTriggerType(rule.trigger_type) }}</BaseChip>
+                        <BaseChip v-if="!isRuleActive(rule)" variant="warning">{{ $t('Deactivated') }}</BaseChip>
+                    </template>
+                    <template #meta>
+                        <span v-if="ruleValueText(rule)">{{ $t('Value') }}: {{ ruleValueText(rule) }}</span>
+                        <span v-if="ruleValueText(rule)" aria-hidden="true">·</span>
+                        <span v-if="rule.contracts.length > 0">
+                            {{ $t('1 contract template | {count} contract templates', {count: rule.contracts.length}, rule.contracts.length) }}
+                        </span>
+                        <span v-else class="text-warning">{{ $t('No contract template assigned: the rule applies to nobody') }}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{{ openViolationsText(rule) }}</span>
+                    </template>
+                    <template v-if="canEdit" #actions>
+                        <span class="mr-2">
+                            <ArtworkBaseToggle
+                                :id="`shift-rule-active-${rule.id}`"
+                                :model-value="isRuleActive(rule)"
+                                :label="$t('Active')"
+                                is-small
+                                :disabled="togglingRuleId === rule.id"
+                                @update:model-value="(value) => toggleRuleActive(rule, value)"
+                            />
+                        </span>
+                        <SettingsRowAction icon="IconEdit" :label="$t('Edit')" :subject="rule.name" @click="editRule(rule)" />
+                        <SettingsRowAction icon="IconTrash" :label="$t('Delete')" :subject="rule.name" danger @click="deleteRule(rule)" />
+                    </template>
+                </SettingsRow>
+            </ul>
+
+            <SettingsListEmpty
+                v-else
+                :class="ruleList.length > 5 ? 'mt-4' : ''"
+                :text="$t('Create a rule to have the shift plan checked automatically — e.g. daily maximum hours, rest times or work on Sundays and special days.')"
+                :filtered-text="$t('No rule matches your search.')"
+                :filtered="query.trim() !== ''"
+                :action-label="canEdit ? 'Create rule' : ''"
+                @reset="query = ''"
+                @action="openCreateModal"
+            />
+        </SettingsCard>
 
         <ArtworkBaseModal v-if="showModal" @close="closeModal" :title="editingRule ? 'Edit Rule' : 'Create new rule'" :description="editingRule ? 'Edit the selected rule.' : 'Create a new shift warning rule.'">
             <div class="p-5">
-                <form @submit.prevent="saveRule">
+                <form id="shift-rule-form" @submit.prevent="saveRule">
                     <div class="grid grid-cols-1 gap-4">
                         <div>
                             <BaseInput
@@ -113,6 +118,7 @@
                                 label="Name"
                                 required
                                 id="name"
+                                :error="form.errors.name ?? ''"
                             />
                         </div>
 
@@ -120,8 +126,8 @@
                             <BaseTextarea
                                 v-model="form.description"
                                 label="Description"
-                                required
                                 id="description"
+                                :error="form.errors.description ?? ''"
                             />
                         </div>
 
@@ -167,6 +173,7 @@
                                     </ListboxOptions>
                                 </transition>
                             </Listbox>
+                            <p v-if="form.errors.trigger_type" class="mt-1 text-xs text-danger">{{ form.errors.trigger_type }}</p>
                         </div>
 
                         <SettingsGuideBanner
@@ -315,6 +322,9 @@
                                 :step="0.5"
                             />
                             <p class="mt-1 text-xs text-text-subtle">{{ $t('Default number of substitute days off when a violation occurs') }}</p>
+                            <p v-if="form.errors.default_compensation_days" class="mt-1 text-xs text-danger">
+                                {{ form.errors.default_compensation_days }}
+                            </p>
                         </div>
 
                         <div>
@@ -327,6 +337,9 @@
                                 :step="1"
                             />
                             <p class="mt-1 text-xs text-text-subtle">{{ $t('Number of days after violation date by which the compensation day must be granted') }}</p>
+                            <p v-if="form.errors.default_compensation_deadline_days" class="mt-1 text-xs text-danger">
+                                {{ form.errors.default_compensation_deadline_days }}
+                            </p>
                         </div>
 
                         <div>
@@ -340,6 +353,7 @@
                                 :color="form.warning_color"
                                 @updateColor="addColor"
                             />
+                            <p v-if="form.errors.warning_color" class="mt-1 text-xs text-danger">{{ form.errors.warning_color }}</p>
                         </div>
 
                         <div>
@@ -433,26 +447,19 @@
                         </p>
                     </div>
 
-                    <div class="mt-6 flex items-center justify-between">
-                        <BaseUIButton
-                            type="button"
-                            variant="danger"
-                            hide-icon
-                            @click="closeModal"
-                        >
-                            {{ $t('Cancel') }}
-                        </BaseUIButton>
-                        <BaseUIButton
-                            type="submit"
-                            variant="primary"
-                            hide-icon
-                            :disabled="form.processing"
-                        >
-                            {{ editingRule ? $t('Update') : $t('Create') }}
-                        </BaseUIButton>
-                    </div>
                 </form>
             </div>
+            <template #footer>
+                <BaseUIButton label="Cancel" is-cancel-button hide-icon :disabled="form.processing" @click="closeModal" />
+                <BaseUIButton
+                    variant="primary"
+                    type="submit"
+                    form="shift-rule-form"
+                    :label="editingRule ? 'Save' : 'Create'"
+                    icon="IconCheck"
+                    :processing="form.processing"
+                />
+            </template>
         </ArtworkBaseModal>
 
         <!-- Regelsatz anlegen (gesetzliche Standardregeln nach ArbZG, NV Bühne …) -->
@@ -463,7 +470,7 @@
             :description="activeRuleSet.description"
         >
             <div class="p-5">
-                <form @submit.prevent="saveDefaults">
+                <form id="shift-rule-defaults-form" @submit.prevent="saveDefaults">
                     <SettingsGuideBanner
                         variant="static"
                         title="What happens here?"
@@ -529,36 +536,42 @@
                         />
                     </div>
 
-                    <div class="mt-6 flex items-center justify-between">
-                        <BaseUIButton type="button" variant="danger" hide-icon @click="closeDefaultsModal">
-                            {{ $t('Cancel') }}
-                        </BaseUIButton>
-                        <BaseUIButton
-                            type="submit"
-                            variant="primary"
-                            hide-icon
-                            :disabled="defaultsForm.processing || defaultsForm.rules.length === 0"
-                        >
-                            {{ $t('Create selected rules') }}
-                        </BaseUIButton>
-                    </div>
                 </form>
             </div>
+            <template #footer>
+                <BaseUIButton
+                    label="Cancel"
+                    is-cancel-button
+                    hide-icon
+                    :disabled="defaultsForm.processing"
+                    @click="closeDefaultsModal"
+                />
+                <BaseUIButton
+                    variant="primary"
+                    type="submit"
+                    form="shift-rule-defaults-form"
+                    label="Create selected rules"
+                    icon="IconCheck"
+                    :disabled="defaultsForm.rules.length === 0"
+                    :processing="defaultsForm.processing"
+                />
+            </template>
         </ArtworkBaseModal>
 
-        <ArtworkBaseDeleteModal
+        <ConfirmDeleteModal
             v-if="ruleToDelete"
             :title="$t('Delete rule')"
-            :description="$t('Do you really want to delete this rule? This action cannot be undone.')"
-            @close="closeDeleteRuleModal"
+            :description="deleteRuleDescription"
+            :loading="deletingRule"
             @delete="confirmDeleteRule"
+            @closed="closeDeleteRuleModal"
         />
     </ShiftSettingsHeader>
 </template>
 
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
-import { useForm } from '@inertiajs/vue3'
+import { router, useForm } from '@inertiajs/vue3'
 import { useI18n } from 'vue-i18n'
 import ShiftSettingsHeader from "@/Pages/Settings/Components/ShiftSettingsHeader.vue";
 import SettingsGuideBanner from "@/Artwork/Guide/SettingsGuideBanner.vue";
@@ -568,11 +581,18 @@ import BaseInput from "@/Artwork/Inputs/BaseInput.vue";
 import BaseCheckbox from "@/Artwork/Inputs/BaseCheckbox.vue";
 import BaseTextarea from "@/Artwork/Inputs/BaseTextarea.vue";
 import ColorPickerComponent from "@/Components/Globale/ColorPickerComponent.vue";
-import {IconCheck, IconChevronDown, IconShieldCheck, IconX} from "@tabler/icons-vue";
+import {IconCheck, IconChevronDown, IconX} from "@tabler/icons-vue";
 import {Listbox, ListboxButton, ListboxOption, ListboxOptions} from "@headlessui/vue";
-import ArtworkBaseDeleteModal from "@/Artwork/Modals/ArtworkBaseDeleteModal.vue";
-import BaseMenu from "@/Components/Menu/BaseMenu.vue";
-import BaseMenuItem from "@/Components/Menu/BaseMenuItem.vue";
+import ConfirmDeleteModal from "@/Layouts/Components/ConfirmDeleteModal.vue";
+import SettingsCard from "@/Artwork/Settings/SettingsCard.vue";
+import SettingsRow from "@/Artwork/Settings/SettingsRow.vue";
+import SettingsRowAction from "@/Artwork/Settings/SettingsRowAction.vue";
+import SettingsListEmpty from "@/Artwork/Settings/SettingsListEmpty.vue";
+import BaseChip from "@/Artwork/Chips/BaseChip.vue";
+import ArtworkBaseToggle from "@/Artwork/Toggles/ArtworkBaseToggle.vue";
+import {showAppToast} from "@/Helper/appToast.js";
+import {useShiftSettingsAccess} from "@/Composeables/useShiftSettingsAccess.js";
+import {filterRules, ruleActiveState} from "@/Pages/ShiftWarnings/ruleList.js";
 import RuleViewSwitch from "@/Pages/ShiftWarnings/Components/RuleViewSwitch.vue";
 import ArtworkBaseListbox from "@/Artwork/Listbox/ArtworkBaseListbox.vue";
 import {
@@ -607,6 +627,49 @@ const props = defineProps({
 })
 
 const { t: $t } = useI18n()
+
+// Wer nur ansehen darf, bekommt keine Knöpfe (Spiegel der Middleware shift-settings-area:rules,edit)
+const { canEdit: canEditArea } = useShiftSettingsAccess()
+const canEdit = computed(() => canEditArea('rules'))
+
+// --- Liste: Suche, Kennzahlen je Zeile, Schalter „aktiv" ------------------------------------
+
+const ruleList = computed(() => props.rules ?? [])
+const query = ref('')
+const visibleRules = computed(() => filterRules(ruleList.value, query.value, formatTriggerType))
+
+function ruleValueText(rule) {
+    const value = formatRuleValue(rule, $t)
+    return value && value !== '–' ? value : ''
+}
+
+function openViolationsText(rule) {
+    const count = rule.open_violations_count ?? 0
+    return count > 0
+        ? $t('1 open violation | {count} open violations', { count }, count)
+        : $t('No open violations')
+}
+
+// Der Schalter zeigt den neuen Zustand sofort; scheitert das Speichern, springt er zurück
+const pendingActive = reactive({})
+const togglingRuleId = ref(null)
+const isRuleActive = (rule) => ruleActiveState(rule, pendingActive)
+
+function toggleRuleActive(rule, value) {
+    if (togglingRuleId.value !== null) return
+    pendingActive[rule.id] = value
+    togglingRuleId.value = rule.id
+    router.patch(route('shift-rules.active.update', rule.id), { is_active: value }, {
+        preserveScroll: true,
+        preserveState: true,
+        onError: () => showAppToast('error', $t('Failed to save')),
+        onFinish: () => {
+            // Nach Erfolg liefert die Seite den gespeicherten Zustand, sonst gilt wieder der alte
+            delete pendingActive[rule.id]
+            togglingRuleId.value = null
+        },
+    })
+}
 
 const showModal = ref(false)
 const editingRule = ref(null)
@@ -942,19 +1005,51 @@ function saveDefaults() {
     })
 }
 
+// --- Löschen ----------------------------------------------------------------------------------
+
+const deletingRule = ref(false)
+
+/**
+ * Nennt Name und Zahl der offenen Verstöße, die mit gelöscht werden, und weist auf die Alternative
+ * „deaktivieren“ hin (dann bleiben die offenen Verstöße stehen).
+ */
+const deleteRuleDescription = computed(() => {
+    const rule = ruleToDelete.value
+    if (!rule) return ''
+    const count = rule.deletable_violations_count ?? 0
+    const parts = [$t('The rule “{name}” is deleted.', { name: rule.name })]
+    parts.push(count > 0
+        ? $t(
+            '1 open violation of this rule is deleted with it. | {count} open violations of this rule are deleted with it.',
+            { count },
+            count
+        )
+        : $t('It has no open violations that would be deleted with it.'))
+    parts.push($t('Processed, ignored and manually created violations stay as history.'))
+    if (rule.is_active) {
+        parts.push($t('Alternative: deactivate the rule with the switch in the list. It is then no longer checked and its open violations stay.'))
+    }
+    return parts.join(' ')
+})
+
 function deleteRule(rule) {
     ruleToDelete.value = rule
 }
 
 function closeDeleteRuleModal() {
+    if (deletingRule.value) return
     ruleToDelete.value = null
 }
 
 function confirmDeleteRule() {
-    if (!ruleToDelete.value) return
-    useForm({}).delete(route('shift-rules.destroy', ruleToDelete.value.id), {
+    if (!ruleToDelete.value || deletingRule.value) return
+    deletingRule.value = true
+    router.delete(route('shift-rules.destroy', ruleToDelete.value.id), {
         preserveScroll: true,
-        onFinish: () => closeDeleteRuleModal()
+        onFinish: () => {
+            deletingRule.value = false
+            ruleToDelete.value = null
+        },
     })
 }
 </script>

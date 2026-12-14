@@ -84,9 +84,18 @@ class CraftController extends Controller
         return Redirect::back();
     }
 
+    /**
+     * Reihenfolge der Gewerke speichern. Ohne gültige Liste antwortet die Route mit einem
+     * Validierungsfehler statt mit einem Serverfehler.
+     */
     public function reorder(Request $request): void
     {
-        $crafts = $request->get('crafts');
-        $this->craftService->reorder($crafts);
+        $validated = $request->validate([
+            'crafts' => ['required', 'array'],
+            'crafts.*.id' => ['required', 'integer', 'distinct', 'exists:crafts,id'],
+            'crafts.*.position' => ['required', 'integer', 'min:0'],
+        ]);
+
+        $this->craftService->reorder($validated['crafts']);
     }
 }

@@ -2,6 +2,7 @@
 
 namespace Artwork\Modules\Event\Exports;
 
+use Artwork\Core\Excel\WithoutExportStamp;
 use Artwork\Modules\Calendar\Services\EventExportDisplaySettings;
 use Carbon\Carbon;
 use Illuminate\Contracts\View\Factory as ViewFactory;
@@ -12,7 +13,7 @@ use Maatwebsite\Excel\Concerns\FromView;
 use Maatwebsite\Excel\Concerns\WithStyles;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 
-class EventCalendarXlsxExport implements FromView, WithStyles
+class EventCalendarXlsxExport implements FromView, WithStyles, WithoutExportStamp
 {
     use Exportable;
 

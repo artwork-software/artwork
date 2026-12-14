@@ -171,7 +171,8 @@ final class BiBudgetExportControllerTest extends FeatureTestCase
 
         $rowsSheet = $spreadsheet->getSheetByName(__('Budget rows'))->toArray(null, true, false);
         // Kopfzeile + genau eine getroffene Zeile
-        $this->assertCount(2, $rowsSheet);
+        // Datenzeilen plus Leerzeile und Exportdatum (ExportStamp)
+        $this->assertCount(4, $rowsSheet);
         $this->assertSame($project->name, $rowsSheet[1][0]);
         // Numerische Zellwerte kommen als Zahl aus dem Reader → auf Strings normalisieren
         $stringRow = array_map('strval', $rowsSheet[1]);
@@ -181,7 +182,7 @@ final class BiBudgetExportControllerTest extends FeatureTestCase
         $this->assertEqualsWithDelta(-250.5, (float) end($rowsSheet[1]), 0.01);
 
         $bookingsSheet = $spreadsheet->getSheetByName(__('Sage bookings'))->toArray(null, true, false);
-        $this->assertCount(2, $bookingsSheet);
+        $this->assertCount(4, $bookingsSheet);
         $this->assertContains('Ticketverkauf Juni', $bookingsSheet[1]);
     }
 
@@ -204,7 +205,8 @@ final class BiBudgetExportControllerTest extends FeatureTestCase
         $rowsSheet = $spreadsheet->getSheetByName(__('Budget rows'))->toArray(null, true, false);
         $this->assertNotContains(__('Sage actual'), $rowsSheet[0]);
         // Budget-Zeile selbst bleibt vorhanden
-        $this->assertCount(2, $rowsSheet);
+        // Datenzeilen plus Leerzeile und Exportdatum (ExportStamp)
+        $this->assertCount(4, $rowsSheet);
     }
 
     #[Test]
@@ -224,6 +226,7 @@ final class BiBudgetExportControllerTest extends FeatureTestCase
         $path = Storage::disk('local')->path('bi-exports/budget-' . $token . '.xlsx');
         $spreadsheet = IOFactory::load($path);
         $rowsSheet = $spreadsheet->getSheetByName(__('Budget rows'))->toArray(null, true, false);
-        $this->assertCount(1, $rowsSheet);
+        // Datenzeilen plus Leerzeile und Exportdatum (ExportStamp)
+        $this->assertCount(3, $rowsSheet);
     }
 }

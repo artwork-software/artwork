@@ -2,6 +2,7 @@
 
 namespace Artwork\Modules\ArtistResidency\Exports;
 
+use Artwork\Core\Excel\WithoutExportStamp;
 use Artwork\Core\Database\Models\Model;
 use Artwork\Modules\Project\Models\Project;
 use Illuminate\Contracts\View\View;
@@ -14,7 +15,12 @@ use Maatwebsite\Excel\Concerns\WithStyles;
 use PhpOffice\PhpSpreadsheet\Style\NumberFormat;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 
-class ArtistResidencyExcelExport implements FromView, ShouldAutoSize, WithStyles, WithColumnFormatting
+class ArtistResidencyExcelExport implements
+    FromView,
+    ShouldAutoSize,
+    WithStyles,
+    WithColumnFormatting,
+    WithoutExportStamp
 {
     use Exportable;
 

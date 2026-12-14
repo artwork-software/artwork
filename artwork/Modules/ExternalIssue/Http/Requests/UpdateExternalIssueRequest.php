@@ -39,6 +39,8 @@ class UpdateExternalIssueRequest extends FormRequest
         return [
             'material_value' => 'required|numeric|min:0',
             'name' => 'required|string|max:255',
+            // zählt zum Verleih (Kasse des Fundus); nur mit eingeschaltetem Verleih-Arbeitsplatz gesetzt
+            'is_rental' => 'nullable|boolean',
             'issued_by_id' => 'nullable|exists:users,id',
             'received_by_id' => 'nullable|exists:users,id',
             'project_id' => 'nullable|exists:projects,id',
@@ -67,6 +69,30 @@ class UpdateExternalIssueRequest extends FormRequest
                         ->orWhereIn('id', $this->attachedArticleIds())),
             ],
             'articles.*.quantity' => 'required|integer|min:1',
+            // Verleihpreise (nur wirksam, wenn die Preisermittlung eingeschaltet ist)
+            'price_mode' => ['nullable', \Illuminate\Validation\Rule::in(['per_day', 'flat'])],
+            'discount' => ['nullable', 'array'],
+            'discount.name' => ['nullable', 'string', 'max:255'],
+            'discount.type' => ['required_with:discount.value', \Illuminate\Validation\Rule::in(['amount', 'percent'])],
+            'discount.value' => ['nullable', 'numeric', 'min:0', 'max:999999.99'],
+            'articles.*.unit_price' => ['nullable', 'numeric', 'min:0', 'max:999999.99'],
+            // Einzelstücke der Position (beim Scannen festgehalten)
+            'articles.*.detailed_article_ids' => ['nullable', 'array', 'max:500'],
+            'articles.*.detailed_article_ids.*' => ['integer'],
+            // freie Positionen mit Betrag (Reinigung, Verspätung, Schaden)
+            'charges' => ['nullable', 'array', 'max:30'],
+            'charges.*.name' => ['required', 'string', 'max:255'],
+            'charges.*.amount' => ['required', 'numeric', 'min:0.01', 'max:999999.99'],
+            'charges_present' => ['nullable', 'boolean'],
+            'crm_contact_id' => ['nullable', 'integer', 'exists:crm_contacts,id'],
+            'create_crm_contact' => ['nullable', 'boolean'],
+            'articles.*.discount' => ['nullable', 'array'],
+            'articles.*.discount.name' => ['nullable', 'string', 'max:255'],
+            'articles.*.discount.type' => [
+                'required_with:articles.*.discount.value',
+                \Illuminate\Validation\Rule::in(['amount', 'percent']),
+            ],
+            'articles.*.discount.value' => ['nullable', 'numeric', 'min:0', 'max:999999.99'],
             'special_items_done' => 'boolean',
         ];
     }

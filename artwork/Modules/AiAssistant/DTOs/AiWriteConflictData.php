@@ -21,6 +21,8 @@ use Spatie\LaravelData\Data;
  * (Blocker, 422), `create_task` `new_checklist`/`added_to_project_team` (Hinweise), `copy_shifts`
  * `assignment_skipped` (die Zuweisung wird nicht mitkopiert; danach folgen die Gruende),
  * `replace_in_shifts` zusaetzlich `not_assigned` (Blocker).
+ * ai-project-create: `create_project` meldet `project_name_exists` (Hinweis: gleichnamiges Projekt sichtbar),
+ * `manager_skipped` (Hinweis: Person darf keine Projektleitung werden) und `missing_permission` (Blocker).
  */
 class AiWriteConflictData extends Data
 {
@@ -55,6 +57,10 @@ class AiWriteConflictData extends Data
     public const ADDED_TO_PROJECT_TEAM = 'added_to_project_team';
 
     public const ASSIGNMENT_SKIPPED = 'assignment_skipped';
+
+    public const PROJECT_NAME_EXISTS = 'project_name_exists';
+
+    public const MANAGER_SKIPPED = 'manager_skipped';
 
     public function __construct(
         public string $type,

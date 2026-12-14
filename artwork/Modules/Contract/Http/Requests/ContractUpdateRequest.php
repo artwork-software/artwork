@@ -41,7 +41,6 @@ class ContractUpdateRequest extends FormRequest
             'contract_state',
             'contract_state_comment',
             'reverse_charge_amount',
-            'deadline_date',
             'company_type_id',
             'contract_type_id',
             'has_power_of_attorney',

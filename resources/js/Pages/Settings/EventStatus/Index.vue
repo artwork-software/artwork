@@ -1,16 +1,18 @@
 <template>
     <app-layout :title="$t('Event Settings')">
-
         <EventSettingHeader>
             <template #actions>
-                <BaseUIButton variant="primary" hide-icon @click="showCreateEventStatusModal = true">
-                    <component :is="IconCirclePlus" stroke-width="1" class="size-5" />
-                    {{ $t('Add Event Status') }}
-                </BaseUIButton>
+                <BaseUIButton
+                    v-if="canEdit && enabled"
+                    variant="primary"
+                    icon="IconCirclePlus"
+                    label="Add Event Status"
+                    @click="editing = {eventStatus: null}"
+                />
             </template>
 
             <SettingsGuideBanner
-                class="mb-6"
+                class="mb-4"
                 storage-key="settings-guide.event.status"
                 title="How does this area work?"
                 :paragraphs="[
@@ -19,213 +21,312 @@
                 ]"
             />
 
-            <div class="flex items-center gap-x-2">
-                <Switch v-model="settingsForm.enable_status" :class="[settingsForm.enable_status ? 'bg-accent-600' : 'bg-border-subtle', 'relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-accent-600 focus:ring-offset-2']">
-                    <span :class="[settingsForm.enable_status ? 'translate-x-5' : 'translate-x-0', 'pointer-events-none relative inline-block size-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out']">
-                      <span :class="[settingsForm.enable_status ? 'opacity-0 duration-100 ease-out' : 'opacity-100 duration-200 ease-in', 'absolute inset-0 flex size-full items-center justify-center transition-opacity']" aria-hidden="true">
-                        <svg class="size-3 text-text-subtle" fill="none" viewBox="0 0 12 12">
-                          <path d="M4 8l2-2m0 0l2-2M6 6L4 4m2 2l2 2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-                        </svg>
-                      </span>
-                      <span :class="[settingsForm.enable_status ? 'opacity-100 duration-200 ease-in' : 'opacity-0 duration-100 ease-out', 'absolute inset-0 flex size-full items-center justify-center transition-opacity']" aria-hidden="true">
-                        <svg class="size-3 text-accent-600" fill="currentColor" viewBox="0 0 12 12">
-                          <path d="M3.707 5.293a1 1 0 00-1.414 1.414l1.414-1.414zM5 8l-.707.707a1 1 0 001.414 0L5 8zm4.707-3.293a1 1 0 00-1.414-1.414l1.414 1.414zm-7.414 2l2 2 1.414-1.414-2-2-1.414 1.414zm3.414 2l4-4-1.414-1.414-4 4 1.414 1.414z" />
-                        </svg>
-                      </span>
-                    </span>
-                </Switch>
-                <div>
-                    <p class="text-sm/5 font-semibold text-text">{{ $t('Would you like to use the ‘Event Status’ module in {0}?', [usePage().props.page_title])}}</p>
-                </div>
-            </div>
-
-            <SettingsGuideBanner
-                class="mt-4"
-                variant="static"
-                title="Where the status appears"
-                :paragraphs="[
-                    'When the module is active, the status appears in the event creation form, in bulk editing, in the calendar display settings and in the project print view.',
-                    'The order of the list below determines the order in the status dropdown.',
-                ]"
-            />
-
-            <div class="my-10" v-if="enable_status">
-                <div class="mb-4">
-                    <BasePageTitle
-                        title="Event Status"
-                        description="Manage the event statuses here."
+            <div class="space-y-4">
+                <SettingsCard
+                    :title="$t('Event status module')"
+                    :description="$t('When the module is active, the status appears in the event creation form, in bulk editing, in the calendar display settings and in the project print view.')"
+                >
+                    <ArtworkBaseToggle
+                        id="event-status-enabled"
+                        :model-value="enabled"
+                        :label="$t('Would you like to use the ‘Event Status’ module in {0}?', [page.props.page_title])"
+                        :disabled="!canEdit || savingEnabled"
+                        @update:model-value="saveEnabled"
                     />
-                </div>
+                </SettingsCard>
 
-                <div class="">
-                    <div>
-                        <VisualFeedback :show-save-success="showVisualFeedback" />
+                <SettingsCard
+                    v-if="enabled"
+                    :title="$t('Event Status')"
+                    :description="$t('The order of this list is the order in the status selection. New events get the default status.')"
+                    :count="localStatuses.length"
+                >
+                    <div v-if="needsSearch(localStatuses)" class="max-w-md">
+                        <BaseInput
+                            id="event-status-search"
+                            v-model="query"
+                            label="Search event statuses"
+                            :show-label="false"
+                            :placeholder="$t('Search event statuses')"
+                            is-small
+                        />
                     </div>
-                    <draggable ghost-class="opacity-50" key="draggableKey" item-key="id" :list="eventStatuses" @start="dragging=true" @end="dragging=false" @change="reorderEventStatus(eventStatuses)">
-                        <template #item="{element}" :key="element.id">
-                            <div :key="element" class="flex justify-between gap-x-6 py-3" :class="dragging? 'cursor-grabbing' : 'cursor-grab'">
-                                <div class="flex gap-x-4">
-                                    <div class="min-w-0 flex-auto">
-                                        <p class="text-sm font-semibold leading-6 text-text flex items-center gap-x-2">
-                                            <span class="h-14 w-14 block rounded-full border" :style="{'backgroundColor' : element.color }"/>
-                                            {{ element.name }}
-                                            <span v-if="element.default" class="inline-flex items-center rounded-md bg-surface-sunken px-2 py-1 text-xs font-medium text-text-muted ring-1 ring-inset border-border-subtle ml-10">{{ $t('Default') }}</span>
-                                        </p>
-                                    </div>
-                                </div>
-                                <div class="flex items-center gap-4">
-                                    <component :is="IconGripVertical" class="h-5 w-5" />
-                                    <BaseMenu has-no-offset>
-                                        <MenuItem @click="updateEventStatus(element)"
-                                                  v-slot="{ active }">
-                                            <a :class="[active ? 'bg-text-inverse/10 text-accent-700' : 'text-text-subtle', 'group flex items-center px-4 py-2 text-sm subpixel-antialiased cursor-pointer']">
-                                                <IconEdit stroke-width="1.5"
-                                                          class="mr-3 h-5 w-5 text-primaryText group-hover:text-accent-700"
-                                                          aria-hidden="true"/>
-                                                {{$t('Edit')}}
-                                            </a>
-                                        </MenuItem>
-                                        <MenuItem v-if="!element.default" @click="openDeleteEventStatusModal(element)"
-                                                  v-slot="{ active }">
-                                            <a :class="[active ? 'bg-text-inverse/10 text-accent-700' : 'text-text-subtle', 'group flex items-center px-4 py-2 text-sm subpixel-antialiased cursor-pointer']">
-                                                <IconTrash stroke-width="1.5"
-                                                           class="mr-3 h-5 w-5 text-primaryText group-hover:text-accent-700"
-                                                           aria-hidden="true"/>
-                                                {{$t('Delete')}}
-                                            </a>
-                                        </MenuItem>
-                                    </BaseMenu>
-                                </div>
-                            </div>
 
+                    <draggable
+                        v-if="visibleStatuses.length > 0"
+                        v-model="draggableStatuses"
+                        item-key="id"
+                        handle=".drag-handle"
+                        ghost-class="opacity-50"
+                        tag="ul"
+                        class="divide-y divide-border-subtle border-y border-border-subtle"
+                        :class="needsSearch(localStatuses) ? 'mt-4' : ''"
+                        :disabled="!canEdit || filtered || reordering"
+                        @end="persistOrder"
+                    >
+                        <template #item="{ element: eventStatus }">
+                            <SettingsRow
+                                :name="eventStatus.name"
+                                :color="eventStatus.color"
+                                :sortable="canEdit ? !filtered : null"
+                                :clickable="canEdit"
+                                :data-event-status-row="eventStatus.id"
+                                @open="editing = {eventStatus}"
+                            >
+                                <template v-if="eventStatus.default" #chips>
+                                    <BaseChip variant="accent">{{ $t('Default') }}</BaseChip>
+                                </template>
+                                <template #meta>
+                                    <span>{{ usageText(eventStatus) }}</span>
+                                </template>
+                                <template v-if="canEdit" #actions>
+                                    <SettingsRowAction
+                                        v-if="!eventStatus.default"
+                                        icon="IconStar"
+                                        :label="$t('Set as default status')"
+                                        :subject="eventStatus.name"
+                                        :disabled="settingDefaultId !== null"
+                                        @click="setDefault(eventStatus)"
+                                    />
+                                    <SettingsRowAction icon="IconEdit" :label="$t('Edit')" :subject="eventStatus.name" @click="editing = {eventStatus}" />
+                                    <SettingsRowAction
+                                        icon="IconTrash"
+                                        :label="$t('Delete')"
+                                        :subject="eventStatus.name"
+                                        danger
+                                        :disabled="Boolean(eventStatus.default)"
+                                        :disabled-hint="$t('The default status cannot be deleted. Set another status as default first.')"
+                                        @click="deleting = eventStatus"
+                                    />
+                                </template>
+                            </SettingsRow>
                         </template>
                     </draggable>
-                </div>
+
+                    <SettingsListEmpty
+                        v-else
+                        :class="needsSearch(localStatuses) ? 'mt-4' : ''"
+                        :text="$t('No event statuses yet.')"
+                        :filtered-text="$t('No event status matches your search.')"
+                        :filtered="filtered"
+                        :action-label="canEdit ? 'Add Event Status' : ''"
+                        @reset="query = ''"
+                        @action="editing = {eventStatus: null}"
+                    />
+
+                    <p v-if="filtered && visibleStatuses.length > 0" class="mt-3 text-xs text-text-subtle">
+                        {{ $t('{shown} of {total} event statuses', {shown: visibleStatuses.length, total: localStatuses.length}) }}
+                        · {{ $t('The order can only be changed without search and filter.') }}
+                    </p>
+                </SettingsCard>
             </div>
 
             <AddEditEventStatusModal
-                v-if="showCreateEventStatusModal"
-                @closeModal="closeAddEditStatusModal"
-                :event-status-to-edit="eventStatusToEdit"
+                v-if="editing"
+                :key="editing.eventStatus?.id ?? 'new'"
+                :event-status-to-edit="editing.eventStatus"
+                :other-names="namesExcept(localStatuses, editing.eventStatus?.id ?? null)"
+                :first-status="localStatuses.length === 0"
+                @close-modal="editing = null"
             />
 
             <ConfirmDeleteModal
+                v-if="deleting"
                 :title="$t('Delete event status')"
-                :description="$t('Do you really want to delete the event status?')"
-                v-if="showDeleteEventStatusModal"
-                @closed="showDeleteEventStatusModal = false"
+                :description="deleteDescription"
+                :loading="deletingInProgress"
                 @delete="deleteEventStatus"
-                />
-
+                @closed="deleting = null"
+            />
         </EventSettingHeader>
-
     </app-layout>
 </template>
 
 <script setup>
-
-import AppLayout from "@/Layouts/AppLayout.vue";
-import EventSettingHeader from "@/Pages/Settings/EventSettingComponents/EventSettingHeader.vue";
-import {MenuItem, Switch} from "@headlessui/vue";
-import {router, useForm, usePage} from "@inertiajs/vue3";
-import TinyPageHeadline from "@/Components/Headlines/TinyPageHeadline.vue";
-import {ref, watch} from "vue";
-import {IconEdit, IconGripVertical, IconCirclePlus, IconTrash} from "@tabler/icons-vue";
-import draggable from "vuedraggable";
-import BaseMenu from "@/Components/Menu/BaseMenu.vue";
-import AddButtonSmall from "@/Layouts/Components/General/Buttons/AddButtonSmall.vue";
-import AddEditEventStatusModal from "@/Pages/Settings/EventStatus/Components/AddEditEventStatusModal.vue";
-import ConfirmDeleteModal from "@/Layouts/Components/ConfirmDeleteModal.vue";
-import VisualFeedback from "@/Components/Feedback/VisualFeedback.vue";
-import BasePageTitle from "@/Artwork/Titles/BasePageTitle.vue";
-import SettingsGuideBanner from "@/Artwork/Guide/SettingsGuideBanner.vue";
-import BaseUIButton from "@/Artwork/Buttons/BaseUIButton.vue";
+import {computed, ref, watch} from 'vue'
+import {router, usePage} from '@inertiajs/vue3'
+import {useI18n} from 'vue-i18n'
+import draggable from 'vuedraggable'
+import AppLayout from '@/Layouts/AppLayout.vue'
+import EventSettingHeader from '@/Pages/Settings/EventSettingComponents/EventSettingHeader.vue'
+import AddEditEventStatusModal from '@/Pages/Settings/EventStatus/Components/AddEditEventStatusModal.vue'
+import SettingsGuideBanner from '@/Artwork/Guide/SettingsGuideBanner.vue'
+import SettingsCard from '@/Artwork/Settings/SettingsCard.vue'
+import SettingsRow from '@/Artwork/Settings/SettingsRow.vue'
+import SettingsRowAction from '@/Artwork/Settings/SettingsRowAction.vue'
+import SettingsListEmpty from '@/Artwork/Settings/SettingsListEmpty.vue'
+import ArtworkBaseToggle from '@/Artwork/Toggles/ArtworkBaseToggle.vue'
+import BaseUIButton from '@/Artwork/Buttons/BaseUIButton.vue'
+import BaseInput from '@/Artwork/Inputs/BaseInput.vue'
+import BaseChip from '@/Artwork/Chips/BaseChip.vue'
+import ConfirmDeleteModal from '@/Layouts/Components/ConfirmDeleteModal.vue'
+import {usePermission} from '@/Composeables/Permission.js'
+import {showAppToast} from '@/Helper/appToast.js'
+import {matchesQuery, namesExcept} from '@/Artwork/Settings/settingsList.js'
+import {
+    defaultStatus,
+    needsSearch,
+    orderChanged,
+    statusOrderPayload,
+} from '@/Pages/Settings/EventType/eventSettingsLists.js'
 
 const props = defineProps({
-    eventStatuses: {
-        type: Object,
-        required: true
+    /** Status in ihrer Reihenfolge, je Status mit events_count */
+    eventStatuses: {type: Array, default: () => []},
+    enable_status: {type: Boolean, required: true},
+})
+
+const {t} = useI18n()
+const page = usePage()
+const {can, hasAdminRole} = usePermission(page.props)
+
+const canEdit = computed(() => hasAdminRole() || can('change event settings'))
+
+// --- Modul-Schalter: speichert sofort, bei Fehler zurück auf den Stand des Servers ------------
+const enabled = ref(props.enable_status)
+const savingEnabled = ref(false)
+watch(() => props.enable_status, (value) => {
+    enabled.value = value
+})
+
+function saveEnabled(value) {
+    const previous = enabled.value
+    enabled.value = value
+    router.patch(route('event_status.update_settings'), {enable_status: value}, {
+        preserveScroll: true,
+        preserveState: true,
+        onStart: () => {
+            savingEnabled.value = true
+        },
+        onSuccess: () => {
+            showAppToast('success', t(value ? 'Event status module switched on' : 'Event status module switched off'))
+        },
+        onError: () => {
+            enabled.value = previous
+            showAppToast('error', t('The setting could not be saved.'))
+        },
+        onFinish: (visit) => {
+            savingEnabled.value = false
+            if (!visit.completed) {
+                enabled.value = previous
+            }
+        },
+    })
+}
+
+// --- Liste ----------------------------------------------------------------------------------
+// Lokale Kopie für das Sortieren per Ziehen, nach jeder Server-Antwort neu aufgebaut
+const localStatuses = ref([...props.eventStatuses])
+watch(() => props.eventStatuses, (value) => {
+    localStatuses.value = [...(value ?? [])]
+})
+
+const query = ref('')
+const filtered = computed(() => query.value.trim() !== '')
+const visibleStatuses = computed(() => matchesQuery(localStatuses.value, query.value))
+
+/** Die Liste für vuedraggable. Geschrieben wird nur ungefiltert: dann ist sie die ganze Reihenfolge. */
+const draggableStatuses = computed({
+    get: () => visibleStatuses.value,
+    set: (value) => {
+        if (!filtered.value) {
+            localStatuses.value = value
+        }
     },
-    enable_status: {
-        type: Boolean,
-        required: true
+})
+
+function usageText(eventStatus) {
+    const count = eventStatus.events_count ?? 0
+    return count > 0 ? t('Used in {count} events', {count}, count) : t('Not used in any event yet')
+}
+
+// --- Reihenfolge ----------------------------------------------------------------------------
+const reordering = ref(false)
+
+function restoreServerOrder() {
+    localStatuses.value = [...props.eventStatuses]
+}
+
+function persistOrder() {
+    if (filtered.value || !orderChanged(props.eventStatuses, localStatuses.value)) {
+        return
     }
-})
-
-const dragging = ref(false)
-const showCreateEventStatusModal = ref(false)
-const eventStatusToEdit = ref(null);
-const eventStatusToDelete = ref(null);
-const showDeleteEventStatusModal = ref(false);
-const showVisualFeedback = ref(false);
-
-const settingsForm = useForm({
-    enable_status: props.enable_status
-})
-
-const updateEventStatusSettings = () => {
-    settingsForm.patch(route('event_status.update_settings'), {
+    router.patch(route('event_status.reorder'), {eventStatuses: statusOrderPayload(localStatuses.value)}, {
         preserveScroll: true,
-        onSuccess: () => {
-            // Success
-        }
+        preserveState: true,
+        onStart: () => {
+            reordering.value = true
+        },
+        // Abgelehnt oder nicht angekommen: die Liste zeigt wieder die Reihenfolge des Servers
+        onError: () => {
+            restoreServerOrder()
+            showAppToast('error', t('The order could not be saved.'))
+        },
+        onFinish: (visit) => {
+            reordering.value = false
+            if (!visit.completed) {
+                restoreServerOrder()
+            }
+        },
     })
 }
 
-const openDeleteEventStatusModal = (eventStatus) => {
-    eventStatusToDelete.value = eventStatus
-    showDeleteEventStatusModal.value = true
-}
+// --- Standard festlegen -----------------------------------------------------------------------
+const settingDefaultId = ref(null)
 
-const deleteEventStatus = () => {
-    router.delete(route('event_status.delete', {eventStatus: eventStatusToDelete.value.id}), {
+function setDefault(eventStatus) {
+    if (settingDefaultId.value !== null) {
+        return
+    }
+    router.patch(route('event_status.set_default', {eventStatus: eventStatus.id}), {}, {
         preserveScroll: true,
-        onSuccess: () => {
-            showDeleteEventStatusModal.value = false;
-            eventStatusToDelete.value = null;
-            showVisualFeedback.value = true;
-        }
+        preserveState: true,
+        onStart: () => {
+            settingDefaultId.value = eventStatus.id
+        },
+        onError: () => {
+            showAppToast('error', t('The default status could not be changed.'))
+        },
+        onFinish: () => {
+            settingDefaultId.value = null
+        },
     })
 }
 
-const closeAddEditStatusModal = (bool) => {
-    showCreateEventStatusModal.value = false
-    eventStatusToEdit.value = null
+// --- Anlegen und Bearbeiten -----------------------------------------------------------------
+const editing = ref(null)
 
-    if(bool) {
-        showVisualFeedback.value = true
+// --- Löschen --------------------------------------------------------------------------------
+const deleting = ref(null)
+const deletingInProgress = ref(false)
+
+const deleteDescription = computed(() => {
+    if (!deleting.value) return ''
+    const count = deleting.value.events_count ?? 0
+    const text = t('The event status “{name}” is deleted permanently.', {name: deleting.value.name})
+    if (count === 0) {
+        return text + ' ' + t('No event uses it.')
     }
-}
-
-const reorderEventStatus = (eventStatuses) => {
-    eventStatuses.map((status, index) => {
-        status.order = index + 1
-    })
-
-    router.patch(route('event_status.reorder'), {
-        eventStatuses: eventStatuses
-    })
-}
-
-const updateEventStatus = (eventStatus) => {
-    eventStatusToEdit.value = eventStatus
-    showCreateEventStatusModal.value = true
-}
-
-watch(() => settingsForm.enable_status, () => {
-    updateEventStatusSettings()
+    return text + ' ' + t(
+        '{count} events are switched to the default status “{default}”.',
+        {count, default: defaultStatus(localStatuses.value)?.name ?? ''},
+        count
+    )
 })
 
-watch(() => showVisualFeedback.value, () => {
-    if(showVisualFeedback.value) {
-        setTimeout(() => {
-            showVisualFeedback.value = false
-        }, 3000)
+function deleteEventStatus() {
+    if (!deleting.value || deletingInProgress.value) {
+        return
     }
-})
-
+    router.delete(route('event_status.delete', {eventStatus: deleting.value.id}), {
+        preserveScroll: true,
+        onStart: () => {
+            deletingInProgress.value = true
+        },
+        onFinish: () => {
+            deletingInProgress.value = false
+            deleting.value = null
+        },
+    })
+}
 </script>
-
-<style scoped>
-
-</style>

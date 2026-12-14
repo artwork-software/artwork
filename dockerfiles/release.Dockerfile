@@ -68,6 +68,7 @@ RUN mkdir -p /etc/apt/keyrings && \
         php8.4-ldap \
         php8.4-msgpack php8.4-igbinary php8.4-redis php8.4-swoole \
         php8.4-memcached php8.4-pcov \
+        jpegoptim pngquant optipng \
         nodejs \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*

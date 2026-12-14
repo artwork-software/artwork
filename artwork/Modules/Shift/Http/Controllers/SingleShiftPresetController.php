@@ -5,9 +5,11 @@ namespace Artwork\Modules\Shift\Http\Controllers;
 use App\Http\Controllers\Controller;
 use Artwork\Modules\Shift\Http\Requests\StoreSingleShiftPresetRequest;
 use Artwork\Modules\Shift\Http\Requests\UpdateSingleShiftPresetRequest;
+use Artwork\Modules\Shift\Models\ShiftTimePreset;
 use Artwork\Modules\Shift\Models\SingleShiftPreset;
 use Artwork\Modules\Shift\Services\SingleShiftPresetService;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 
 class SingleShiftPresetController extends Controller
@@ -29,6 +31,15 @@ class SingleShiftPresetController extends Controller
             'presets' => $presets,
             'crafts' => $crafts,
             'shiftQualifications' => $shiftQualifications,
+            // Zeitvorlagen liegen im selben Reiter „Vorlagen“ (Ansicht ?tab=time-presets)
+            'shiftTimePresets' => ShiftTimePreset::query()
+                ->select(['id', 'name', 'start_time', 'end_time', 'break_time'])
+                ->get(),
+            // Anzahl Vorlagengruppen je Schichtvorlage für die Rückfrage beim Löschen
+            'presetGroupCounts' => DB::table('shift_preset_group_assignments')
+                ->selectRaw('single_shift_preset_id, COUNT(*) as group_count')
+                ->groupBy('single_shift_preset_id')
+                ->pluck('group_count', 'single_shift_preset_id'),
         ]);
     }
 

@@ -32,6 +32,11 @@ class GeneralSettings extends Settings
 
     public bool $budget_account_management_global;
 
+    /** Anzeige von Sachkonto und Kostenstelle im Budget: both (Nummer – Name), number oder name. */
+    public string $budget_account_display = 'both';
+
+    public const BUDGET_ACCOUNT_DISPLAY_MODES = ['both', 'number', 'name'];
+
     public array $allowed_project_file_mimetypes;
     public array $allowed_room_file_mimetypes;
     public array $allowed_branding_file_mimetypes;
@@ -88,6 +93,10 @@ class GeneralSettings extends Settings
 
     // Maximum size per inventory article image in MB (frontend check + backend validation).
     public int $inventory_article_image_max_size_mb = 10;
+
+    // true: Artikelbilder bleiben wie hochgeladen; false: neue und vorhandene Bilder werden verkleinert
+    // und verdichtet, das Original wird dabei ersetzt.
+    public bool $inventory_article_image_keep_original = true;
 
     public static function group(): string
     {

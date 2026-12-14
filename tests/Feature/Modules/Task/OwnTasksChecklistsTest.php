@@ -62,7 +62,9 @@ final class OwnTasksChecklistsTest extends FeatureTestCase
         DB::enableQueryLog();
         $ascending = $this->get(route('tasks.own', ['filter' => 1]))->assertOk()->viewData('page')['props'];
         $eventQueries = collect(DB::getQueryLog())
-            ->filter(fn (array $query): bool => str_contains($query['query'], 'from `events`'))
+            // nur Abfragen nach Terminen der Projekte: die Menüleiste fragt je Seite eigene Anfragen ab
+            ->filter(fn (array $query): bool => str_contains($query['query'], 'from `events`')
+                && str_contains($query['query'], '`project_id`'))
             ->count();
         DB::disableQueryLog();
         $descending = $this->get(route('tasks.own', ['filter' => 2]))->assertOk()->viewData('page')['props'];

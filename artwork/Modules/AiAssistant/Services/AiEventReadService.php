@@ -36,7 +36,9 @@ class AiEventReadService
     }
 
     /**
-     * @param array{room_ids?: list<int>, project_id?: int|null, type_id?: int|null, limit?: int|null} $filters
+     * @param array{
+     *     room_ids?: list<int>, project_id?: int|null, type_id?: int|null, limit?: int|null, with_details?: bool
+     * } $filters
      */
     public function search(User $user, CarbonImmutable $from, CarbonImmutable $to, array $filters): AiEventListData
     {
@@ -64,7 +66,12 @@ class AiEventReadService
         $events = $query->orderBy('start_time')->limit($limit)->get();
 
         return new AiEventListData(
-            data: $events->map(AiEventData::fromModel(...))->all(),
+            data: $events->map(
+                static fn (Event $event): AiEventData => AiEventData::fromModel(
+                    $event,
+                    (bool) ($filters['with_details'] ?? false)
+                )
+            )->all(),
             total: $total,
             limit: $limit,
             truncated: $total > $limit,

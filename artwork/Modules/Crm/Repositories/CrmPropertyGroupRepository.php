@@ -6,6 +6,7 @@ use Artwork\Modules\Crm\Models\CrmPropertyGroup;
 use Artwork\Modules\Department\Models\Department;
 use Artwork\Modules\User\Models\User;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\DB;
 
 class CrmPropertyGroupRepository
 {
@@ -14,6 +15,27 @@ class CrmPropertyGroupRepository
         return CrmPropertyGroup::with(['properties.contactTypes', 'permissions.permissionable'])
             ->orderBy('sort_order')
             ->get();
+    }
+
+    /**
+     * Zahl der Kontakte, die in mindestens einer Eigenschaft der Gruppe einen Wert haben.
+     *
+     * @return array<int, int>
+     */
+    public function filledContactCountsPerGroup(): array
+    {
+        return DB::table('crm_property_values')
+            ->join('crm_properties', 'crm_properties.id', '=', 'crm_property_values.crm_property_id')
+            ->whereNotNull('crm_property_values.value')
+            ->where('crm_property_values.value', '!=', '')
+            ->groupBy('crm_properties.crm_property_group_id')
+            ->selectRaw(
+                'crm_properties.crm_property_group_id as group_id, '
+                . 'count(distinct crm_property_values.crm_contact_id) as filled_contacts'
+            )
+            ->pluck('filled_contacts', 'group_id')
+            ->map(static fn (mixed $count): int => (int) $count)
+            ->all();
     }
 
     public function getVisibleForUser(int $userId, array $departmentIds = [], bool $isCrmManager = false): Collection

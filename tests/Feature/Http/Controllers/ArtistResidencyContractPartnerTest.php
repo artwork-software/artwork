@@ -1,0 +1,238 @@
+<?php
+
+namespace Tests\Feature\Http\Controllers;
+
+use Artwork\Modules\ArtistResidency\Models\ArtistResidency;
+use Artwork\Modules\ArtistResidency\Services\ArtistResidencyService;
+use Artwork\Modules\Crm\Models\CrmContact;
+use Artwork\Modules\Crm\Models\CrmContactType;
+use Artwork\Modules\Crm\Models\CrmProperty;
+use Artwork\Modules\Crm\Models\CrmPropertyGroup;
+use Artwork\Modules\Crm\Models\CrmPropertyValue;
+use Artwork\Modules\Project\Models\Project;
+use Artwork\Modules\User\Models\User;
+use PHPUnit\Framework\Attributes\Test;
+use Tests\Feature\FeatureTestCase;
+
+/**
+ * Vertragspartner*innen der Künstler*innenaufenthalte, halbe zusätzliche Tage und der Per-Diem-Export
+ * mit einer Seite je Vertragspartner*in.
+ */
+final class ArtistResidencyContractPartnerTest extends FeatureTestCase
+{
+    /**
+     * @param array<string, string> $properties
+     */
+    private function contact(string $name, array $properties = []): CrmContact
+    {
+        $type = CrmContactType::query()->create(['name' => 'Agentur', 'slug' => 'partner-' . uniqid()]);
+        $contact = CrmContact::query()->create([
+            'crm_contact_type_id' => $type->id,
+            'display_name' => $name,
+            'is_active' => true,
+        ]);
+
+        if ($properties !== []) {
+            $group = CrmPropertyGroup::query()->create(['name' => 'Basis ' . uniqid(), 'is_confidential' => false]);
+            foreach ($properties as $propertyName => $value) {
+                $property = CrmProperty::query()->firstOrCreate(
+                    ['name' => $propertyName],
+                    ['crm_property_group_id' => $group->id, 'type' => 'text']
+                );
+                CrmPropertyValue::query()->create([
+                    'crm_contact_id' => $contact->id,
+                    'crm_property_id' => $property->id,
+                    'value' => $value,
+                ]);
+            }
+        }
+
+        return $contact;
+    }
+
+    /**
+     * @param array<string, mixed> $attributes
+     */
+    private function residency(Project $project, array $attributes = []): ArtistResidency
+    {
+        return ArtistResidency::factory()->create(array_merge([
+            'project_id' => $project->id,
+            'do_not_save_artist' => true,
+            'arrival_date' => '2027-03-01',
+            'departure_date' => '2027-03-03',
+            'days' => 2,
+            'cost_per_night' => 0,
+            'daily_allowance' => 28,
+            'additional_daily_allowance' => 0,
+            'breakfast_count' => 0,
+            'breakfast_deduction_per_day' => 0,
+        ], $attributes));
+    }
+
+    #[Test]
+    public function a_contract_partner_gets_its_own_table_and_can_be_removed_again(): void
+    {
+        $this->actingAsAdmin();
+        $project = Project::factory()->create();
+        $partner = $this->contact('Compagnie Süd');
+
+        $this->postJson(
+            route('artist-residencies.contract-partners.store', $project),
+            ['crm_contact_id' => $partner->id]
+        )->assertOk();
+        // Doppeltes Hinzufügen legt keine zweite Tabelle an
+        $this->postJson(
+            route('artist-residencies.contract-partners.store', $project),
+            ['crm_contact_id' => $partner->id]
+        )->assertOk();
+
+        $residency = $this->residency($project, ['contract_partner_crm_contact_id' => $partner->id]);
+
+        $payload = $this->getJson(route('projects.tabs.artist-residencies', $project))->assertOk()->json();
+        $this->assertSame([['id' => $partner->id, 'display_name' => 'Compagnie Süd']], $payload['contract_partners']);
+        $this->assertSame($partner->id, $payload['artist_residencies'][0]['contract_partner_crm_contact_id']);
+
+        $this->deleteJson(route('artist-residencies.contract-partners.destroy', [$project, $partner]))->assertOk();
+
+        $this->assertSame(0, $project->artistResidencyContractPartners()->count());
+        // Der Aufenthalt bleibt erhalten und steht ohne Vertragspartner*in
+        $this->assertNull($residency->refresh()->contract_partner_crm_contact_id);
+    }
+
+    #[Test]
+    public function contract_partners_need_write_access_to_the_project(): void
+    {
+        $project = Project::factory()->create();
+        $partner = $this->contact('Compagnie Süd');
+        $this->actingAs(User::factory()->create());
+
+        $this->postJson(
+            route('artist-residencies.contract-partners.store', $project),
+            ['crm_contact_id' => $partner->id]
+        )->assertForbidden();
+        $this->deleteJson(route('artist-residencies.contract-partners.destroy', [$project, $partner]))
+            ->assertForbidden();
+    }
+
+    #[Test]
+    public function a_residency_stores_its_contract_partner_and_half_additional_days(): void
+    {
+        $this->actingAsAdmin();
+        $project = Project::factory()->create();
+        $partner = $this->contact('Ensemble Nord');
+
+        $this->post(route('artist-residencies.store', $project), [
+            'project_id' => $project->id,
+            'do_not_save_artist' => true,
+            'name' => 'Mira Tanz',
+            'arrival_date' => '2027-03-01',
+            'departure_date' => '2027-03-03',
+            'days' => 2,
+            'cost_per_night' => 0,
+            'daily_allowance' => 28,
+            'additional_daily_allowance' => 0.5,
+            'contract_partner_crm_contact_id' => $partner->id,
+        ])->assertSessionHasNoErrors();
+
+        $residency = ArtistResidency::query()->where('project_id', $project->id)->firstOrFail();
+        $this->assertSame($partner->id, $residency->contract_partner_crm_contact_id);
+        $this->assertEqualsWithDelta(0.5, (float) $residency->additional_daily_allowance, 0.001);
+
+        $this->post(route('artist-residencies.store', $project), [
+            'project_id' => $project->id,
+            'do_not_save_artist' => true,
+            'name' => 'Ohne Partner',
+            'cost_per_night' => 0,
+            'daily_allowance' => 28,
+            'contract_partner_crm_contact_id' => 999999,
+        ])->assertSessionHasErrors('contract_partner_crm_contact_id');
+    }
+
+    #[Test]
+    public function per_diem_export_has_one_page_per_contract_partner(): void
+    {
+        $project = Project::factory()->create();
+        $south = $this->contact('Compagnie Süd', [
+            'Straße, Hausnummer' => 'Hafenweg 3',
+            'PLZ' => '20457',
+            'Stadt' => 'Hamburg',
+            'Land' => 'Deutschland',
+            'Email' => 'buero@compagnie-sued.test',
+            'Telefon' => '040 123456',
+        ]);
+        $north = $this->contact('Ensemble Nord');
+        $empty = $this->contact('Leere Tabelle');
+        $project->artistResidencyContractPartners()->attach([$south->id, $north->id, $empty->id]);
+
+        $this->residency($project, ['name' => 'Anna Süd', 'contract_partner_crm_contact_id' => $south->id]);
+        $this->residency($project, ['name' => 'Ben Süd', 'contract_partner_crm_contact_id' => $south->id]);
+        $this->residency($project, ['name' => 'Cleo Nord', 'contract_partner_crm_contact_id' => $north->id]);
+        $this->residency($project, ['name' => 'Dana Frei']);
+
+        $service = app(ArtistResidencyService::class);
+        $pages = $service->perDiemPages($project, $service->getArtistResidenciesByProjectId($project->id));
+
+        // Vertragspartner*innen ohne Aufenthalte bekommen keine Seite
+        $this->assertSame(
+            ['Compagnie Süd', 'Ensemble Nord', null],
+            array_map(static fn (array $page): ?string => $page['partner']['name'] ?? null, $pages)
+        );
+        $this->assertSame([2, 1, 1], array_map(static fn (array $page): int => $page['residencies']->count(), $pages));
+        $this->assertSame('Hafenweg 3', $pages[0]['partner']['street']);
+        $this->assertSame('20457', $pages[0]['partner']['zip_code']);
+        $this->assertSame('buero@compagnie-sued.test', $pages[0]['partner']['email']);
+    }
+
+    #[Test]
+    public function per_diem_export_without_residencies_still_has_one_page(): void
+    {
+        $project = Project::factory()->create();
+        $service = app(ArtistResidencyService::class);
+
+        $pages = $service->perDiemPages($project, $service->getArtistResidenciesByProjectId($project->id));
+
+        $this->assertCount(1, $pages);
+        $this->assertNull($pages[0]['partner']);
+    }
+
+    #[Test]
+    public function per_diem_page_shows_the_partner_counts_half_days_and_hides_the_breakfast_columns(): void
+    {
+        $project = Project::factory()->create(['name' => 'Sommerfestival']);
+        $partner = $this->contact('Compagnie Süd', ['Stadt' => 'Hamburg', 'PLZ' => '20457']);
+        $project->artistResidencyContractPartners()->attach($partner->id);
+        $this->residency($project, [
+            'name' => 'Anna Süd',
+            'contract_partner_crm_contact_id' => $partner->id,
+            // 2 Nächte + 0,5 Tage à 28 = 70, abzüglich 1 Frühstück à 5 = 65
+            'additional_daily_allowance' => 0.5,
+            'breakfast_count' => 1,
+            'breakfast_deduction_per_day' => 5,
+        ]);
+        $this->residency($project, ['name' => 'Dana Frei']);
+
+        $service = app(ArtistResidencyService::class);
+        $pages = $service->perDiemPages($project, $service->getArtistResidenciesByProjectId($project->id));
+        $pages[0]['number'] = 41;
+        $pages[1]['number'] = 42;
+
+        $html = view('pdf.artist-residency-per-diem-standalone', [
+            'pages' => $pages,
+            'project' => $project,
+            'language' => 'de',
+            'bigLogoBase64' => null,
+            'letterhead' => ['name' => '', 'street' => '', 'zip_code' => '', 'city' => '', 'email' => ''],
+        ])->render();
+
+        $this->assertStringContainsString('Compagnie Süd', $html);
+        $this->assertStringContainsString('20457 Hamburg', $html);
+        $this->assertStringContainsString(': 41', $html);
+        $this->assertStringContainsString(': 42', $html);
+        // Eine Seite je Tabelle: genau ein Seitenumbruch zwischen zwei Seiten
+        $this->assertSame(1, substr_count($html, 'class="page-break"'));
+        $this->assertStringContainsString('70,00', $html);
+        $this->assertStringContainsString('65,00', $html);
+        $this->assertStringNotContainsString(__('export.breakfast_count', [], 'de'), $html);
+        $this->assertStringNotContainsString(__('export.breakfast_deduction_total', [], 'de'), $html);
+    }
+}

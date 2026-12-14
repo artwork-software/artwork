@@ -57,6 +57,17 @@ class EventPropertyService
         return $eventProperty;
     }
 
+    /**
+     * @param array{name?: string, icon?: string} $attributes
+     */
+    public function update(EventProperty $eventProperty, array $attributes): EventProperty
+    {
+        /** @var EventProperty $eventProperty */
+        $eventProperty = $this->eventPropertyRepository->save($eventProperty->fill($attributes));
+
+        return $eventProperty;
+    }
+
     public function updateFromRequest(
         EventProperty $eventProperty,
         Request $request

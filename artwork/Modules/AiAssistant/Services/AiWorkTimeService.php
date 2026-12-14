@@ -4,6 +4,7 @@ namespace Artwork\Modules\AiAssistant\Services;
 
 use Artwork\Modules\AiAssistant\DTOs\AiRefData;
 use Artwork\Modules\AiAssistant\DTOs\AiWorkTimeData;
+use Artwork\Modules\AiAssistant\DTOs\AiWorkTimeDayData;
 use Artwork\Modules\AiAssistant\DTOs\AiWorkTimeOverviewData;
 use Artwork\Modules\AiAssistant\DTOs\AiWorkTimeOverviewEntryData;
 use Artwork\Modules\AiAssistant\Support\AiErrors;
@@ -47,8 +48,13 @@ class AiWorkTimeService
     ) {
     }
 
-    public function workTime(User $viewer, string $type, int $id, CarbonImmutable $monthStart): AiWorkTimeData
-    {
+    public function workTime(
+        User $viewer,
+        string $type,
+        int $id,
+        CarbonImmutable $monthStart,
+        bool $withDays = false
+    ): AiWorkTimeData {
         if ($type !== AiPeopleService::TYPE_USER) {
             $this->people->find($type, $id);
             AiErrors::abort(AiErrors::NO_WORK_TIME_ACCOUNT, Response::HTTP_UNPROCESSABLE_ENTITY);
@@ -74,6 +80,7 @@ class AiWorkTimeService
             balance_minutes: $ledger->balanceMinutes(),
             open_minutes: $ledger->openMinutes(),
             payable_minutes: $ruleActive ? $ledger->payableNowMinutes() : null,
+            days: $withDays ? array_map(self::dayData(...), array_values($values['days'])) : null,
         );
     }
 
@@ -160,16 +167,18 @@ class AiWorkTimeService
     /**
      * @return array{
      *     target: int|null, actual: int, difference: int|null,
-     *     ledger: \Artwork\Modules\WorkTime\Support\OvertimeLedger
+     *     ledger: \Artwork\Modules\WorkTime\Support\OvertimeLedger,
+     *     days: array<string, array<string, mixed>>
      * }
      */
     private function monthValues(User $person, CarbonImmutable $monthStart): array
     {
-        $summary = WorkTimeCalculationService::summarizeRange($this->workTime->breakdownForRange(
+        $days = $this->workTime->breakdownForRange(
             $person,
             Carbon::parse($monthStart->toDateString()),
             Carbon::parse($monthStart->endOfMonth()->toDateString()),
-        ));
+        );
+        $summary = WorkTimeCalculationService::summarizeRange($days);
         $actual = (int) $summary['actual'];
 
         return [
@@ -177,6 +186,39 @@ class AiWorkTimeService
             'actual' => $actual,
             'difference' => $summary['target'] === null ? null : $actual - (int) $summary['target'],
             'ledger' => $this->overtime->ledgerFor($person),
+            'days' => $days,
         ];
+    }
+
+    /**
+     * Tageszeile aus `WorkTimeCalculationService::dayBreakdown()`; Soll null bei unbekanntem Muster.
+     *
+     * @param array<string, mixed> $day
+     */
+    private static function dayData(array $day): AiWorkTimeDayData
+    {
+        $absence = null;
+        if (!empty($day['is_sick'])) {
+            $absence = 'sick';
+        } elseif (!empty($day['is_vacation'])) {
+            $absence = 'vacation';
+        }
+
+        $specialDay = $day['special_day_name'] ?? null;
+
+        return new AiWorkTimeDayData(
+            date: (string) $day['date'],
+            target_minutes: !empty($day['target_unknown']) || $day['target'] === null ? null : (int) $day['target'],
+            actual_minutes: (int) $day['actual'],
+            balance_minutes: $day['balance'] === null ? null : (int) $day['balance'],
+            shift_minutes: (int) $day['shift_minutes'],
+            individual_minutes: (int) $day['individual_minutes'],
+            nightly_minutes: (int) $day['nightly_minutes'],
+            is_booked: (bool) ($day['is_booked'] ?? false),
+            absence: $absence,
+            special_day: !empty($day['is_special_day'])
+                ? AiText::truncate(is_string($specialDay) && $specialDay !== '' ? $specialDay : 'Sondertag')
+                : null,
+        );
     }
 }

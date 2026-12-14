@@ -87,6 +87,30 @@ final class ChangeServiceTest extends TestCase
         $this->assertSame('conversation-1', $history[0]['via_detail']);
     }
 
+    #[Test]
+    public function history_rows_carry_id_and_exact_time_for_the_grouped_history_window(): void
+    {
+        // Das gemeinsame Verlaufsfenster gliedert nach Tagen und bündelt dichte Folgen: dafür
+        // braucht es neben der fertigen Zeitangabe den exakten Zeitpunkt.
+        $project = Project::factory()->create();
+        $project->activities()->delete();
+        Auth::login($this->adminUser());
+        $activity = activity()->performedOn($project)->withProperties([
+            ['type' => 'project', 'translationKey' => 'Probe', 'translationKeyPlaceholderValues' => []],
+        ])->log('probe');
+
+        foreach (
+            [
+                $this->service->historyForFrontend($project->fresh()),
+                $this->service->historyForFrontendWithInlineCauser($project->fresh()),
+            ] as $history
+        ) {
+            $this->assertSame($activity->id, $history[0]['id']);
+            $this->assertSame($activity->created_at->toIso8601String(), $history[0]['at']);
+            $this->assertSame('Probe', $history[0]['changes'][0]['translationKey']);
+        }
+    }
+
     private function projectWithAiActivity(): Project
     {
         $project = Project::factory()->create();

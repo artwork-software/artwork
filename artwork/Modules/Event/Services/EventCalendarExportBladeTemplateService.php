@@ -286,7 +286,7 @@ class EventCalendarExportBladeTemplateService
                         $fontColor = (($r + $g + $b) > ((255 + 255 + 255) / 2)) ? 'color: black;' : 'color: white;';
                         $markup .= sprintf(
                             '<td style="%s">%s</td>' .
-                            '<td style="%s">%s - %s%s</td>',
+                            '<td style="%s">%s</td>',
                             sprintf(
                                 '%s %s %s %s %s',
                                 'width: 125px;',
@@ -299,9 +299,7 @@ class EventCalendarExportBladeTemplateService
                                  . ($event->project ? ' - '
                                  . e($event->project->name) : ''),
                             'width: 125px; border-top:1px solid #000000; border-right:1px solid #000000;',
-                            $event->getAttribute('start_time')->format('H:i'),
-                            $event->getAttribute('end_time')->format('H:i'),
-                            $this->composeAdmissionSuffix($event),
+                            $this->composeTimeCell($event),
                         );
                     } else {
                         $markup .= sprintf(
@@ -394,6 +392,11 @@ class EventCalendarExportBladeTemplateService
             return $eventType?->getAttribute('hex_code') ?? '#FFFFFF';
         }
 
+        // Nicht hervorgehobene Termintypen bleiben in Excel ohne Füllfarbe
+        if (!$this->displaySettings->isHighlighted($eventType)) {
+            return '#FFFFFF';
+        }
+
         $project = $event->getAttribute('project');
 
         return $this->displaySettings->resolveColor(
@@ -403,6 +406,23 @@ class EventCalendarExportBladeTemplateService
             $project?->getAttribute('categories')?->firstWhere('pivot.is_main', true)?->color,
             '#FFFFFF'
         );
+    }
+
+    /**
+     * Uhrzeit-Zelle eines Termins; mit abgeschalteter Exportoption „Uhrzeit anzeigen“ bleibt
+     * nur ein eventueller Einlass stehen.
+     */
+    private function composeTimeCell(Event $event): string
+    {
+        $admissionSuffix = $this->composeAdmissionSuffix($event);
+
+        if ($this->displaySettings !== null && !$this->displaySettings->shows('show_event_time')) {
+            return ltrim($admissionSuffix, ' |');
+        }
+
+        return $event->getAttribute('start_time')->format('H:i')
+            . ' - ' . $event->getAttribute('end_time')->format('H:i')
+            . $admissionSuffix;
     }
 
     private function composeAdmissionSuffix(Event $event): string

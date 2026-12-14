@@ -8,6 +8,7 @@ use Artwork\Modules\Area\Models\Area;
 use Artwork\Modules\Area\Models\BelongsToArea;
 use Artwork\Modules\Department\Models\Department;
 use Artwork\Modules\Event\Models\Event;
+use Artwork\Modules\Event\Services\IncomingRequestService;
 use Artwork\Modules\Room\Models\RoomAttribute;
 use Artwork\Modules\Room\Models\RoomCategory;
 use Artwork\Modules\Room\Models\RoomRoomAttributeMapping;
@@ -107,6 +108,9 @@ class Room extends Model
         // request-übergreifend) nach Umbenennung/Löschung leeren
         static::saved(static fn () => InventoryArticle::flushPropertyLookupCaches());
         static::deleted(static fn () => InventoryArticle::flushPropertyLookupCaches());
+        // "Kann von jedem fest gebucht werden" entscheidet, ob das Haus Raumanfragen nutzt
+        static::saved(static fn () => IncomingRequestService::forgetSourcesInUse());
+        static::deleted(static fn () => IncomingRequestService::forgetSourcesInUse());
     }
 
     protected $casts = [

@@ -31,6 +31,8 @@ class UpdateInventoryCategoryRequest extends FormRequest
         return [
             'id' => ['sometimes', 'integer'],
             'name' => ['required', 'string', 'max:55'],
+            // Artikel der Kategorie im öffentlichen Shop zeigen
+            'show_in_shop' => ['sometimes', 'boolean'],
             // Eigenschaften und Unterkategorien gehören immer vollständig dazu (auch als leere Liste): fehlten
             // sie, würde das Speichern alle Zuordnungen und Unterkategorien der Kategorie entfernen
             'properties' => ['present', 'array'],

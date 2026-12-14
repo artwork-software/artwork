@@ -29,7 +29,7 @@ class ShiftRuleViolationRepository extends BaseRepository
     public static function listRelations(): array
     {
         return [
-            'shiftRule:id,name,description,trigger_type,warning_color,'
+            'shiftRule:id,name,description,trigger_type,warning_color,is_active,'
                 . 'default_compensation_days,default_compensation_deadline_days',
             'user:id,first_name,last_name',
             // Craft lädt per $with immer craftShiftPlaner, Room immer admins + creator — für die Liste

@@ -3,7 +3,9 @@
 namespace Artwork\Modules\Inventory\Http\Requests;
 
 use App\Rules\InventoryPropertyFileValue;
+use Artwork\Modules\Inventory\Enums\InventoryArticleImageRoleEnum;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class StoreInventoryArticleRequest extends FormRequest
 {
@@ -32,6 +34,10 @@ class StoreInventoryArticleRequest extends FormRequest
             'inventory_article_images' => ['nullable', 'array'],
             'newImages' => ['nullable', 'array'],
             'newImages.*' => UpdateInventoryArticleRequest::newImageRules(),
+            'price_override' => ['nullable', 'numeric', 'min:0', 'max:999999.99'],
+            'show_in_shop' => ['nullable', 'boolean'],
+            'new_image_roles' => ['nullable', 'array'],
+            'new_image_roles.*' => ['nullable', Rule::in(InventoryArticleImageRoleEnum::values())],
             'quantity' => ['required', 'integer', 'min:0'],
             'is_detailed_quantity' => ['nullable', 'boolean'],
             'detailed_article_quantities' => ['nullable', 'array', 'list'],

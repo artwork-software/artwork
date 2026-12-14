@@ -22,6 +22,19 @@ class GeneralCalendarSettings extends Settings
     // true = Termine eines Raums, die sich mindestens eine Minute überschneiden, rahmt der Kalender rot ein
     public bool $highlight_event_conflicts;
 
+    // true = Termine, die am Folgetag bis spätestens overnight_events_until enden, stehen in den
+    // Tagesspalten von Kalender, Planungskalender und PDF-Export nur an ihrem Starttag
+    public bool $overnight_events_on_start_day_only;
+    public string $overnight_events_until;
+
+    /**
+     * Uhrzeit (H:i), bis zu der ein Terminende noch zum Vortag zählt; null = Funktion aus.
+     */
+    public function overnightCutoff(): ?string
+    {
+        return $this->overnight_events_on_start_day_only ? $this->overnight_events_until : null;
+    }
+
     public static function group(): string
     {
         return 'calendar';

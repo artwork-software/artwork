@@ -528,7 +528,9 @@ export default {
             return tabs;
         },
         totalCalculated() {
-            return this.calculations.reduce((sum, calc) => sum + (parseFloat(calc.value) || 0), 0);
+            // In Cent summieren: 0,1 + 0,2 ergäbe sonst 0,30000000000000004
+            const cents = this.calculations.reduce((sum, calc) => sum + Math.round((parseFloat(calc.value) || 0) * 100), 0);
+            return cents / 100;
         }
     },
     mounted() {
@@ -823,7 +825,9 @@ export default {
 
         async saveCalculations() {
             // Check if cell already has a value
-            const cellValue = Number(this.cell?.value ?? this.cell?.sage_value ?? this.cell?.current_value);
+            // Zellwerte können mit Komma gespeichert sein („1200,50“)
+            const rawCellValue = this.cell?.value ?? this.cell?.sage_value ?? this.cell?.current_value ?? 0;
+            const cellValue = parseFloat(String(rawCellValue).replace(',', '.')) || 0;
 
             if (cellValue !== 0 && cellValue !== this.totalCalculated) {
                 this.showConfirmCalculationModal = true;

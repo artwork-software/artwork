@@ -148,6 +148,65 @@ class InventoryTagManagementService
         });
     }
 
+    /**
+     * Verschiebt ein Tag in eine Gruppe (null = ohne Gruppe) und schreibt die Reihenfolge des Ziels.
+     * IDs, die nicht zum Ziel gehören, bleiben unberührt.
+     *
+     * @param array<int, int> $orderedIds Tags des Ziels in der gewünschten Reihenfolge
+     */
+    public function moveTag(InventoryTag $tag, ?int $groupId, array $orderedIds): void
+    {
+        DB::transaction(function () use ($tag, $groupId, $orderedIds): void {
+            $currentGroupId = $tag->inventory_tag_group_id === null ? null : (int) $tag->inventory_tag_group_id;
+
+            if ($currentGroupId !== $groupId) {
+                $tag->inventory_tag_group_id = $groupId;
+                $tag->position = $this->getNextTagPosition($groupId);
+                $tag->save();
+            }
+
+            foreach (array_values(array_unique($orderedIds)) as $index => $id) {
+                InventoryTag::query()
+                    ->whereKey($id)
+                    ->when(
+                        $groupId === null,
+                        static fn ($query) => $query->whereNull('inventory_tag_group_id'),
+                        static fn ($query) => $query->where('inventory_tag_group_id', $groupId)
+                    )
+                    ->update(['position' => $index + 1]);
+            }
+        });
+    }
+
+    /**
+     * Löscht eine Gruppe. Ihre Tags bleiben erhalten und rücken in ihrer Reihenfolge ans Ende
+     * der Tags ohne Gruppe.
+     *
+     * @return int Zahl der Tags, die ihre Gruppe verloren haben
+     */
+    public function deleteGroup(InventoryTagGroup $group): int
+    {
+        return DB::transaction(function () use ($group): int {
+            $position = (int) InventoryTag::query()->whereNull('inventory_tag_group_id')->max('position');
+            $tagIds = InventoryTag::query()
+                ->where('inventory_tag_group_id', $group->id)
+                ->orderBy('position')
+                ->orderBy('name')
+                ->pluck('id');
+
+            foreach ($tagIds as $tagId) {
+                InventoryTag::query()->whereKey($tagId)->update([
+                    'inventory_tag_group_id' => null,
+                    'position' => ++$position,
+                ]);
+            }
+
+            $group->delete();
+
+            return $tagIds->count();
+        });
+    }
+
     protected function getNextGroupPosition(): int
     {
         $max = InventoryTagGroup::max('position');

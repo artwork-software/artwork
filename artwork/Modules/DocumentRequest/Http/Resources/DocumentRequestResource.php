@@ -3,6 +3,7 @@
 namespace Artwork\Modules\DocumentRequest\Http\Resources;
 
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Support\Carbon;
 use Artwork\Modules\User\Models\User;
 
 /**
@@ -37,6 +38,10 @@ class DocumentRequestResource extends JsonResource
             'project' => $this->project ? [
                 'id' => $this->project->id,
                 'name' => $this->project->name,
+                // Stichtag des Projekts, live: mit Stichtag-Termintyp das Datum der ersten Vorstellung
+                'budget_deadline' => $this->project->budget_deadline
+                    ? Carbon::parse($this->project->budget_deadline)->format('Y-m-d')
+                    : null,
             ] : null,
             'contract' => $this->contract ? [
                 'id' => $this->contract->id,

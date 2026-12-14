@@ -2,6 +2,7 @@
 
 namespace Artwork\Modules\Calendar\Services;
 
+use App\Settings\GeneralCalendarSettings;
 use Artwork\Modules\Calendar\DTO\CalendarFrontendDataDTO;
 use Artwork\Modules\Calendar\DTO\CalendarRoomDTO;
 use Artwork\Modules\Calendar\DTO\CalendarShiftDTO;
@@ -13,8 +14,18 @@ use Illuminate\Support\Collection;
 
 trait MapRoomsToContentForCalendar
 {
-    public function mapRoomsToContentForCalendar(Collection $rooms, $startDate, $endDate): CalendarFrontendDataDTO
-    {
+    /**
+     * @param bool $isDailyView Tagesansicht mit Stundenraster: Nachttermine bleiben dort auch am
+     *                          Folgetag stehen, die Einstellung „nur am Starttag“ greift nicht
+     */
+    public function mapRoomsToContentForCalendar(
+        Collection $rooms,
+        $startDate,
+        $endDate,
+        bool $isDailyView = false
+    ): CalendarFrontendDataDTO {
+        $overnightUntil = $isDailyView ? null : app(GeneralCalendarSettings::class)->overnightCutoff();
+
         $period = collect(CarbonPeriod::create($startDate, '1 day', $endDate))
             ->mapWithKeys(fn($date) => [$date->format('d.m.Y') => ['events' => [], 'shifts' => []]])
             ->toArray();
@@ -22,13 +33,19 @@ trait MapRoomsToContentForCalendar
         // ein Termin über Jahrtausende darf nicht Tag für Tag materialisiert werden
         $windowStart = Carbon::parse($startDate)->startOfDay();
         $windowEnd = Carbon::parse($endDate)->startOfDay();
-        $roomsData = $rooms->map(function ($room) use ($period, $windowStart, $windowEnd) {
+        $roomsData = $rooms->map(function ($room) use ($period, $windowStart, $windowEnd, $overnightUntil) {
             $content = $period;
 
             $groupedEvents = $room->events->flatMap(
-                function ($eventDTO) use ($windowStart, $windowEnd) {
+                function ($eventDTO) use ($windowStart, $windowEnd, $overnightUntil) {
                     return collect(
-                        EventCalendarDays::betweenWithin($eventDTO->start, $eventDTO->end, $windowStart, $windowEnd)
+                        EventCalendarDays::betweenWithin(
+                            $eventDTO->start,
+                            $eventDTO->end,
+                            $windowStart,
+                            $windowEnd,
+                            $overnightUntil
+                        )
                     )
                         ->map(fn($date) => [
                             'date' => $date->format('d.m.Y'),

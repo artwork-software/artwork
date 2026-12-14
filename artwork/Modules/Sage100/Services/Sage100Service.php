@@ -346,12 +346,37 @@ class Sage100Service
         return $sageData;
     }
 
+    /**
+     * Legt eine leere Zeile hinter der Zeile mit der angegebenen Reihenfolge an (-1 = ganz oben).
+     *
+     * Das Budget zeigt Zeilen nach `order` an; `position` ist die alte Sortierspalte und läuft mit.
+     * Ohne `order` landete jede per Sage-Ablage angelegte Zeile oben statt an der Ablagestelle.
+     */
+    private function createRowAfter(SubPosition $subPosition, int $orderBefore): SubPositionRow
+    {
+        foreach (['position', 'order'] as $sortColumn) {
+            SubPositionRow::query()
+                ->where('sub_position_id', $subPosition->id)
+                ->where($sortColumn, '>', $orderBefore)
+                ->increment($sortColumn);
+        }
+
+        /** @var SubPositionRow $subPositionRow */
+        $subPositionRow = $subPosition->subPositionRows()->create([
+            'commented' => false,
+            'position' => $orderBefore + 1,
+            'order' => $orderBefore + 1,
+        ]);
+
+        return $subPositionRow;
+    }
+
     public function dropData(
         Request $request,
     ): void {
         /** @var Table $table */
         $table = Table::find($request->table_id);
-        $columns = $table->columns()->whereNot('type', 'sage')->get();
+        $columns = $table->columns()->whereNot('type', 'sage')->orderBy('position')->get();
 
         /** @var SubPosition $subPosition */
         $subPosition = SubPosition::find($request->sub_position_id);
@@ -369,15 +394,7 @@ class Sage100Service
             $sageColumn = $this->createSageColumnForTable($project->table);
         }
 
-        SubPositionRow::query()
-            ->where('sub_position_id', $request->sub_position_id)
-            ->where('position', '>', $request->positionBefore)
-            ->increment('position');
-
-        $subPositionRow = $subPosition->subPositionRows()->create([
-            'commented' => false,
-            'position' => $request->positionBefore + 1,
-        ]);
+        $subPositionRow = $this->createRowAfter($subPosition, (int) $request->positionBefore);
 
         $columns->each(function ($column, $index) use ($subPositionRow, $sageNotAssignedData): void {
             switch ($index) {
@@ -479,7 +496,7 @@ class Sage100Service
     ): void {
         if ($request->multiple === false) {
             $project = $table->project;
-            $columns = $table->columns()->whereNot('type', 'sage')->get();
+            $columns = $table->columns()->whereNot('type', 'sage')->orderBy('position')->get();
 
             /** @var Column|null $sageColumn */
             $sageColumn = $table->columns->where('type', 'sage')->first();
@@ -487,15 +504,7 @@ class Sage100Service
                 $sageColumn = $this->createSageColumnForTable($project->table);
             }
 
-            SubPositionRow::query()
-                ->where('sub_position_id', $subPosition->id)
-                ->where('position', '>', $positionBefore)
-                ->increment('position');
-
-            $subPositionRow = $subPosition->subPositionRows()->create([
-                'commented' => false,
-                'position' => $positionBefore + 1,
-            ]);
+            $subPositionRow = $this->createRowAfter($subPosition, $positionBefore);
 
             $columns->each(function ($column, $index) use ($subPositionRow, $columnCell): void {
                 /** @var SageAssignedData $sageAssignedData */
@@ -568,7 +577,7 @@ class Sage100Service
         ColumnCell $columnCell,
     ): void {
         $project = $table->project;
-        $columns = $table->columns()->whereNot('type', 'sage')->get();
+        $columns = $table->columns()->whereNot('type', 'sage')->orderBy('position')->get();
 
         /** @var Column|null $sageColumn */
         $sageColumn = $table->columns->where('type', 'sage')->first();
@@ -576,16 +585,7 @@ class Sage100Service
             $sageColumn = $this->createSageColumnForTable($project->table);
         }
 
-        SubPositionRow::query()
-            ->where('sub_position_id', $subPosition->id)
-            ->where('position', '>', $positionBefore)
-            ->increment('position');
-
-        /** @var SubPositionRow $subPositionRow */
-        $subPositionRow = $subPosition->subPositionRows()->create([
-            'commented' => false,
-            'position' => $positionBefore + 1,
-        ]);
+        $subPositionRow = $this->createRowAfter($subPosition, $positionBefore);
 
         $columns->each(
             function (

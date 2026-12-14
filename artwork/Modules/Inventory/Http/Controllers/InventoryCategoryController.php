@@ -258,7 +258,7 @@ class InventoryCategoryController extends Controller
     public function store(StoreInventoryCategoryRequest $request): RedirectResponse
     {
         $category = $this->categoryService->createWithRelations(
-            $request->safe()->only(['name']),
+            $request->safe()->only(['name', 'show_in_shop']),
             $request->collect('properties'),
             $request->collect('subcategories')
         );
@@ -283,7 +283,7 @@ class InventoryCategoryController extends Controller
 
         $this->categoryService->updateWithRelations(
             $inventoryCategory,
-            $request->safe()->only(['name']),
+            $request->safe()->only(['name', 'show_in_shop']),
             $request->collect('properties'),
             $request->collect('subcategories'),
             [

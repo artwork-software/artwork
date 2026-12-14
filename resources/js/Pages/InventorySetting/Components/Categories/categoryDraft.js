@@ -44,7 +44,7 @@ export function newDraftProperty(property) {
 }
 
 export function emptyDraft() {
-    return {id: null, name: '', properties: [], subcategories: []}
+    return {id: null, name: '', show_in_shop: false, properties: [], subcategories: []}
 }
 
 export function emptySubCategory() {
@@ -63,6 +63,7 @@ export function toDraft(category) {
     return {
         id: category.id,
         name: category.name ?? '',
+        show_in_shop: Boolean(category.show_in_shop),
         properties: [...(category.properties ?? [])].sort(byPosition).map(toDraftProperty),
         subcategories: (category.subcategories ?? []).map((sub) => ({
             uid: nextUid(),
@@ -97,6 +98,7 @@ export function draftPayload(draft) {
     return {
         id: draft.id,
         name: String(draft.name ?? '').trim(),
+        show_in_shop: Boolean(draft.show_in_shop),
         properties: (draft.properties ?? []).map(payloadProperty),
         subcategories: (draft.subcategories ?? []).map((sub) => ({
             id: sub.id ?? null,

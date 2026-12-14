@@ -46,30 +46,29 @@ test('today is formatted as a local calendar date', () => {
     assert.equal(todayDateString(new Date(2026, 10, 19)), '2026-11-19');
 });
 
-test('deadline quick filters use calendar boundaries', async () => {
+test('last-edited quick filters use calendar boundaries', async () => {
     const {matchesDeadlineFilter} = await import('../../resources/js/Pages/Contracts/contractListTools.js');
-    // Donnerstag, 19.11.2026: Woche endet am Sonntag, 22.11., Monat am 30.11.
-    const today = new Date(2026, 10, 19, 14, 0);
+    // Donnerstag, 19.11.2026: die Woche beginnt am Montag, 16.11.
+    const today = new Date(2026, 10, 19);
     const on = date => ({deadline_date: date});
 
-    assert.equal(matchesDeadlineFilter(on('2026-11-18'), 'overdue', today), true);
-    assert.equal(matchesDeadlineFilter(on('2026-11-19'), 'overdue', today), false);
-
+    assert.equal(matchesDeadlineFilter(on('2026-11-16'), 'week', today), true);
     assert.equal(matchesDeadlineFilter(on('2026-11-19'), 'week', today), true);
-    assert.equal(matchesDeadlineFilter(on('2026-11-22'), 'week', today), true);
-    assert.equal(matchesDeadlineFilter(on('2026-11-23'), 'week', today), false);
-    assert.equal(matchesDeadlineFilter(on('2026-11-18'), 'week', today), false);
+    assert.equal(matchesDeadlineFilter(on('2026-11-15'), 'week', today), false);
+    assert.equal(matchesDeadlineFilter(on('2026-11-20'), 'week', today), false);
 
-    assert.equal(matchesDeadlineFilter(on('2026-11-30'), 'month', today), true);
-    assert.equal(matchesDeadlineFilter(on('2026-12-01'), 'month', today), false);
+    assert.equal(matchesDeadlineFilter(on('2026-11-01'), 'month', today), true);
+    assert.equal(matchesDeadlineFilter(on('2026-10-31'), 'month', today), false);
+    assert.equal(matchesDeadlineFilter(on('2026-11-20'), 'month', today), false);
 
-    // an einem Sonntag endet die Woche am selben Tag
-    assert.equal(matchesDeadlineFilter(on('2026-11-23'), 'week', new Date(2026, 10, 22)), false);
-    assert.equal(matchesDeadlineFilter(on('2026-11-22'), 'week', new Date(2026, 10, 22)), true);
+    // Sonntag gehört zur am Montag begonnenen Woche
+    assert.equal(matchesDeadlineFilter(on('2026-11-16'), 'week', new Date(2026, 10, 22)), true);
+    assert.equal(matchesDeadlineFilter(on('2026-11-15'), 'week', new Date(2026, 10, 22)), false);
 
-    assert.equal(matchesDeadlineFilter({}, 'overdue', today), false);
+    assert.equal(matchesDeadlineFilter({}, 'week', today), false);
     assert.equal(matchesDeadlineFilter({}, null, today), true);
 });
+
 
 test('distinct states ignore case, blanks and duplicates', async () => {
     const {distinctContractStates, contractSortAccessors: accessors, matchesContractSearch: matches} =

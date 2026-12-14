@@ -1,11 +1,11 @@
 <template>
     <ArtworkBaseModal
-        :title="property ? $t('Edit property') : $t('New property')"
-        :description="$t('Define a property for CRM contacts.')"
+        :title="property ? 'Edit property' : 'New property'"
+        description="Define a property for CRM contacts."
         @close="$emit('close')"
     >
-        <div class="space-y-4 mt-4">
-            <BaseInput id="prop_name" v-model="form.name" :label="$t('Name')" :error="form.errors.name" />
+        <div class="space-y-4">
+            <BaseInput id="prop_name" v-model="form.name" label="Name" required :error="nameError" />
             <ArtworkBaseListbox
                 v-model="selectedPropertyType"
                 :items="availablePropertyTypeOptions"
@@ -16,7 +16,7 @@
                 :use-translations="true"
                 :placeholder="$t('Please select')"
             />
-            <p v-if="form.errors.type" class="mt-1 text-xs text-danger">{{ form.errors.type }}</p>
+            <p v-if="form.errors.type" class="mt-1 text-xs text-danger" role="alert">{{ form.errors.type }}</p>
             <BaseInput id="prop_tooltip" v-model="form.tooltip_text" :label="$t('Tooltip text')" :error="form.errors.tooltip_text" />
 
             <!-- Mehrfachauswahl: Darstellung -->
@@ -47,15 +47,11 @@
                         />
                     </template>
                     <template #actions="{ remove }">
-                        <button type="button" class="rounded p-1 text-text-subtle hover:text-danger" :title="$t('Remove')" :aria-label="$t('Remove')" @click="remove">
-                            <IconX class="h-4 w-4" />
-                        </button>
+                        <SettingsRowAction icon="IconX" :label="$t('Remove')" danger @click="remove" />
                     </template>
                 </BaseSortableList>
-                <button type="button" @click="form.select_values.push('')" class="text-sm text-accent-600 hover:text-accent-600 flex items-center gap-1">
-                    <IconCirclePlus class="h-4 w-4" />
-                    {{ $t('Add option') }}
-                </button>
+                <BaseUIButton variant="ghost" size="sm" icon="IconCirclePlus" label="Add option" @click="form.select_values.push('')" />
+                <p v-if="form.errors.select_values" class="text-xs text-danger" role="alert">{{ form.errors.select_values }}</p>
             </div>
 
             <!-- Kontakttypen: nur dort erscheint die Eigenschaft auf der Kontaktseite -->
@@ -78,16 +74,20 @@
                 <p v-if="!form.contact_type_ids.length" class="text-xs text-warning">
                     {{ $t('Without a contact type the property is not shown on any contact.') }}
                 </p>
-                <p v-if="form.errors.contact_type_ids" class="text-xs text-danger">{{ form.errors.contact_type_ids }}</p>
-            </div>
-
-            <div class="flex justify-end gap-3 mt-6">
-                <BaseUIButton variant="secondary" hide-icon @click="$emit('close')">{{ $t('Cancel') }}</BaseUIButton>
-                <BaseUIButton variant="primary" hide-icon @click="submit" :disabled="form.processing">
-                    {{ property ? $t('Save') : $t('Create') }}
-                </BaseUIButton>
+                <p v-if="form.errors.contact_type_ids" class="text-xs text-danger" role="alert">{{ form.errors.contact_type_ids }}</p>
             </div>
         </div>
+        <template #footer>
+            <BaseUIButton label="Cancel" is-cancel-button hide-icon :disabled="form.processing" @click="$emit('close')" />
+            <BaseUIButton
+                variant="primary"
+                :label="property ? 'Save' : 'Create'"
+                icon="IconCheck"
+                :disabled="!canSave"
+                :processing="form.processing"
+                @click="submit"
+            />
+        </template>
     </ArtworkBaseModal>
 </template>
 
@@ -100,7 +100,11 @@ import BaseInput from '@/Artwork/Inputs/BaseInput.vue'
 import BaseCheckbox from '@/Artwork/Inputs/BaseCheckbox.vue'
 import BaseSortableList from '@/Artwork/Inputs/BaseSortableList.vue'
 import ArtworkBaseListbox from '@/Artwork/Listbox/ArtworkBaseListbox.vue'
-import { IconX, IconCirclePlus } from '@tabler/icons-vue'
+import SettingsRowAction from '@/Artwork/Settings/SettingsRowAction.vue'
+import { useTranslation } from '@/Composeables/Translation.js'
+import { isNameTaken, succeededWithoutError } from '@/Pages/CRM/Settings/crmSettingsTools.js'
+
+const $t = useTranslation()
 
 const props = defineProps({
     property: { type: Object, default: null },
@@ -108,6 +112,8 @@ const props = defineProps({
     contactTypes: { type: Array, default: () => [] },
     // Kontakttypen, die die Gruppe bereits nutzen: Vorauswahl für eine neue Eigenschaft
     groupContactTypeIds: { type: Array, default: () => [] },
+    /** Namen aller übrigen Eigenschaften: der Name ist über alle Gruppen hinweg eindeutig */
+    otherNames: { type: Array, default: () => [] },
 })
 
 const emit = defineEmits(['close'])
@@ -135,6 +141,12 @@ const form = useForm({
         ? (props.property.contact_types ?? []).map((type) => type.id)
         : [...props.groupContactTypeIds],
 })
+
+const nameIsTaken = computed(() => isNameTaken(props.otherNames, form.name, props.property?.name ?? ''))
+const nameError = computed(() => (
+    nameIsTaken.value ? $t('A property with this name already exists.') : form.errors.name
+))
+const canSave = computed(() => form.name.trim() !== '' && !nameIsTaken.value && !form.processing)
 
 // Systemeigenschaften bleiben an Systemtypen hängen (Gegenstück zu CrmPropertyService::syncContactTypes)
 const isContactTypeLocked = (type) =>
@@ -175,14 +187,23 @@ const selectedPropertyType = computed({
 })
 
 const submit = () => {
+    if (!canSave.value) {
+        return
+    }
+    form.name = form.name.trim()
+    // Abgelehnt mit Fehler-Flash (z. B. Systemeigenschaft): Dialog bleibt offen, die Meldung kommt als Toast
+    const options = {
+        preserveScroll: true,
+        onSuccess: (page) => {
+            if (succeededWithoutError(page)) {
+                emit('close')
+            }
+        },
+    }
     if (props.property) {
-        form.patch(route('crm.properties.update', props.property.id), {
-            onSuccess: () => emit('close'),
-        })
+        form.patch(route('crm.properties.update', props.property.id), options)
     } else {
-        form.post(route('crm.properties.store'), {
-            onSuccess: () => emit('close'),
-        })
+        form.post(route('crm.properties.store'), options)
     }
 }
 </script>

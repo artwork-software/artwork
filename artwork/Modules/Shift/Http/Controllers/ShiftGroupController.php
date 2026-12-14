@@ -22,7 +22,8 @@ class ShiftGroupController extends Controller
     public function index(): \Inertia\Response
     {
         return Inertia::render('Settings/ShiftGroups/Index', [
-            'shiftGroups' => $this->shiftGroupService->getAllShiftGroups(),
+            // shifts_count nennt die Rückfrage beim Löschen einer Gruppe
+            'shiftGroups' => $this->shiftGroupService->getAllShiftGroups()->loadCount('shifts'),
         ]);
     }
 

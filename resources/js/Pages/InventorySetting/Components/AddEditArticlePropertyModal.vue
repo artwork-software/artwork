@@ -81,6 +81,14 @@
                                     is-small
                                 />
                             </div>
+                            <PropertyValuePriceInput
+                                v-if="pricingEnabled"
+                                :id="'property-select-price-' + row.key"
+                                :model-value="row.price ?? emptyPrice()"
+                                :label="$t('Rental price')"
+                                class="shrink-0"
+                                @update:model-value="(price) => row.price = price"
+                            />
                             <span
                                 v-if="rowUsage(row) > 0"
                                 class="shrink-0 text-xs tabular-nums text-text-subtle"
@@ -100,6 +108,10 @@
                         </li>
                     </template>
                 </draggable>
+
+                <p v-if="pricingEnabled" class="mt-2 text-xs text-text-subtle">
+                    {{ $t('Rental price per answer: a fixed amount or a percentage, positive or negative. Amounts of all properties are added up, percentages apply to that sum. Leave empty for no price.') }}
+                </p>
 
                 <div class="mt-2 flex items-center justify-between gap-3">
                     <p v-if="propertyForm.errors.select_values" class="text-xs text-danger">
@@ -159,6 +171,17 @@
                         </button>
                     </div>
                 </div>
+            </section>
+
+            <section v-if="pricingEnabled && currentType === 'checkbox'" data-checkbox-price>
+                <PropertyValuePriceInput
+                    id="property-checkbox-price"
+                    v-model="checkboxPrice"
+                    :label="$t('Rental price when checked')"
+                />
+                <p class="mt-1 text-xs text-text-subtle">
+                    {{ $t('A fixed amount or a percentage, positive or negative. Leave empty for no price.') }}
+                </p>
             </section>
 
             <section v-for="group in flagGroups" :key="group.title">
@@ -227,8 +250,9 @@
 
 <script setup>
 import {computed, nextTick, ref, watch} from 'vue'
-import {useForm} from '@inertiajs/vue3'
+import {useForm, usePage} from '@inertiajs/vue3'
 import draggable from 'vuedraggable'
+import PropertyValuePriceInput from '@/Pages/InventorySetting/Components/PropertyValuePriceInput.vue'
 import ArtworkBaseModal from '@/Artwork/Modals/ArtworkBaseModal.vue'
 import ArtworkBaseListbox from '@/Artwork/Listbox/ArtworkBaseListbox.vue'
 import BaseInput from '@/Artwork/Inputs/BaseInput.vue'
@@ -242,6 +266,7 @@ import {PROPERTY_FLAGS} from '@/Pages/InventorySetting/Components/Properties/pro
 import {
     blockingReason,
     duplicateValues,
+    emptyPrice,
     flagAvailable,
     isDuplicate,
     removedValues,
@@ -249,8 +274,10 @@ import {
     selectRenames,
     selectRow,
     selectValues,
+    storedPrice,
     toSelectRows,
     unlistedValues,
+    valuePrices,
 } from '@/Pages/InventorySetting/Components/Properties/propertyForm.js'
 
 defineOptions({name: 'AddEditArticlePropertyModal'})
@@ -303,14 +330,17 @@ const types = [
 ]
 
 /** Die Schalter nach dem Ort gruppiert, an dem sie wirken. Texte kommen aus PROPERTY_FLAGS. */
-const flagGroups = [
+const shopEnabled = computed(() => Boolean(usePage().props.inventoryShopEnabled))
+const flagGroups = computed(() => [
     {title: 'Article form', fields: ['is_required']},
     {title: 'Overview and filter', fields: ['is_filterable', 'show_in_list']},
     {title: 'Detailed articles', fields: ['across_articles', 'individual_value']},
+    // Die Außensicht gibt es nur mit eingeschaltetem Shop
+    ...(shopEnabled.value ? [{title: 'Public shop', fields: ['show_in_shop', 'shop_quick_filter']}] : []),
 ].map((group) => ({
     title: group.title,
     flags: group.fields.map((field) => PROPERTY_FLAGS.find((flag) => flag.field === field)),
-}))
+})))
 
 /** Ein Wert gilt entweder für alle Einzelstücke oder je Einzelstück: beides zugleich geht nicht */
 const EXCLUSIVE = {across_articles: 'individual_value', individual_value: 'across_articles'}
@@ -338,14 +368,30 @@ const propertyForm = useForm({
     type: props.property?.type ?? types[0].type,
     is_filterable: Boolean(props.property?.is_filterable),
     show_in_list: Boolean(props.property?.show_in_list),
+    show_in_shop: Boolean(props.property?.show_in_shop),
+    shop_quick_filter: Boolean(props.property?.shop_quick_filter),
     is_required: Boolean(props.property?.is_required),
     across_articles: Boolean(props.property?.across_articles),
     individual_value: Boolean(props.property?.individual_value),
     select_values: [],
     select_value_renames: [],
+    value_prices: [],
     category_ids: [],
     sub_category_ids: [],
 })
+
+/**
+ * Verleihpreise je Antwort. Der Preis hängt an der Zeile der Werteliste und wandert beim Sortieren,
+ * Umbenennen und Entfernen mit; erst beim Speichern entsteht die Liste { value, type, amount }.
+ */
+const pricingEnabled = computed(() => usePage().props.inventoryPricing?.enabled ?? false)
+const storedPrices = Array.isArray(props.property?.value_prices) ? props.property.value_prices : []
+selectRows.value.forEach((row) => {
+    row.price = storedPrice(storedPrices, row.original)
+})
+const checkboxPrice = ref(props.property?.type === 'checkbox' && storedPrices[0]
+    ? {type: storedPrices[0].type, amount: storedPrices[0].amount}
+    : emptyPrice())
 
 const selectInputId = (row) => 'property-select-value-' + row.key
 
@@ -443,6 +489,15 @@ function addEditProperty() {
     if (!flagAvailable('is_filterable', currentType.value)) {
         propertyForm.is_filterable = false
     }
+    // Bei abgeschalteter Preisermittlung gehen keine Preise mit: der Server lässt die gespeicherten stehen
+    // und zieht sie bei umbenannten Antworten selbst nach
+    propertyForm.transform((data) => {
+        if (pricingEnabled.value) {
+            return {...data, value_prices: valuePrices(currentType.value, selectRows.value, checkboxPrice.value)}
+        }
+        const {value_prices: ignored, ...rest} = data
+        return rest
+    })
 
     const options = {
         preserveScroll: true,

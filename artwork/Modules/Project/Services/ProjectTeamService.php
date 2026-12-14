@@ -146,6 +146,49 @@ class ProjectTeamService
         return $pivot;
     }
 
+    /**
+     * Wer ein Projekt nur über „Schreibrechte für alle Projekte“ bearbeitet (weder Leitung noch
+     * Ersteller:in, kein eigenes Schreibrecht im Team, kein „Projekte verwalten“), ändert an
+     * bestehenden Teammitgliedern nur die eigenen Projektrollen. Schreibrecht und Rollen anderer
+     * behalten den gespeicherten Wert; neu hinzugefügte Mitglieder bleiben unberührt.
+     *
+     * @param array<string, mixed> $pivot
+     * @return array<string, mixed>
+     */
+    public function restrictToOwnRoles(
+        Project $project,
+        User $actor,
+        int $memberId,
+        array $pivot,
+        ?ProjectUserPivot $current,
+        ?ProjectUserPivot $actorPivot
+    ): array {
+        if ($current === null || !$this->actsOnGlobalWriteRightOnly($project, $actor, $actorPivot)) {
+            return $pivot;
+        }
+
+        if (array_key_exists('can_write', $pivot)) {
+            $pivot['can_write'] = (bool) $current->getAttribute('can_write');
+        }
+
+        if ($memberId !== $actor->id) {
+            $pivot['roles'] = $current->getAttribute('roles') ?? [];
+        }
+
+        return $pivot;
+    }
+
+    private function actsOnGlobalWriteRightOnly(Project $project, User $actor, ?ProjectUserPivot $actorPivot): bool
+    {
+        if ($actorPivot?->getAttribute('can_write') || $actorPivot?->getAttribute('is_manager')) {
+            return false;
+        }
+
+        return $project->user_id !== $actor->id
+            && !$actor->can(PermissionEnum::PROJECT_MANAGEMENT->value)
+            && $actor->can(PermissionEnum::WRITE_PROJECTS->value);
+    }
+
     public function mayGrantBudgetAccess(Project $project, User $actor): bool
     {
         return $this->isLeadOrCreator($project, $actor)

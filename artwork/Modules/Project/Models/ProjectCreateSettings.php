@@ -16,6 +16,9 @@ class ProjectCreateSettings extends Settings
     public bool $show_artists;
     public bool $crm_contacts_in_team;
 
+    /** Projektrolle, deren einzige Inhaber*in neue Dokumentenanfragen des Projekts automatisch erhält. */
+    public ?int $document_request_auto_assign_role_id = null;
+
     public static function group(): string
     {
         return 'project';

@@ -80,6 +80,22 @@
         .confirmation {
             margin-top: 25px;
         }
+        .page-break {
+            page-break-after: always;
+        }
+        .contract-partner {
+            margin-bottom: 15px;
+            font-size: 9px;
+            line-height: 1.5;
+        }
+        .contract-partner p {
+            margin: 0;
+            padding: 0;
+        }
+        .contract-partner .label {
+            font-size: 8px;
+            color: #666;
+        }
         .confirmation h4 {
             font-size: 9px;
             font-weight: 600;
@@ -94,9 +110,15 @@
 </head>
 <body>
 
+@foreach($pages as $page)
+@php
+    $artistResidencies = $page['residencies'];
+    $partner = $page['partner'];
+@endphp
+<div class="{{ $loop->last ? '' : 'page-break' }}">
 <div class="header clearfix">
     <div class="header-left">
-        <p style="font-weight: 600;">{{ __('export.per_diem_number', [], $language) }}: {{ $perDiemNumber }}</p>
+        <p style="font-weight: 600;">{{ __('export.per_diem_number', [], $language) }}: {{ $page['number'] }}</p>
         <p>{{ __('export.production', [], $language) }}: {{ $project?->name }}</p>
         <p>{{ __('export.cost_bearer', [], $language) }}: {{ $project?->costCenter?->name ?? '' }}</p>
     </div>
@@ -116,6 +138,28 @@
     </div>
 </div>
 
+@if($partner)
+    <div class="contract-partner">
+        <p class="label">{{ __('export.contract_partner', [], $language) }}</p>
+        <p style="font-weight: 600;">{{ $partner['name'] }}</p>
+        @if($partner['street'])
+            <p>{{ $partner['street'] }}</p>
+        @endif
+        @if($partner['zip_code'] || $partner['city'])
+            <p>{{ trim(($partner['zip_code'] ?? '') . ' ' . ($partner['city'] ?? '')) }}</p>
+        @endif
+        @if($partner['country'])
+            <p>{{ $partner['country'] }}</p>
+        @endif
+        @if($partner['email'])
+            <p>{{ $partner['email'] }}</p>
+        @endif
+        @if($partner['phone'])
+            <p>{{ $partner['phone'] }}</p>
+        @endif
+    </div>
+@endif
+
 <div class="date-line">
     {{ $letterhead['city'] ? $letterhead['city'] . ', ' : '' }}{{ now()->format('d.m.Y') }}
 </div>
@@ -132,20 +176,23 @@
             <th>{{ __('export.nights_count', [], $language) }}</th>
             <th>{{ __('export.daily_allowance', [], $language) }}</th>
             <th>{{ __('export.total_daily_allowance', [], $language) }}</th>
-            <th>{{ __('export.breakfast_count', [], $language) }}</th>
-            <th>{{ __('export.breakfast_deduction_total', [], $language) }}</th>
             <th>{{ __('export.payout_per_diem', [], $language) }}</th>
         </tr>
     </thead>
     <tbody>
+        @php
+            $grandTotalDailyAllowance = 0;
+            $grandTotalPayoutPerDiem = 0;
+        @endphp
         @foreach($artistResidencies as $artistResidency)
             @php
                 $days = $artistResidency->days;
-                $dailyAllowanceTotal = $artistResidency->daily_allowance * ($days + floor($artistResidency->additional_daily_allowance));
-                $breakfastCount = $artistResidency->breakfast_count ?? 0;
-                $breakfastDeductionPerDay = $artistResidency->breakfast_deduction_per_day ?? 0;
-                $breakfastDeductionTotal = $breakfastCount * $breakfastDeductionPerDay;
+                $dailyAllowanceTotal = $artistResidency->daily_allowance * ($days + (float) $artistResidency->additional_daily_allowance);
+                // Der Frühstücksabzug wird nicht mehr ausgewiesen, mindert die Auszahlung aber weiterhin
+                $breakfastDeductionTotal = ($artistResidency->breakfast_count ?? 0) * ($artistResidency->breakfast_deduction_per_day ?? 0);
                 $payoutPerDiem = $dailyAllowanceTotal - $breakfastDeductionTotal;
+                $grandTotalDailyAllowance += $dailyAllowanceTotal;
+                $grandTotalPayoutPerDiem += $payoutPerDiem;
             @endphp
             <tr>
                 <td>{{ $loop->iteration }}</td>
@@ -155,34 +202,15 @@
                 <td style="text-align: center">{{ $days }}</td>
                 <td>{{ $formatter->currency($artistResidency->daily_allowance) }}</td>
                 <td>{{ $formatter->currency($dailyAllowanceTotal) }}</td>
-                <td style="text-align: center">{{ $breakfastCount }}</td>
-                <td>{{ $formatter->currency($breakfastDeductionTotal) }}</td>
                 <td>{{ $formatter->currency($payoutPerDiem) }}</td>
             </tr>
         @endforeach
 
         <tr>
-            @php
-                $grandTotalDailyAllowance = 0;
-                $grandTotalBreakfastDeduction = 0;
-                $grandTotalPayoutPerDiem = 0;
-                foreach ($artistResidencies as $ar) {
-                    $d = $ar->days;
-                    $dat = $ar->daily_allowance * ($d + floor($ar->additional_daily_allowance));
-                    $bc = $ar->breakfast_count ?? 0;
-                    $bdpd = $ar->breakfast_deduction_per_day ?? 0;
-                    $bdt = $bc * $bdpd;
-                    $grandTotalDailyAllowance += $dat;
-                    $grandTotalBreakfastDeduction += $bdt;
-                    $grandTotalPayoutPerDiem += ($dat - $bdt);
-                }
-            @endphp
             <td colspan="4" style="text-align: right; font-weight: bold">{{ __('export.total_days', [], $language) }}:</td>
             <td style="text-align: center; font-weight: bold">{{ $artistResidencies->sum('days') }}</td>
             <td></td>
             <td style="font-weight: bold">{{ $formatter->currency($grandTotalDailyAllowance) }}</td>
-            <td></td>
-            <td style="font-weight: bold">{{ $formatter->currency($grandTotalBreakfastDeduction) }}</td>
             <td style="font-weight: bold">{{ $formatter->currency($grandTotalPayoutPerDiem) }}</td>
         </tr>
     </tbody>
@@ -192,6 +220,8 @@
     <h4>{{ __('export.confirmation_title', [], $language) }}</h4>
     <p>{{ __('export.confirmation_text', [], $language) }}</p>
 </div>
+</div>
+@endforeach
 
 </body>
 </html>

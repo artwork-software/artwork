@@ -17,6 +17,7 @@
                              :project-manager="managerUsers ?? project?.managerUsers ?? headerObject?.managerUsers"
                              :first_project_budget_tab_id="first_project_budget_tab_id"
                              :can-edit-component="canEditComponent"
+                             :project-group-relevant-budget-data="effectiveBudgetData?.projectGroupRelevantBudgetData"
                              @changeProjectHeaderVisualisation="changeProjectHeaderVisualisation"
                              @budget-updated="handleBudgetUpdated"
                              @sumDetailLoaded="handleSumDetailLoaded"
@@ -43,6 +44,7 @@
 import BudgetComponent from "@/Layouts/Components/BudgetComponent.vue";
 import {usePage} from "@inertiajs/vue3";
 import axios from 'axios';
+import { setLatestChange } from "@/Pages/Projects/projectLatestChange.js";
 import { projectHeaderVisibility } from "@/Pages/Projects/Tab/Components/projectHeaderVisibility.js";
 import { stopListeningOnPrivateChannel } from "@/Composeables/Listener/echoChannel.js";
 
@@ -171,6 +173,9 @@ export default{
                 this.localBudgetData = data?.BudgetTab || null;
                 this.access_budget = data?.access_budget || null;
                 this.managerUsers = data?.managerUsers || null;
+
+                // "Zuletzt geändert" im Projektkopf: der Kopf lädt beim Speichern im Budget nicht neu
+                setLatestChange((this.project ?? this.headerObject?.project)?.id, data?.latestChange);
 
                 if (data?.users && this.headerObject?.project) {
                     this.headerObject.project.users = data.users;

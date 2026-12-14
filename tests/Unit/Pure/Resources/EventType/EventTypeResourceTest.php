@@ -31,6 +31,8 @@ final class EventTypeResourceTest extends TestCase
             'abbreviation' => 'CN',
             'relevant_for_project_period' => true,
             'relevant_for_ticketing' => true,
+            'highlight_color' => 1,
+            'use_as_budget_deadline' => 0,
             'verification_mode' => 'standard',
             'relevant_for_shift' => false,
             'relevant_for_inventory' => false,
@@ -47,6 +49,8 @@ final class EventTypeResourceTest extends TestCase
         $this->assertSame('CN', $array['abbreviation']);
         $this->assertTrue($array['project_mandatory']);
         $this->assertTrue($array['relevant_for_ticketing']);
+        $this->assertTrue($array['highlight_color']);
+        $this->assertFalse($array['use_as_budget_deadline']);
         $this->assertCount(1, $array['users']);
         $this->assertSame(7, $array['users'][0]['id']);
         $this->assertSame('Ada Lovelace', $array['users'][0]['full_name']);
@@ -71,6 +75,8 @@ final class EventTypeResourceTest extends TestCase
             'abbreviation' => '',
             'relevant_for_project_period' => false,
             'relevant_for_ticketing' => false,
+            'highlight_color' => false,
+            'use_as_budget_deadline' => false,
             'verification_mode' => null,
             'relevant_for_shift' => false,
             'relevant_for_inventory' => false,

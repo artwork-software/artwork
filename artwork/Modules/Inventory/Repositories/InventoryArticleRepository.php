@@ -5,6 +5,7 @@ namespace Artwork\Modules\Inventory\Repositories;
 use App\Rules\InventoryPropertyFileValue;
 use Carbon\Carbon;
 use App\Jobs\GenerateInventoryArticleImageThumbnail;
+use Artwork\Modules\Inventory\Enums\InventoryArticleImageRoleEnum;
 use Artwork\Modules\Inventory\Models\InventoryArticle;
 use Artwork\Modules\Inventory\Models\InventoryArticleProperties;
 use Artwork\Modules\Inventory\Models\InventoryDetailedQuantityArticle;
@@ -253,8 +254,12 @@ class InventoryArticleRepository
         return InventoryArticle::create($data);
     }
 
-    public function addImages(InventoryArticle $article, array $images, ?int $mainImageIndex = null): void
-    {
+    public function addImages(
+        InventoryArticle $article,
+        array $images,
+        ?int $mainImageIndex = null,
+        array $roles = []
+    ): void {
         // A new main image replaces the previous one — otherwise two images
         // end up flagged and the sorting lets the old one win.
         if ($mainImageIndex !== null) {
@@ -264,6 +269,7 @@ class InventoryArticleRepository
         foreach ($images as $index => $image) {
             $created = $article->images()->create($this->imageService->store($image) + [
                 'is_main_image' => false,
+                'role' => InventoryArticleImageRoleEnum::tryFrom((string) ($roles[$index] ?? '')),
                 'order' => 0
             ]);
 

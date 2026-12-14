@@ -2,6 +2,8 @@
 
 namespace Tests\Feature\AppApi;
 
+use Artwork\Modules\Inventory\Models\InventoryDetailedQuantityArticle;
+use Artwork\Modules\Inventory\Settings\InventoryLendingSettings;
 use Artwork\Modules\ExternalIssue\Models\ExternalIssue;
 use Artwork\Modules\InternalIssue\Models\InternalIssue;
 use Artwork\Modules\Inventory\Models\InventoryArticle;
@@ -240,6 +242,59 @@ final class AppMaterialIssueTest extends TestCase
             ->assertJsonPath('issue.is_returned', true)
             ->assertJsonPath('issue.received_by.id', $dispatcher->id)
             ->assertJsonPath('issue.return_remarks', 'Ein Kabel fehlt');
+    }
+
+    #[Test]
+    public function theAppTakesNoRentalDeskValuesAndKeepsTheStoredOnes(): void
+    {
+        $settings = app(InventoryLendingSettings::class);
+        $settings->pricing_enabled = true;
+        $settings->rental_desk_enabled = true;
+        $settings->save();
+        $this->actingAsApiUserWith(PermissionEnum::INVENTORY_DISPOSITION->value);
+        $article = InventoryArticle::factory()->create(['quantity' => 5, 'is_detailed_quantity' => false]);
+        $piece = InventoryDetailedQuantityArticle::factory()->create(['inventory_article_id' => $article->id]);
+        $body = [
+            'name' => 'Leihe',
+            'material_value' => 250,
+            'issue_date' => '2030-02-01',
+            'return_date' => '2030-02-10',
+            'external_name' => 'Theater am Markt',
+            'is_rental' => true,
+            'price_mode' => 'flat',
+            'discount' => ['type' => 'percent', 'value' => 100],
+            'charges' => [['name' => 'Gutschrift', 'amount' => 5]],
+            'charges_present' => 1,
+            'articles' => [['id' => $article->id, 'quantity' => 1, 'unit_price' => 0.01]],
+        ];
+
+        $id = $this->postJson(route('app.v1.projects.material-issues.external.store', $this->project), $body)
+            ->assertCreated()
+            ->json('issue.id');
+        $issue = ExternalIssue::query()->findOrFail($id);
+        $this->assertFalse((bool) $issue->is_rental);
+        $this->assertNull($issue->discount_value);
+        $this->assertSame(0, $issue->charges()->count());
+        $this->assertNull($issue->articles()->first()->pivot->unit_price);
+
+        // die Kasse hat Preis, Rabatt und ein Stück festgehalten: das Speichern aus der App lässt sie stehen
+        $issue->articles()->updateExistingPivot($article->id, [
+            'unit_price' => 15,
+            'discount_name' => 'Stammkundschaft',
+            'discount_type' => 'percent',
+            'discount_value' => 10,
+            'detailed_article_ids' => json_encode([$piece->id]),
+        ]);
+        $this->patchJson(
+            route('app.v1.projects.material-issues.external.update', ['project' => $this->project, 'externalIssue' => $id]),
+            [...$body, 'articles' => [['id' => $article->id, 'quantity' => 2, 'unit_price' => 0.01]]]
+        )->assertOk();
+
+        $pivot = $issue->fresh()->articles()->first()->pivot;
+        $this->assertSame(2, (int) $pivot->quantity);
+        $this->assertEqualsWithDelta(15.0, (float) $pivot->unit_price, 0.001);
+        $this->assertEqualsWithDelta(10.0, (float) $pivot->discount_value, 0.001);
+        $this->assertSame([$piece->id], ExternalIssue::pieceIds($pivot->detailed_article_ids));
     }
 
     #[Test]

@@ -371,10 +371,19 @@ final class AiScenariosApiTest extends TestCase
         $this->assertTrue($response->json('profitable'));
         $this->assertSame(['costs' => '50.00', 'earnings' => '0.00'], $response->json('commented'));
         $this->assertSame(
-            [['name' => 'Personal', 'type' => 'cost', 'sum' => '1000.00'], ['name' => 'Karten', 'type' => 'earning', 'sum' => '1500.00']],
+            [
+                ['name' => 'Personal', 'type' => 'cost', 'sum' => '1000.00', 'sub_positions' => null],
+                ['name' => 'Karten', 'type' => 'earning', 'sum' => '1500.00', 'sub_positions' => null],
+            ],
             $response->json('main_positions')
         );
         $this->assertNull($response->json('actual'));
+
+        $detail = $this->getJson("/api/v1/ai/projects/{$this->project->id}/budget-summary?with_sub_positions=1")
+            ->assertOk();
+        $this->assertSame([['name' => 'Personal', 'sum' => '1000.00']], $detail->json('main_positions.0.sub_positions'));
+        $this->assertSame([['name' => 'Karten', 'sum' => '1500.00']], $detail->json('main_positions.1.sub_positions'));
+        $this->assertSame('1000.00', $detail->json('costs'));
     }
 
     #[Test]
@@ -667,6 +676,34 @@ final class AiScenariosApiTest extends TestCase
         $this->getJson("/api/v1/ai/people/freelancer/{$freelancer->id}/work-time?month=2026-11")
             ->assertUnprocessable()
             ->assertExactJson(['error' => 'no_work_time_account']);
+    }
+
+    #[Test]
+    public function the_work_time_account_lists_daily_values_on_request(): void
+    {
+        $person = $this->worker('Tage');
+        $this->assign($this->shift(self::DAY, '08:00', '16:00'), $person);
+        $this->actingAsToken($person);
+
+        $this->assertNull(
+            $this->getJson("/api/v1/ai/people/user/{$person->id}/work-time?month=2026-11")->json('days')
+        );
+
+        $response = $this->getJson("/api/v1/ai/people/user/{$person->id}/work-time?month=2026-11&with_days=1")
+            ->assertOk();
+
+        $days = $response->json('days');
+        $this->assertCount(30, $days);
+        $this->assertSame('2026-11-01', $days[0]['date']);
+        $day = collect($days)->firstWhere('date', self::DAY);
+        $this->assertSame(480, $day['shift_minutes']);
+        $this->assertSame(480, $day['actual_minutes'] - $day['individual_minutes']);
+        $this->assertFalse($day['is_booked']);
+        $this->assertNull($day['absence']);
+        $this->assertSame(
+            $response->json('actual_minutes'),
+            array_sum(array_column($days, 'actual_minutes'))
+        );
     }
 
     // --- S8 Projektdetails ----------------------------------------------------------------------

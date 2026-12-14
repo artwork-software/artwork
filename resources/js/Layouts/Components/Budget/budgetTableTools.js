@@ -121,3 +121,33 @@ export function summarizeBudgetSelection(mainPositions, selectedIds) {
 
     return {count, sum, average: count > 0 ? sum / count : 0};
 }
+
+/**
+ * Anzeige von Sachkonto und Kostenstelle gemäß instanzweiter Einstellung, Gegenstück zu
+ * BudgetService::formatAccountDisplayValue: „Nummer – Name“ (both), nur Name (name) oder nur Nummer
+ * (number). null bedeutet: Rohnummer anzeigen.
+ */
+export function formatAccountDisplay(number, title, mode = 'both') {
+    if (mode === 'number' || title === null || title === undefined || String(title).trim() === '') {
+        return null;
+    }
+
+    return mode === 'name' ? String(title) : `${number} – ${title}`;
+}
+
+/**
+ * Scrollt ein Element der Budgettabelle nur senkrecht in den Sichtbereich und nur, wenn es
+ * nicht schon zu sehen ist. scrollIntoView würde die breite Tabelle auch quer verschieben.
+ */
+export function scrollBudgetElementIntoView(elementId) {
+    const element = document.getElementById(elementId);
+    if (!element) {
+        return;
+    }
+    const rect = element.getBoundingClientRect();
+    if (rect.top >= 220 && rect.top <= window.innerHeight - 120) {
+        return;
+    }
+    const top = rect.top + window.scrollY - window.innerHeight / 2;
+    window.scrollTo({top: Math.max(0, top), behavior: 'smooth'});
+}

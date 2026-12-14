@@ -132,6 +132,18 @@ final class AiModuleSwitchesTest extends TestCase
     }
 
     #[Test]
+    public function creating_a_project_follows_the_projects_module_while_reading_stays_unbound(): void
+    {
+        $this->assertSame('projects', EnsureAiHouseSwitches::moduleFor('/api/v1/ai/projects', 'POST'));
+        $this->assertNull(EnsureAiHouseSwitches::moduleFor('/api/v1/ai/projects', 'GET'));
+        $this->assertNull(EnsureAiHouseSwitches::moduleFor('/api/v1/ai/projects/3', 'GET'));
+
+        $this->setModule('projects', false);
+        $this->actingAsToken(User::factory()->create());
+        $this->postJson('/api/v1/ai/projects', ['name' => 'Gesperrt'])->assertForbidden();
+    }
+
+    #[Test]
     public function creating_an_absence_is_not_bound_to_the_shift_plan_module(): void
     {
         $this->assertNull(EnsureAiHouseSwitches::moduleFor('/api/v1/ai/absences', 'POST'));

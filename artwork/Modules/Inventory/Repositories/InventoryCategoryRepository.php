@@ -86,7 +86,7 @@ readonly class InventoryCategoryRepository
                 'properties:id,name,type,select_values,is_required',
             ])
             // updated_at ist der Stand, gegen den der Editor speichert (siehe InventoryCategoryController::update)
-            ->select('id', 'name', 'updated_at')
+            ->select('id', 'name', 'show_in_shop', 'updated_at')
             ->withCount('articles')
             ->orderBy('name')
             ->get();

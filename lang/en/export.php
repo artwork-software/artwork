@@ -109,7 +109,7 @@ return [
     'foreign_tax_city' => 'Foreign Tax City',
     'foreign_tax_country' => 'Foreign Tax Country',
     'reverse_charge_amount' => 'Reverse Charge Amount',
-    'deadline_date' => 'Deadline',
+    'deadline_date' => 'Last edited',
     'is_freed' => 'Released',
     'has_power_of_attorney' => 'Has Power of Attorney',
     'creator' => 'Creator',

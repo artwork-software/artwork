@@ -82,6 +82,12 @@
                             required
                             :error="serverErrors.name ?? ''"
                         />
+                        <BaseCheckbox
+                            id="category-show-in-shop"
+                            v-model="draft.show_in_shop"
+                            :label="$t('Show articles of this category in the public shop')"
+                            :description="$t('Only articles of categories with this switch appear in the shop. Which properties customers see is set per property.')"
+                        />
                     </div>
 
                     <div class="mt-8">
@@ -397,6 +403,7 @@ import {useI18n} from 'vue-i18n'
 import InventorySettingsHeader from '@/Pages/InventorySetting/Components/InventorySettingsHeader.vue'
 import BaseUIButton from '@/Artwork/Buttons/BaseUIButton.vue'
 import BaseInput from '@/Artwork/Inputs/BaseInput.vue'
+import BaseCheckbox from '@/Artwork/Inputs/BaseCheckbox.vue'
 import BasePageTitle from '@/Artwork/Titles/BasePageTitle.vue'
 import EmptyState from '@/Artwork/Feedback/EmptyState.vue'
 import PropertyIcon from '@/Artwork/Icon/PropertyIcon.vue'

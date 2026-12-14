@@ -1,238 +1,288 @@
 <template>
-    <div class="rounded-2xl border border-border-subtle bg-white p-5 shadow-xs">
-        <div class="flex items-start justify-between gap-3 mb-1">
-            <div>
-                <h3 class="text-sm font-semibold text-text">{{ $t('Audience categories') }}</h3>
-                <p class="mt-1 text-xs text-text-subtle max-w-2xl">
-                    {{ $t('Categories break visitors down into e.g. full price, reduced and free tickets. The calculation role determines how a category counts in the free-ticket and reduced-ticket rates — regardless of its name.') }}
-                </p>
-            </div>
-            <BaseUIButton variant="primary" hide-icon class="inline-flex items-center gap-2 shrink-0" @click="startCreate">
-                <IconCirclePlus class="size-5" stroke-width="1" />
-                {{ $t('Add category') }}
-            </BaseUIButton>
-        </div>
-
-        <div
-            v-if="pageError"
-            class="mt-3 rounded-md border border-warning-border bg-warning-surface px-3 py-2 text-xs text-warning"
-        >
-            {{ pageError }}
-        </div>
-
-        <div v-if="loading" class="py-6 text-center text-sm text-text-subtle">{{ $t('Loading') }}…</div>
-
-        <template v-else>
-            <div v-if="categories.length === 0" class="py-6 text-center text-sm text-text-subtle">
-                {{ $t('No categories yet.') }}
-            </div>
-
-            <draggable
-                v-else
-                v-model="categories"
-                item-key="id"
-                handle=".drag-handle"
-                @end="saveOrder"
-                tag="div"
-                class="space-y-2 mt-3"
-            >
-                <template #item="{ element }">
-                    <div
-                        class="flex items-center gap-3 rounded-lg border border-border-subtle bg-white p-3 hover:border-border transition"
-                        :class="{ 'opacity-60': !element.is_active }"
-                    >
-                        <IconGripVertical class="drag-handle size-5 text-text-subtle cursor-grab flex-shrink-0" />
-
-                        <div class="flex-1 min-w-0">
-                            <p class="text-sm font-medium text-text truncate">{{ element.name }}</p>
-                            <p class="text-xs text-text-subtle">
-                                {{ pricingTypeLabel(element.pricing_type) }}
-                                <span v-if="!element.is_active"> · {{ $t('deactivated') }}</span>
-                            </p>
-                        </div>
-
-                        <div class="flex items-center gap-2 flex-shrink-0">
-                            <button
-                                type="button"
-                                class="ui-button bg-white hover:bg-surface-sunken transition text-xs px-2"
-                                @click="toggleActive(element)"
-                            >
-                                {{ element.is_active ? $t('Deactivate') : $t('Activate') }}
-                            </button>
-                            <BaseUIButton type="button" hide-icon class="bg-white hover:bg-surface-sunken transition" @click="startEdit(element)">
-                                <IconEdit class="size-4 text-accent-600" />
-                            </BaseUIButton>
-                            <button type="button" class="ui-button bg-danger-surface hover:bg-danger-surface transition" @click="askDelete(element)">
-                                <IconTrash class="size-4 text-danger" />
-                            </button>
-                        </div>
-                    </div>
-                </template>
-            </draggable>
+    <SettingsCard
+        :title="$t('Audience categories')"
+        :description="$t('Categories break visitors down into e.g. full price, reduced and free tickets. The calculation role determines how a category counts in the free-ticket and reduced-ticket rates — regardless of its name.')"
+        :count="loading ? null : categories.length"
+    >
+        <template #actions>
+            <BaseUIButton variant="secondary" icon="IconCirclePlus" label="Add category" @click="startCreate" />
         </template>
 
+        <div v-if="loading" class="flex items-center gap-2 py-6 text-sm text-text-subtle" role="status">
+            <PropertyIcon name="IconLoader2" class="size-5 animate-spin" aria-hidden="true" />
+            {{ $t('Loading') }}…
+        </div>
+
+        <SettingsListEmpty
+            v-else-if="loadFailed"
+            :text="$t('The audience categories could not be loaded.')"
+            action-label="Try again"
+            @action="load"
+        />
+
+        <SettingsListEmpty
+            v-else-if="categories.length === 0"
+            :text="$t('No categories yet.')"
+            action-label="Add category"
+            @action="startCreate"
+        />
+
+        <draggable
+            v-else
+            v-model="categories"
+            item-key="id"
+            handle=".drag-handle"
+            ghost-class="opacity-50"
+            tag="ul"
+            class="divide-y divide-border-subtle border-y border-border-subtle"
+            :disabled="reordering"
+            @start="rememberOrder"
+            @end="saveOrder"
+        >
+            <template #item="{ element }">
+                <SettingsRow
+                    :name="element.name"
+                    :sortable="true"
+                    :muted="!element.is_active"
+                    icon="IconTicket"
+                    @open="startEdit(element)"
+                >
+                    <template #chips>
+                        <BaseChip>{{ pricingTypeLabel(element.pricing_type) }}</BaseChip>
+                        <BaseChip v-if="!element.is_active" variant="warning">{{ $t('Inactive') }}</BaseChip>
+                    </template>
+                    <template #meta>
+                        <span>{{ usageText(element) }}</span>
+                    </template>
+                    <template #actions>
+                        <SettingsRowAction
+                            :icon="element.is_active ? 'IconEyeOff' : 'IconEye'"
+                            :label="element.is_active ? $t('Deactivate') : $t('Activate')"
+                            :subject="element.name"
+                            :disabled="togglingId !== null"
+                            @click="toggleActive(element)"
+                        />
+                        <SettingsRowAction icon="IconEdit" :label="$t('Edit')" :subject="element.name" @click="startEdit(element)" />
+                        <SettingsRowAction
+                            icon="IconTrash"
+                            :label="$t('Delete')"
+                            :subject="element.name"
+                            danger
+                            :disabled="(element.values_count ?? 0) > 0"
+                            :disabled-hint="$t('Categories with recorded values can only be deactivated, not deleted.')"
+                            @click="toDelete = element"
+                        />
+                    </template>
+                </SettingsRow>
+            </template>
+        </draggable>
+
         <!-- Anlage/Bearbeitung -->
-        <ArtworkBaseModal
+        <SettingsNameModal
             v-if="showEditModal"
-            :title="editing?.id ? $t('Edit category') : $t('Add category')"
-            :description="$t('The calculation role determines how the category counts in the quotas.')"
+            :key="editing?.id ?? 'new'"
+            :title="editing?.id ? 'Edit category' : 'Add category'"
+            description="The calculation role determines how the category counts in the quotas."
+            :initial-name="editing?.name ?? ''"
+            :other-names="namesExcept(categories, editing?.id ?? null)"
+            :error="formError"
+            :processing="saving"
+            @save="submitEdit"
             @close="closeEdit"
         >
-            <div class="space-y-4 px-6 pb-6">
-                <BaseInput id="bi_audience_category_name" v-model="form.name" :label="$t('Name')" />
-                <ArtworkBaseListbox
-                    v-model="form.pricingTypeItem"
-                    :items="pricingTypeItems"
-                    by="id"
-                    option-label="name"
-                    :label="$t('Calculation role')"
-                />
-                <p v-if="formError" class="text-sm text-danger">{{ formError }}</p>
-                <div class="flex justify-end gap-2">
-                    <BaseUIButton :label="$t('Save')" :disabled="saving || !form.name?.trim()" hide-icon @click="submitEdit" />
-                </div>
-            </div>
-        </ArtworkBaseModal>
+            <ArtworkBaseListbox
+                v-model="pricingTypeItem"
+                :items="pricingTypeItems"
+                by="id"
+                option-label="name"
+                :label="$t('Calculation role')"
+            />
+        </SettingsNameModal>
 
         <!-- Löschen -->
         <ConfirmDeleteModal
-            v-if="showDeleteModal"
-            @closed="showDeleteModal = false"
-            @delete="deleteCategory"
+            v-if="toDelete"
             :title="$t('Delete category')"
-            :description="$t('Categories with recorded values can only be deactivated, not deleted.')"
+            :description="$t('The audience category “{name}” is deleted permanently. No values have been recorded for it.', {name: toDelete.name})"
+            :loading="deleting"
+            @closed="closeDelete"
+            @delete="deleteCategory"
         />
-    </div>
+    </SettingsCard>
 </template>
 
 <script setup>
-import { onMounted, reactive, ref } from 'vue';
-import draggable from 'vuedraggable';
-import { IconCirclePlus, IconEdit, IconTrash, IconGripVertical } from '@tabler/icons-vue';
-import BaseInput from '@/Artwork/Inputs/BaseInput.vue';
-import BaseUIButton from '@/Artwork/Buttons/BaseUIButton.vue';
-import ArtworkBaseListbox from '@/Artwork/Listbox/ArtworkBaseListbox.vue';
-import ArtworkBaseModal from '@/Artwork/Modals/ArtworkBaseModal.vue';
-import ConfirmDeleteModal from '@/Layouts/Components/ConfirmDeleteModal.vue';
-import { useTranslation } from '@/Composeables/Translation.js';
-import { BI_REQUEST_CONFIG, extractSaveErrorMessage } from '@/Composeables/BiSaveFeedback.js';
+import {onMounted, ref} from 'vue'
+import axios from 'axios'
+import draggable from 'vuedraggable'
+import BaseUIButton from '@/Artwork/Buttons/BaseUIButton.vue'
+import BaseChip from '@/Artwork/Chips/BaseChip.vue'
+import ArtworkBaseListbox from '@/Artwork/Listbox/ArtworkBaseListbox.vue'
+import PropertyIcon from '@/Artwork/Icon/PropertyIcon.vue'
+import SettingsCard from '@/Artwork/Settings/SettingsCard.vue'
+import SettingsRow from '@/Artwork/Settings/SettingsRow.vue'
+import SettingsRowAction from '@/Artwork/Settings/SettingsRowAction.vue'
+import SettingsListEmpty from '@/Artwork/Settings/SettingsListEmpty.vue'
+import SettingsNameModal from '@/Artwork/Settings/SettingsNameModal.vue'
+import ConfirmDeleteModal from '@/Layouts/Components/ConfirmDeleteModal.vue'
+import {namesExcept} from '@/Artwork/Settings/settingsList.js'
+import {showAppToast} from '@/Helper/appToast.js'
+import {useTranslation} from '@/Composeables/Translation.js'
+import {BI_REQUEST_CONFIG, extractSaveErrorMessage} from '@/Composeables/BiSaveFeedback.js'
 
-const t = useTranslation();
+defineOptions({name: 'BiAudienceCategoryManager'})
 
-const categories = ref([]);
-const loading = ref(true);
+const t = useTranslation()
+
+const categories = ref([])
+const loading = ref(true)
+const loadFailed = ref(false)
 
 const pricingTypeItems = [
-    { id: 'full', name: t('Full price') },
-    { id: 'reduced', name: t('Reduced') },
-    { id: 'free', name: t('Free') },
-];
+    {id: 'full', name: t('Full price')},
+    {id: 'reduced', name: t('Reduced')},
+    {id: 'free', name: t('Free')},
+]
 
-const pricingTypeLabel = (type) => pricingTypeItems.find(i => i.id === type)?.name ?? type;
+const pricingTypeLabel = (type) => pricingTypeItems.find((item) => item.id === type)?.name ?? type
 
-const load = async () => {
+function usageText(category) {
+    const count = category.values_count ?? 0
+    return count > 0 ? t('{count} recorded values', {count}, count) : t('No values recorded yet')
+}
+
+async function load() {
     try {
-        const { data } = await axios.get(route('bi.audience-categories.index'));
-        categories.value = data;
+        const {data} = await axios.get(route('bi.audience-categories.index'))
+        categories.value = data
+        loadFailed.value = false
+    } catch (error) {
+        loadFailed.value = categories.value.length === 0
     } finally {
-        loading.value = false;
+        loading.value = false
     }
-};
+}
 
-onMounted(load);
+onMounted(load)
 
-// --- Anlage / Bearbeitung ---
+// --- Anlage / Bearbeitung -----------------------------------------------------------------------
+const showEditModal = ref(false)
+const editing = ref(null)
+const saving = ref(false)
+const formError = ref('')
+const pricingTypeItem = ref(pricingTypeItems[0])
 
-const showEditModal = ref(false);
-const editing = ref(null);
-const saving = ref(false);
-const formError = ref(null);
-const form = reactive({ name: '', pricingTypeItem: pricingTypeItems[0] });
+function startCreate() {
+    editing.value = null
+    pricingTypeItem.value = pricingTypeItems[0]
+    formError.value = ''
+    showEditModal.value = true
+}
 
-const startCreate = () => {
-    editing.value = null;
-    form.name = '';
-    form.pricingTypeItem = pricingTypeItems[0];
-    formError.value = null;
-    showEditModal.value = true;
-};
+function startEdit(category) {
+    editing.value = category
+    pricingTypeItem.value = pricingTypeItems.find((item) => item.id === category.pricing_type) ?? pricingTypeItems[0]
+    formError.value = ''
+    showEditModal.value = true
+}
 
-const startEdit = (category) => {
-    editing.value = category;
-    form.name = category.name;
-    form.pricingTypeItem = pricingTypeItems.find(i => i.id === category.pricing_type) ?? pricingTypeItems[0];
-    formError.value = null;
-    showEditModal.value = true;
-};
+function closeEdit() {
+    if (saving.value) return
+    showEditModal.value = false
+    editing.value = null
+}
 
-const closeEdit = () => {
-    showEditModal.value = false;
-    editing.value = null;
-};
-
-const submitEdit = async () => {
-    saving.value = true;
-    formError.value = null;
-    const payload = { name: form.name.trim(), pricing_type: form.pricingTypeItem?.id ?? 'full' };
+async function submitEdit({name}) {
+    if (saving.value) return
+    saving.value = true
+    formError.value = ''
+    const payload = {name, pricing_type: pricingTypeItem.value?.id ?? 'full'}
     try {
         if (editing.value?.id) {
-            await axios.patch(route('bi.audience-categories.update', editing.value.id), payload, BI_REQUEST_CONFIG);
+            await axios.patch(route('bi.audience-categories.update', editing.value.id), payload, BI_REQUEST_CONFIG)
         } else {
-            await axios.post(route('bi.audience-categories.store'), payload, BI_REQUEST_CONFIG);
+            await axios.post(route('bi.audience-categories.store'), payload, BI_REQUEST_CONFIG)
         }
-        await load();
-        closeEdit();
+        showAppToast('success', t(editing.value?.id ? 'Category saved' : 'Category created'))
+        showEditModal.value = false
+        editing.value = null
+        await load()
     } catch (error) {
-        // Fehler steht im Formular (BI_REQUEST_CONFIG unterdrückt den globalen Toast)
-        formError.value = extractSaveErrorMessage(error) ?? t('Saving failed. Please try again.');
+        // Fehler steht am Feld (BI_REQUEST_CONFIG unterdrückt den globalen Toast)
+        formError.value = extractSaveErrorMessage(error) ?? t('Saving failed. Please try again.')
     } finally {
-        saving.value = false;
+        saving.value = false
     }
-};
-
-const toggleActive = async (category) => {
-    await axios.patch(route('bi.audience-categories.update', category.id), { is_active: !category.is_active });
-    await load();
-};
-
-// --- Löschen ---
-
-const showDeleteModal = ref(false);
-const toDelete = ref(null);
-const pageError = ref(null);
-
-const askDelete = (category) => {
-    toDelete.value = category;
-    pageError.value = null;
-    showDeleteModal.value = true;
-};
-
-const deleteCategory = async () => {
-    try {
-        await axios.delete(route('bi.audience-categories.destroy', toDelete.value.id), BI_REQUEST_CONFIG);
-        toDelete.value = null;
-        await load();
-    } catch (error) {
-        // 422 = Werte vorhanden → Kategorie kann nur deaktiviert werden
-        pageError.value = extractSaveErrorMessage(error) ?? t('Saving failed. Please try again.');
-    } finally {
-        showDeleteModal.value = false;
-    }
-};
-
-const saveOrder = async () => {
-    await axios.post(route('bi.audience-categories.order'), {
-        ordered_ids: categories.value.map(c => c.id),
-    });
-};
-</script>
-
-<style scoped>
-.shadow-xs {
-    --tw-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
-    --tw-shadow-colored: 0 1px 2px var(--tw-shadow-color);
-    box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000),
-    var(--tw-ring-shadow, 0 0 #0000),
-    var(--tw-shadow);
 }
-</style>
+
+// --- Aktiv-Schalter: speichert sofort, bei Fehler zurück -----------------------------------------
+const togglingId = ref(null)
+
+async function toggleActive(category) {
+    if (togglingId.value !== null) return
+    const previous = category.is_active
+    togglingId.value = category.id
+    category.is_active = !previous
+    try {
+        await axios.patch(route('bi.audience-categories.update', category.id), {is_active: !previous})
+        showAppToast('success', t(previous ? 'Category deactivated' : 'Category activated'))
+    } catch (error) {
+        // Der globale Fehler-Toast meldet den Grund
+        category.is_active = previous
+    } finally {
+        togglingId.value = null
+    }
+}
+
+// --- Löschen ----------------------------------------------------------------------------------
+const toDelete = ref(null)
+const deleting = ref(false)
+
+function closeDelete() {
+    if (!deleting.value) {
+        toDelete.value = null
+    }
+}
+
+async function deleteCategory() {
+    if (!toDelete.value || deleting.value) return
+    deleting.value = true
+    try {
+        await axios.delete(route('bi.audience-categories.destroy', toDelete.value.id), BI_REQUEST_CONFIG)
+        showAppToast('success', t('Category deleted'))
+        await load()
+    } catch (error) {
+        // 422 = inzwischen Werte vorhanden: die Kategorie kann nur deaktiviert werden
+        showAppToast('error', extractSaveErrorMessage(error) ?? t('The category could not be deleted.'))
+        await load()
+    } finally {
+        deleting.value = false
+        toDelete.value = null
+    }
+}
+
+// --- Reihenfolge: bei Fehler zurück auf den Stand vor dem Ziehen -------------------------------
+const reordering = ref(false)
+let orderBeforeDrag = []
+
+function rememberOrder() {
+    orderBeforeDrag = [...categories.value]
+}
+
+async function saveOrder() {
+    const unchanged = orderBeforeDrag.length === categories.value.length
+        && orderBeforeDrag.every((category, index) => category.id === categories.value[index].id)
+    if (unchanged) return
+    reordering.value = true
+    try {
+        await axios.post(route('bi.audience-categories.order'), {
+            ordered_ids: categories.value.map((category) => category.id),
+        })
+    } catch (error) {
+        // Der globale Fehler-Toast meldet den Grund
+        categories.value = orderBeforeDrag
+    } finally {
+        reordering.value = false
+    }
+}
+</script>

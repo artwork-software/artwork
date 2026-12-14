@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
     budgetCellAmount,
     budgetCellRange,
+    formatAccountDisplay,
     findBudgetSearchMatches,
     summarizeBudgetSelection,
 } from '../../resources/js/Layouts/Components/Budget/budgetTableTools.js';
@@ -85,4 +86,14 @@ test('selection summary adds up the selected cells', () => {
         {count: 3, sum: 2550.5, average: 2550.5 / 3}
     );
     assert.deepEqual(summarizeBudgetSelection(mainPositions, {}), {count: 0, sum: 0, average: 0});
+});
+
+test('account display follows the instance-wide setting', () => {
+    assert.equal(formatAccountDisplay('5400', 'Bühnenbild'), '5400 – Bühnenbild');
+    assert.equal(formatAccountDisplay('5400', 'Bühnenbild', 'both'), '5400 – Bühnenbild');
+    assert.equal(formatAccountDisplay('5400', 'Bühnenbild', 'name'), 'Bühnenbild');
+    // null = Rohnummer anzeigen
+    assert.equal(formatAccountDisplay('5400', 'Bühnenbild', 'number'), null);
+    assert.equal(formatAccountDisplay('5400', '', 'name'), null);
+    assert.equal(formatAccountDisplay('5400', null, 'both'), null);
 });

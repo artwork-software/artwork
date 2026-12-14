@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use Artwork\Modules\GeneralSettings\Models\GeneralSettings;
 use Artwork\Modules\Inventory\Models\InventoryArticleImage;
 use Artwork\Modules\Inventory\Services\InventoryArticleImageService;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -13,6 +14,12 @@ class GenerateInventoryArticleImageThumbnail implements ShouldQueue
     use Queueable;
 
     public bool $deleteWhenMissingModels = true;
+
+    /**
+     * Verkleinern und Verdichten großer Bilder dauert länger als die 60 Sekunden, nach denen der Worker
+     * einen Job sonst abbricht (gleicher Wert wie beim Bestandslauf OptimizeInventoryArticleImages).
+     */
+    public int $timeout = 300;
 
     public function __construct(public InventoryArticleImage $articleImage)
     {
@@ -38,6 +45,8 @@ class GenerateInventoryArticleImageThumbnail implements ShouldQueue
             }
         }
 
+        $this->optimizeImage($imageService);
+
         if ($this->articleImage->thumbnail !== null) {
             return;
         }
@@ -46,6 +55,28 @@ class GenerateInventoryArticleImageThumbnail implements ShouldQueue
 
         if ($thumbnail !== null) {
             $this->articleImage->update(['thumbnail' => $thumbnail]);
+        }
+    }
+
+    /**
+     * Neue Bilder werden optimiert, sofern die Inventar-Einstellung „Originale behalten“ aus ist; das
+     * Original wird dann am selben Pfad ersetzt und nicht aufbewahrt.
+     */
+    private function optimizeImage(InventoryArticleImageService $imageService): void
+    {
+        if (
+            !$this->articleImage->image
+            || $this->articleImage->optimized_at !== null
+            || app(GeneralSettings::class)->inventory_article_image_keep_original
+        ) {
+            return;
+        }
+
+        $outcome = $imageService->optimize($this->articleImage->image);
+
+        // Ohne die Verdichtungsprogramme bleibt das Bild offen: der Bestandslauf holt es nach, sobald sie da sind
+        if ($outcome['status'] !== InventoryArticleImageService::OPTIMIZE_FAILED && $imageService->canOptimize()) {
+            $this->articleImage->update(['optimized_at' => now()]);
         }
     }
 }

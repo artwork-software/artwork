@@ -77,6 +77,7 @@ class ContractResource extends JsonResource
             'reverse_charge_amount' => $this->reverse_charge_amount,
             // Kalenderdatum (Y-m-d) – ein Carbon-Objekt würde als UTC-Zeitpunkt des Vortags serialisiert
             'deadline_date' => $this->deadline_date?->format('Y-m-d'),
+            'has_file' => (bool) $this->basename,
             'has_power_of_attorney' => $this->has_power_of_attorney,
             'currency' => $this->currency,
             'is_freed' => $this->is_freed,

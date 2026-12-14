@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property bool $active
  * @property string $type
  * @property array|null $config
+ * @property \Carbon\Carbon|null $last_synced_at
  * @property \Carbon\Carbon $created_at
  * @property \Carbon\Carbon $updated_at
  * @property \Carbon\Carbon|null $deleted_at
@@ -34,6 +35,7 @@ class ExternalUserSource extends Model
     protected $casts = [
         'active' => 'boolean',
         'config' => 'encrypted:array',
+        'last_synced_at' => 'datetime',
     ];
 
     public function toArray(): array

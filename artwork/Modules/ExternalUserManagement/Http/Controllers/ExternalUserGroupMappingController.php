@@ -13,8 +13,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Redirect;
-use Artwork\Modules\Role\Enums\RoleEnum;
-use Spatie\Permission\Models\Role;
 
 class ExternalUserGroupMappingController extends Controller
 {
@@ -76,32 +74,13 @@ class ExternalUserGroupMappingController extends Controller
     }
 
     /**
-     * Mappings, die die Admin-Rolle vergeben, ändern/löschen nur Admins: Löschen entzieht beim
-     * nächsten Sync allen Personen der Gruppe die per Sync vergebene Admin-Rolle – mit „Tool-
-     * Einstellungen ändern“ allein hätte man so Admins absetzen können. Gleiches gilt für Mappings
-     * mit Rechten, die die handelnde Person selbst nicht besitzt.
+     * Wer eine Zuordnung ändern oder löschen darf, entscheidet
+     * ExternalUserGroupMappingService::managementDenialReason() (auch für die Anzeige der Seite).
      */
     private function ensureMayManage(ExternalUserGroupMapping $mapping): void
     {
-        $user = request()->user();
+        $reason = $this->externalUserGroupMappingService->managementDenialReason($mapping, request()->user());
 
-        if ($user?->hasRole(RoleEnum::ARTWORK_ADMIN->value)) {
-            return;
-        }
-
-        $adminRoleId = Role::query()->where('name', RoleEnum::ARTWORK_ADMIN->value)->value('id');
-        $grantsAdmin = $adminRoleId !== null
-            && in_array((int) $adminRoleId, array_map('intval', $mapping->role_ids ?? []), true);
-
-        abort_if($grantsAdmin, 403, __('Only artwork admins can assign the admin role.'));
-
-        $heldPermissionIds = $user?->getAllPermissions()->pluck('id')->map(fn ($id): int => (int) $id)->all() ?? [];
-        $foreignPermissionIds = array_diff(array_map('intval', $mapping->permission_ids ?? []), $heldPermissionIds);
-
-        abort_if(
-            $foreignPermissionIds !== [],
-            403,
-            __('Only artwork admins can change mappings with permissions you do not hold yourself.')
-        );
+        abort_if($reason !== null, 403, (string) $reason);
     }
 }

@@ -225,6 +225,10 @@ final class MaterialIssueListFeaturesTest extends TestCase
         $this->assertSame(['Läuft'], $this->listedNames($route, ['return_state' => 'open']));
         $this->assertSame(['Überfällig'], $this->listedNames($route, ['return_state' => 'overdue']));
         $this->assertSame(['Zurück'], $this->listedNames($route, ['return_state' => 'returned']));
+        // für die Rückgabe per Scan: alles, was noch nicht zurück ist, auch Überfälliges
+        $unreturned = $this->listedNames($route, ['return_state' => 'unreturned']);
+        sort($unreturned);
+        $this->assertSame(['Läuft', 'Überfällig'], $unreturned);
         // der bisherige Schalter "Nur überfällige" bleibt gültig
         $this->assertSame(['Überfällig'], $this->listedNames($route, ['overdue_only' => 1]));
         $this->assertCount(3, $this->listedNames($route, ['return_state' => 'irgendwas']));
@@ -260,7 +264,8 @@ final class MaterialIssueListFeaturesTest extends TestCase
         $this->assertStringContainsString('.xlsx', (string) $response->headers->get('content-disposition'));
 
         $export = new ExternalIssueListExport(
-            ExternalIssue::with(['issuedBy', 'receivedBy', 'project', 'articles', 'specialItems', 'files'])
+            ExternalIssue::with(['issuedBy', 'receivedBy', 'project'])
+                ->withCount(['articles', 'specialItems', 'files'])
                 ->orderBy('id')->get()
         );
         $rows = $export->array();

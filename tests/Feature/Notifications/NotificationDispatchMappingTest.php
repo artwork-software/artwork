@@ -73,6 +73,7 @@ final class NotificationDispatchMappingTest extends FeatureTestCase
             [NotificationEnum::NOTIFICATION_INVENTORY_OVERBOOKED, InventoryArticleNotification::class, false],
             [NotificationEnum::NOTIFICATION_INVENTORY_ARTICLE_CHANGED, InventoryArticleNotification::class, false],
             [NotificationEnum::NOTIFICATION_EXTERNAL_ISSUE_RETURN_DUE, InventoryArticleNotification::class, true],
+            [NotificationEnum::NOTIFICATION_INVENTORY_SHOP_REQUEST, InventoryArticleNotification::class, true],
             [NotificationEnum::NOTIFICATION_DOCUMENT_REQUEST_CREATED, BudgetVerified::class, false],
             [NotificationEnum::NOTIFICATION_DOCUMENT_REQUEST_COMPLETED, BudgetVerified::class, false],
             [NotificationEnum::NOTIFICATION_EXTERNAL_CRM_SUBMITTED, ExternalCrmSubmissionNotification::class, false],

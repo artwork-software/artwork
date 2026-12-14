@@ -16,6 +16,7 @@ use Artwork\Modules\AiAssistant\Http\Requests\IndexAiAbsencesRequest;
 use Artwork\Modules\AiAssistant\Http\Requests\IndexAiMyTasksRequest;
 use Artwork\Modules\AiAssistant\Http\Requests\IndexAiRoomConflictsRequest;
 use Artwork\Modules\AiAssistant\Http\Requests\ShowAiDayOverviewRequest;
+use Artwork\Modules\AiAssistant\Http\Requests\ShowAiBudgetSummaryRequest;
 use Artwork\Modules\AiAssistant\Http\Requests\ShowAiWorkTimeRequest;
 use Artwork\Modules\AiAssistant\Http\Requests\StaffAiShiftsRequest;
 use Artwork\Modules\AiAssistant\Http\Requests\StoreAiShiftAssignmentsBulkRequest;
@@ -35,7 +36,6 @@ use Artwork\Modules\AiAssistant\Support\AiWriteIntent;
 use Artwork\Modules\Project\Models\Project;
 use Artwork\Modules\Project\Policies\ProjectPolicy;
 use Artwork\Modules\User\Models\User;
-use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -64,7 +64,7 @@ class AiScenarioApiController extends Controller
         return $this->dayOverview->overview($request->user(), $request->day());
     }
 
-    public function budgetSummary(Request $request, int $project): AiBudgetSummaryData
+    public function budgetSummary(ShowAiBudgetSummaryRequest $request, int $project): AiBudgetSummaryData
     {
         /** @var User $user */
         $user = $request->user();
@@ -73,7 +73,7 @@ class AiScenarioApiController extends Controller
         abort_if($model === null, Response::HTTP_NOT_FOUND);
         abort_unless($this->projectPolicy->view($user, $model), Response::HTTP_NOT_FOUND);
 
-        return $this->budget->summary($user, $model);
+        return $this->budget->summary($user, $model, $request->withSubPositions());
     }
 
     public function staffShifts(StaffAiShiftsRequest $request): AiShiftStaffingData
@@ -164,7 +164,13 @@ class AiScenarioApiController extends Controller
 
     public function workTime(ShowAiWorkTimeRequest $request, string $type, int $id): AiWorkTimeData
     {
-        return $this->workTime->workTime($request->user(), $type, $id, $request->monthStart());
+        return $this->workTime->workTime(
+            $request->user(),
+            $type,
+            $id,
+            $request->monthStart(),
+            $request->withDays(),
+        );
     }
 
     private function planner(?User $user): User

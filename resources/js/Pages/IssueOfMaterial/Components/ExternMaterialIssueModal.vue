@@ -138,6 +138,33 @@
                         <BaseInput id="external_email" v-model="externMaterialIssueForm.external_email" :label="$t('External E-Mail')" type="email" />
                         <p class="text-xs text-danger mt-0.5" v-if="externMaterialIssueForm.errors.external_email">{{ externMaterialIssueForm.errors.external_email }}</p>
                     </div>
+                    <!-- Verleih mit CRM: Kund*in verknüpfen, ihre Ausleihen stehen dann im Kontaktprofil -->
+                    <div v-if="rentalCrmEnabled && externMaterialIssueForm.is_rental" class="md:col-span-2">
+                        <RentalCustomerPicker
+                            :contact="crmContact"
+                            :create="externMaterialIssueForm.create_crm_contact"
+                            @update:contact="onCrmContactChange"
+                            @update:create="externMaterialIssueForm.create_crm_contact = $event"
+                        />
+                    </div>
+                    <!-- Verleih-Arbeitsplatz eingeschaltet: Ausgabe dem Verleih (Kasse) zuordnen -->
+                    <div v-if="rentalEnabled" class="md:col-span-2">
+                        <BaseCheckbox
+                            id="is_rental"
+                            v-model="externMaterialIssueForm.is_rental"
+                            :label="$t('Counts as rental')"
+                            :description="$t('Rentals appear at the rental desk and can carry a paid note. Switch off for exchanges between houses.')"
+                        />
+                    </div>
+                    <!-- Ausgabe aus einer Shop-Anfrage: die anfragende Person auf Wunsch über die Zusage informieren -->
+                    <div v-if="externMaterialIssueForm.shop_request_id && externMaterialIssue?.shop_request_has_email" class="md:col-span-2">
+                        <BaseCheckbox
+                            id="notify_shop_requester"
+                            v-model="externMaterialIssueForm.notify_shop_requester"
+                            :label="$t('Inform the requester by e-mail that the request was accepted')"
+                            :description="$t('The e-mail lists the articles and the period of this issue. It goes to the address of the shop request.')"
+                        />
+                    </div>
                     <div>
                         <BaseInput id="external_phone" v-model="externMaterialIssueForm.external_phone" :label="$t('External Phone')" type="text" />
                         <p class="text-xs text-danger mt-0.5" v-if="externMaterialIssueForm.errors.external_phone">{{ externMaterialIssueForm.errors.external_phone }}</p>
@@ -192,6 +219,12 @@
                             <ToolTipComponent @click="showCopyIssueModal = true" :icon="IconCopy" :tooltip-text="$t('Copy material from another material issue')" icon-size="size-7" tooltip-width="w-fit whitespace-nowrap" position="top" />
                             <InventoryFunctionBarFilter @close="reloadArticlesWithNewFilter" />
                         </div>
+                        <InventoryScanField
+                            id="issueArticleScan"
+                            :show-label="false"
+                            width-class="w-full"
+                            @resolved="addScannedArticle"
+                        />
                         <div class="flex items-center justify-between gap-3">
                             <h3 class="font-semibold flex items-center gap-2">
                                 <span class="inline-block size-2 rounded-full bg-accent-600"></span>
@@ -275,7 +308,8 @@
                                 </button>
                             </div>
                             <div v-if="externMaterialIssueForm.articles.length > 0" class="divide-y divide-border-subtle/80">
-                                <div v-for="(article, index) in externMaterialIssueForm.articles" :key="index" :data-article-row="index" class="flex flex-col gap-3 py-3 2xl:flex-row 2xl:items-center 2xl:justify-between">
+                                <div v-for="(article, index) in externMaterialIssueForm.articles" :key="index" :data-article-row="index" class="space-y-2 py-3">
+                                  <div class="flex flex-col gap-3 2xl:flex-row 2xl:items-center 2xl:justify-between">
                                     <div class="flex w-full items-start gap-4">
                                         <!-- Single preview with zoom overlay -->
                                         <div v-if="article?.images?.length" class="shrink-0">
@@ -292,6 +326,16 @@
                                                 {{ article.name }}
                                                 <component :is="IconListDetails" class="h-4 w-4 text-text-subtle hover:text-text-muted" @click="articleForDetailModal = article" />
                                             </h4>
+                                            <!-- gescannte Einzelstücke dieser Position -->
+                                            <div v-if="article.pieces?.length" class="mt-1 flex flex-wrap items-center gap-1 text-xs text-text-muted">
+                                                {{ $t('Pieces') }}:
+                                                <span v-for="piece in article.pieces" :key="piece.id" class="inline-flex items-center gap-1 rounded-full border border-border-subtle bg-surface-sunken py-0.5 pl-2 pr-1 font-mono">
+                                                    {{ pieceLabel(piece) }}
+                                                    <button type="button" class="rounded-full hover:text-danger" :aria-label="$t('Remove piece {name}', { name: pieceLabel(piece) })" @click="detachPiece(article, piece.id)">
+                                                        <IconX class="size-3" />
+                                                    </button>
+                                                </span>
+                                            </div>
                                             <div class="mt-0.5 text-xs text-text-muted flex items-center gap-1">
                                                 {{ props.planningDate ? $t('Available stock on date') : $t('Available stock in period') }}:
                                                 <span v-if="!article.availableStockRequestIsLoading" class="tabular-nums inline-flex items-center gap-1" :class="{ 'text-success': (article.availableStock?.available ?? 0) > 0,
@@ -321,6 +365,15 @@
                                             <component :is="IconTrash" class="h-5 w-5" stroke-width="1.5" />
                                         </button>
                                     </div>
+                                  </div>
+                                    <IssuePositionPricing
+                                        v-if="pricingEnabled"
+                                        :article="article"
+                                        :index="index"
+                                        :price-mode="externMaterialIssueForm.price_mode"
+                                        :line="pricingTotals.lines[index]"
+                                        :error="externMaterialIssueForm.errors['articles.' + index + '.unit_price'] ?? ''"
+                                    />
                                 </div>
                             </div>
                             <div v-else>
@@ -330,6 +383,14 @@
                     </div>
                 </div>
                 <!-- /50-50 Raster -->
+
+                <IssuePricingSummary
+                    v-if="pricingEnabled && externMaterialIssueForm.articles.length > 0"
+                    v-model:price-mode="externMaterialIssueForm.price_mode"
+                    v-model:discount="externMaterialIssueForm.discount"
+                    v-model:charges="externMaterialIssueForm.charges"
+                    :totals="pricingTotals"
+                />
 
                 <!-- Sekundär: Sonderartikel (volle Breite) -->
                 <div class="space-y-6">
@@ -450,6 +511,7 @@
                     <div class="text-xs text-text-muted">
                         {{ $t('Selected') }}: <span class="font-medium">{{ externMaterialIssueForm.articles?.length || 0 }}</span> {{ $t('articles') }} • {{ $t('Files') }}: <span class="font-medium">{{ externMaterialIssueForm.files?.length || 0 }}</span>
                     </div>
+                    <p v-if="externMaterialIssueForm.errors.articles" class="w-full text-xs text-danger" role="alert">{{ externMaterialIssueForm.errors.articles }}</p>
                     <FormButton :text="externMaterialIssue?.id ? $t('Update') : $t('Save')" :disabled="externMaterialIssueForm.processing || !externMaterialIssueForm.issue_date || !externMaterialIssueForm.return_date || isMaterialValueInvalid || isReturnDateBeforeIssueDate" type="submit" />
                 </div>
             </div>
@@ -526,6 +588,7 @@ import BaseInput from "@/Artwork/Inputs/BaseInput.vue";
 import RoomSearch from "@/Components/SearchBars/RoomSearch.vue";
 import UserSearch from "@/Components/SearchBars/UserSearch.vue";
 import BaseAlertComponent from "@/Components/Alerts/BaseAlertComponent.vue";
+import BaseCheckbox from "@/Artwork/Inputs/BaseCheckbox.vue";
 import BaseTextarea from "@/Artwork/Inputs/BaseTextarea.vue";
 import ArticleSearchFilterModal from "@/Pages/IssueOfMaterial/Components/ArticleSearchFilterModal.vue";
 import ProjectSearch from "@/Components/SearchBars/ProjectSearch.vue";
@@ -539,6 +602,14 @@ import SelectMaterialSetModal from "@/Pages/IssueOfMaterial/Components/SelectMat
 import ApplyMaterialSetConfirmModal from "@/Pages/IssueOfMaterial/Components/ApplyMaterialSetConfirmModal.vue";
 import CopyFromMaterialIssueModal from "@/Pages/IssueOfMaterial/Components/CopyFromMaterialIssueModal.vue";
 import InventoryFunctionBarFilter from "@/Artwork/Filter/InventoryFunctionBarFilter.vue";
+import InventoryScanField from "@/Pages/Inventory/Identifiers/InventoryScanField.vue";
+import IssuePositionPricing from "@/Pages/Inventory/Pricing/IssuePositionPricing.vue";
+import IssuePricingSummary from "@/Pages/Inventory/Pricing/IssuePricingSummary.vue";
+import {useInventoryPricing} from "@/Pages/Inventory/Pricing/useInventoryPricing.js";
+import {issueTotals} from "@/Pages/Inventory/Pricing/inventoryPricing.js";
+import {useIssueScan} from "@/Pages/Inventory/Identifiers/useIssueScan.js";
+import {attachPiece, detachPiece, initialPieces, pieceLabel} from "@/Pages/IssueOfMaterial/Components/issuePieces.js";
+import RentalCustomerPicker from "@/Pages/IssueOfMaterial/Components/RentalCustomerPicker.vue";
 import axios from "axios";
 import ArticleUsageModal from "@/Pages/Inventory/Components/Planning/ArticleUsageModal.vue";
 import ArticleDetailModal from "@/Pages/Inventory/Components/Article/Modals/ArticleDetailModal.vue";
@@ -606,10 +677,33 @@ const mapArticlesWithQuantity = (articles) => {
         ...article,
         // Map pivot.quantity to quantity for form binding
         quantity: article.pivot?.quantity || article.quantity || 1,
+        // gespeicherter Verleihpreis und Rabatt der Position
+        unit_price: article.pivot?.unit_price ?? null,
+        discount: article.pivot?.discount_type
+            ? { name: article.pivot.discount_name, type: article.pivot.discount_type, value: Number(article.pivot.discount_value) }
+            : null,
+        // beim Scannen festgehaltene Einzelstücke der Position
+        pieces: initialPieces(article, props.externMaterialIssue?.article_pieces),
+        detailed_article_ids: initialPieces(article, props.externMaterialIssue?.article_pieces).map((piece) => piece.id),
         // Preserve pivot data for reference
         pivot: article.pivot
     }));
 };
+
+/**
+ * Verleihpreise: neue Positionen übernehmen den aktuellen Preis des Artikels als Vorschlag.
+ */
+const { pricingEnabled, defaultPriceMode } = useInventoryPricing()
+const rentalEnabled = computed(() => !!usePage().props.inventoryRentalEnabled)
+const rentalCrmEnabled = computed(() => !!usePage().props.inventoryRentalCrm)
+const crmContact = ref(props.externMaterialIssue?.crm_contact
+    ? { id: props.externMaterialIssue.crm_contact.id, display_name: props.externMaterialIssue.crm_contact.display_name }
+    : null)
+const priceFieldsFor = (article) => ({
+    unit_price: pricingEnabled.value && article?.pricing?.has_price ? article.pricing.effective : null,
+    discount: null,
+    pricing: article?.pricing ?? null,
+})
 
 const externMaterialIssueForm = useForm({
     id: props.externMaterialIssue.id ?? null,
@@ -628,8 +722,61 @@ const externMaterialIssueForm = useForm({
     special_items: props.externMaterialIssue?.special_items || [],
     special_items_done: props.externMaterialIssue?.special_items_done || false,
     issued_by_id: props.externMaterialIssue?.issued_by_id || null,
-    project_id: props.externMaterialIssue?.project_id || null
+    project_id: props.externMaterialIssue?.project_id || null,
+    // Shop-Anfrage, aus der diese Ausgabe entsteht (gilt mit dem Speichern als erledigt)
+    // freie Positionen mit Betrag; charges_present zeigt dem Server, dass eine fehlende Liste "keine" heißt
+    charges: (props.externMaterialIssue?.pricing?.charges ?? []).map((charge) => ({ ...charge })),
+    charges_present: 1,
+    // Kund*in aus dem CRM (optional) bzw. als Funduskund*in neu anlegen
+    crm_contact_id: props.externMaterialIssue?.crm_contact_id ?? null,
+    create_crm_contact: false,
+    // Verleih-Marke: aus der Ausgabe, sonst für Ausgaben aus einer Shop-Anfrage vorbelegt
+    is_rental: Boolean(props.externMaterialIssue?.is_rental ?? props.externMaterialIssue?.shop_request_id),
+    shop_request_id: props.externMaterialIssue?.shop_request_id ?? null,
+    notify_shop_requester: !!props.externMaterialIssue?.shop_request_id && !!props.externMaterialIssue?.shop_request_has_email,
+    price_mode: props.externMaterialIssue?.price_mode || defaultPriceMode.value,
+    discount: props.externMaterialIssue?.discount_type
+        ? {
+            name: props.externMaterialIssue.discount_name,
+            type: props.externMaterialIssue.discount_type,
+            value: Number(props.externMaterialIssue.discount_value),
+        }
+        : null,
 })
+
+// gewählter CRM-Kontakt: der Name wandert in den externen Namen, solange dort noch nichts steht
+const onCrmContactChange = (contact) => {
+    crmContact.value = contact
+    externMaterialIssueForm.crm_contact_id = contact?.id ?? null
+    if (contact && !String(externMaterialIssueForm.external_name ?? '').trim()) {
+        externMaterialIssueForm.external_name = contact.display_name
+    }
+    if (contact) {
+        fillContactData(contact.id)
+    }
+}
+// E-Mail und Telefon aus den im CRM dafür gewählten Feldern, nur in leere Felder
+const fillContactData = async (contactId) => {
+    try {
+        const { data } = await axios.get(route('extern-issue-of-material.customer-contact', contactId), { skipErrorToast: true })
+        if (data.email && !String(externMaterialIssueForm.external_email ?? '').trim()) {
+            externMaterialIssueForm.external_email = data.email
+        }
+        if (data.phone && !String(externMaterialIssueForm.external_phone ?? '').trim()) {
+            externMaterialIssueForm.external_phone = data.phone
+        }
+    } catch (error) {
+        // ohne die Angaben bleibt es beim Namen
+    }
+}
+
+const pricingTotals = computed(() => issueTotals(externMaterialIssueForm.articles, {
+    priceMode: externMaterialIssueForm.price_mode,
+    issueDate: externMaterialIssueForm.issue_date,
+    returnDate: externMaterialIssueForm.return_date,
+    discount: externMaterialIssueForm.discount,
+    charges: externMaterialIssueForm.charges,
+}))
 
 const selectedProject = ref(
     props.externMaterialIssue?.project
@@ -890,11 +1037,20 @@ const removeSpecialArticle = (index) => {
     externMaterialIssueForm.special_items.splice(index, 1)
 }
 
-const addArticleToIssue = (article) => {
+// piece: gescanntes Einzelstück (optional). Rückgabe false = das Stück hängt schon an der Position.
+const addArticleToIssue = (article, piece = null) => {
     // Check if the article is already in the array
     const existingArticleIndex = externMaterialIssueForm.articles.findIndex(
         (a) => a.id === article.id
     );
+    if (piece && existingArticleIndex !== -1) {
+        // ein Stück zählt einmal: die Menge wächst nur, wenn sie für die Stücke nicht mehr reicht
+        const attached = attachPiece(externMaterialIssueForm.articles[existingArticleIndex], piece);
+        if (attached) {
+            checkAvailableStock();
+        }
+        return attached;
+    }
     if (existingArticleIndex === -1) {
         // Article doesn't exist, add it
         externMaterialIssueForm.articles.push({
@@ -902,6 +1058,7 @@ const addArticleToIssue = (article) => {
             name: article.name,
             description: article.description,
             quantity: 1,
+            ...priceFieldsFor(article),
             availableStock: 0,
             availableStockRequestIsLoading: true,
             detailedArticleQuantities:
@@ -913,7 +1070,12 @@ const addArticleToIssue = (article) => {
             room: article.room || null,
             manufacturer: article.manufacturer || null,
             status_values: article.status_values || [],
+            pieces: [],
+            detailed_article_ids: [],
         });
+        if (piece) {
+            attachPiece(externMaterialIssueForm.articles[externMaterialIssueForm.articles.length - 1], piece);
+        }
     } else {
         // Article already selected → clicking it again increases the quantity by 1.
         const existingArticle =
@@ -927,7 +1089,10 @@ const addArticleToIssue = (article) => {
 
     // after add check the available stock
     checkAvailableStock();
+    return true;
 };
+
+const { addScannedArticle } = useIssueScan(addArticleToIssue);
 
 // Set-Anwendung mit Rückfrage: Überschneiden sich Set-Artikel mit bereits gewählten,
 // entscheidet der Nutzer im Modal, ob die Set-Mengen addiert werden.
@@ -966,6 +1131,7 @@ const applyMaterialSetToIssue = (materialSet, additive) => {
                 name: item.article.name,
                 description: item.article.description,
                 quantity: item.quantity || 1,
+                ...priceFieldsFor(item.article),
                 availableStock: 0,
                 availableStockRequestIsLoading: true,
             })
@@ -1004,6 +1170,7 @@ const addArticlesFromCopiedIssue = (issue) => {
                 name: article.name,
                 description: article.description,
                 quantity: copiedQuantity,
+                ...priceFieldsFor(article),
                 availableStock: 0,
                 availableStockRequestIsLoading: true,
                 detailedArticleQuantities: article.detailed_article_quantities || [],
@@ -1145,7 +1312,8 @@ const dirtyComparableState = () => JSON.stringify({
     issuedBy: issueBy.value?.id ?? null,
     specialItems: (externMaterialIssueForm.special_items ?? []).map((s) => [s.name, s.quantity]),
     specialItemsDone: externMaterialIssueForm.special_items_done,
-    articles: (externMaterialIssueForm.articles ?? []).map((a) => [a.id, Number(a.quantity)]),
+    articles: (externMaterialIssueForm.articles ?? []).map((a) => [a.id, Number(a.quantity), a.unit_price ?? null, a.discount ?? null]),
+    pricing: [externMaterialIssueForm.price_mode, externMaterialIssueForm.discount],
     newFiles: externMaterialIssueForm.files.length,
     existingFiles: (externMaterialIssueForm.existing_files ?? []).length,
 })
@@ -1172,6 +1340,10 @@ const submit = () => {
     } else {
         externMaterialIssueForm.issued_by_id = null
     }
+
+    // unvollständige freie Positionen (ohne Text oder Betrag) nicht mitschicken
+    externMaterialIssueForm.charges = (externMaterialIssueForm.charges ?? [])
+        .filter((charge) => String(charge.name ?? '').trim() !== '' && Number(charge.amount) > 0);
 
     if(props.externMaterialIssue?.id){
         // Use post instead of patch for better file upload handling
@@ -1383,6 +1555,7 @@ function mapBasketArticleToIssueArticle(ba) {
         quantity: Number(ba?.quantity ?? 1),                 // Menge aus dem Basket
         total_quantity: art.quantity,                        // Gesamtbestand für Detailmodal
         is_detailed_quantity: art.is_detailed_quantity,
+        ...priceFieldsFor(art),
         availableStock: 0,
         availableStockRequestIsLoading: true,
         detailed_article_quantities: art.detailed_article_quantities ?? [],

@@ -9,6 +9,8 @@
  *   resources/js/Pages/ExternalAccess tatsächlich per route() nutzen. Externe Kontakte
  *   bekommen damit keine Karte der internen Admin-/Settings-Routen.
  *
+ * - Gruppe `shop` (app-shop.blade.php): nur die Routen des öffentlichen Shops.
+ *
  * Achtung: Bei einer Gruppe wird `except` von Ziggy NICHT zusätzlich angewendet,
  * die Gruppe ist eine reine Positivliste.
  */
@@ -25,6 +27,10 @@ return [
     'groups' => [
         'external' => [
             'external.*',
+        ],
+        // Öffentlicher Shop (app-shop.blade.php): nur seine eigenen Routen
+        'shop' => [
+            'shop.*',
         ],
     ],
 ];

@@ -209,16 +209,16 @@ final class AiScenariosFourReadApiTest extends TestCase
     // --- S15 Vertraege -------------------------------------------------------------------------
 
     #[Test]
-    public function contracts_are_sorted_by_deadline_and_need_contract_rights(): void
+    public function contracts_are_sorted_by_last_edit_and_need_contract_rights(): void
     {
         $user = User::factory()->create();
         $this->project->users()->attach($user);
         $today = CarbonImmutable::today();
-        $soon = Contract::factory()->create([
+        $older = Contract::factory()->create([
             'name' => 'Gastspiel', 'creator_id' => $user->id, 'project_id' => $this->project->id,
-            'deadline_date' => $today->addDays(10)->toDateString(), 'amount' => 1500, 'contract_state' => 'offen',
+            'deadline_date' => $today->subDays(10)->toDateString(), 'amount' => 1500, 'contract_state' => 'offen',
         ]);
-        $overdue = Contract::factory()->create([
+        $recent = Contract::factory()->create([
             'name' => 'Regie', 'creator_id' => $user->id, 'project_id' => null,
             'deadline_date' => $today->subDays(2)->toDateString(),
         ]);
@@ -235,25 +235,29 @@ final class AiScenariosFourReadApiTest extends TestCase
         $response = $this->getJson('/api/v1/ai/contracts')->assertOk();
 
         $this->assertSame(4, $response->json('total'));
-        $this->assertSame([$overdue->id, $soon->id], array_slice(array_column($response->json('data'), 'id'), 0, 2));
-        $this->assertTrue($response->json('data.0.overdue'));
+        $this->assertSame([$recent->id, $older->id], array_slice(array_column($response->json('data'), 'id'), 0, 2));
+        // Die letzte Bearbeitung ist keine Frist: auch ein altes Datum gilt nie als ueberfaellig.
+        $this->assertFalse($response->json('data.0.overdue'));
         $this->assertSame([
-            'id' => $soon->id, 'name' => 'Gastspiel', 'contract_state' => 'offen',
-            'deadline' => $today->addDays(10)->toDateString(), 'overdue' => false, 'amount' => '1500.00',
+            'id' => $older->id, 'name' => 'Gastspiel', 'contract_state' => 'offen',
+            'deadline' => null, 'overdue' => false,
+            'last_edited' => $today->subDays(10)->toDateString(), 'amount' => '1500.00',
             'currency' => null, 'project' => ['id' => $this->project->id, 'name' => 'Tosca'],
         ], $response->json('data.1'));
-        // Ohne Deadline zuletzt; Projekt, das die Person nicht sieht, bleibt anonym.
+        // Ohne Bearbeitungsdatum zuletzt; Projekt, das die Person nicht sieht, bleibt anonym.
         $rows = collect($response->json('data'))->keyBy('id');
         $this->assertNull($rows[$hidden->id]['project']);
         $this->assertSame([$hidden->id, $without->id], [$response->json('data.2.id'), $response->json('data.3.id')]);
 
         $due = $this->getJson('/api/v1/ai/contracts?due_before=' . $today->addDays(14)->toDateString())->assertOk();
-        $this->assertSame([$overdue->id, $soon->id], array_column($due->json('data'), 'id'));
+        // Vertraege haben keinen Stichtag mehr: die Frist-Abfrage findet nichts.
+        $this->assertSame([], $due->json('data'));
+        $this->assertSame(0, $due->json('total'));
 
         $this->getJson('/api/v1/ai/contracts?project_id=' . $this->project->id . '&q=Gast')
             ->assertOk()
             ->assertJsonPath('total', 1)
-            ->assertJsonPath('data.0.id', $soon->id);
+            ->assertJsonPath('data.0.id', $older->id);
     }
 
     // --- S16 Stundenuebersicht -----------------------------------------------------------------

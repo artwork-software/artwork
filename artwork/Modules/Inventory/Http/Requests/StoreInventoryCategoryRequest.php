@@ -30,6 +30,8 @@ class StoreInventoryCategoryRequest extends FormRequest
 
         return [
             'name' => ['required', 'string', 'max:55'],
+            // Artikel der Kategorie im öffentlichen Shop zeigen
+            'show_in_shop' => ['sometimes', 'boolean'],
             'properties' => ['nullable', 'array'],
             'properties.*.id' => ['required', 'integer', $knownProperty],
             'properties.*.defaultValue' => $defaultValue,

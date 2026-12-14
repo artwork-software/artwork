@@ -64,8 +64,10 @@ use Artwork\Modules\ModuleSettings\Models\ModuleSettings;
 use Artwork\Modules\Project\Models\Comment;
 use Artwork\Modules\Project\Models\Project;
 use Artwork\Modules\Project\Models\ProjectComponentCrmContact;
+use Artwork\Modules\Project\Models\BudgetDeadlineExportTemplate;
 use Artwork\Modules\Project\Models\ProjectContentExportTemplate;
 use Artwork\Modules\Project\Policies\CommentPolicy;
+use Artwork\Modules\Project\Policies\BudgetDeadlineExportTemplatePolicy;
 use Artwork\Modules\Project\Policies\ProjectContentExportTemplatePolicy;
 use Artwork\Modules\Project\Policies\ProjectPolicy;
 use Artwork\Modules\Role\Enums\RoleEnum;
@@ -106,6 +108,7 @@ class AuthServiceProvider extends ServiceProvider
         Department::class => DepartmentPolicy::class,
         Project::class => ProjectPolicy::class,
         ProjectContentExportTemplate::class => ProjectContentExportTemplatePolicy::class,
+        BudgetDeadlineExportTemplate::class => BudgetDeadlineExportTemplatePolicy::class,
         Checklist::class => ChecklistPolicy::class,
         Sector::class => SectorPolicy::class,
         Category::class => CategoryPolicy::class,

@@ -12,6 +12,74 @@
                 </p>
             </section>
 
+            <!-- Vorlage -->
+            <section class="space-y-3 rounded-2xl border border-border-subtle bg-white p-6 shadow-sm">
+                <h2 class="text-sm font-semibold text-text">{{ $t('Template') }}</h2>
+                <div class="flex flex-wrap items-end gap-2">
+                    <div class="min-w-64 flex-1">
+                        <BaseCombobox
+                            v-model="selectedTemplateId"
+                            :items="templates"
+                            option-label="name"
+                            option-key="id"
+                            :placeholder="$t('No template')"
+                            @update:model-value="applyTemplate"
+                        />
+                    </div>
+                    <button
+                        v-if="selectedTemplateId !== null"
+                        type="button"
+                        class="mb-2 rounded p-1 text-text-subtle hover:text-text"
+                        :title="$t('Use without template')"
+                        :aria-label="$t('Use without template')"
+                        @click="selectedTemplateId = null"
+                    >
+                        <IconX class="size-4" stroke-width="1.5" />
+                    </button>
+                    <BaseUIButton
+                        v-if="selectedTemplate?.can_manage"
+                        :label="$t('Update template')"
+                        icon="IconDeviceFloppy"
+                        :disabled="currentDesiredColumns.length === 0 || savingTemplate"
+                        @click="saveTemplate(selectedTemplate)"
+                    />
+                    <BaseUIButton
+                        v-if="selectedTemplate?.can_manage"
+                        :label="$t('Delete')"
+                        is-delete-button
+                        :disabled="savingTemplate"
+                        @click="deleteTemplate"
+                    />
+                    <BaseUIButton
+                        :label="$t('Save as new template')"
+                        icon="IconPlus"
+                        :disabled="currentDesiredColumns.length === 0"
+                        @click="showNewTemplateName = !showNewTemplateName"
+                    />
+                </div>
+                <div v-if="showNewTemplateName" class="flex flex-wrap items-end gap-2">
+                    <div class="min-w-64 flex-1">
+                        <BaseInput
+                            id="budgetDeadlineTemplateName"
+                            v-model="newTemplateName"
+                            label="Template name"
+                        />
+                    </div>
+                    <BaseUIButton
+                        :label="$t('Save')"
+                        icon="IconDeviceFloppy"
+                        is-add-button
+                        :disabled="newTemplateName.trim() === '' || savingTemplate"
+                        @click="saveTemplate(null)"
+                    />
+                </div>
+                <p class="text-xs text-text-subtle">
+                    {{ $t('Templates are visible to everyone who may use this export. They store the variant, the columns with their order and the time period.') }}
+                </p>
+                <p v-if="templateError" class="text-xs text-danger" role="alert">{{ templateError }}</p>
+                <p v-else-if="templateMessage" class="text-xs text-success" role="status">{{ templateMessage }}</p>
+            </section>
+
             <!-- Umschalter Aggregiert / Detailliert -->
             <section class="rounded-2xl border border-border-subtle bg-white p-6 shadow-sm">
 
@@ -63,26 +131,37 @@
                     </button>
                 </div>
 
-                <div v-if="showColumns" class="grid grid-cols-1 sm:grid-cols-2 gap-y-2">
-                    <div
-                        v-for="(translationKey, columnKey) in availableColumns"
-                        :key="columnKey"
-                        class="flex items-center gap-2"
+                <div v-if="showColumns" class="space-y-2">
+                    <p class="text-xs text-text-subtle">
+                        {{ $t('Drag the columns into the order in which they should appear in the export.') }}
+                    </p>
+                    <draggable
+                        :list="currentColumnList"
+                        item-key="key"
+                        handle=".budget-export-column-handle"
+                        class="space-y-1"
                     >
-                        <input
-                            :id="`budget-export-cb-${columnKey}`"
-                            v-model="currentDesiredColumns"
-                            :value="columnKey"
-                            type="checkbox"
-                            class="input-checklist"
-                        />
-                        <label
-                            :for="`budget-export-cb-${columnKey}`"
-                            class="text-xs text-text-muted cursor-pointer hover:text-success"
-                        >
-                            {{ $t(translationKey) }}
-                        </label>
-                    </div>
+                        <template #item="{ element }">
+                            <div class="flex items-center gap-2 rounded-lg border border-border-subtle bg-white px-2.5 py-1.5">
+                                <IconGripVertical
+                                    class="budget-export-column-handle size-4 shrink-0 cursor-grab text-text-subtle"
+                                    stroke-width="1.5"
+                                />
+                                <input
+                                    :id="`budget-export-cb-${element.key}`"
+                                    v-model="element.checked"
+                                    type="checkbox"
+                                    class="input-checklist"
+                                />
+                                <label
+                                    :for="`budget-export-cb-${element.key}`"
+                                    class="text-xs text-text-muted cursor-pointer hover:text-success"
+                                >
+                                    {{ $t(element.label) }}
+                                </label>
+                            </div>
+                        </template>
+                    </draggable>
                 </div>
 
                 <p v-if="showNoColumnsErrorText" class="text-xs text-danger text-center">
@@ -105,12 +184,24 @@
 </template>
 
 <script setup>
-import {IconChevronDown, IconChevronUp} from "@tabler/icons-vue";
-import { computed, ref } from "vue";
+import {IconChevronDown, IconChevronUp, IconGripVertical, IconX} from "@tabler/icons-vue";
+import { computed, onMounted, ref } from "vue";
+import axios from "axios";
+import draggable from "vuedraggable";
 import BaseInput from "@/Artwork/Inputs/BaseInput.vue";
 import BaseUIButton from "@/Artwork/Buttons/BaseUIButton.vue";
+import BaseCombobox from "@/Artwork/Inputs/BaseCombobox.vue";
 import SwitchDualLabel from "@/Artwork/Toggles/SwitchDualLabel.vue";
+import {useTranslation} from "@/Composeables/Translation.js";
+import {
+    aggregatedColumns,
+    detailedColumns,
+    initialColumnList,
+    selectedColumnKeys,
+    columnListFromTemplate,
+} from "@/Layouts/Components/Export/budgetDeadlineExportColumns.js";
 
+const $t = useTranslation();
 const emits = defineEmits(['close']);
 
 const startBudgetDeadline = ref(null);
@@ -120,61 +211,100 @@ const showNoColumnsErrorText = ref(false);
 const generateDetailedExport = ref(false);
 const showColumns = ref(false);
 
-// Spalten-Keys müssen den availableColumns()/availableColumnKeys() der
-// Exportklassen (BudgetsByBudgetDeadlineExport/DetailedBudgetsByBudgetDeadlineExport) entsprechen.
-const aggregatedColumns = {
-    premiere: 'Premiere',
-    project_name: 'Project name original language',
-    artist_or_group: 'Artists',
-    cost_center: 'KTR',
-    project_state: 'Project status',
-    forecast_costs: 'Preview costs',
-    forecast_earnings: 'Preview earnings',
-    forecast_outcome: 'Preview result',
-    sage: 'Sage',
-    sage_revenue: 'Sage earnings',
-    sage_result: 'Sage result',
+// Getrennte, sortierbare Spaltenliste je Variante, damit beim Umschalten nichts verloren geht
+const columnListAggregated = ref(initialColumnList(aggregatedColumns));
+const columnListDetailed = ref(initialColumnList(detailedColumns));
+
+const currentColumnList = computed(() =>
+    generateDetailedExport.value ? columnListDetailed.value : columnListAggregated.value
+);
+
+// Angehakte Spalten in der eingestellten Reihenfolge
+const currentDesiredColumns = computed(() => selectedColumnKeys(currentColumnList.value));
+
+// --- Vorlagen (Variante, Spaltenreihenfolge, Zeitraum) ---
+const templates = ref([]);
+const selectedTemplateId = ref(null);
+const showNewTemplateName = ref(false);
+const newTemplateName = ref('');
+const savingTemplate = ref(false);
+const templateMessage = ref('');
+const templateError = ref('');
+
+const selectedTemplate = computed(() =>
+    templates.value.find((template) => template.id === selectedTemplateId.value) ?? null
+);
+
+const loadTemplates = async () => {
+    templates.value = (await axios.get(route('projects.export.budget-templates.index'))).data;
 };
 
-const detailedColumns = {
-    premiere: 'Premiere',
-    project_name: 'Project name original language',
-    artist_or_group: 'Artists',
-    project_state: 'Project status',
-    cost_center: 'KTR',
-    kst: 'Kst',
-    kst_name: 'Kst name',
-    real_account: 'General ledger account',
-    kto_name: 'General ledger account name',
-    position: 'Position',
-    forecast_costs: 'Preview costs',
-    forecast_earnings: 'Preview earnings',
-    forecast_outcome: 'Preview result',
-    sage: 'Actual - Sage',
-    sage_revenue: 'Actual earnings',
-    sage_result: 'Actual result',
-    source: 'Source (column name in budget)',
-};
-
-// getrennte Auswahl je Variante, damit beim Umschalten nichts verloren geht
-const desiredColumnsAggregated = ref(Object.keys(aggregatedColumns));
-const desiredColumnsDetailed = ref(Object.keys(detailedColumns));
-
-const availableColumns = computed(() => generateDetailedExport.value ? detailedColumns : aggregatedColumns);
-
-const currentDesiredColumns = computed({
-    get: () => generateDetailedExport.value ? desiredColumnsDetailed.value : desiredColumnsAggregated.value,
-    set: (value) => {
-        if (generateDetailedExport.value) {
-            desiredColumnsDetailed.value = value;
-        } else {
-            desiredColumnsAggregated.value = value;
-        }
+const applyTemplate = () => {
+    const template = selectedTemplate.value;
+    templateMessage.value = '';
+    templateError.value = '';
+    if (!template) {
+        return;
     }
-});
+
+    generateDetailedExport.value = !!template.is_detailed;
+    if (template.is_detailed) {
+        columnListDetailed.value = columnListFromTemplate(detailedColumns, template.columns);
+    } else {
+        columnListAggregated.value = columnListFromTemplate(aggregatedColumns, template.columns);
+    }
+    startBudgetDeadline.value = template.start_date ?? startBudgetDeadline.value;
+    endBudgetDeadline.value = template.end_date ?? endBudgetDeadline.value;
+    showColumns.value = true;
+};
+
+const saveTemplate = async (template) => {
+    savingTemplate.value = true;
+    templateError.value = '';
+    templateMessage.value = '';
+    const data = {
+        name: template ? template.name : newTemplateName.value.trim(),
+        is_detailed: generateDetailedExport.value,
+        columns: currentDesiredColumns.value,
+        start_date: startBudgetDeadline.value || null,
+        end_date: endBudgetDeadline.value || null,
+    };
+    try {
+        const response = template
+            ? await axios.patch(route('projects.export.budget-templates.update', template.id), data)
+            : await axios.post(route('projects.export.budget-templates.store'), data);
+        await loadTemplates();
+        selectedTemplateId.value = response.data.id;
+        showNewTemplateName.value = false;
+        newTemplateName.value = '';
+        templateMessage.value = $t('Template saved.');
+    } catch (error) {
+        const errors = error.response?.data?.errors ?? {};
+        templateError.value = Object.values(errors)[0]?.[0] ?? $t('Template could not be saved.');
+    } finally {
+        savingTemplate.value = false;
+    }
+};
+
+const deleteTemplate = async () => {
+    const template = selectedTemplate.value;
+    if (!template || !window.confirm($t('Delete template "{0}"?', [template.name]))) {
+        return;
+    }
+    savingTemplate.value = true;
+    try {
+        await axios.delete(route('projects.export.budget-templates.destroy', template.id));
+        selectedTemplateId.value = null;
+        await loadTemplates();
+    } finally {
+        savingTemplate.value = false;
+    }
+};
+
+onMounted(loadTemplates);
 
 const downloadExportProjectBudgetsByBudgetDeadline = () => {
-    showMandatoryFieldsErrorText.value = startBudgetDeadline.value === null || endBudgetDeadline.value === null;
+    showMandatoryFieldsErrorText.value = !startBudgetDeadline.value || !endBudgetDeadline.value;
     showNoColumnsErrorText.value = currentDesiredColumns.value.length === 0;
 
     if (showMandatoryFieldsErrorText.value || showNoColumnsErrorText.value) {

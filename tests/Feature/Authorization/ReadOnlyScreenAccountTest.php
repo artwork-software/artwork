@@ -40,11 +40,17 @@ final class ReadOnlyScreenAccountTest extends FeatureTestCase
         return value($this->sharedProps()['canSeeEventVerifications']);
     }
 
+    /**
+     * Die Menü-Tests laufen in einem Haus, das Raumanfragen nutzt (ein Raum ist nicht für alle fest buchbar);
+     * ohne solche Räume und ohne Terminprüfung sieht niemand den Menüpunkt.
+     */
     private function setDirectBooking(bool $enabled): void
     {
         $settings = app(EventSettings::class);
         $settings->always_direct_booking = $enabled;
         $settings->save();
+
+        Room::factory()->create(['everyone_can_book' => false]);
     }
 
     #[Test]
@@ -116,7 +122,8 @@ final class ReadOnlyScreenAccountTest extends FeatureTestCase
     {
         $this->setDirectBooking(false);
         $requester = $this->actingAsUserWith(self::SCREEN_PERMISSIONS);
-        Room::factory()->create()->users()->attach($requester->id, ['is_admin' => false, 'can_request' => true]);
+        Room::factory()->create(['everyone_can_book' => false])
+            ->users()->attach($requester->id, ['is_admin' => false, 'can_request' => true]);
 
         $this->assertTrue($this->canSeeEventVerifications());
     }
@@ -150,11 +157,11 @@ final class ReadOnlyScreenAccountTest extends FeatureTestCase
         $this->setDirectBooking(false);
         $requester = $this->actingAsUserWith(self::SCREEN_PERMISSIONS);
         $this->assertFalse($this->canSeeEventVerifications());
-        $this->assertTrue(Cache::has("user:{$requester->id}:can_request_events"));
+        $this->assertTrue(Cache::has("user:{$requester->id}:event_verifications_menu"));
 
         User::forgetCachedShareDataForIds([$requester->id]);
 
-        $this->assertFalse(Cache::has("user:{$requester->id}:can_request_events"));
+        $this->assertFalse(Cache::has("user:{$requester->id}:event_verifications_menu"));
     }
 
     #[Test]

@@ -1,11 +1,11 @@
 <template>
     <ArtworkBaseModal
-        :title="contactType ? $t('Edit contact type') : $t('New contact type')"
-        :description="$t('Define the contact type and select which property groups apply to it.')"
+        :title="contactType ? 'Edit contact type' : 'New contact type'"
+        description="Define the contact type and select which property groups apply to it."
         modal-size="sm:max-w-3xl"
         @close="$emit('close')"
     >
-        <div class="mt-4 space-y-6">
+        <div class="space-y-6">
             <!-- Basics -->
             <div class="flex items-center gap-x-3">
                 <IconSelector
@@ -13,7 +13,7 @@
                     @update:modelValue="(icon) => form.icon = icon"
                 />
                 <div class="w-full">
-                    <BaseInput id="type_name" v-model="form.name" :label="$t('Name')" :error="form.errors.name" />
+                    <BaseInput id="type_name" v-model="form.name" label="Name" required :error="nameError" />
                 </div>
                 <ColorPickerComponent
                     :color="form.color"
@@ -77,15 +77,14 @@
                                 icon-size="h-4 w-4"
                                 @click.stop
                             />
-                            <input
+                            <BaseCheckbox
                                 v-else
-                                type="checkbox"
-                                class="rounded border-border text-accent-600 shrink-0"
-                                :checked="isGroupFullyChecked(group)"
-                                :indeterminate="isGroupPartiallyChecked(group)"
+                                :id="`type_group_${group.id}`"
+                                class="shrink-0"
+                                :model-value="isGroupFullyChecked(group) ? true : (isGroupPartiallyChecked(group) ? 'indeterminate' : false)"
                                 :disabled="!(group.properties?.length)"
                                 @click.stop
-                                @change="toggleGroup(group)"
+                                @update:model-value="toggleGroup(group)"
                             />
                             <span class="text-sm font-medium truncate" :class="isGroupAssigned(group) ? 'text-text' : 'text-text-subtle'">
                                 {{ $t(group.name) }}
@@ -114,46 +113,54 @@
                                         icon="IconLock"
                                         icon-size="h-4 w-4"
                                     />
-                                    <input
+                                    <BaseCheckbox
                                         v-else
-                                        type="checkbox"
-                                        class="rounded border-border text-accent-600"
-                                        :checked="checkedPropertyIds.has(property.id)"
-                                        @change="toggleProperty(property)"
+                                        :id="`type_property_${property.id}`"
+                                        :model-value="checkedPropertyIds.has(property.id)"
+                                        @update:model-value="toggleProperty(property)"
                                     />
                                     <span class="text-sm">{{ property.name }}</span>
                                     <span class="text-xs text-text-subtle bg-surface-sunken rounded px-2 py-0.5">
                                         {{ $t(propertyTypeLabels[property.type] ?? property.type) }}
                                     </span>
                                 </div>
-                                <div v-if="checkedPropertyIds.has(property.id)" class="ml-7 mt-1 flex items-center gap-4">
-                                    <label class="flex items-center gap-1 text-xs cursor-pointer text-text-muted">
-                                        <input type="checkbox" v-model="pivotData[property.id].is_required" class="rounded border-border text-accent-600 h-3.5 w-3.5" />
-                                        {{ $t('Mandatory field') }}
-                                    </label>
-                                    <label class="flex items-center gap-1 text-xs cursor-pointer text-text-muted">
-                                        <input type="checkbox" v-model="pivotData[property.id].show_in_list" class="rounded border-border text-accent-600 h-3.5 w-3.5" />
-                                        {{ $t('Show in list view') }}
-                                    </label>
-                                    <label v-if="property.type !== 'upload'" class="flex items-center gap-1 text-xs cursor-pointer text-text-muted">
-                                        <input type="checkbox" v-model="pivotData[property.id].is_filterable" class="rounded border-border text-accent-600 h-3.5 w-3.5" />
-                                        {{ $t('Filterable') }}
-                                    </label>
+                                <div v-if="checkedPropertyIds.has(property.id)" class="ml-7 mt-1 flex flex-wrap items-center gap-x-4 gap-y-1">
+                                    <BaseCheckbox
+                                        :id="`type_property_${property.id}_required`"
+                                        v-model="pivotData[property.id].is_required"
+                                        :label="$t('Mandatory field')"
+                                    />
+                                    <BaseCheckbox
+                                        :id="`type_property_${property.id}_list`"
+                                        v-model="pivotData[property.id].show_in_list"
+                                        :label="$t('Show in list view')"
+                                    />
+                                    <BaseCheckbox
+                                        v-if="property.type !== 'upload'"
+                                        :id="`type_property_${property.id}_filter`"
+                                        v-model="pivotData[property.id].is_filterable"
+                                        :label="$t('Filterable')"
+                                    />
                                 </div>
                             </div>
                         </div>
                     </div>
                     </template>
                 </draggable>
-            </div>
-
-            <div class="flex justify-end gap-3">
-                <BaseUIButton variant="secondary" hide-icon @click="$emit('close')">{{ $t('Cancel') }}</BaseUIButton>
-                <BaseUIButton variant="primary" hide-icon @click="submit" :disabled="form.processing">
-                    {{ contactType ? $t('Save') : $t('Create') }}
-                </BaseUIButton>
+                <p v-if="propertiesError" class="mt-2 text-xs text-danger" role="alert">{{ propertiesError }}</p>
             </div>
         </div>
+        <template #footer>
+            <BaseUIButton label="Cancel" is-cancel-button hide-icon :disabled="form.processing" @click="$emit('close')" />
+            <BaseUIButton
+                variant="primary"
+                :label="contactType ? 'Save' : 'Create'"
+                icon="IconCheck"
+                :disabled="!canSave"
+                :processing="form.processing"
+                @click="submit"
+            />
+        </template>
     </ArtworkBaseModal>
 </template>
 
@@ -165,17 +172,21 @@ import ArtworkBaseModal from '@/Artwork/Modals/ArtworkBaseModal.vue'
 import SettingsGuideBanner from '@/Artwork/Guide/SettingsGuideBanner.vue'
 import BaseInput from '@/Artwork/Inputs/BaseInput.vue'
 import BaseUIButton from '@/Artwork/Buttons/BaseUIButton.vue'
+import BaseCheckbox from '@/Artwork/Inputs/BaseCheckbox.vue'
 import IconSelector from '@/Components/Icon/IconSelector.vue'
 import ColorPickerComponent from '@/Components/Globale/ColorPickerComponent.vue'
 import ToolTipComponent from '@/Components/ToolTips/ToolTipComponent.vue'
 import { IconChevronDown, IconGripVertical } from '@tabler/icons-vue'
 import { useTranslation } from '@/Composeables/Translation.js'
+import { isNameTaken, succeededWithoutError } from '@/Pages/CRM/Settings/crmSettingsTools.js'
 
 const $t = useTranslation()
 
 const props = defineProps({
     contactType: { type: Object, default: null },
     propertyGroups: { type: Array, required: true },
+    /** Namen der übrigen Kontakttypen für die Dublettenprüfung */
+    otherNames: { type: Array, default: () => [] },
 })
 
 const emit = defineEmits(['close'])
@@ -204,6 +215,16 @@ const form = useForm({
     color: props.contactType?.color ?? '#0d6be3',
     properties: [],
 })
+
+const nameIsTaken = computed(() => isNameTaken(props.otherNames, form.name, props.contactType?.name ?? ''))
+const nameError = computed(() => (
+    nameIsTaken.value ? $t('An entry with this name already exists.') : form.errors.name
+))
+const canSave = computed(() => form.name.trim() !== '' && !nameIsTaken.value && !form.processing)
+
+// Fehler zu einzelnen Zuordnungen (properties.3.id …) gesammelt unter der Gruppenliste
+const propertiesError = computed(() => Object.entries(form.errors)
+    .find(([field]) => field === 'properties' || field.startsWith('properties.'))?.[1] ?? '')
 
 // -- Assignment state, derived per property like the previous PropertyAssignmentModal --
 const initialPivotData = {}
@@ -304,6 +325,10 @@ const toggleProperty = (property) => {
 }
 
 const submit = () => {
+    if (!canSave.value) {
+        return
+    }
+    form.name = form.name.trim()
     // Reihenfolge der (gedraggten) Gruppen in fortlaufende Pivot-sort_order übersetzen
     let sortCounter = 0
     form.properties = []
@@ -320,16 +345,19 @@ const submit = () => {
         }
     }
 
+    // Abgelehnt mit Fehler-Flash: Dialog bleibt offen, die Meldung kommt als Toast
+    const options = {
+        preserveScroll: true,
+        onSuccess: (page) => {
+            if (succeededWithoutError(page)) {
+                emit('close')
+            }
+        },
+    }
     if (props.contactType) {
-        form.patch(route('crm.types.update', props.contactType.id), {
-            preserveScroll: true,
-            onSuccess: () => emit('close'),
-        })
+        form.patch(route('crm.types.update', props.contactType.id), options)
     } else {
-        form.post(route('crm.types.store'), {
-            preserveScroll: true,
-            onSuccess: () => emit('close'),
-        })
+        form.post(route('crm.types.store'), options)
     }
 }
 </script>

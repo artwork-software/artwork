@@ -107,6 +107,14 @@
                             @update-permission="updateUserPermission(user, $event)"
                             @toggle-role="addRoleToUser(user, $event)"
                         />
+                        <!-- „Schreibrechte für alle Projekte“: eigene Projektrolle ja, Rechte nein -->
+                        <ProjectTeamPermissionsDropdown
+                            v-else-if="mayAssignOwnRolesOnly(user)"
+                            :user="user"
+                            :project-roles="projectRoles"
+                            roles-only
+                            @toggle-role="addRoleToUser(user, $event)"
+                        />
 
                         <button
                             v-if="mayRemoveFromTeam(user)"
@@ -480,6 +488,12 @@ const checkUserAuth = (user) => {
         ? /* @ts-ignore */ hasAdminRole()
         : false
 }
+
+/**
+ * Wer nur über „Schreibrechte für alle Projekte“ im Projekt arbeitet, weist sich selbst
+ * Projektrollen zu, ändert aber keine Rechte (ProjectTeamService::restrictToOwnRoles).
+ */
+const mayAssignOwnRolesOnly = (user) => authUserId.value === user.id && can('write projects')
 
 /**
  * Projektleitungen entfernen nur Projektleitung, Ersteller:in und Personen mit „Projekte verwalten“

@@ -79,8 +79,10 @@ class InventoryArticlePropertyService
     {
         DB::transaction(function () use ($property, $attributes, $renames): void {
             $typeChanged = array_key_exists('type', $attributes) && $attributes['type'] !== $property->type;
+            $pricesProvided = array_key_exists('value_prices', $attributes);
 
             $property->update($attributes);
+            $this->reconcileValuePrices($property, $pricesProvided ? [] : $renames);
 
             if ($typeChanged) {
                 $this->clearLeftoversOfFormerType($property);
@@ -88,6 +90,55 @@ class InventoryArticlePropertyService
 
             $this->renameValues($property, $renames);
         });
+    }
+
+    /**
+     * Hält die Verleihpreise je Antwort passend zur Definition. Die Preisermittlung findet eine Regel über
+     * den Text der Antwort: eine umbenannte Antwort nimmt ihren Preis deshalb mit, eine entfernte verliert
+     * ihn, und ein Typ ohne Preise führt keine Regeln mehr.
+     *
+     * @param array<int, array{from: string, to: string}> $renames nur anwenden, wenn die Preise nicht
+     *     mitgeschickt wurden: mitgeschickte Preise tragen schon die neuen Namen
+     */
+    private function reconcileValuePrices(InventoryArticleProperties $property, array $renames): void
+    {
+        $rules = $property->value_prices;
+
+        if (!is_array($rules) || $rules === []) {
+            return;
+        }
+
+        if ($property->type === 'checkbox') {
+            $reconciled = [array_values($rules)[0]];
+        } elseif ($property->type === 'selection') {
+            $newNames = collect($renames)->pluck('to', 'from')->all();
+            $selectValues = array_map('strval', (array) ($property->select_values ?? []));
+            $seen = [];
+            $reconciled = [];
+
+            foreach ($rules as $rule) {
+                if (!is_array($rule)) {
+                    continue;
+                }
+
+                $value = (string) ($rule['value'] ?? '');
+                $value = $newNames[$value] ?? $value;
+
+                // jede Antwort höchstens eine Regel, und nur Antworten, die es in der Liste gibt
+                if (isset($seen[$value]) || !in_array($value, $selectValues, true)) {
+                    continue;
+                }
+
+                $seen[$value] = true;
+                $reconciled[] = [...$rule, 'value' => $value];
+            }
+        } else {
+            $reconciled = [];
+        }
+
+        if ($reconciled !== $rules) {
+            $property->update(['value_prices' => $reconciled === [] ? null : $reconciled]);
+        }
     }
 
     /**

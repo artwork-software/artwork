@@ -178,6 +178,22 @@ class Project extends Model
     }
 
     /**
+     * Vertragspartner*innen der Künstler*innenaufenthalte (je eine Tabelle im Reiter, je eine Seite im
+     * Per-Diem-Export), in der Reihenfolge des Hinzufügens.
+     *
+     * @return BelongsToMany<CrmContact, $this>
+     */
+    public function artistResidencyContractPartners(): BelongsToMany
+    {
+        return $this->belongsToMany(
+            CrmContact::class,
+            'artist_residency_contract_partners',
+            'project_id',
+            'crm_contact_id'
+        )->withTimestamps()->orderBy('artist_residency_contract_partners.id');
+    }
+
+    /**
      * Künstler*innen für die Anzeige: Freitext plus verknüpfte CRM-Künstler*innen (ProjectArtistService).
      */
     public function artistDisplayText(): string

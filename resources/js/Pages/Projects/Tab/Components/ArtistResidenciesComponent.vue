@@ -17,7 +17,13 @@
                     direction="bottom"
                     @click="openExportArtistResidenciesModal = true"
                 />
-                <BaseUIButton @click="showAddEditArtistResidenciesModal = true" :label="$t('Add artist residency')" is-add-button/>
+                <BaseUIButton
+                    variant="secondary"
+                    icon="IconUserPlus"
+                    :label="$t('Add contract partner')"
+                    @click="showContractPartnerSearch = true"
+                />
+                <BaseUIButton @click="addResidencyFor(null)" :label="$t('Add artist residency')" is-add-button/>
             </div>
         </div>
         <div class="max-w-lg">
@@ -26,32 +32,57 @@
                 text="Saved. The Artist Residency has been successfully applied."
             />
         </div>
-        <div class="mt-8 flow-root border-b border-dashed border-border-strong">
-            <div class="-mx-4 -my-2 overflow-x-auto sm:-mx-6 lg:-mx-8">
-                <div class="inline-block min-w-full py-2 align-middle sm:px-6 lg:px-8">
-                    <table class="min-w-full divide-y divide-border">
-                        <thead>
-                        <tr>
-                            <th v-for="(column, columnIndex) in enabledNameColumns" :key="column.key" scope="col"
-                                :class="columnIndex === 0 ? 'py-3.5 pl-4 pr-3 text-left text-sm font-semibold text-text sm:pl-0'
-                                    : 'px-3 py-3.5 text-left text-sm font-semibold text-text'">
-                                {{ $t(nameColumnLabels[column.key] ?? column.key) }}
-                            </th>
-                            <th scope="col" class="px-3 py-3.5 text-left text-sm font-semibold text-text">{{ $t('Position') }}</th>
-                            <th scope="col" class="px-3 py-3.5 text-left text-sm font-semibold text-text">{{ $t('phone number') }}</th>
-                            <th scope="col" class="px-3 py-3.5 text-left text-sm font-semibold text-text">{{ $t('Arrival date') }}</th>
-                            <th scope="col" class="px-3 py-3.5 text-left text-sm font-semibold text-text">{{ $t('Date departure') }}</th>
-                            <th scope="col" class="px-3 py-3.5 text-left text-sm font-semibold text-text">{{ $t('Accommodation') }}</th>
-                            <th scope="col" class="px-3 py-3.5 text-left text-sm font-semibold text-text">{{ $t('Room type') }}</th>
-                            <th scope="col" class="px-3 py-3.5 text-left text-sm font-semibold text-text">{{ $t('Total cost') }}</th>
-                            <th scope="col" class="px-3 py-3.5 text-left text-sm font-semibold text-text">{{ $t('Description') }}</th>
-                            <th scope="col" class="relative py-3.5 pl-3 pr-4 sm:pr-0"></th>
-                        </tr>
-                        </thead>
-                        <tbody class="divide-y divide-border-subtle">
-                            <SingleArtistResidency :project="project" v-for="artist_residency in localArtistResidencies" :artist_residency="artist_residency" :name-columns="enabledNameColumns" @edit-residency="editResidency" @deleted="fetchArtistResidencies" @duplicated="fetchArtistResidencies" :key="artist_residency.id"/>
-                        </tbody>
-                    </table>
+        <!-- Je Vertragspartner*in eine eigene Tabelle, danach die Aufenthalte ohne Vertragspartner*in -->
+        <div v-for="group in residencyGroups" :key="group.key" class="mt-8">
+            <div v-if="contractPartners.length > 0" class="flex flex-wrap items-center justify-between gap-2">
+                <div class="min-w-0">
+                    <div class="text-xs text-text-subtle">{{ $t('Contract partner') }}</div>
+                    <div class="truncate text-sm font-semibold text-text">
+                        {{ group.partner ? group.partner.display_name : $t('Without contract partner') }}
+                    </div>
+                </div>
+                <div v-if="group.partner" class="flex items-center gap-x-3 print:hidden">
+                    <BaseUIButton
+                        :label="$t('Add artist residency')"
+                        is-add-button
+                        is-small
+                        @click="addResidencyFor(group.partner)"
+                    />
+                    <ToolTipComponent
+                        :icon="IconTrash"
+                        :tooltip-text="$t('Remove contract partner')"
+                        direction="bottom"
+                        @click="contractPartnerToRemove = group.partner"
+                    />
+                </div>
+            </div>
+            <div class="mt-3 flow-root border-b border-dashed border-border-strong">
+                <div class="-mx-4 -my-2 overflow-x-auto sm:-mx-6 lg:-mx-8">
+                    <div class="inline-block min-w-full py-2 align-middle sm:px-6 lg:px-8">
+                        <table class="min-w-full divide-y divide-border">
+                            <thead>
+                            <tr>
+                                <th v-for="(column, columnIndex) in enabledNameColumns" :key="column.key" scope="col"
+                                    :class="columnIndex === 0 ? 'py-3.5 pl-4 pr-3 text-left text-sm font-semibold text-text sm:pl-0'
+                                        : 'px-3 py-3.5 text-left text-sm font-semibold text-text'">
+                                    {{ $t(nameColumnLabels[column.key] ?? column.key) }}
+                                </th>
+                                <th scope="col" class="px-3 py-3.5 text-left text-sm font-semibold text-text">{{ $t('Position') }}</th>
+                                <th scope="col" class="px-3 py-3.5 text-left text-sm font-semibold text-text">{{ $t('phone number') }}</th>
+                                <th scope="col" class="px-3 py-3.5 text-left text-sm font-semibold text-text">{{ $t('Arrival date') }}</th>
+                                <th scope="col" class="px-3 py-3.5 text-left text-sm font-semibold text-text">{{ $t('Date departure') }}</th>
+                                <th scope="col" class="px-3 py-3.5 text-left text-sm font-semibold text-text">{{ $t('Accommodation') }}</th>
+                                <th scope="col" class="px-3 py-3.5 text-left text-sm font-semibold text-text">{{ $t('Room type') }}</th>
+                                <th scope="col" class="px-3 py-3.5 text-left text-sm font-semibold text-text">{{ $t('Total cost') }}</th>
+                                <th scope="col" class="px-3 py-3.5 text-left text-sm font-semibold text-text">{{ $t('Description') }}</th>
+                                <th scope="col" class="relative py-3.5 pl-3 pr-4 sm:pr-0"></th>
+                            </tr>
+                            </thead>
+                            <tbody class="divide-y divide-border-subtle">
+                                <SingleArtistResidency :project="project" v-for="artist_residency in group.residencies" :artist_residency="artist_residency" :name-columns="enabledNameColumns" @edit-residency="editResidency" @deleted="fetchArtistResidencies" @duplicated="fetchArtistResidencies" :key="artist_residency.id"/>
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
             </div>
         </div>
@@ -84,6 +115,25 @@
         :default-do-not-save-artist="defaultDoNotSaveArtist"
         :default-daily-allowance="defaultDailyAllowance"
         :can-view-accommodations="canViewAccommodations"
+        :contract-partners="contractPartners"
+        :default-contract-partner-id="contractPartnerForNewResidency"
+    />
+
+    <!-- Vertragspartner*in aus dem CRM hinzufügen: legt eine eigene Tabelle an -->
+    <CrmContactSearchModal
+        v-if="showContractPartnerSearch"
+        :contact-types="crmContactTypes"
+        @close="showContractPartnerSearch = false"
+        @contact-selected="addContractPartner"
+    />
+
+    <ConfirmDeleteModal
+        v-if="contractPartnerToRemove"
+        :title="$t('Remove contract partner')"
+        :description="$t('The table of “{name}” is removed. Its residencies are kept and listed without contract partner.', {name: contractPartnerToRemove.display_name})"
+        @close="contractPartnerToRemove = null"
+        @closed="contractPartnerToRemove = null"
+        @delete="removeContractPartner"
     />
 
     <ExportArtistResidenciesModal
@@ -99,7 +149,7 @@
 import TinyPageHeadline from "@/Components/Headlines/TinyPageHeadline.vue";
 import AddButtonSmall from "@/Layouts/Components/General/Buttons/AddButtonSmall.vue";
 import BaseMenu from "@/Components/Menu/BaseMenu.vue";
-import {IconBuildingSkyscraper, IconEdit, IconFileExport, IconMoneybag} from "@tabler/icons-vue";
+import {IconBuildingSkyscraper, IconEdit, IconFileExport, IconMoneybag, IconTrash} from "@tabler/icons-vue";
 import {MenuItem} from "@headlessui/vue";
 import AddEditArtistResidenciesModal
     from "@/Pages/Projects/Components/ArtistResidenciesComponents/AddEditArtistResidenciesModal.vue";
@@ -113,6 +163,12 @@ import ExportArtistResidenciesModal
     from "@/Pages/Projects/Components/ArtistResidenciesComponents/ExportArtistResidenciesModal.vue";
 import BasePageTitle from "@/Artwork/Titles/BasePageTitle.vue";
 import BaseUIButton from "@/Artwork/Buttons/BaseUIButton.vue";
+import CrmContactSearchModal from "@/Pages/DocumentRequests/Components/CrmContactSearchModal.vue";
+import ConfirmDeleteModal from "@/Layouts/Components/ConfirmDeleteModal.vue";
+import {
+    groupResidenciesByContractPartner,
+    residencyAllowanceTotal,
+} from "@/Pages/Projects/Components/ArtistResidenciesComponents/residencyContractPartners.js";
 
 const props = defineProps({
     loadedProjectInformation: {
@@ -148,6 +204,44 @@ const defaultBreakfastDeduction = ref(5.60);
 const defaultDoNotSaveArtist = ref(false);
 const defaultDailyAllowance = ref(0.00);
 const canViewAccommodations = ref(false);
+
+// Vertragspartner*innen (CRM-Kontakte): je eine Tabelle, je eine Seite im Per-Diem-Export
+const contractPartners = ref([]);
+const crmContactTypes = ref([]);
+const showContractPartnerSearch = ref(false);
+const contractPartnerToRemove = ref(null);
+const contractPartnerForNewResidency = ref(null);
+
+const residencyGroups = computed(() =>
+    groupResidenciesByContractPartner(localArtistResidencies.value, contractPartners.value)
+);
+
+const addResidencyFor = (partner) => {
+    contractPartnerForNewResidency.value = partner?.id ?? null;
+    showAddEditArtistResidenciesModal.value = true;
+};
+
+async function addContractPartner(contact) {
+    showContractPartnerSearch.value = false;
+    await axios.post(
+        route('artist-residencies.contract-partners.store', {project: props.project.id}),
+        {crm_contact_id: contact.id}
+    );
+    await fetchArtistResidencies();
+}
+
+async function removeContractPartner() {
+    const partner = contractPartnerToRemove.value;
+    contractPartnerToRemove.value = null;
+    if (!partner) {
+        return;
+    }
+    await axios.delete(route('artist-residencies.contract-partners.destroy', {
+        project: props.project.id,
+        crmContact: partner.id,
+    }));
+    await fetchArtistResidencies();
+}
 const nameColumns = ref([
     { key: 'name', enabled: true },
     { key: 'first_name', enabled: false },
@@ -196,6 +290,8 @@ async function fetchArtistResidencies() {
         defaultDoNotSaveArtist.value = data?.default_do_not_save_artist ?? false;
         defaultDailyAllowance.value = data?.default_daily_allowance ?? 0.00;
         canViewAccommodations.value = data?.can_view_accommodations === true;
+        contractPartners.value = data?.contract_partners ?? [];
+        crmContactTypes.value = data?.crm_contact_types ?? [];
         if (Array.isArray(data?.name_columns) && data.name_columns.length > 0) {
             nameColumns.value = data.name_columns;
         }
@@ -211,6 +307,7 @@ const closeAddEditArtistResidenciesModal = (boolean) => {
     showAddEditArtistResidenciesModal.value = false;
 
     artistResidencyToEdit.value = null;
+    contractPartnerForNewResidency.value = null;
     if (boolean) {
         showSaveSuccess.value = true;
         setTimeout(() => {
@@ -237,9 +334,7 @@ const totalCostOfArtistResidencies = computed(() => {
 const totalAllowanceOfArtistResidencies = computed(() => {
     let totalAllowance = 0;
     localArtistResidencies.value.forEach((artist_residency) => {
-        const dailyAllowanceTotal = artist_residency.daily_allowance * (artist_residency.days + Math.floor(artist_residency.additional_daily_allowance));
-        const breakfastDeduction = (artist_residency.breakfast_count || 0) * (artist_residency.breakfast_deduction_per_day || 0);
-        totalAllowance += dailyAllowanceTotal - breakfastDeduction;
+        totalAllowance += residencyAllowanceTotal(artist_residency);
     });
     return totalAllowance.toFixed(2);
 })

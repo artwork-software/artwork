@@ -940,7 +940,7 @@ class User extends Model implements
         foreach ($userIds as $userId) {
             \Illuminate\Support\Facades\Cache::forget("user:{$userId}:roles_permissions");
             \Illuminate\Support\Facades\Cache::forget("user:{$userId}:can_see_incoming_requests");
-            \Illuminate\Support\Facades\Cache::forget("user:{$userId}:can_request_events");
+            \Illuminate\Support\Facades\Cache::forget("user:{$userId}:event_verifications_menu");
             \Illuminate\Support\Facades\Cache::forget("user:{$userId}:shift_workflow_flags");
         }
     }

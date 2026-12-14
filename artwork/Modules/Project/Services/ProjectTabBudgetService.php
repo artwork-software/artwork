@@ -12,6 +12,7 @@ class ProjectTabBudgetService
 {
     public function __construct(
         private readonly BudgetService $budgetService,
+        private readonly ProjectHistoryService $projectHistoryService,
     ) {
     }
 
@@ -50,6 +51,11 @@ class ProjectTabBudgetService
             'users' => $usersData->values()->toArray(),
             'access_budget' => $usersData->filter(fn($u) => $u['pivot_access_budget'])->values()->toArray(),
             'managerUsers' => $usersData->filter(fn($u) => $u['pivot_is_manager'])->values()->toArray(),
+            // Der Projektkopf kommt über die Seiten-Props und lädt beim Speichern im Budget nicht neu:
+            // "zuletzt geändert" reist deshalb mit den Budgetdaten.
+            'latestChange' => $viewer instanceof User
+                ? $this->projectHistoryService->latestChange($project, $viewer)
+                : null,
         ];
     }
 }

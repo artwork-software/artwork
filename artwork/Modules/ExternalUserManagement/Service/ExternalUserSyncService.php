@@ -37,6 +37,8 @@ class ExternalUserSyncService
 
         if ($ldapUsers->isEmpty()) {
             $notify('warn', "No users found for source: {$source->name}");
+            $this->rememberSyncTime($source);
+
             return ['total' => 0, 'synced' => 0, 'skipped' => 0];
         }
 
@@ -100,8 +102,25 @@ class ExternalUserSyncService
         }
 
         $notify('info', "Successfully synced source: {$source->name}");
+        $this->rememberSyncTime($source);
 
         return ['total' => $total, 'synced' => $synced, 'skipped' => $skipped];
+    }
+
+    /**
+     * Hält den Zeitpunkt des durchgelaufenen Abgleichs an der Quelle fest (Anzeige „Letzter Abgleich“).
+     * Ein Fehler dabei darf den Abgleich selbst nie scheitern lassen.
+     */
+    private function rememberSyncTime(ExternalUserSource $source): void
+    {
+        try {
+            ExternalUserSource::query()
+                ->whereKey($source->getKey())
+                ->toBase()
+                ->update(['last_synced_at' => now()]);
+        } catch (\Throwable $e) {
+            report($e);
+        }
     }
 
     private function syncUser(ExternalUserSource $source, array $ldapUser): void

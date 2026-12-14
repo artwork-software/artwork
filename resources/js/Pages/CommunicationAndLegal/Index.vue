@@ -1,118 +1,159 @@
 <template>
-    <ToolSettingsHeader :title="$t('Communication & Legal')">
-        <div v-if="this.$page.props.flash.success"
-             class="w-full font-bold text-sm border-1 border-success rounded bg-success p-2 text-white mb-3">
-            {{ this.$page.props.flash.success }}
-        </div>
+    <ToolSettingsHeader>
         <SettingsGuideBanner
-            class="mt-6"
+            class="mb-4"
             storage-key="settings-guide.tool.communication-and-legal"
             title="How does this area work?"
             :paragraphs="[
                 'The details on this page appear in system emails, on the login page and in generated PDFs.',
-                'Every field saves automatically as soon as you leave it.',
+                'This tab is only saved when you click the save button.',
             ]"
         />
-        <div class="grid grid-cols-1 gap-4 mt-10 max-w-lg">
-            <div class="">
-                <div class="sm:col-span-3">
-                    <BaseInput @focusout="updateCommunicationAndLegal" v-model="mailForm.page_title" id="page_title" :label="$t('Page Title')"/>
-                </div>
-            </div>
-            <div class="">
-                <div class="sm:col-span-3">
-                    <BaseInput @focusout="updateCommunicationAndLegal" v-model="mailForm.businessName" id="businessName" :label="$t('Our Organization')"/>
-                </div>
-            </div>
-            <div class="">
-                <div class="sm:col-span-3">
-                    <BaseInput @focusout="updateCommunicationAndLegal" v-model="mailForm.impressumLink" id="impressumLink" :label="$t('Link to Legal Notice')"/>
-                    <span v-if="showInvalidImpressumLinkErrorText"
-                          class="text-danger text-xs mt-1">
-                        {{ $t('Invalid URL (Example: https://google.com)') }}
-                    </span>
-                </div>
-            </div>
-            <div class="">
-                <div class="sm:col-span-3">
-                    <BaseInput @focusout="updateCommunicationAndLegal" v-model="mailForm.privacyLink" id="privacyLink" :label="$t('Link to Privacy Policy')"/>
-                    <span v-if="showInvalidPrivacyLinkErrorText"
-                          class="text-danger text-xs mt-1">
-                        {{ $t('Invalid URL (Example: https://google.com)') }}
-                    </span>
-                </div>
-            </div>
-            <div>
-                <div class="sm:col-span-3">
-                    <BaseInput id="invitationEmail"
-                                        v-model="mailForm.invitationEmail"
-                                        :label="$t('Invitation Email')"
-                                        @focusout="updateCommunicationAndLegal"/>
-                    <span v-if="showInvalidInvitationEmailAdressErrorText"
-                          class="text-danger text-xs mt-1">
-                        {{ $t('Invalid Email Address') }}
-                    </span>
-                </div>
-            </div>
-            <div>
-                <div class="sm:col-span-3">
-                    <BaseInput @focusout="updateCommunicationAndLegal" v-model="mailForm.businessEmail" id="businessEmail" :label="$t('Business Email')"/>
-                    <span v-if="showInvalidBusinessEmailAddressErrorText"
-                          class="text-danger text-xs mt-1">
-                        {{ $t('Invalid Email Address') }}
-                    </span>
-                    <p class="text-xs text-text-subtle mt-1">
-                        {{ $t('This address is the sender of almost all system notifications.') }}
-                    </p>
-                </div>
-            </div>
-            <div>
-                <div class="sm:col-span-8">
-                    <BaseInput
-                        :label="$t('Email-Footer')"
-                        v-model="mailForm.emailFooter"
-                        @focusout="updateCommunicationAndLegal"
-                        rows="4"
-                        id="emailFooter"/>
-                </div>
-            </div>
 
-            <SettingsGuideBanner
-                variant="inline"
-                storage-key="settings-guide.tool.communication-and-legal.playing-time-window"
-                title="What is the playing time window for?"
-                :paragraphs="[
-                    'This period is the default date range of the BI dashboards, the BI exports and the shift KPI evaluation.',
-                    'The playing time window also drives the shift plan key figures (free Sundays, 1.5-day combinations, days off) in the staff info window. The start must be before the end.',
-                ]"
-            />
-            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                <div class="">
+        <form id="communicationAndLegalForm" class="space-y-4 pb-8" novalidate @submit.prevent="save">
+            <SettingsCard
+                :title="$t('Organization')"
+                :description="$t('Name of your organization and the title shown in the browser tab.')"
+            >
+                <div class="grid max-w-3xl grid-cols-1 gap-4 lg:grid-cols-2">
                     <BaseInput
-                        :label="$t('Playing time window start')"
-                        v-model="mailForm.playingTimeWindowStart"
-                        @focusout="updateCommunicationAndLegal"
-                        rows="4"
-                        type="date"
-                        :error="showInvalidPlayingTimeWindowErrorText ? $t('The playing time window start must be before its end.') : ''"
-                        id="playingTimeWindowStart"/>
-                </div>
-                <div class="">
+                        id="page_title"
+                        v-model="form.page_title"
+                        label="Page Title"
+                        :error="form.errors.page_title ?? ''"
+                        :disabled="!canEdit"
+                        @update:model-value="form.clearErrors('page_title')"
+                    />
                     <BaseInput
-                        :label="$t('Playing time window end')"
-                        v-model="mailForm.playingTimeWindowEnd"
-                        @focusout="updateCommunicationAndLegal"
-                        rows="4"
-                        type="date"
-                        :error="showInvalidPlayingTimeWindowErrorText ? $t('The playing time window start must be before its end.') : ''"
-                        id="playingTimeWindowEnd"/>
+                        id="businessName"
+                        v-model="form.businessName"
+                        label="Our Organization"
+                        :error="form.errors.businessName ?? ''"
+                        :disabled="!canEdit"
+                        @update:model-value="form.clearErrors('businessName')"
+                    />
                 </div>
+            </SettingsCard>
 
-            </div>
+            <SettingsCard
+                :title="$t('Legal links')"
+                :description="$t('Linked on the login page and in the footer of every email. Only https addresses are accepted.')"
+            >
+                <div class="grid max-w-3xl grid-cols-1 gap-4 lg:grid-cols-2">
+                    <BaseInput
+                        id="impressumLink"
+                        v-model="form.impressumLink"
+                        label="Link to Legal Notice"
+                        placeholder="https://"
+                        :error="form.errors.impressumLink ?? ''"
+                        :disabled="!canEdit"
+                        @update:model-value="form.clearErrors('impressumLink')"
+                    />
+                    <BaseInput
+                        id="privacyLink"
+                        v-model="form.privacyLink"
+                        label="Link to Privacy Policy"
+                        placeholder="https://"
+                        :error="form.errors.privacyLink ?? ''"
+                        :disabled="!canEdit"
+                        @update:model-value="form.clearErrors('privacyLink')"
+                    />
+                </div>
+            </SettingsCard>
 
-            <div class="mt-8 border-t border-border-subtle pt-6">
-                <h3 class="text-sm font-semibold text-text mb-4">{{ $t('Letterhead') }}</h3>
+            <SettingsCard
+                :title="$t('Emails')"
+                :description="$t('Sender addresses and the footer that is added to every email.')"
+            >
+                <div class="max-w-3xl space-y-4">
+                    <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                        <BaseInput
+                            id="invitationEmail"
+                            v-model="form.invitationEmail"
+                            type="email"
+                            label="Invitation Email"
+                            :error="form.errors.invitationEmail ?? ''"
+                            :disabled="!canEdit"
+                            @update:model-value="form.clearErrors('invitationEmail')"
+                        />
+                        <div>
+                            <BaseInput
+                                id="businessEmail"
+                                v-model="form.businessEmail"
+                                type="email"
+                                label="Business Email"
+                                :error="form.errors.businessEmail ?? ''"
+                                :disabled="!canEdit"
+                                @update:model-value="form.clearErrors('businessEmail')"
+                            />
+                            <p class="mt-1 text-xs text-text-subtle">
+                                {{ $t('This address is the sender of almost all system notifications.') }}
+                            </p>
+                        </div>
+                    </div>
+                    <div>
+                        <BaseTextarea
+                            id="emailFooter"
+                            v-model="form.emailFooter"
+                            label="Email-Footer"
+                            :rows="4"
+                            auto-grow
+                            :max-rows="12"
+                            :maxlength="EMAIL_FOOTER_MAX_LENGTH"
+                            show-counter
+                            :error="form.errors.emailFooter ?? ''"
+                            :disabled="!canEdit"
+                            @update:model-value="form.clearErrors('emailFooter')"
+                        />
+                        <p class="mt-1 text-xs text-text-subtle">
+                            {{ $t('Several lines are possible, for example name, address and contact. Line breaks are kept in the emails; formatting and HTML are not.') }}
+                        </p>
+                    </div>
+                </div>
+            </SettingsCard>
+
+            <SettingsCard
+                :title="$t('Playing time window')"
+                :description="$t('Default period of the BI evaluations and the shift plan key figures.')"
+            >
                 <SettingsGuideBanner
+                    class="mb-4"
+                    variant="inline"
+                    storage-key="settings-guide.tool.communication-and-legal.playing-time-window"
+                    title="What is the playing time window for?"
+                    :paragraphs="[
+                        'This period is the default date range of the BI dashboards, the BI exports and the shift KPI evaluation.',
+                        'The playing time window also drives the shift plan key figures (free Sundays, 1.5-day combinations, days off) in the staff info window. The start must be before the end.',
+                    ]"
+                />
+                <div class="grid max-w-3xl grid-cols-1 gap-4 lg:grid-cols-2">
+                    <BaseInput
+                        id="playingTimeWindowStart"
+                        v-model="form.playingTimeWindowStart"
+                        type="date"
+                        label="Playing time window start"
+                        :error="form.errors.playingTimeWindowStart ?? ''"
+                        :disabled="!canEdit"
+                        @update:model-value="form.clearErrors('playingTimeWindowStart', 'playingTimeWindowEnd')"
+                    />
+                    <BaseInput
+                        id="playingTimeWindowEnd"
+                        v-model="form.playingTimeWindowEnd"
+                        type="date"
+                        label="Playing time window end"
+                        :error="form.errors.playingTimeWindowEnd ?? ''"
+                        :disabled="!canEdit"
+                        @update:model-value="form.clearErrors('playingTimeWindowEnd')"
+                    />
+                </div>
+            </SettingsCard>
+
+            <SettingsCard
+                :title="$t('Letterhead')"
+                :description="$t('Sender details for generated PDFs.')"
+            >
+                <SettingsGuideBanner
+                    class="mb-4"
                     variant="inline"
                     storage-key="settings-guide.tool.communication-and-legal.letterhead"
                     title="Where is the letterhead used?"
@@ -120,121 +161,139 @@
                         'The letterhead appears only in PDF exports, for example the per diem statements of artist residencies.',
                     ]"
                 />
-            </div>
-            <div class="">
-                <div class="sm:col-span-3">
-                    <BaseInput @focusout="updateCommunicationAndLegal" v-model="mailForm.letterheadName" id="letterheadName" :label="$t('Name in letterhead')"/>
+                <div class="grid max-w-3xl grid-cols-1 gap-4 lg:grid-cols-2">
+                    <BaseInput
+                        id="letterheadName"
+                        v-model="form.letterheadName"
+                        label="Name in letterhead"
+                        :error="form.errors.letterheadName ?? ''"
+                        :disabled="!canEdit"
+                        @update:model-value="form.clearErrors('letterheadName')"
+                    />
+                    <BaseInput
+                        id="letterheadStreet"
+                        v-model="form.letterheadStreet"
+                        label="Street for letterhead + house number"
+                        :error="form.errors.letterheadStreet ?? ''"
+                        :disabled="!canEdit"
+                        @update:model-value="form.clearErrors('letterheadStreet')"
+                    />
+                    <BaseInput
+                        id="letterheadZipCode"
+                        v-model="form.letterheadZipCode"
+                        label="Zip code for letterhead"
+                        :error="form.errors.letterheadZipCode ?? ''"
+                        :disabled="!canEdit"
+                        @update:model-value="form.clearErrors('letterheadZipCode')"
+                    />
+                    <BaseInput
+                        id="letterheadCity"
+                        v-model="form.letterheadCity"
+                        label="City for letterhead"
+                        :error="form.errors.letterheadCity ?? ''"
+                        :disabled="!canEdit"
+                        @update:model-value="form.clearErrors('letterheadCity')"
+                    />
+                    <BaseInput
+                        id="letterheadEmail"
+                        v-model="form.letterheadEmail"
+                        type="email"
+                        label="Email for letterhead"
+                        :error="form.errors.letterheadEmail ?? ''"
+                        :disabled="!canEdit"
+                        @update:model-value="form.clearErrors('letterheadEmail')"
+                    />
                 </div>
+            </SettingsCard>
+
+            <div
+                v-if="canEdit"
+                class="sticky bottom-0 z-10 flex flex-wrap items-center justify-end gap-3 rounded-lg border border-border-subtle bg-surface px-5 py-3 shadow-raised"
+            >
+                <span v-if="form.isDirty" class="mr-auto text-xs text-text-subtle" role="status">
+                    {{ $t('Unsaved changes') }}
+                </span>
+                <BaseUIButton
+                    variant="ghost"
+                    hide-icon
+                    label="Discard"
+                    :disabled="!form.isDirty || form.processing"
+                    @click="discard"
+                />
+                <BaseUIButton
+                    type="submit"
+                    form="communicationAndLegalForm"
+                    variant="primary"
+                    icon="IconDeviceFloppy"
+                    label="Save"
+                    :processing="form.processing"
+                    :disabled="!form.isDirty || form.processing"
+                />
             </div>
-            <div class="">
-                <div class="sm:col-span-3">
-                    <BaseInput @focusout="updateCommunicationAndLegal" v-model="mailForm.letterheadStreet" id="letterheadStreet" :label="$t('Street for letterhead + house number')"/>
-                </div>
-            </div>
-            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                <div class="">
-                    <BaseInput @focusout="updateCommunicationAndLegal" v-model="mailForm.letterheadZipCode" id="letterheadZipCode" :label="$t('Zip code for letterhead')"/>
-                </div>
-                <div class="">
-                    <BaseInput @focusout="updateCommunicationAndLegal" v-model="mailForm.letterheadCity" id="letterheadCity" :label="$t('City for letterhead')"/>
-                </div>
-            </div>
-            <div class="">
-                <div class="sm:col-span-3">
-                    <BaseInput @focusout="updateCommunicationAndLegal" v-model="mailForm.letterheadEmail" id="letterheadEmail" :label="$t('Email for letterhead')"/>
-                </div>
-            </div>
-        </div>
+        </form>
     </ToolSettingsHeader>
 </template>
 
-<script>
-import {defineComponent} from "vue";
-import InputComponent from "@/Layouts/Components/InputComponent.vue";
-import {useForm} from "@inertiajs/vue3";
-import ToolSettingsHeader from "@/Pages/ToolSettings/ToolSettingsHeader.vue";
-import FormButton from "@/Layouts/Components/General/Buttons/FormButton.vue";
-import TextInputComponent from "@/Components/Inputs/TextInputComponent.vue";
-import TextareaComponent from "@/Components/Inputs/TextareaComponent.vue";
-import BaseInput from "@/Artwork/Inputs/BaseInput.vue";
-import SettingsGuideBanner from "@/Artwork/Guide/SettingsGuideBanner.vue";
+<script setup>
+import {computed} from 'vue'
+import {useForm, usePage} from '@inertiajs/vue3'
+import {useI18n} from 'vue-i18n'
+import ToolSettingsHeader from '@/Pages/ToolSettings/ToolSettingsHeader.vue'
+import SettingsGuideBanner from '@/Artwork/Guide/SettingsGuideBanner.vue'
+import SettingsCard from '@/Artwork/Settings/SettingsCard.vue'
+import BaseInput from '@/Artwork/Inputs/BaseInput.vue'
+import BaseTextarea from '@/Artwork/Inputs/BaseTextarea.vue'
+import BaseUIButton from '@/Artwork/Buttons/BaseUIButton.vue'
+import {usePermission} from '@/Composeables/Permission.js'
+import {useUnsavedChangesGuard} from '@/Composeables/useUnsavedChangesGuard.js'
+import {showAppToast, toastValidationErrors} from '@/Helper/appToast.js'
+import {
+    EMAIL_FOOTER_MAX_LENGTH,
+    formValuesFrom,
+    invalidFields,
+} from '@/Pages/CommunicationAndLegal/communicationAndLegal.js'
 
-export default defineComponent({
-    components: {
-        SettingsGuideBanner,
-        BaseInput,
-        TextareaComponent,
-        TextInputComponent,
-        FormButton,
-        ToolSettingsHeader,
-        InputComponent
-    },
-    data() {
-        return {
-            mailForm: useForm({
-                businessName: this.$page.props.businessName,
-                page_title: this.$page.props.page_title,
-                impressumLink: this.$page.props.impressumLink,
-                privacyLink: this.$page.props.privacyLink,
-                emailFooter: this.$page.props.emailFooter,
-                invitationEmail: this.$page.props.invitationEmail,
-                businessEmail: this.$page.props.businessEmail,
-                playingTimeWindowStart: this.$page.props.playingTimeWindowStart,
-                playingTimeWindowEnd: this.$page.props.playingTimeWindowEnd,
-                letterheadName: this.$page.props.letterheadName,
-                letterheadStreet: this.$page.props.letterheadStreet,
-                letterheadZipCode: this.$page.props.letterheadZipCode,
-                letterheadCity: this.$page.props.letterheadCity,
-                letterheadEmail: this.$page.props.letterheadEmail,
-            }),
-            showInvalidInvitationEmailAdressErrorText: false,
-            showInvalidBusinessEmailAddressErrorText: false,
-            showInvalidImpressumLinkErrorText: false,
-            showInvalidPrivacyLinkErrorText: false,
-            showInvalidPlayingTimeWindowErrorText: false
-        }
-    },
-    methods: {
-        updateCommunicationAndLegal() {
-            const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
-                urlRegex = /^https:\/\/[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}(:[0-9]+)?(\/[^]*)?$/;
+/**
+ * Tool-Einstellungen, Reiter „Kommunikation & Rechtliches“: ein Formular mit Speichern-Knopf. Fehler stehen
+ * am Feld, ungespeicherte Änderungen halten den Seitenwechsel an. Der Mail-Fuß ist mehrzeilig.
+ */
+defineOptions({name: 'CommunicationAndLegalIndex'})
 
-            this.showInvalidBusinessEmailAddressErrorText =
-                this.mailForm.businessEmail !== '' && !emailRegex.test(this.mailForm.businessEmail);
-            this.showInvalidInvitationEmailAdressErrorText =
-                this.mailForm.invitationEmail !== '' && !emailRegex.test(this.mailForm.invitationEmail);
+const {t} = useI18n()
+const page = usePage()
+const {can, hasAdminRole} = usePermission(page.props)
+const canEdit = computed(() => hasAdminRole() || can('change tool settings'))
 
-            this.showInvalidImpressumLinkErrorText =
-                this.mailForm.impressumLink !== '' && !urlRegex.test(this.mailForm.impressumLink);
-            this.showInvalidPrivacyLinkErrorText =
-                this.mailForm.privacyLink !== '' && !urlRegex.test(this.mailForm.privacyLink);
+const form = useForm(formValuesFrom(page.props))
 
-            // Spielzeit: Start muss vor dem Ende liegen (steuert BI-Zeitraum UND Dienstplan-Kennzahlen)
-            this.showInvalidPlayingTimeWindowErrorText =
-                !!this.mailForm.playingTimeWindowStart &&
-                !!this.mailForm.playingTimeWindowEnd &&
-                this.mailForm.playingTimeWindowStart >= this.mailForm.playingTimeWindowEnd;
+useUnsavedChangesGuard(() => form.isDirty)
 
-            if (
-                this.showInvalidInvitationEmailAdressErrorText ||
-                this.showInvalidBusinessEmailAddressErrorText ||
-                this.showInvalidImpressumLinkErrorText ||
-                this.showInvalidPrivacyLinkErrorText ||
-                this.showInvalidPlayingTimeWindowErrorText
-            ) {
-                return;
-            }
+function save() {
+    if (form.processing || !canEdit.value) return
+    form.clearErrors()
 
-            if (this.mailForm.isDirty) {
-                this.mailForm.patch(
-                    route('tool.communication-and-legal.update'),
-                    {
-                        preserveScroll: true
-                    }
-                );
-            }
-
-        }
+    const problems = invalidFields(form.data())
+    if (Object.keys(problems).length > 0) {
+        Object.entries(problems).forEach(([field, message]) => form.setError(field, t(message)))
+        showAppToast('error', t('Please check the marked fields.'))
+        return
     }
-})
+
+    form.patch(route('tool.communication-and-legal.update'), {
+        preserveScroll: true,
+        preserveState: true,
+        onSuccess: (response) => {
+            // Gespeicherter Stand wird zur neuen Ausgangslage (isDirty wieder false)
+            form.defaults(formValuesFrom(response.props))
+            form.reset()
+            showAppToast('success', response.props.flash?.success || t('Changes saved'))
+        },
+        onError: (errors) => toastValidationErrors(errors),
+    })
+}
+
+function discard() {
+    form.reset()
+    form.clearErrors()
+}
 </script>

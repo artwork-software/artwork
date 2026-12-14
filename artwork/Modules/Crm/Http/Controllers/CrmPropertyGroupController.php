@@ -45,7 +45,7 @@ class CrmPropertyGroupController extends Controller
 
         SafeBroadcast::send(new CrmSettingsChanged());
 
-        return redirect()->back();
+        return redirect()->back()->with('success', __('Property group created'));
     }
 
     public function update(Request $request, CrmPropertyGroup $crmPropertyGroup): RedirectResponse
@@ -75,7 +75,7 @@ class CrmPropertyGroupController extends Controller
 
         SafeBroadcast::send(new CrmSettingsChanged());
 
-        return redirect()->back();
+        return redirect()->back()->with('success', __('Property group saved'));
     }
 
     public function reorder(Request $request): RedirectResponse
@@ -99,7 +99,7 @@ class CrmPropertyGroupController extends Controller
 
         SafeBroadcast::send(new CrmSettingsChanged());
 
-        return redirect()->back();
+        return redirect()->back()->with('success', __('Property group deleted'));
     }
 
     /**
@@ -124,6 +124,6 @@ class CrmPropertyGroupController extends Controller
 
         SafeBroadcast::send(new CrmSettingsChanged());
 
-        return redirect()->back();
+        return redirect()->back()->with('success', __('Property group saved'));
     }
 }

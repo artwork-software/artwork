@@ -62,6 +62,7 @@ class AiEventApiController extends Controller
                 'project_id' => $request->validated('project_id'),
                 'type_id' => $request->validated('type_id'),
                 'limit' => $request->validated('limit'),
+                'with_details' => $request->boolean('with_details'),
             ]
         );
     }

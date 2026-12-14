@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
     blockingReason,
     duplicateValues,
+    emptyPrice,
     flagAvailable,
     isDuplicate,
     removedValues,
@@ -10,8 +11,10 @@ import {
     selectRenames,
     selectRow,
     selectValues,
+    storedPrice,
     toSelectRows,
     unlistedValues,
+    valuePrices,
 } from '../../resources/js/Pages/InventorySetting/Components/Properties/propertyForm.js'
 
 test('toSelectRows merkt sich den gespeicherten Wert je Zeile', () => {
@@ -144,4 +147,34 @@ test('eine reine Änderung der Schreibweise ist eine Umbenennung', () => {
     const rows = toSelectRows(['rot'])
     rows[0].value = 'Rot'
     assert.deepEqual(selectRenames(rows), [{from: 'rot', to: 'Rot'}])
+})
+
+test('valuePrices führt den Preis unter dem aktuellen Namen der Antwort und folgt der Reihenfolge', () => {
+    const stored = [{value: 'PK 1', type: 'amount', amount: 20}, {value: 'PK 2', type: 'percent', amount: -10}]
+    const rows = toSelectRows(['PK 1', 'PK 2', 'PK 3'])
+    rows.forEach((row) => {
+        row.price = storedPrice(stored, row.original)
+    })
+
+    // umbenennen, umsortieren, eine Zeile ohne Preis und eine neue leere Zeile
+    rows[0].value = ' Preisklasse 1 '
+    rows.reverse()
+    rows.push(selectRow(''))
+
+    assert.deepEqual(valuePrices('selection', rows, emptyPrice()), [
+        {value: 'PK 2', type: 'percent', amount: -10},
+        {value: 'Preisklasse 1', type: 'amount', amount: 20},
+    ])
+})
+
+test('valuePrices kennt bei der Checkbox eine Regel und bei anderen Typen keine', () => {
+    assert.deepEqual(valuePrices('checkbox', [], {type: 'percent', amount: '5'}), [{value: '1', type: 'percent', amount: 5}])
+    assert.deepEqual(valuePrices('checkbox', [], emptyPrice()), [])
+    assert.deepEqual(valuePrices('text', toSelectRows(['A']), {type: 'amount', amount: 3}), [])
+})
+
+test('storedPrice liefert für neue Zeilen und unbekannte Antworten einen leeren Preis', () => {
+    assert.deepEqual(storedPrice([{value: 'A', type: 'amount', amount: 1}], null), emptyPrice())
+    assert.deepEqual(storedPrice(null, 'A'), emptyPrice())
+    assert.deepEqual(storedPrice([{value: 'A', type: 'amount', amount: 1}], 'A'), {type: 'amount', amount: 1})
 })

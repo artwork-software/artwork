@@ -12,6 +12,7 @@ use App\Http\Controllers\BiExportController;
 use App\Http\Controllers\BiProjectDataController;
 use App\Http\Controllers\BiSnapshotController;
 use App\Http\Controllers\BiTimeEffortController;
+use App\Http\Controllers\ArtistResidencyContractPartnerController;
 use App\Http\Controllers\ArtistResidencyController;
 use App\Http\Controllers\AvailabilityController;
 use App\Http\Controllers\BudgetAccountManagementController;
@@ -32,6 +33,7 @@ use App\Http\Controllers\CompanyTypeController;
 use App\Http\Controllers\ComponentController;
 use App\Http\Controllers\ContractController;
 use App\Http\Controllers\ContractModuleController;
+use App\Http\Controllers\ContractStatusController;
 use App\Http\Controllers\ContractTypeController;
 use App\Http\Controllers\DocumentRequestController;
 use App\Http\Controllers\CraftController;
@@ -166,6 +168,8 @@ use Artwork\Modules\Inventory\Http\Controllers\InventoryArticleController;
 use Artwork\Modules\Inventory\Http\Controllers\InventoryArticlePropertiesController;
 use Artwork\Modules\Inventory\Http\Controllers\InventoryArticleStatusController;
 use Artwork\Modules\Inventory\Http\Controllers\InventoryCategoryController;
+use Artwork\Modules\Inventory\Http\Controllers\InventoryIdentifierController;
+use Artwork\Modules\Inventory\Http\Controllers\InventoryImageOptimizationController;
 use Artwork\Modules\Inventory\Http\Controllers\InventorySubCategoryController;
 use Artwork\Modules\Inventory\Http\Controllers\InventoryTagController;
 use Artwork\Modules\Inventory\Http\Controllers\InventoryTagGroupController;
@@ -191,6 +195,7 @@ use Artwork\Modules\ModuleSettings\Http\Controller\ModuleSettingsController;
 use Artwork\Modules\Project\Http\Controllers\ProjectContentExportController;
 use Artwork\Modules\Project\Http\Controllers\ProjectPlanExportController;
 use Artwork\Modules\Project\Http\Controllers\ProjectSimilarNamesController;
+use Artwork\Modules\Project\Http\Controllers\BudgetDeadlineExportTemplateController;
 use Artwork\Modules\Project\Http\Controllers\ProjectContentExportTemplateController;
 use Artwork\Modules\Project\Http\Controllers\ProjectRoleMatrixExportController;
 use Artwork\Modules\Project\Http\Middleware\CanEditProject;
@@ -252,6 +257,14 @@ Route::post('/users/invitations/accept', [InvitationController::class, 'createUs
     ->name('invitation.accept');
 
 Route::get('/reset-password', [UserController::class, 'resetPassword'])->name('reset_user_password');
+
+// Ziel gescannter Inventar-Codes mit Adresse. Ohne Login erreichbar, weil die Handykamera den Link
+// direkt öffnet; der Controller entscheidet nach Anmeldung und Recht, wohin es geht.
+Route::get('/i/{code}', [InventoryIdentifierController::class, 'open'])
+    ->where('code', '[^/]+')
+    // eigener Zähler: ohne Präfix teilte er sich den Zähler mit anderen gedrosselten Routen derselben Adresse
+    ->middleware('throttle:120,1,identifier-open')
+    ->name('inventory.identifiers.open');
 
 // OIDC / SSO Login (guest) - Authorization-Code-Flow gegen einen Identity Provider
 Route::middleware(['guest', 'throttle:20,1'])->group(function (): void {
@@ -382,6 +395,11 @@ Route::group(['middleware' => ['auth']], function (): void {
             \Artwork\Modules\Shift\Http\Controllers\ShiftRuleController::class,
             'destroy',
         ])->middleware('shift-settings-area:rules,edit')->name('shift-rules.destroy');
+        // Schalter „aktiv“ der Regelliste: gleiche Rechte wie das Bearbeiten
+        Route::patch('/{shiftRule}/active', [
+            \Artwork\Modules\Shift\Http\Controllers\ShiftRuleController::class,
+            'updateActive',
+        ])->middleware('shift-settings-area:rules,edit')->name('shift-rules.active.update');
         Route::post('/{shiftRule}/contracts', [
             \Artwork\Modules\Shift\Http\Controllers\ShiftRuleController::class,
             'assignContracts',
@@ -534,6 +552,9 @@ Route::group(['middleware' => ['auth']], function (): void {
             ->name('tool.branding');
         Route::put('/branding', [ToolSettingsBrandingController::class, 'update'])
             ->name('tool.branding.update');
+        Route::delete('/branding/{image}', [ToolSettingsBrandingController::class, 'destroy'])
+            ->whereIn('image', ['smallLogo', 'bigLogo', 'banner'])
+            ->name('tool.branding.destroy');
         Route::get('/external-user-management', [ToolSettingsExternalUserManagementController::class, 'index'])
             ->name('tool.external-user-management');
 
@@ -1021,6 +1042,23 @@ Route::group(['middleware' => ['auth']], function (): void {
     )->name('projects.export.budgetByBudgetDeadline')
         // Liest Budgets ALLER Projekte im Zeitraum — nur globale Budgetverwaltung
         ->middleware('can:can manage global project budgets');
+    // Vorlagen des Budget-Exports nach Stichtag (Spaltenreihenfolge und Zeitraum)
+    Route::prefix('/projects/export/budget-templates')
+        ->middleware('can:can manage global project budgets')
+        ->group(function (): void {
+            Route::get('/', [BudgetDeadlineExportTemplateController::class, 'index'])
+                ->name('projects.export.budget-templates.index');
+            Route::post('/', [BudgetDeadlineExportTemplateController::class, 'store'])
+                ->name('projects.export.budget-templates.store');
+            Route::patch(
+                '/{budgetDeadlineExportTemplate}',
+                [BudgetDeadlineExportTemplateController::class, 'update']
+            )->name('projects.export.budget-templates.update');
+            Route::delete(
+                '/{budgetDeadlineExportTemplate}',
+                [BudgetDeadlineExportTemplateController::class, 'destroy']
+            )->name('projects.export.budget-templates.destroy');
+        });
     Route::post('/projects/{project}/updateKeyVisual', [ProjectController::class, 'updateKeyVisual'])
         ->name('projects_key_visual.update');
     Route::post('/projects/{project}/duplicate', [ProjectController::class, 'duplicate'])->name('projects.duplicate');
@@ -1179,6 +1217,8 @@ Route::group(['middleware' => ['auth']], function (): void {
 
     Route::get('/projects/{project}/history', [ProjectController::class, 'history'])
         ->name('projects.history')
+        // der Projekt-Papierkorb öffnet dasselbe Verlaufsfenster
+        ->withTrashed()
         ->middleware(CanViewProject::class);
 
     //ProjectFiles
@@ -1282,6 +1322,8 @@ Route::group(['middleware' => ['auth']], function (): void {
     Route::get('/settings/projects', [CategoryController::class, 'index'])->name('project.settings');
     Route::get('/settings/projects/artist-residencies', [CategoryController::class, 'artistResidencySettings'])
         ->name('project.settings.artist_residencies');
+    Route::get('/settings/projects/creation', [CategoryController::class, 'creationSettings'])
+        ->name('project.settings.creation');
     Route::post('/categories', [CategoryController::class, 'store'])->name('categories.store');
     Route::patch('/categories/{category}', [CategoryController::class, 'update'])->name('categories.update');
     Route::delete('/categories/{category}', [CategoryController::class, 'destroy'])->name('categories.destroy');
@@ -1713,6 +1755,9 @@ Route::group(['middleware' => ['auth']], function (): void {
         Route::get('/event_types/bi-tags', [EventTypeController::class, 'biTags'])
             ->name('event_types.bi_tags')
             ->can('change event settings');
+        Route::patch('/event_types/reorder', [EventTypeController::class, 'reorder'])
+            ->name('event_types.reorder')
+            ->can('change event settings');
         // Feiertagsseite: Termin-Einstellungen ODER Dienstplanung (read-only + Sondertag-Häkchen);
         // Spatie-"permission"-Middleware = ODER-Verknüpfung, geht über canAny() (Admin via Gate::before)
         Route::get('/holiday', [HolidayController::class, 'index'])
@@ -1725,6 +1770,9 @@ Route::group(['middleware' => ['auth']], function (): void {
         Route::post('/holiday/api', [HolidayController::class, 'create'])
             ->can('change event settings')
             ->name('holiday.api.call');
+        Route::post('/holiday/api/preview', [HolidayController::class, 'previewImport'])
+            ->can('change event settings')
+            ->name('holiday.api.preview');
         Route::post('/holiday/store', [HolidayController::class, 'store'])
             ->can('change event settings')
             ->name('holiday.store');
@@ -1755,6 +1803,10 @@ Route::group(['middleware' => ['auth']], function (): void {
             Route::post('/create', [EventStatusController::class, 'store'])
                 ->name('event_status.store');
 
+            // event_status.set_default
+            Route::patch('/{eventStatus}/default', [EventStatusController::class, 'setDefault'])
+                ->name('event_status.set_default');
+
             //event_status.update
             Route::patch('/{eventStatus}', [EventStatusController::class, 'update'])
                 ->name('event_status.update');
@@ -1769,6 +1821,8 @@ Route::group(['middleware' => ['auth']], function (): void {
                 ->name('event_settings.event_properties.index');
             Route::post('/', [EventPropertyController::class, 'store'])
                 ->name('event_settings.event_properties.store');
+            Route::patch('/reorder', [EventPropertyController::class, 'reorder'])
+                ->name('event_settings.event_properties.reorder');
             Route::patch('/{eventProperty}', [EventPropertyController::class, 'update'])
                 ->name('event_settings.event_properties.update');
             Route::delete('/{eventProperty}', [EventPropertyController::class, 'destroy'])
@@ -1844,6 +1898,9 @@ Route::group(['middleware' => ['auth']], function (): void {
     Route::post('/money_source/categories', [MoneySourceCategoryController::class, 'store'])
         ->middleware('can:change money source settings')
         ->name('money_source_categories.store');
+    Route::patch('/money_source/categories/{moneySourceCategory}', [MoneySourceCategoryController::class, 'update'])
+        ->middleware('can:change money source settings')
+        ->name('money_source_categories.update');
     Route::delete('/money_source/categories/{moneySourceCategory}', [MoneySourceCategoryController::class, 'destroy'])
         ->middleware('can:change money source settings')
         ->name('money_source_categories.destroy');
@@ -1861,6 +1918,8 @@ Route::group(['middleware' => ['auth']], function (): void {
     Route::get('/contracts/export/excel', [ContractController::class, 'export'])->name('contracts.export');
     Route::patch('/contracts/{contract}', [ContractController::class, 'update'])->name('contracts.update');
     Route::delete('/contracts/{contract}', [ContractController::class, 'destroy'])->name('contract.delete');
+    Route::post('/contracts/{contract}/duplicate', [ContractController::class, 'duplicate'])
+        ->name('contracts.duplicate');
     Route::post('/contract', [ContractController::class, 'storeFile'])->name('contracts.store.file');
     Route::post('/contracts/filter/save', [ContractController::class, 'saveFilter'])->name('contracts.filter.save');
 
@@ -2048,6 +2107,14 @@ Route::group(['middleware' => ['auth']], function (): void {
 
         Route::group(['prefix' => 'artist-residencies'], function (): void {
             // store
+            Route::post(
+                '/{project}/contract-partners',
+                [ArtistResidencyContractPartnerController::class, 'store']
+            )->name('artist-residencies.contract-partners.store');
+            Route::delete(
+                '/{project}/contract-partners/{crmContact}',
+                [ArtistResidencyContractPartnerController::class, 'destroy']
+            )->name('artist-residencies.contract-partners.destroy');
             Route::post('/{project}/artist-residencies', [ArtistResidencyController::class, 'store'])
                 ->middleware(CanViewProject::class)
                 ->name('artist-residencies.store');
@@ -2413,6 +2480,9 @@ Route::group(['middleware' => ['auth']], function (): void {
         Route::get('/general', [BudgetGeneralController::class, 'index'])
             ->middleware('can:change budget settings')
             ->name('budget-settings.general');
+        Route::patch('/general', [BudgetGeneralController::class, 'updateAll'])
+            ->middleware('can:change budget settings')
+            ->name('budget-settings.general.update-all');
         Route::patch('/general/{budgetColumnSetting}', [BudgetGeneralController::class, 'update'])
             ->middleware('can:change budget settings')
             ->name('budget-settings.general.update');
@@ -2426,7 +2496,13 @@ Route::group(['middleware' => ['auth']], function (): void {
                 GeneralSettingsController::class,
                 'updateBudgetAccountManagementGlobal'
             ]
-        )->name('budget-settings.account-management.updateBudgetAccountManagementGlobal');
+        )->middleware('can:change budget settings')
+            ->name('budget-settings.account-management.updateBudgetAccountManagementGlobal');
+        Route::patch(
+            '/account-management/display',
+            [GeneralSettingsController::class, 'updateBudgetAccountDisplay']
+        )->middleware('can:change budget settings')
+            ->name('budget-settings.account-management.updateDisplay');
         Route::post(
             '/account-management/account',
             [
@@ -2567,6 +2643,15 @@ Route::group(['middleware' => ['auth']], function (): void {
         ->middleware('can:change project settings')->name('contract_types.force');
     Route::patch('/contract_types/{contract_type}/update', [ContractTypeController::class, 'update'])
         ->middleware('can:change project settings')->name('contract_types.update');
+
+    // Vertragsstatus (Auswahlliste für Verträge und Dokumentenanfragen)
+    Route::get('/contract_statuses', [ContractStatusController::class, 'index'])->name('contract_statuses.index');
+    Route::post('/contract_statuses', [ContractStatusController::class, 'store'])
+        ->middleware('can:change project settings')->name('contract_statuses.store');
+    Route::patch('/contract_statuses/{contract_status}/update', [ContractStatusController::class, 'update'])
+        ->middleware('can:change project settings')->name('contract_statuses.update');
+    Route::delete('/contract_statuses/{contract_status}', [ContractStatusController::class, 'destroy'])
+        ->middleware('can:change project settings')->name('contract_statuses.delete');
 
     // CompanyTypes
     Route::post('/company_types', [CompanyTypeController::class, 'store'])
@@ -2936,6 +3021,10 @@ Route::group(['middleware' => ['auth']], function (): void {
 
                 Route::post('settings/inventory-tags/reorder', [InventoryTagController::class, 'reorderTags'])
                 ->name('settings.inventory-tags.reorder');
+
+            // settings.inventory-tags.move (Ziehen: Gruppe und Reihenfolge eines Tags)
+                Route::post('/move', [InventoryTagController::class, 'move'])
+                ->name('settings.inventory-tags.move');
 
             // settings.inventory-tag-groups.destroy
                 Route::delete('/tag-groups/{inventoryTagGroup}/delete', [InventoryTagGroupController::class, 'destroy'])
@@ -3393,6 +3482,15 @@ Route::group(['middleware' => ['auth']], function (): void {
         )->name('user.calendar.abo.renew');
     });
 
+    // Reihenfolge der Projektrollen (bewusst vor der Resource-Route mit {project_role})
+    Route::patch('project-roles/reorder', [ProjectRoleController::class, 'reorder'])
+        ->middleware('can:change project settings')
+        ->name('project-roles.reorder');
+    Route::patch(
+        'project-roles/document-request-auto-assign',
+        [ProjectRoleController::class, 'updateDocumentRequestAutoAssignRole']
+    )->middleware('can:change project settings')
+        ->name('project-roles.document-request-auto-assign');
     Route::resource('project-roles', ProjectRoleController::class)
         ->only(['index', 'store', 'update', 'destroy'])
         ->middleware('can:change project settings');
@@ -3555,6 +3653,50 @@ Route::group(['middleware' => ['auth']], function (): void {
             ->middleware('can:' . PermissionEnum::INVENTORY_DELETE->value)
             ->name('articles.restore');
 
+        Route::get('/articles/{inventoryArticle}/detail', [InventoryArticleController::class, 'detail'])
+            ->whereNumber('inventoryArticle')
+            ->name('inventory.articles.detail');
+
+        // Kennungen (Data Matrix, später QR-Code/Barcode/RFID). Lesen und Auflösen bleiben offen wie die
+        // übrigen Artikel-Endpunkte; Anlegen, Löschen und Drucken brauchen das Bearbeiten-Recht.
+        Route::get('/articles/{inventoryArticle}/identifiers', [InventoryIdentifierController::class, 'index'])
+            ->name('inventory.identifiers.index');
+        Route::post('/identifiers/resolve', [InventoryIdentifierController::class, 'resolve'])
+            ->middleware('throttle:240,1,identifier-resolve')
+            ->name('inventory.identifiers.resolve');
+        Route::post('/identifiers', [InventoryIdentifierController::class, 'store'])
+            ->middleware('can:' . PermissionEnum::INVENTORY_CREATE_EDIT->value)
+            ->name('inventory.identifiers.store');
+        Route::post('/identifiers/assignable', [InventoryIdentifierController::class, 'assignable'])
+            ->middleware('can:' . PermissionEnum::INVENTORY_CREATE_EDIT->value)
+            ->name('inventory.identifiers.assignable');
+        Route::delete('/identifiers/{inventoryIdentifier}', [InventoryIdentifierController::class, 'destroy'])
+            ->middleware('can:' . PermissionEnum::INVENTORY_CREATE_EDIT->value)
+            ->name('inventory.identifiers.destroy');
+        Route::post('/identifiers/labels', [InventoryIdentifierController::class, 'labels'])
+            ->middleware('can:' . PermissionEnum::INVENTORY_CREATE_EDIT->value)
+            ->name('inventory.identifiers.labels');
+
+        // Anfragen aus dem öffentlichen Shop: ansehen, in eine Ausgabe übernehmen oder ablehnen
+        Route::middleware('can:' . PermissionEnum::INVENTORY_DISPOSITION->value)->group(function (): void {
+            Route::get('/shop-requests', [
+                \Artwork\Modules\Inventory\Http\Controllers\InventoryShopRequestController::class,
+                'index',
+            ])->name('inventory.shop-requests.index');
+            Route::get('/shop-requests/count', [
+                \Artwork\Modules\Inventory\Http\Controllers\InventoryShopRequestController::class,
+                'count',
+            ])->name('inventory.shop-requests.count');
+            Route::post('/shop-requests/{inventoryShopRequest}/decline', [
+                \Artwork\Modules\Inventory\Http\Controllers\InventoryShopRequestController::class,
+                'decline',
+            ])->name('inventory.shop-requests.decline');
+            Route::post('/shop-requests/{inventoryShopRequest}/reopen', [
+                \Artwork\Modules\Inventory\Http\Controllers\InventoryShopRequestController::class,
+                'reopen',
+            ])->name('inventory.shop-requests.reopen');
+        });
+
         //inventory.filter.store
         Route::post('/filter/store', [InventoryUserFilterController::class, 'store'])
             ->name('inventory.filter.store');
@@ -3690,6 +3832,9 @@ Route::group(['middleware' => ['auth']], function (): void {
             ->middleware('can:crm manager')->name('crm.contacts.restore');
         Route::get('/contact-mask', [CrmContactController::class, 'createMask'])
             ->middleware('can:can view crm')->name('crm.contacts.mask');
+        // Ausleihen aus dem Fundus im Kontaktprofil (nur mit Verleih-Arbeitsplatz)
+        Route::get('/contacts/{crmContact}/rentals', [ExternalIssueController::class, 'contactRentals'])
+            ->middleware('can:can view crm')->name('crm.contacts.rentals');
         Route::get('/contacts/{crmContact}/data', [CrmContactController::class, 'getData'])
             ->middleware('can:crm.contacts.lookup')->name('crm.contacts.data');
         // Tooltip bekommt den Kontakt mit: Mitglieder eines sichtbaren Projektteams sind auch ohne Lookup-Recht erlaubt
@@ -3899,6 +4044,39 @@ Route::group(['middleware' => ['auth']], function (): void {
                     'updateInventoryArticleImageMaxSize',
                 ])
                 ->name('inventory-management.settings.general.update-article-image-max-size');
+
+                Route::patch('/general/article-image-keep-original', [
+                    GeneralSettingsController::class,
+                    'updateInventoryArticleImageKeepOriginal',
+                ])
+                ->name('inventory-management.settings.general.update-article-image-keep-original');
+
+                Route::get('/general/article-image-optimization', [
+                    InventoryImageOptimizationController::class,
+                    'status',
+                ])
+                ->name('inventory-management.settings.general.article-image-optimization.status');
+
+                Route::patch('/general/identifiers', [InventoryIdentifierController::class, 'updateSettings'])
+                ->name('inventory-management.settings.general.update-identifiers');
+
+                Route::patch('/general/shop', [
+                    \Artwork\Modules\Inventory\Http\Controllers\InventoryLendingSettingsController::class,
+                    'updateShop',
+                ])
+                ->name('inventory-management.settings.general.update-shop');
+
+                Route::patch('/general/rental', [
+                    \Artwork\Modules\Inventory\Http\Controllers\InventoryLendingSettingsController::class,
+                    'updateRental',
+                ])
+                ->name('inventory-management.settings.general.update-rental');
+
+                Route::patch('/general/pricing', [
+                    \Artwork\Modules\Inventory\Http\Controllers\InventoryLendingSettingsController::class,
+                    'updatePricing',
+                ])
+                ->name('inventory-management.settings.general.update-pricing');
 
                 Route::get('/categories', [InventoryCategoryController::class, 'settings'])
                 ->name('inventory-management.settings.category');
@@ -4235,6 +4413,19 @@ Route::group(['middleware' => ['auth']], function (): void {
         Route::get('/search/for-copy', 'searchForCopy')->name('extern-issue-of-material.search-for-copy');
         Route::get('/export', 'export')->name('extern-issue-of-material.export');
         Route::get('/print-many', 'printMany')->name('extern-issue-of-material.print-many');
+        Route::get('/lent-overview', 'lentOverview')->name('extern-issue-of-material.lent-overview');
+        Route::get('/rental-desk', 'rentalDesk')->name('extern-issue-of-material.rental-desk');
+        Route::get('/payments', 'payments')->name('extern-issue-of-material.payments');
+        Route::get('/payments/export', 'paymentsExport')->name('extern-issue-of-material.payments.export');
+        Route::get('/{externalIssue}/return-options', 'returnOptions')
+            ->name('extern-issue-of-material.return-options');
+        Route::post('/{externalIssue}/extend', 'extend')->name('extern-issue-of-material.extend');
+        Route::post('/{externalIssue}/signature', 'sign')->name('extern-issue-of-material.signature');
+        Route::delete('/{externalIssue}/signature', 'unsign')->name('extern-issue-of-material.signature.destroy');
+        Route::get('/customer-contact/{crmContact}', 'customerContact')
+            ->name('extern-issue-of-material.customer-contact');
+        Route::post('/{externalIssue}/payment', 'payment')->name('extern-issue-of-material.payment');
+        Route::get('/statement/{externalIssue}', 'statement')->name('extern-issue-of-material.statement');
         Route::post('/bulk-delete', 'bulkDestroy')->name('extern-issue-of-material.bulk-delete');
         Route::post('/store', 'store')->name('extern-issue-of-material.store');
         Route::match(['patch', 'post'], '/{externalIssue}/update', 'update')->name('extern-issue-of-material.update');
@@ -4485,7 +4676,8 @@ Route::group(['middleware' => ['auth']], function (): void {
     Route::patch(
         '/shift-settings/update-warn-multiple-assignments',
         [ShiftSettingsController::class, 'saveWarningMultipleAssignments']
-    )->middleware('shift-settings-area:general,edit')->name('shift-settings.update-warn-multiple-assignments');
+    )->middleware('shift-settings-area:shift-groups,edit')
+        ->name('shift-settings.update-warn-multiple-assignments');
 
     Route::prefix('shifts/approvals')->name('shifts.approvals.')->group(function (): void {
         Route::get('/review', [\App\Http\Controllers\ShiftPlanRequestController::class, 'index'])
@@ -4810,32 +5002,37 @@ Route::middleware(['auth'])->prefix('bi/export')->group(function (): void {
         ->name('bi.export.presets.destroy');
 });
 
-// BI Component Settings (Custom Fields)
-Route::middleware(['auth', 'can:change tool settings'])->prefix('settings/bi')->group(function (): void {
-    Route::get('/', [BiComponentSettingsController::class, 'index'])->name('bi.settings.index');
+// BI Component Settings (Custom Fields): Reiter der Projekt-Einstellungen, deshalb genügt auch deren Recht
+Route::middleware(['auth', 'permission:change tool settings|change project settings'])
+    ->prefix('settings/bi')
+    ->group(function (): void {
+        Route::get('/', [BiComponentSettingsController::class, 'index'])->name('bi.settings.index');
 
-    // Besucher*innen-Kategorien (Order-Route bewusst vor der {biAudienceCategory}-Route)
-    Route::get('/audience-categories', [BiAudienceCategoryController::class, 'index'])
-        ->name('bi.audience-categories.index');
-    Route::post('/audience-categories/order', [BiAudienceCategoryController::class, 'updateOrder'])
-        ->name('bi.audience-categories.order');
-    Route::post('/audience-categories', [BiAudienceCategoryController::class, 'store'])
-        ->name('bi.audience-categories.store');
-    Route::patch('/audience-categories/{biAudienceCategory}', [BiAudienceCategoryController::class, 'update'])
-        ->name('bi.audience-categories.update');
-    Route::delete('/audience-categories/{biAudienceCategory}', [BiAudienceCategoryController::class, 'destroy'])
-        ->name('bi.audience-categories.destroy');
-    Route::post('/fields', [BiComponentSettingsController::class, 'store'])->name('bi.settings.store');
-    Route::post('/fields/order', [
-        BiComponentSettingsController::class,
-        'updateOrder',
-    ])->name('bi.settings.update-order');
-    Route::patch('/fields/{component}', [BiComponentSettingsController::class, 'update'])->name('bi.settings.update');
-    Route::delete('/fields/{component}', [
-        BiComponentSettingsController::class,
-        'destroy',
-    ])->name('bi.settings.destroy');
-});
+        // Besucher*innen-Kategorien (Order-Route bewusst vor der {biAudienceCategory}-Route)
+        Route::get('/audience-categories', [BiAudienceCategoryController::class, 'index'])
+            ->name('bi.audience-categories.index');
+        Route::post('/audience-categories/order', [BiAudienceCategoryController::class, 'updateOrder'])
+            ->name('bi.audience-categories.order');
+        Route::post('/audience-categories', [BiAudienceCategoryController::class, 'store'])
+            ->name('bi.audience-categories.store');
+        Route::patch('/audience-categories/{biAudienceCategory}', [BiAudienceCategoryController::class, 'update'])
+            ->name('bi.audience-categories.update');
+        Route::delete('/audience-categories/{biAudienceCategory}', [BiAudienceCategoryController::class, 'destroy'])
+            ->name('bi.audience-categories.destroy');
+        Route::post('/fields', [BiComponentSettingsController::class, 'store'])->name('bi.settings.store');
+        Route::post('/fields/order', [
+            BiComponentSettingsController::class,
+            'updateOrder',
+        ])->name('bi.settings.update-order');
+        Route::get('/fields/{component}', [BiComponentSettingsController::class, 'show'])
+            ->name('bi.settings.show');
+        Route::patch('/fields/{component}', [BiComponentSettingsController::class, 'update'])
+            ->name('bi.settings.update');
+        Route::delete('/fields/{component}', [
+            BiComponentSettingsController::class,
+            'destroy',
+        ])->name('bi.settings.destroy');
+    });
 
 // Design-Katalog (Design-Basis v1) — Vergleichsbasis für den Design-System-Umbau, nur lokal erreichbar
 if (app()->environment('local')) {

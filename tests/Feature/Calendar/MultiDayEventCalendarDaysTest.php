@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Calendar;
 
+use App\Settings\GeneralCalendarSettings;
 use Artwork\Modules\Event\Models\Event;
 use Artwork\Modules\Room\Models\Room;
 use PHPUnit\Framework\Attributes\Test;
@@ -44,6 +45,62 @@ final class MultiDayEventCalendarDaysTest extends TestCase
         ]);
 
         $this->assertSame(['24.10.2026'], $this->daysContainingEvent($room, $event));
+    }
+
+    #[Test]
+    public function overnight_event_stays_on_its_start_day_when_the_calendar_setting_is_enabled(): void
+    {
+        $this->actingAsAdmin();
+        $this->showOvernightEventsOnStartDayOnly('04:00');
+        $room = Room::factory()->create();
+        $endingBeforeCutoff = $this->createEvent($room, '2026-10-24 20:00:00', '2026-10-25 04:00:00');
+        $endingAfterCutoff = $this->createEvent($room, '2026-10-24 20:00:00', '2026-10-25 05:00:00');
+
+        $this->assertSame(['24.10.2026'], $this->daysContainingEvent($room, $endingBeforeCutoff));
+        $this->assertSame(
+            ['24.10.2026', '25.10.2026'],
+            $this->daysContainingEvent($room, $endingAfterCutoff),
+        );
+    }
+
+    #[Test]
+    public function overnight_event_appears_on_the_following_day_while_the_setting_is_disabled(): void
+    {
+        $this->actingAsAdmin();
+        $room = Room::factory()->create();
+        $event = $this->createEvent($room, '2026-10-24 20:00:00', '2026-10-25 04:00:00');
+
+        $this->assertSame(['24.10.2026', '25.10.2026'], $this->daysContainingEvent($room, $event));
+    }
+
+    #[Test]
+    public function daily_view_keeps_the_overnight_event_on_the_following_day(): void
+    {
+        $this->actingAsAdmin();
+        auth()->user()->update(['calendar_daily_view' => true]);
+        $this->showOvernightEventsOnStartDayOnly('04:00');
+        $room = Room::factory()->create();
+        $event = $this->createEvent($room, '2026-10-24 20:00:00', '2026-10-25 04:00:00');
+
+        $this->assertSame(['24.10.2026', '25.10.2026'], $this->daysContainingEvent($room, $event));
+    }
+
+    private function showOvernightEventsOnStartDayOnly(string $until): void
+    {
+        $settings = app(GeneralCalendarSettings::class);
+        $settings->overnight_events_on_start_day_only = true;
+        $settings->overnight_events_until = $until;
+        $settings->save();
+    }
+
+    private function createEvent(Room $room, string $start, string $end): Event
+    {
+        return Event::factory()->create([
+            'room_id' => $room->id,
+            'is_planning' => false,
+            'start_time' => $start,
+            'end_time' => $end,
+        ]);
     }
 
     /**

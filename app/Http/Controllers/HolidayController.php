@@ -3,17 +3,19 @@
 namespace App\Http\Controllers;
 
 use App\Settings\HolidaySettings;
-use Carbon\Carbon;
+use Artwork\Core\Validation\Rules\HexColorRule;
 use Artwork\Modules\Holidays\Models\Holiday;
 use Artwork\Modules\Holidays\Models\Subdivision;
 use Artwork\Modules\Holidays\Requests\HolidayRequest;
 use Artwork\Modules\Holidays\Services\HolidayFrontendService;
 use Artwork\Modules\Holidays\Services\HolidayService;
+use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Response;
-use Inertia\Inertia;
+use Illuminate\Validation\ValidationException;
+use RuntimeException;
 
 class HolidayController extends Controller
 {
@@ -31,15 +33,19 @@ class HolidayController extends Controller
         }
 
         return inertia('Settings/Holidays/Index', [
-            'holidays' => $this->holidayService->getAll(
-                $request->integer('entitiesPerPage', 10),
-                ['subdivisions'],
-                $typeFilter
-            ),
-            'subdivisions' => Subdivision::all()->toArray(),
+            // Vollständige Liste: Suche und Filter (Jahr, Art, Region) laufen im Browser
+            'holidays' => $this->holidayService->getSettingsList(),
+            'subdivisions' => Subdivision::query()
+                ->orderBy('country_code')
+                ->orderBy('name')
+                ->get(['id', 'name', 'code', 'country_code'])
+                ->toArray(),
             'settings' => app(HolidaySettings::class),
+            // Vorauswahl des Typfilters (z. B. aus einem Link)
             'typeFilter' => $typeFilter,
             'holidayTypes' => Holiday::TYPES,
+            'instanceCountry' => strtoupper((string) config('app.country')),
+            'importColor' => Holiday::query()->where('from_api', true)->value('color'),
         ]);
     }
 
@@ -67,7 +73,7 @@ class HolidayController extends Controller
             endDate: Carbon::parse($request->input('end_date') ?: $request->input('date')),
             countryCode: $countryCode,
             yearly: $request->boolean('yearly'),
-            color: $request->input('color'),
+            color: $request->input('color') ?: '#1c77d7',
             // Ohne explizite Angabe gilt der Typ-Default (nur gesetzliche Feiertage sind Sondertage)
             treatAsSpecialDay: $request->has('treatAsSpecialDay')
                 ? $request->boolean('treatAsSpecialDay')
@@ -106,66 +112,109 @@ class HolidayController extends Controller
         ]);
     }
 
+    /**
+     * Sammelaktion: Sondertag-Haken mehrerer Einträge setzen ({id: bool}).
+     */
     public function batchUpdateTreatAsSpecialDay(Request $request): void
     {
-        $holidays = $request->input('holidays', []);
+        $validated = $request->validate([
+            'holidays' => ['required', 'array'],
+            'holidays.*' => ['required', 'boolean'],
+        ]);
 
-        foreach ($holidays as $holidayId => $treatAsSpecialDay) {
+        foreach ($validated['holidays'] as $holidayId => $treatAsSpecialDay) {
             $holiday = Holiday::find($holidayId);
             if ($holiday) {
-                $holiday->treatAsSpecialDay = $treatAsSpecialDay;
+                $holiday->treatAsSpecialDay = (bool) $treatAsSpecialDay;
                 $holiday->save();
             }
         }
     }
 
-    public function create(Request $request): void
+    /**
+     * Vorschau des Imports: ruft die Schnittstelle ab und zählt, was ein Import anlegen,
+     * aktualisieren und entfernen würde. Ändert nichts.
+     */
+    public function previewImport(Request $request): JsonResponse
     {
-        $selectedSubdivisions = $request->collect('selectedSubdivisions');
-        $schoolHolidays = $request->boolean('school_holidays');
-        $publicHolidays = $request->boolean('public_holidays');
-        $color = $request->get('color');
+        $plan = $this->buildImportPlan($request);
+        if ($plan instanceof JsonResponse) {
+            return $plan;
+        }
 
+        return response()->json($this->holidayService->importCounts($plan));
+    }
+
+    /**
+     * Import über die Schnittstelle. Bisher importierte Einträge werden abgeglichen statt gelöscht
+     * und neu angelegt, damit gesetzte Sondertag-Haken erhalten bleiben.
+     */
+    public function create(Request $request): JsonResponse
+    {
+        $plan = $this->buildImportPlan($request);
+        if ($plan instanceof JsonResponse) {
+            return $plan;
+        }
+
+        $counts = $this->holidayService->applyImport($plan, $request->input('color'));
+
+        // Auswahl erst nach erfolgreichem Import merken (der jährliche Lauf nutzt sie)
         $settings = app(HolidaySettings::class);
-        $settings->subdivisions = $selectedSubdivisions->pluck('id')->toArray();
-        $settings->public_holidays = $publicHolidays;
-        $settings->school_holidays = $schoolHolidays;
+        $settings->subdivisions = $request->collect('selectedSubdivisions')->pluck('id')->toArray();
+        $settings->public_holidays = $request->boolean('public_holidays');
+        $settings->school_holidays = $request->boolean('school_holidays');
         $settings->save();
 
-        $responses = $this->holidayService->getHolidaysFromAPI(
-            selectedSubdivisions: $selectedSubdivisions,
-            publicHolidays: $publicHolidays,
-            schoolHolidays: $schoolHolidays
+        return response()->json($counts);
+    }
+
+    /**
+     * Prüft die Auswahl, ruft die Schnittstelle ab und gleicht das Ergebnis mit dem Bestand ab.
+     * Bei einem Ausfall der Schnittstelle kommt eine Fehlerantwort zurück und nichts wird geändert.
+     *
+     * @return array{
+     *     create: array<int, array<string, mixed>>,
+     *     update: array<int, array{holiday: Holiday, data: array<string, mixed>}>,
+     *     delete: array<int, Holiday>
+     * }|JsonResponse
+     */
+    private function buildImportPlan(Request $request): array|JsonResponse
+    {
+        $request->validate([
+            'selectedSubdivisions' => ['required', 'array', 'min:1'],
+            'selectedSubdivisions.*.id' => ['required', 'integer', 'exists:subdivisions,id'],
+            'public_holidays' => ['nullable', 'boolean'],
+            'school_holidays' => ['nullable', 'boolean'],
+            'color' => ['nullable', 'string', new HexColorRule()],
+        ]);
+
+        if (!$request->boolean('public_holidays') && !$request->boolean('school_holidays')) {
+            throw ValidationException::withMessages([
+                'public_holidays' => __('Select public holidays, school vacations or both.'),
+            ]);
+        }
+
+        $selectedSubdivisions = $request->collect('selectedSubdivisions');
+
+        try {
+            $responses = $this->holidayService->getHolidaysFromAPI(
+                selectedSubdivisions: $selectedSubdivisions,
+                publicHolidays: $request->boolean('public_holidays'),
+                schoolHolidays: $request->boolean('school_holidays')
+            );
+        } catch (RuntimeException | ConnectionException $exception) {
+            report($exception);
+
+            return response()->json([
+                'message' => __('The holiday interface could not be reached. Nothing was changed.'),
+            ], Response::HTTP_BAD_GATEWAY);
+        }
+
+        return $this->holidayService->planImport(
+            $this->holidayService->mergeHolidays(
+                responses: $responses,
+                selectedSubdivisions: $selectedSubdivisions,
+            )
         );
-
-        $mergedHolidays = $this->holidayService->mergeHolidays(
-            responses: $responses,
-            selectedSubdivisions: $selectedSubdivisions,
-        );
-
-
-        // Erst nach erfolgreichem Abruf ersetzen: fällt die Schnittstelle aus, bleiben die bisherigen Feiertage
-        DB::transaction(function () use ($mergedHolidays, $color): void {
-            $this->holidayService->deleteAllFromApi();
-
-            foreach ($mergedHolidays as $holiday) {
-                $this->holidayService->create(
-                    $holiday['name'],
-                    collect($holiday['subdivisions'])->pluck('id')->toArray(),
-                    Carbon::parse($holiday['startDate']),
-                    Carbon::parse($holiday['endDate']),
-                    $holiday['country'] ?? config('app.country'),
-                    false,
-                    0,
-                    $holiday['id'],
-                    true,
-                    $color,
-                    // DP-04: Nur gesetzliche Feiertage (OpenHolidays type "Public") sind Sondertage;
-                    // Schulferien ("School") senken das Tagessoll nie.
-                    HolidayService::isSpecialDayType($holiday['type'] ?? null),
-                    HolidayService::typeFromApi($holiday['type'] ?? null)
-                );
-            }
-        });
     }
 }

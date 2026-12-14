@@ -53,6 +53,16 @@ final class InventoryArticleImageThumbnailTest extends FeatureTestCase
     }
 
     #[Test]
+    public function theThumbnailJobOutlastsTheDefaultWorkerTimeoutForLargeImages(): void
+    {
+        $article = InventoryArticle::factory()->create(['inventory_category_id' => $this->category->id]);
+        $image = $article->images()->create(['image' => 'inventory_articles/foto.jpg', 'is_main_image' => true]);
+
+        // Der Job verkleinert und verdichtet das Bild; der Worker bricht ohne eigenen Wert nach 60 Sekunden ab
+        $this->assertSame(300, (new GenerateInventoryArticleImageThumbnail($image))->timeout);
+    }
+
+    #[Test]
     public function itGeneratesAWebpThumbnailOnUpload(): void
     {
         $image = UploadedFile::fake()->image('foto.jpg', 1600, 1200);

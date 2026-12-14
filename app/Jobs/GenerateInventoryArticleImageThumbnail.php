@@ -14,6 +14,12 @@ class GenerateInventoryArticleImageThumbnail implements ShouldQueue
 
     public bool $deleteWhenMissingModels = true;
 
+    /**
+     * Verkleinern und Verdichten großer Bilder dauert länger als die 60 Sekunden, nach denen der Worker
+     * einen Job sonst abbricht (gleicher Wert wie beim Bestandslauf OptimizeInventoryArticleImages).
+     */
+    public int $timeout = 300;
+
     public function __construct(public InventoryArticleImage $articleImage)
     {
     }

@@ -4427,6 +4427,8 @@ Route::group(['middleware' => ['auth']], function (): void {
         Route::post('/{externalIssue}/hand-over', 'handOver')->name('extern-issue-of-material.hand-over');
         Route::post('/{externalIssue}/cancel-reservation', 'cancelReservation')
             ->name('extern-issue-of-material.cancel-reservation');
+        Route::post('/{externalIssue}/remind', 'remind')->name('extern-issue-of-material.remind');
+        Route::post('/{externalIssue}/late-fee', 'lateFee')->name('extern-issue-of-material.late-fee');
         Route::post('/{externalIssue}/signature', 'sign')->name('extern-issue-of-material.signature');
         Route::delete('/{externalIssue}/signature', 'unsign')->name('extern-issue-of-material.signature.destroy');
         Route::get('/customer-contact/{crmContact}', 'customerContact')

@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
+    canRemind, lateFeeSuggestion, priceMissing, withPayment,
     borrowerFromContact,
     emptyRentalIssue,
     filterRentals,
@@ -146,4 +147,45 @@ test('Ausleihen der Kasse nach Stand und Suchtext filtern', () => {
     assert.deepEqual(ids({ search: 'mara' }), [1])
     assert.deepEqual(ids({ search: '#3' }), [3])
     assert.deepEqual(ids({ filter: 'reserved', search: 'tom' }), [])
+})
+
+test('Zahlungsstand der Zeile geht vor dem geladenen Stand der Ausleihe', () => {
+    const rental = { id: 7, paid_at: null, payment_method: null, pricing: { total: 39 } }
+    const merged = withPayment(rental, { paid_at: '2026-12-15T10:00:00Z', payment_method: 'cash', payment_open: null })
+
+    assert.equal(merged.id, 7)
+    assert.equal(merged.payment_method, 'cash')
+    // der Rückgabe-Dialog darf nach dem Bezahlt-Vermerk nichts mehr anmahnen, und umgekehrt
+    assert.equal(paymentNotice(merged, merged.pricing.total), null)
+    assert.equal(paymentNotice(withPayment({ ...rental, paid_at: 'x' }, { paid_at: null }), 39), 'unpaid')
+})
+
+test('Preis fehlt: Position ohne Preis, solange nicht bezahlt ist', () => {
+    assert.equal(priceMissing({ unpriced_positions: 2 }), true)
+    assert.equal(priceMissing({ unpriced_positions: 0 }), false)
+    assert.equal(priceMissing({}), false)
+    assert.equal(priceMissing({ unpriced_positions: 1, paid_at: '2026-12-15' }), false)
+    // der Stand der Zeile zählt, nicht der geladene
+    assert.equal(priceMissing({ unpriced_positions: 1 }, { paid_at: '2026-12-15' }), false)
+})
+
+test('Verspätungsgebühr: Tagespreis mal überfällige Tage, bei Pauschalpreis ohne Betrag', () => {
+    const base = { handed_over_at: '2026-12-05', issue_date: '2026-12-05', return_date: '2026-12-11' }
+    const perDay = { ...base, pricing: { price_mode: 'per_day', days: 7, subtotal: 80, discount: 10 } }
+
+    assert.deepEqual(lateFeeSuggestion(perDay, '2026-12-15'), { days: 4, amount: 40 })
+    assert.deepEqual(lateFeeSuggestion({ ...base, pricing: { price_mode: 'flat', days: 1, subtotal: 80 } }, '2026-12-15'), { days: 4, amount: null })
+    assert.deepEqual(lateFeeSuggestion({ ...base, pricing: null }, '2026-12-15'), { days: 4, amount: null })
+    // nicht überfällig oder nie abgeholt: kein Vorschlag
+    assert.equal(lateFeeSuggestion(perDay, '2026-12-11'), null)
+    assert.equal(lateFeeSuggestion({ ...perDay, handed_over_at: null }, '2026-12-15'), null)
+})
+
+test('Erinnern geht nur bei überfälligen Ausleihen mit E-Mail-Adresse', () => {
+    const overdue = { handed_over_at: '2026-12-05', return_date: '2026-12-11', external_email: 'a@example.test' }
+
+    assert.equal(canRemind(overdue, '2026-12-15'), true)
+    assert.equal(canRemind({ ...overdue, external_email: ' ' }, '2026-12-15'), false)
+    assert.equal(canRemind(overdue, '2026-12-11'), false)
+    assert.equal(canRemind({ ...overdue, handed_over_at: null }, '2026-12-15'), false)
 })

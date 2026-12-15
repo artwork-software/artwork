@@ -354,6 +354,19 @@
                     @change="saveRentalSettings"
                 />
             </div>
+            <div v-if="rentalForm.rental_desk_enabled" class="mt-4 max-w-md">
+                <BaseInput
+                    id="rental-auto-cancel-days"
+                    v-model="rentalForm.rental_auto_cancel_days"
+                    type="number"
+                    :label="$t('Cancel reservations that were not picked up after (days)')"
+                    without-translation
+                    @focusout="saveRentalSettings"
+                />
+                <p class="mt-1 text-xs text-text-subtle">
+                    {{ $t('0 switches this off. Counted from the pickup date. The articles are free again; a request from the shop counts as declined. Paid reservations stay.') }}
+                </p>
+            </div>
         </div>
 
         <div class="rounded-lg bg-surface border border-border-subtle w-full shadow-raised p-5 mt-4">
@@ -700,6 +713,7 @@ const removeDiscountTemplate = (index) => {
 const rentalForm = useForm({
     rental_desk_enabled: props.rentalSettings.rental_desk_enabled,
     rental_customer_reminders: props.rentalSettings.rental_customer_reminders,
+    rental_auto_cancel_days: props.rentalSettings.rental_auto_cancel_days ?? 0,
     rental_crm_email_property_id: props.rentalSettings.rental_crm_email_property_id,
     rental_crm_phone_property_id: props.rentalSettings.rental_crm_phone_property_id,
     rental_crm_address_property_id: props.rentalSettings.rental_crm_address_property_id,

@@ -63,11 +63,11 @@
             </Link>
 
             <!-- Kennzahlen des Tages -->
-            <dl class="mb-4 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+            <dl class="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-6 xl:gap-3">
                 <div
                     v-for="tile in tiles"
                     :key="tile.label"
-                    class="rounded-lg border bg-surface p-4 shadow-raised"
+                    class="rounded-lg border bg-surface p-3 shadow-raised xl:p-4"
                     :class="tile.filter && rentalFilter === tile.filter ? 'border-accent-500 ring-1 ring-accent-500' : 'border-border-subtle'"
                 >
                     <!-- Kennzahl mit Filter: ein Klick zeigt genau diese Ausleihen -->
@@ -78,8 +78,8 @@
                         :aria-pressed="tile.filter ? rentalFilter === tile.filter : undefined"
                         @click="tile.filter && (rentalFilter = rentalFilter === tile.filter ? 'all' : tile.filter)"
                     >
-                        <dt class="font-lexend text-[11px] font-semibold uppercase tracking-wider text-text-muted">{{ $t(tile.label) }}</dt>
-                        <dd class="mt-1 font-lexend text-2xl font-semibold tabular-nums" :class="tile.alert ? 'text-danger' : 'text-text'">{{ tile.value }}</dd>
+                        <dt class="truncate font-lexend text-[11px] font-semibold uppercase tracking-wide text-text-muted xl:tracking-wider" :title="$t(tile.label)">{{ $t(tile.label) }}</dt>
+                        <dd class="mt-0.5 font-lexend text-xl font-semibold tabular-nums xl:mt-1 xl:text-2xl" :class="tile.alert ? 'text-danger' : 'text-text'">{{ tile.value }}</dd>
                     </component>
                 </div>
             </dl>
@@ -87,7 +87,7 @@
             <!-- Tablet an der Kasse: Scan und Anfragen stehen über der Liste, erst ab breiten Bildschirmen daneben -->
             <div class="grid gap-4 xl:grid-cols-[22rem_1fr]">
                 <!-- Linke Spalte: Rückgabe per Scan und offene Anfragen -->
-                <div class="grid gap-4 self-start md:grid-cols-2 xl:grid-cols-1">
+                <div class="grid gap-4 self-start xl:grid-cols-1" :class="scanningEnabled && shopEnabled ? 'md:grid-cols-2' : ''">
                     <section v-if="scanningEnabled" class="rounded-lg border border-border-subtle bg-surface p-4 shadow-raised">
                         <h2 class="font-lexend text-sm font-semibold text-text">{{ $t('Return by scan') }}</h2>
                         <p class="mb-3 mt-0.5 text-xs text-text-muted">
@@ -126,7 +126,7 @@
                         <p v-else-if="!visibleRequests.length" class="mt-3 text-sm text-text-muted">
                             {{ requests.length ? $t('No request matches the search.') : $t('There are no open requests.') }}
                         </p>
-                        <ul v-else class="mt-3 space-y-2">
+                        <ul v-else class="mt-3 grid gap-2 xl:grid-cols-1" :class="scanningEnabled ? '' : 'md:grid-cols-2'">
                             <li v-for="request in visibleRequests" :key="request.id" class="rounded-md border border-border-subtle p-2.5">
                                 <div class="flex items-start justify-between gap-2">
                                     <div class="min-w-0">
@@ -158,7 +158,7 @@
                                 v-for="option in filterOptions"
                                 :key="option.value"
                                 type="button"
-                                class="rounded-full border px-3 py-1 text-xs font-medium transition-colors"
+                                class="rounded-full border px-3 py-1 text-xs font-medium transition-colors pointer-coarse:px-3.5 pointer-coarse:py-2"
                                 :class="rentalFilter === option.value ? 'border-accent-500 bg-accent-500 text-white' : 'border-border bg-surface text-text-muted hover:bg-surface-sunken'"
                                 :aria-pressed="rentalFilter === option.value"
                                 @click="rentalFilter = option.value"
@@ -279,7 +279,7 @@ const tiles = computed(() => [
     { label: 'Due back today', value: props.stats.due_today },
     { label: 'Overdue', value: props.stats.overdue, alert: props.stats.overdue > 0, filter: 'overdue' },
     ...(props.stats.unpaid !== null ? [
-        { label: 'Not paid yet', value: props.stats.unpaid },
+        { label: 'Unpaid', value: props.stats.unpaid },
         { label: 'Rest open', value: props.stats.rest_open },
     ] : []),
 ])

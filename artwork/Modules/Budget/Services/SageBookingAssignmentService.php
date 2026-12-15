@@ -45,6 +45,11 @@ class SageBookingAssignmentService
      */
     public function assignToMatchingRow(SageNotAssignedData $booking, Project $project): ?SageAssignedData
     {
+        // Von Hand aufgehobene Zuordnungen bleiben aufgehoben, bis jemand die Buchung wieder selbst zuordnet
+        if ($booking->assignment_removed_manually) {
+            return null;
+        }
+
         $account = $this->matchingAccount($booking);
         $kst = (string) $booking->kst_stelle;
         $bookingType = (string) $booking->booking_type;

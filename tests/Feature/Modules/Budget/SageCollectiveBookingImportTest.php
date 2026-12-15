@@ -526,6 +526,42 @@ final class SageCollectiveBookingImportTest extends FeatureTestCase
     }
 
     #[Test]
+    public function a_manually_removed_assignment_is_not_restored_by_the_import_or_the_repair_run(): void
+    {
+        $sageCell = $this->createBudgetRow('4000', '100');
+        $this->import([$this->item(['ID' => 830])]);
+        $this->delete(route('sageAssignedData.destroy', SageAssignedData::query()->sole()->id))->assertRedirect();
+
+        $this->import([$this->item(['ID' => 830, 'Buchungsbetrag' => 12.00])]);
+        app(SageCollectiveBookingRepairService::class)->repair();
+
+        $this->assertSame(0, SageAssignedData::query()->count());
+        $unassigned = SageNotAssignedData::query()->sole();
+        $this->assertTrue($unassigned->assignment_removed_manually);
+        // Der Import pflegt die Buchung weiter, nur die Zuordnung bleibt aufgehoben
+        $this->assertEqualsWithDelta(12.00, (float) $unassigned->buchungsbetrag, 0.001);
+
+        // Wer die Buchung wieder selbst zuordnet, bekommt eine normale Zuordnung
+        $assigned = app(SageAssignedDataService::class)->createFromSageNotAssignedData($sageCell->id, $unassigned);
+        $this->import([$this->item(['ID' => 830, 'Buchungsbetrag' => 12.00])]);
+        $this->assertSame($sageCell->id, $assigned->fresh()->column_cell_id);
+        $this->assertSame(0, SageNotAssignedData::withTrashed()->count());
+    }
+
+    #[Test]
+    public function deleting_a_budget_row_does_not_block_a_later_automatic_assignment(): void
+    {
+        $sageCell = $this->createBudgetRow('4000', '100');
+        $this->import([$this->item(['ID' => 831])]);
+
+        app(SageAssignedDataService::class)->unassign(SageAssignedData::query()->sole());
+
+        $this->assertFalse(SageNotAssignedData::query()->sole()->assignment_removed_manually);
+        $this->import([$this->item(['ID' => 831])]);
+        $this->assertSame($sageCell->id, SageAssignedData::query()->sole()->column_cell_id);
+    }
+
+    #[Test]
     public function a_part_is_copied_to_the_project_group_and_the_copy_goes_with_the_assignment(): void
     {
         $this->createBudgetRow('4000', '100');

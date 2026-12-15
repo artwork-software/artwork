@@ -78,9 +78,11 @@ readonly class SageNotAssignedDataService
     public function createFromSageAssignedData(
         SageAssignedData $sageAssignedData,
         int|null $projectId = null,
+        bool $assignmentRemovedManually = false,
     ): SageNotAssignedData {
         return $this->create([
             'project_id' => $projectId,
+            'assignment_removed_manually' => $assignmentRemovedManually,
             'sage_id' => $sageAssignedData->sage_id,
             'tan' => $sageAssignedData->tan,
             'periode' => $sageAssignedData->periode,

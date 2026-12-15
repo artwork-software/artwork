@@ -75,7 +75,9 @@
                                     <span class="inline-flex items-center rounded-full bg-special-orange-surface px-2 py-0.5 text-[11px] font-medium text-special-orange">
                                         {{ $t('Not assigned') }}
                                     </span>
-                                    <div v-if="!part.in_context_project && part.project_name" class="text-[11px] text-text-subtle">{{ part.project_name }}</div>
+                                    <div v-if="!part.in_context_project" class="text-[11px] text-text-subtle">
+                                        {{ part.project_id ? (part.project_name || $t('Other project')) : $t('Without project') }}
+                                    </div>
                                 </template>
                             </td>
                         </tr>

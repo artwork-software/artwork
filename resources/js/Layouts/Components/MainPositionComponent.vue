@@ -219,6 +219,7 @@
     <sage-assigned-data-modal v-if="this.showSageAssignedDataModal"
                               :show="this.showSageAssignedDataModal"
                               :cell="this.showSageAssignedDataModalCell"
+                              :project-id="this.project?.id"
                               @close="this.closeSageAssignedDataModal"
                               @budget-updated="this.handleBudgetUpdated"
     />

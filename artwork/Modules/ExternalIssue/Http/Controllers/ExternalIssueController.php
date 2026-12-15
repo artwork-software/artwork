@@ -250,9 +250,10 @@ class ExternalIssueController extends Controller
             ->when($projectId !== null, fn ($query) => $query->where('project_id', $projectId))
             // Rückgabe: gleiche Regel wie Verfügbarkeit/Abzeichen (Status, „Erhalten von“, Altbestand)
             // Verleihe sind eine eigene Art: die Liste zeigt Materialausgaben, mit dem Schalter "Ausleihen des
-            // Verleihs" stattdessen nur die Verleihe. Eine ausdrückliche Auswahl (ids) gilt unabhängig davon.
+            // Verleihs" stattdessen nur die Verleihe. Eine ausdrückliche Auswahl (ids) gilt unabhängig davon,
+            // außer für das Recht "Verleih" allein: dort bleiben es immer nur Verleihe.
             ->when(
-                $rentalOnly !== null && $selectedIds === [],
+                $rentalOnly !== null && ($selectedIds === [] || $this->onlyRentalsAllowed()),
                 fn ($query) => $query->where('is_rental', $rentalOnly)
             )
             ->when($returnState === 'overdue', fn ($query) => $query

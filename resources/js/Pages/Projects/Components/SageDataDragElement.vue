@@ -3,7 +3,7 @@
         <!-- Draggable Element -->
         <div class="flex items-center my-1.5 cursor-grab" draggable="true" @dragstart="onDragStart">
             <div class="w-28">
-                {{ sageData.sa_kto !== '' ? sageData.sa_kto : sageData.kto_soll }}
+                {{ sageData.kto }}
             </div>
             <div class="w-28">
                 {{ sageData.kst_stelle }}
@@ -12,13 +12,23 @@
                 {{ sageData.buchungstext }}
             </div>
             <div class="w-52 flex justify-end items-center">
+                <span
+                    v-if="sageData.booking_type === 'credit'"
+                    class="mr-2 rounded-full bg-surface-sunken px-2 py-0.5 text-[11px] font-medium text-text-muted"
+                >
+                    {{ $t('Credit booking') }}
+                </span>
                 {{ toCurrencyString(sageData.buchungsbetrag) }}
-                <PropertyIcon
-                    v-if="sageData.is_collective_booking"
-                    name="IconAbacus"
-                    class="w-5 h-5 cursor-pointer ml-2"
-                    @click.stop="showChildren(sageData)"
-                />
+                <button
+                    v-if="sageData.part_of_collective_booking"
+                    type="button"
+                    class="ml-2 inline-flex cursor-pointer items-center text-text-muted hover:text-text"
+                    :aria-label="$t('Part of a collective booking')"
+                    v-tooltip.top="{ value: $t('Part of a collective booking'), class: 'aw-tooltip' }"
+                    @click.stop="showModal = true"
+                >
+                    <PropertyIcon name="IconAbacus" class="w-5 h-5" />
+                </button>
             </div>
             <div class="w-40 text-right">
                 {{ formatBookingDataDate(sageData.buchungsdatum) }}
@@ -38,11 +48,12 @@
             </div>
         </div>
 
-        <!-- Modal for Child Bookings -->
-        <SageChildrenModal
+        <!-- Die ganze Sammelbuchung, zu der diese Einzelbuchung gehört -->
+        <SageCollectiveBookingModal
             v-if="showModal"
-            :children="modalChildren"
-            @close="closeModal"
+            :sage-id="sageData.sage_id"
+            :highlight-key="`unassigned-${sageData.id}`"
+            @close="showModal = false"
         />
     </div>
 </template>
@@ -50,14 +61,14 @@
 <script>
 import PropertyIcon from "@/Artwork/Icon/PropertyIcon.vue";
 import CurrencyFloatToStringFormatter from "@/Mixins/CurrencyFloatToStringFormatter.vue";
-import SageChildrenModal from "@/Pages/Projects/Components/CollectiveBooking/SageChildrenModal.vue";
+import SageCollectiveBookingModal from "@/Pages/Projects/Components/CollectiveBooking/SageCollectiveBookingModal.vue";
 import {startSageDrag} from "@/Layouts/Components/Budget/sageDragState.js";
 
 export default {
     name: "SageDataDragElement",
     components: {
         PropertyIcon,
-        SageChildrenModal
+        SageCollectiveBookingModal
     },
     mixins: [CurrencyFloatToStringFormatter],
     props: {
@@ -73,18 +84,10 @@ export default {
     emits: ['removeSageNotAssignedData'],
     data() {
         return {
-            showModal: false,
-            modalChildren: []
+            showModal: false
         };
     },
     methods: {
-        showChildren(sageData) {
-            this.modalChildren = sageData.find_children || [];
-            this.showModal = true;
-        },
-        closeModal() {
-            this.showModal = false;
-        },
         onDragStart(event) {
             this.sageData.type = 'globaleMove';
             event.dataTransfer.setData('text/plain', JSON.stringify(this.sageData));

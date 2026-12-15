@@ -30,76 +30,27 @@ class SageAssignedDataRepository extends BaseRepository
         return SageAssignedData::bySageId($sageId)->first();
     }
 
-    public function findAllBySageIdExcluded(int $sageId, array $excluded): Collection
+    /**
+     * Kopien derselben Sage-Zeile in Projektgruppen: gleiche Sage-ID, Konten, Kostenträger, Kostenstelle
+     * und gleicher Betrag.
+     *
+     * @return Collection<int, SageAssignedData>
+     */
+    public function findGroupCopies(SageAssignedData $sageAssignedData): Collection
     {
-        return $this->getNewModelQuery()->whereNotIn('id', $excluded)->where('sage_id', '=', $sageId)->get();
-    }
-
-    public function findParentBookingBySageIdKtoSollAndKtoHabenTraeger(
-        string $sageId,
-        string $ktoSoll,
-        string $ktoHaben,
-        string $kstTraeger
-    ): SageAssignedData|null {
-        return $this->getNewModelQuery()
-            ->where('sage_id', '=', $sageId)
-            ->where('kto_soll', '=', $ktoSoll)
-            ->where('kto_haben', '=', $ktoHaben)
-            ->where('kst_traeger', '=', $kstTraeger)
-            ->where('is_collective_booking', '=', true)
-            ->first();
-    }
-
-    public function findBookingBySageIdKtoSollAndKtoHabenTraeger(
-        string $sageId,
-        string $ktoSoll,
-        string $ktoHaben,
-        string $kstTraeger
-    ): SageAssignedData|null {
-        return $this->getNewModelQuery()
-            ->where('sage_id', '=', $sageId)
-            ->where('kto_soll', '=', $ktoSoll)
-            ->where('kto_haben', '=', $ktoHaben)
-            ->where('kst_traeger', '=', $kstTraeger)
-            ->where('is_collective_booking', '=', false)
-            ->first();
-    }
-
-    /**
-     * @return Collection<int, SageAssignedData>
-     */
-    public function findParentlessBookingsByIdentifiers(
-        string $sageId,
-        string $ktoSoll,
-        string $ktoHaben,
-        string $kstTraeger
-    ): Collection {
         return SageAssignedData::query()
-            ->where('sage_id', '=', $sageId)
-            ->where('kto_soll', '=', $ktoSoll)
-            ->where('kto_haben', '=', $ktoHaben)
-            ->where('kst_traeger', '=', $kstTraeger)
-            ->whereNull('parent_booking_id')
-            ->orderBy('id')
-            ->get();
-    }
-
-    /**
-     * @return Collection<int, SageAssignedData>
-     */
-    public function findChildBookingsByIdentifiers(
-        string $sageId,
-        string $ktoSoll,
-        string $ktoHaben,
-        string $kstTraeger
-    ): Collection {
-        return SageAssignedData::query()
-            ->where('sage_id', '=', $sageId)
-            ->where('kto_soll', '=', $ktoSoll)
-            ->where('kto_haben', '=', $ktoHaben)
-            ->where('kst_traeger', '=', $kstTraeger)
-            ->where('is_collective_booking', '=', false)
-            ->whereNotNull('parent_booking_id')
-            ->get();
+            ->whereKeyNot($sageAssignedData->getKey())
+            ->where('is_group_copy', true)
+            ->where('sage_id', $sageAssignedData->sage_id)
+            ->where('kto_soll', $sageAssignedData->kto_soll)
+            ->where('kto_haben', $sageAssignedData->kto_haben)
+            ->where('kst_traeger', $sageAssignedData->kst_traeger)
+            ->where('kst_stelle', $sageAssignedData->kst_stelle)
+            ->get()
+            ->filter(
+                static fn (SageAssignedData $copy): bool =>
+                    abs((float) $copy->buchungsbetrag - (float) $sageAssignedData->buchungsbetrag) < 0.005
+            )
+            ->values();
     }
 }

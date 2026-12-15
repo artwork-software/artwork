@@ -46,66 +46,9 @@ class SageNotAssignedDataRepository extends BaseRepository
             ->first();
     }
 
-    public function findParentBookingBySageIdKtoSollAndKtoHabenTraeger(
-        string $sageId,
-        string $ktoSoll,
-        string $ktoHaben,
-        string $kstTraeger
-    ): SageNotAssignedData|null {
-        return $this->getNewModelQuery()
-            ->where('sage_id', '=', $sageId)
-            ->where('kto_soll', '=', $ktoSoll)
-            ->where('kto_haben', '=', $ktoHaben)
-            ->where('kst_traeger', '=', $kstTraeger)
-            ->where('is_collective_booking', '=', true)
-            ->first();
-    }
-
-    public function findBookingBySageIdKtoSollAndKtoHabenTraeger(
-        string $sageId,
-        string $ktoSoll,
-        string $ktoHaben,
-        string $kstTraeger
-    ): SageNotAssignedData|null {
-        return $this->getNewModelQuery()
-            ->where('sage_id', '=', $sageId)
-            ->where('kto_soll', '=', $ktoSoll)
-            ->where('kto_haben', '=', $ktoHaben)
-            ->where('kst_traeger', '=', $kstTraeger)
-            ->where('is_collective_booking', '=', false)
-            ->first();
-    }
-
-    /**
-     * Einzelbuchungen (oder Sammelbuchungen) zu einer Sage-Buchung, auch aus dem Papierkorb.
-     *
-     * @return Collection<int, SageNotAssignedData>
-     */
-    public function findByIdentifiersWithTrashed(
-        string $sageId,
-        string $ktoSoll,
-        string $ktoHaben,
-        string $kstTraeger,
-        bool $collectiveParents
-    ): Collection {
-        return SageNotAssignedData::withTrashed()
-            ->where('sage_id', '=', $sageId)
-            ->where('kto_soll', '=', $ktoSoll)
-            ->where('kto_haben', '=', $ktoHaben)
-            ->where('kst_traeger', '=', $kstTraeger)
-            ->where('is_collective_booking', '=', $collectiveParents)
-            ->when(
-                !$collectiveParents,
-                static fn (Builder $query): Builder => $query->whereNotNull('parent_booking_id')
-            )
-            ->get();
-    }
-
     public function getForFrontend(int|null $projectId): Builder
     {
         return SageNotAssignedData::query()
-            ->with('findChildren')
-            ->whereNull('parent_booking_id')
             ->where(function ($q) use ($projectId): void {
                 $q->where('project_id', $projectId)
                     ->orWhereNull('project_id');

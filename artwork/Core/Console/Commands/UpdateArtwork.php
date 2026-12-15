@@ -621,8 +621,9 @@ class UpdateArtwork extends Command
     }
 
     /**
-     * Ältere Importe haben Sammelbuchungen und ihre Einzelbuchungen getrennt. Ein Fehler darf das Update
-     * nicht abbrechen; der Lauf ändert intakte Buchungen nicht und kann beliebig oft wiederholt werden.
+     * Löst Sammelbuchungen älterer Importe in ihre Einzelbuchungen auf und bestimmt Soll/Haben der
+     * Sage-Buchungen über die Kontenpflege. Ein Fehler darf das Update nicht abbrechen; der Lauf kann
+     * beliebig oft wiederholt werden.
      */
     private function repairSageCollectiveBookings(): void
     {

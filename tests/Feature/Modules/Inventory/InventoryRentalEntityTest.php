@@ -216,6 +216,10 @@ final class InventoryRentalEntityTest extends FeatureTestCase
         $this->get(route('extern-issue-of-material.index'))
             ->assertOk()
             ->assertInertia(fn ($page) => $page->has('issues.data', 1)->where('issues.data.0.name', 'Kundin'));
+        // auch eine ausdrückliche Auswahl (ids) öffnet keine Materialausgaben
+        $this->get(route('extern-issue-of-material.index', ['ids' => $plain->id . ',' . $rental->id]))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page->has('issues.data', 1)->where('issues.data.0.name', 'Kundin'));
         $this->get(route('extern-issue-of-material.print', ['externalIssue' => $plain->id, 'preview' => 1]))
             ->assertForbidden();
         $this->post(route('extern-issue-of-material.store'), $this->payload(['is_rental' => false, 'material_value' => 1]))

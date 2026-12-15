@@ -80,6 +80,9 @@ class FortifyServiceProvider extends ServiceProvider
             $email = is_string($email) ? $email : '';
 
             $accountKey = LoginAccountKey::for($email);
+            // Stand vor diesem Versuch: ein liegengebliebenes login.id aus einer früheren Anmeldung
+            // darf Fehlversuche gegen andere Konten nicht als Erfolg tarnen
+            $pendingLoginIdBefore = $request->hasSession() ? $request->session()->get('login.id') : null;
 
             return [
                 Limit::perMinute(5)->by($email . $request->ip()),
@@ -92,7 +95,7 @@ class FortifyServiceProvider extends ServiceProvider
                         'account|' . $accountKey
                         . app(TrustedLoginSources::class)->bucketSuffix($accountKey, $request, true)
                     )
-                    ->after(fn (): bool => !$this->loginSucceeded($request)),
+                    ->after(fn (): bool => !$this->loginSucceeded($request, $accountKey, $pendingLoginIdBefore)),
             ];
         });
 
@@ -190,11 +193,28 @@ class FortifyServiceProvider extends ServiceProvider
     }
 
     /**
-     * Passwort geprüft: angemeldet oder auf dem Weg zur Zwei-Faktor-Abfrage.
+     * Passwort des eingegebenen Kontos geprüft: angemeldet oder auf dem Weg zur Zwei-Faktor-Abfrage.
+     * Der Erfolg muss zum Konto aus der Eingabe gehören; ohne aufgelöstes Konto zählt nur ein login.id,
+     * das dieser Versuch selbst gesetzt hat.
      */
-    private function loginSucceeded(Request $request): bool
+    private function loginSucceeded(Request $request, string $accountKey, mixed $pendingLoginIdBefore): bool
     {
-        return Auth::guard(config('fortify.guard'))->check()
-            || ($request->hasSession() && $request->session()->has('login.id'));
+        $expectedUserId = str_starts_with($accountKey, 'id:') ? (int) substr($accountKey, 3) : null;
+
+        $authenticatedUser = Auth::guard(config('fortify.guard'))->user();
+        if ($authenticatedUser !== null) {
+            return $expectedUserId === null || (int) $authenticatedUser->getAuthIdentifier() === $expectedUserId;
+        }
+
+        $pendingLoginId = $request->hasSession() ? $request->session()->get('login.id') : null;
+        if ($pendingLoginId === null) {
+            return false;
+        }
+
+        if ($expectedUserId !== null) {
+            return (int) $pendingLoginId === $expectedUserId;
+        }
+
+        return $pendingLoginId !== $pendingLoginIdBefore;
     }
 }

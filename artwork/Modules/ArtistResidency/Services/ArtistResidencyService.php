@@ -551,7 +551,14 @@ readonly class ArtistResidencyService
     public function perDiemPages(Project $project, Collection $artistResidencies): array
     {
         $pages = [];
-        $partners = $project->artistResidencyContractPartners()->get();
+        // Nur Felder aus CRM-Gruppen, die die exportierende Person sehen darf (wie im Reiter)
+        $visiblePropertyIds = $this->crmPropertyGroupService->visiblePropertyIdsFor($this->authManager->user());
+        $partners = $project->artistResidencyContractPartners()
+            ->with([
+                'propertyValues' => static fn ($query) => $query->whereIn('crm_property_id', $visiblePropertyIds),
+                'propertyValues.property',
+            ])
+            ->get();
 
         foreach ($partners as $partner) {
             $residencies = $artistResidencies
@@ -561,15 +568,19 @@ readonly class ArtistResidencyService
                 continue;
             }
 
+            $visibleValue = static fn (string $propertyName): ?string => $partner->propertyValues
+                ->first(static fn ($value): bool => $value->property?->name === $propertyName)
+                ?->value;
+
             $pages[] = [
                 'partner' => [
                     'name' => (string) $partner->display_name,
-                    'street' => $partner->getPropertyValue('Straße, Hausnummer'),
-                    'zip_code' => $partner->getPropertyValue('PLZ'),
-                    'city' => $partner->getPropertyValue('Stadt'),
-                    'country' => $partner->getPropertyValue('Land'),
-                    'email' => $partner->getPropertyValue('Email'),
-                    'phone' => $partner->getPropertyValue('Telefon'),
+                    'street' => $visibleValue('Straße, Hausnummer'),
+                    'zip_code' => $visibleValue('PLZ'),
+                    'city' => $visibleValue('Stadt'),
+                    'country' => $visibleValue('Land'),
+                    'email' => $visibleValue('Email'),
+                    'phone' => $visibleValue('Telefon'),
                 ],
                 'residencies' => $residencies,
                 'number' => null,

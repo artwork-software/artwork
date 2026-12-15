@@ -7,6 +7,7 @@ use Artwork\Modules\Project\Models\Project;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 
 /**
  * Vertragspartner*innen der Künstler*innenaufenthalte eines Projekts (CRM-Kontakte). Jede*r bekommt im
@@ -22,7 +23,11 @@ class ArtistResidencyContractPartnerController extends Controller
             'crm_contact_id' => ['required', 'integer', 'exists:crm_contacts,id'],
         ]);
 
-        $project->artistResidencyContractPartners()->syncWithoutDetaching([(int) $validated['crm_contact_id']]);
+        // Kontakte auswählen dürfen nur, wer sie auch suchen darf (wie Projektteam, Verträge, Dokumentanfragen)
+        $contact = CrmContact::query()->findOrFail((int) $validated['crm_contact_id']);
+        Gate::authorize('crm.contacts.lookup', $contact);
+
+        $project->artistResidencyContractPartners()->syncWithoutDetaching([$contact->id]);
 
         return response()->json(['ok' => true]);
     }

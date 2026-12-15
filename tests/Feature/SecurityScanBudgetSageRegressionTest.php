@@ -290,7 +290,7 @@ final class SecurityScanBudgetSageRegressionTest extends FeatureTestCase
         $this->assertSame(1, $cell['comments_count']);
         $this->assertCount(1, $cell['sage_assigned_data']);
         $this->assertSame(
-            ['id', 'buchungsbetrag', 'is_collective_booking'],
+            ['id', 'buchungsbetrag', 'part_of_collective_booking'],
             array_keys($cell['sage_assigned_data'][0])
         );
         $this->assertEquals(250, $cell['sage_assigned_data'][0]['buchungsbetrag']);
@@ -415,15 +415,19 @@ final class SecurityScanBudgetSageRegressionTest extends FeatureTestCase
                 }));
     }
 
-    // ---------- F100: zugeordnete Sage-Buchung löschen ----------
+    // ---------- F100: Zuordnung einer Sage-Buchung aufheben ----------
 
     #[Test]
-    public function deleting_a_booking_keeps_copies_in_projects_without_budget_access(): void
+    public function removing_an_assignment_keeps_copies_in_project_groups_without_budget_access(): void
     {
         $own = $this->createBudgetCell();
         $foreign = $this->createBudgetCell();
         $ownBooking = $this->createBooking($own['cell'], 990001);
         $foreignCopy = $this->createBooking($foreign['cell'], 990001);
+        $foreignCopy->update(array_merge(
+            $ownBooking->only(['kto_soll', 'kto_haben', 'kst_traeger', 'kst_stelle', 'buchungsbetrag']),
+            ['is_group_copy' => true]
+        ));
         $user = $this->actingAsUserWith(PermissionEnum::VIEW_PROJECT_SAGE_DATA->value);
         $this->grantBudgetAccess($user, $own['table']->project);
 
@@ -431,16 +435,24 @@ final class SecurityScanBudgetSageRegressionTest extends FeatureTestCase
 
         $this->assertDatabaseMissing('sage_assigned_data', ['id' => $ownBooking->id]);
         $this->assertDatabaseHas('sage_assigned_data', ['id' => $foreignCopy->id]);
-        $this->assertDatabaseMissing('sage_not_assigned_data', ['sage_id' => 990001]);
+        $this->assertDatabaseHas('sage_not_assigned_data', [
+            'sage_id' => 990001,
+            'project_id' => $own['table']->project_id,
+        ]);
     }
 
     #[Test]
-    public function deleting_a_booking_removes_accessible_copies_and_moves_it_to_the_global_pool(): void
+    public function removing_an_assignment_removes_accessible_copies_and_keeps_the_booking_in_its_project(): void
     {
         $first = $this->createBudgetCell();
         $second = $this->createBudgetCell();
         $booking = $this->createBooking($first['cell'], 990002);
         $copy = $this->createBooking($second['cell'], 990002);
+        // Kopie in einer Projektgruppe: dieselbe Sage-Zeile wie die Buchung
+        $copy->update(array_merge(
+            $booking->only(['kto_soll', 'kto_haben', 'kst_traeger', 'kst_stelle', 'buchungsbetrag']),
+            ['is_group_copy' => true]
+        ));
         $user = $this->actingAsUserWith(PermissionEnum::VIEW_PROJECT_SAGE_DATA->value);
         $this->grantBudgetAccess($user, $first['table']->project);
         $this->grantBudgetAccess($user, $second['table']->project);
@@ -449,6 +461,24 @@ final class SecurityScanBudgetSageRegressionTest extends FeatureTestCase
 
         $this->assertDatabaseMissing('sage_assigned_data', ['id' => $booking->id]);
         $this->assertDatabaseMissing('sage_assigned_data', ['id' => $copy->id]);
-        $this->assertDatabaseHas('sage_not_assigned_data', ['sage_id' => 990002, 'project_id' => null]);
+        $this->assertDatabaseHas('sage_not_assigned_data', [
+            'sage_id' => 990002,
+            'project_id' => $first['table']->project_id,
+        ]);
+    }
+
+    #[Test]
+    public function removing_an_assignment_leaves_other_bookings_of_the_same_sage_invoice_alone(): void
+    {
+        $first = $this->createBudgetCell();
+        $second = $this->createBudgetCell();
+        $booking = $this->createBooking($first['cell'], 990003);
+        $otherPart = $this->createBooking($second['cell'], 990003);
+        $otherPart->update(['kto_soll' => '9999', 'buchungsbetrag' => 700]);
+        $this->actingAsAdmin();
+
+        $this->delete(route('sageAssignedData.destroy', $booking->id))->assertRedirect();
+
+        $this->assertDatabaseHas('sage_assigned_data', ['id' => $otherPart->id, 'column_cell_id' => $second['cell']->id]);
     }
 }

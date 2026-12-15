@@ -12165,5 +12165,20 @@
     "Late fee (:days days)": "Verspätungsgebühr (:days Tage)",
     "The reservation was not picked up within :days days.": "Die Reservierung wurde nicht innerhalb von :days Tagen abgeholt.",
     "Overdue reminder sent": "Erinnerung an überfällige Rückgabe gesendet",
-    "Late fee added": "Verspätungsgebühr hinzugefügt"
+    "Late fee added": "Verspätungsgebühr hinzugefügt",
+    "Part of a collective booking": "Teil einer Sammelbuchung",
+    "Show collective booking": "Sammelbuchung anzeigen",
+    "Remove booking assignment": "Zuordnung aufheben",
+    "Do you want to remove the assignment of the booking {0}? It will be listed under the project-related Sage data again.": "Willst du die Zuordnung der Buchung „{0}“ aufheben? Sie steht danach wieder unter „Projektbezogene Sage-Daten“.",
+    "Budget assignment": "Zuordnung",
+    "Single bookings": "Einzelbuchungen",
+    "Other project": "Anderes Projekt",
+    "Different cost bearer": "Abweichender Kostenträger",
+    "This collective booking contains single bookings on a different cost bearer. They are marked in the list.": "Diese Sammelbuchung enthält Einzelbuchungen auf einem anderen Kostenträger. Sie sind in der Liste markiert.",
+    "Booking account": "Buchungskonto",
+    "Debit booking": "Soll-Buchung",
+    "Credit booking": "Haben-Buchung",
+    "Partly assigned": "Teilweise zugeordnet",
+    "You do not have permission to view this collective booking.": "Du hast keine Berechtigung, diese Sammelbuchung zu sehen.",
+    "Different accounts": "Verschiedene Konten"
 }

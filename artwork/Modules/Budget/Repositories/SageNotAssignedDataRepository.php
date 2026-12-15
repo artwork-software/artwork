@@ -76,6 +76,31 @@ class SageNotAssignedDataRepository extends BaseRepository
             ->first();
     }
 
+    /**
+     * Einzelbuchungen (oder Sammelbuchungen) zu einer Sage-Buchung, auch aus dem Papierkorb.
+     *
+     * @return Collection<int, SageNotAssignedData>
+     */
+    public function findByIdentifiersWithTrashed(
+        string $sageId,
+        string $ktoSoll,
+        string $ktoHaben,
+        string $kstTraeger,
+        bool $collectiveParents
+    ): Collection {
+        return SageNotAssignedData::withTrashed()
+            ->where('sage_id', '=', $sageId)
+            ->where('kto_soll', '=', $ktoSoll)
+            ->where('kto_haben', '=', $ktoHaben)
+            ->where('kst_traeger', '=', $kstTraeger)
+            ->where('is_collective_booking', '=', $collectiveParents)
+            ->when(
+                !$collectiveParents,
+                static fn (Builder $query): Builder => $query->whereNotNull('parent_booking_id')
+            )
+            ->get();
+    }
+
     public function getForFrontend(int|null $projectId): Builder
     {
         return SageNotAssignedData::query()

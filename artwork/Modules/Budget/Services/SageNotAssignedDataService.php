@@ -180,31 +180,20 @@ readonly class SageNotAssignedDataService implements CollectiveBookingService
         $kstMatches = $rowKst !== '' && $rowKst === trim((string) $sageNotAssignedData->kst_stelle);
 
         if ($ktoMatches && $kstMatches) {
-            $columnCell->sageAssignedData()->create([
-                'sage_id' => $sageNotAssignedData->sage_id,
-                'tan' => $sageNotAssignedData->tan,
-                'periode' => $sageNotAssignedData->periode,
-                'kto_haben' => $sageNotAssignedData->kto_haben,
-                'kreditor' => $sageNotAssignedData->kreditor,
-                'buchungstext' => $sageNotAssignedData->buchungstext,
-                'buchungsbetrag' => $sageNotAssignedData->buchungsbetrag,
-                'belegnummer' => $sageNotAssignedData->belegnummer,
-                'belegdatum' => $sageNotAssignedData->belegdatum,
-                'kto_soll' => $sageNotAssignedData->kto_soll,
-                'sa_kto' => $sageNotAssignedData->sa_kto,
-                'kst_traeger' => $sageNotAssignedData->kst_traeger,
-                'kst_stelle' => $sageNotAssignedData->kst_stelle,
-                'buchungsdatum' => $sageNotAssignedData->buchungsdatum,
-            ]);
+            $bookingAmount = $sageNotAssignedData->buchungsbetrag;
+
+            // Über den Service, damit eine Sammelbuchung ihr Kennzeichen und ihre Einzelbuchungen behält
+            app(SageAssignedDataService::class)->createFromSageNotAssignedData(
+                $columnCell->id,
+                $sageNotAssignedData
+            );
 
             $columnCell->update(
                 [
                     'value' => floatval(str_replace(',', '.', $columnCell->value)) +
-                        floatval(str_replace(',', '.', $sageNotAssignedData->buchungsbetrag))
+                        floatval(str_replace(',', '.', $bookingAmount))
                 ]
             );
-
-            $this->forceDelete($sageNotAssignedData);
 
             // Summen- und Differenzspalten, die auf der Sage-Spalte aufbauen, mitziehen
             $this->columnCellService->recalculateAutomaticColumns($columnCell->sub_position_row_id);
@@ -225,7 +214,7 @@ readonly class SageNotAssignedDataService implements CollectiveBookingService
 
     public function findParentBookingByIdentifiers(
         ...$identifiers
-    ): CollectiveBooking|null {
+    ): SageNotAssignedData|null {
         [$sageId, $ktoSoll, $ktoHaben, $kstTraeger] = $identifiers;
         return $this->sageNotAssignedDataRepository->findParentBookingBySageIdKtoSollAndKtoHabenTraeger(
             $sageId,
@@ -245,6 +234,34 @@ readonly class SageNotAssignedDataService implements CollectiveBookingService
             $ktoHaben,
             $kstTraeger
         );
+    }
+
+    /**
+     * Löscht die Einzelbuchungen einer Sammelbuchung endgültig; der Import legt sie neu an.
+     */
+    public function forceDeleteChildBookingsByIdentifiers(
+        string $sageId,
+        string $ktoSoll,
+        string $ktoHaben,
+        string $kstTraeger
+    ): void {
+        $this->sageNotAssignedDataRepository
+            ->findByIdentifiersWithTrashed($sageId, $ktoSoll, $ktoHaben, $kstTraeger, false)
+            ->each(static fn (SageNotAssignedData $child): ?bool => $child->forceDelete());
+    }
+
+    /**
+     * Entfernt nicht zugeordnete Sammelbuchungen, die neben einer bereits zugeordneten übrig geblieben sind.
+     */
+    public function forceDeleteParentBookingsByIdentifiers(
+        string $sageId,
+        string $ktoSoll,
+        string $ktoHaben,
+        string $kstTraeger
+    ): void {
+        $this->sageNotAssignedDataRepository
+            ->findByIdentifiersWithTrashed($sageId, $ktoSoll, $ktoHaben, $kstTraeger, true)
+            ->each(fn (SageNotAssignedData $parent): bool => $this->forceDelete($parent));
     }
 
     public function getForFrontend(?Project $project): Collection

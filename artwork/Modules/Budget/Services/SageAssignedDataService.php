@@ -63,7 +63,7 @@ class SageAssignedDataService implements CollectiveBookingService
     }
 
     public function createFromSageApiData(
-        int $columnCellId,
+        ?int $columnCellId,
         array $sageApiData,
         CollectiveBooking|null $collectiveBooking = null,
     ): SageAssignedData {
@@ -177,6 +177,89 @@ class SageAssignedDataService implements CollectiveBookingService
             $ktoHaben,
             $kstTraeger
         );
+    }
+
+    /**
+     * Zugeordnete Sammelbuchungen zu einer Sage-Buchung (das Original und Kopien in Projektgruppen).
+     *
+     * Ältere Versionen haben beim Ziehen auf eine Budgetzeile das Sammelbuchungs-Kennzeichen verloren.
+     * Findet sich keine Sammelbuchung, gilt deshalb eine einzelne zugeordnete Buchung mit denselben
+     * Kennungen und dem Gesamtbetrag als die Sammelbuchung; der Import setzt das Kennzeichen wieder.
+     *
+     * @return Collection<int, SageAssignedData>
+     */
+    public function findCollectiveParentsForImport(
+        float $amount,
+        string $sageId,
+        string $ktoSoll,
+        string $ktoHaben,
+        string $kstTraeger
+    ): Collection {
+        $candidates = $this->sageAssignedDataRepository->findParentlessBookingsByIdentifiers(
+            $sageId,
+            $ktoSoll,
+            $ktoHaben,
+            $kstTraeger
+        );
+
+        $parents = $candidates->where('is_collective_booking', true)->values();
+        if ($parents->isNotEmpty()) {
+            return $parents;
+        }
+
+        return $candidates
+            ->filter(
+                static fn (SageAssignedData $booking): bool =>
+                    abs((float) $booking->buchungsbetrag - $amount) < 0.005
+            )
+            ->values();
+    }
+
+    /**
+     * Löscht die Einzelbuchungen einer Sammelbuchung. Einzelbuchungen, die ältere Versionen einzeln einer
+     * Budgetzeile zugeordnet haben, laufen über delete(), damit die Zeile neu rechnet und der Vorgang
+     * im Protokoll steht.
+     */
+    public function deleteChildBookingsByIdentifiers(
+        string $sageId,
+        string $ktoSoll,
+        string $ktoHaben,
+        string $kstTraeger
+    ): void {
+        $children = $this->sageAssignedDataRepository->findChildBookingsByIdentifiers(
+            $sageId,
+            $ktoSoll,
+            $ktoHaben,
+            $kstTraeger
+        );
+
+        foreach ($children as $child) {
+            if ($child->column_cell_id !== null) {
+                $this->delete($child);
+                continue;
+            }
+            $child->delete();
+        }
+    }
+
+    /**
+     * Legt eine Kopie der Buchung samt Einzelbuchungen in einer weiteren Zelle an (Projektgruppen).
+     */
+    public function copyToCell(SageAssignedData $sageAssignedData, int $columnCellId): SageAssignedData
+    {
+        $copy = $this->create(array_merge(
+            $sageAssignedData->only($sageAssignedData->getFillable()),
+            ['column_cell_id' => $columnCellId, 'parent_booking_id' => null]
+        ));
+
+        foreach ($sageAssignedData->findChildren()->get() as $child) {
+            $this->create(array_merge(
+                $child->only($child->getFillable()),
+                ['column_cell_id' => null, 'parent_booking_id' => $copy->id]
+            ));
+        }
+
+        return $copy;
     }
 
     public function findBookingByIdentifiers(

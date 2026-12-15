@@ -64,4 +64,42 @@ class SageAssignedDataRepository extends BaseRepository
             ->where('is_collective_booking', '=', false)
             ->first();
     }
+
+    /**
+     * @return Collection<int, SageAssignedData>
+     */
+    public function findParentlessBookingsByIdentifiers(
+        string $sageId,
+        string $ktoSoll,
+        string $ktoHaben,
+        string $kstTraeger
+    ): Collection {
+        return SageAssignedData::query()
+            ->where('sage_id', '=', $sageId)
+            ->where('kto_soll', '=', $ktoSoll)
+            ->where('kto_haben', '=', $ktoHaben)
+            ->where('kst_traeger', '=', $kstTraeger)
+            ->whereNull('parent_booking_id')
+            ->orderBy('id')
+            ->get();
+    }
+
+    /**
+     * @return Collection<int, SageAssignedData>
+     */
+    public function findChildBookingsByIdentifiers(
+        string $sageId,
+        string $ktoSoll,
+        string $ktoHaben,
+        string $kstTraeger
+    ): Collection {
+        return SageAssignedData::query()
+            ->where('sage_id', '=', $sageId)
+            ->where('kto_soll', '=', $ktoSoll)
+            ->where('kto_haben', '=', $ktoHaben)
+            ->where('kst_traeger', '=', $kstTraeger)
+            ->where('is_collective_booking', '=', false)
+            ->whereNotNull('parent_booking_id')
+            ->get();
+    }
 }

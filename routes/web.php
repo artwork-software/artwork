@@ -1173,6 +1173,14 @@ Route::group(['middleware' => ['auth']], function (): void {
         Route::get('/sage-invoices', [ProjectSageInvoiceOverviewController::class, 'show'])
             ->name('projects.tabs.sage-invoices')
             ->middleware(EnsureUserCanSeeProjectComponent::for(ProjectTabComponentEnum::SAGE_INVOICE_OVERVIEW));
+        // Ganze Sammelbuchung zu einer Einzelbuchung (Budget und Sage-Rechnungsübersicht); Budgetzugriff
+        // und Sage-Recht prüft der Controller
+        Route::get(
+            '/sage-collective-booking/{sageId}',
+            [ProjectSageInvoiceOverviewController::class, 'collectiveBooking']
+        )
+            ->name('projects.tabs.sage-collective-booking')
+            ->whereNumber('sageId');
     });
 
     // Verknüpfung von CRM-Künstler*innen mit einem Projekt (Autorisierung via ProjectPolicy::update)

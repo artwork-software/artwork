@@ -131,13 +131,16 @@ final class ProjectSageInvoiceOverviewControllerTest extends FeatureTestCase
             'kreditor' => 'Offen',
             'buchungsbetrag' => 5,
         ]);
-        $collective = $this->createUnassignedBooking($project->id, [
-            'kst_stelle' => '200',
-            'kreditor' => 'Sammel offen',
-            'is_collective_booking' => true,
-            'buchungsbetrag' => 7,
-        ]);
-        $this->createUnassignedBooking($project->id, ['parent_booking_id' => $collective->id, 'kreditor' => 'Kind']);
+        // Sammelbuchung: zwei Einzelbuchungen mit derselben Sage-ID, zusammen eine aufklappbare Zeile
+        foreach (['Sammel offen' => 7, 'Sammel offen 2' => 3] as $kreditor => $amount) {
+            $this->createUnassignedBooking($project->id, [
+                'sage_id' => 770077,
+                'kst_stelle' => '200',
+                'kreditor' => $kreditor,
+                'part_of_collective_booking' => true,
+                'buchungsbetrag' => $amount,
+            ]);
+        }
 
         // nicht sichtbar: globale Daten, fremdes Projekt, Papierkorb
         $this->createUnassignedBooking(null, ['kreditor' => 'Global']);
@@ -153,31 +156,56 @@ final class ProjectSageInvoiceOverviewControllerTest extends FeatureTestCase
         $this->assertSame(['unassigned', 'assigned', 'unassigned'], array_column($response->json('rows'), 'source'));
         $this->assertSame('unassigned-' . $unassigned->id, $response->json('rows.0.row_key'));
         $this->assertSame('3000', $response->json('rows.0.kto'));
-        $this->assertCount(1, $response->json('rows.2.find_children'));
-        $this->assertSame(22.0, (float) $response->json('total'));
+        $this->assertSame('collective-770077', $response->json('rows.2.row_key'));
+        $this->assertCount(2, $response->json('rows.2.parts'));
+        $this->assertCount(2, $response->json('rows.2.own_bookings'));
+        $this->assertSame(10.0, (float) $response->json('rows.2.signed_amount'));
+        $this->assertSame(25.0, (float) $response->json('total'));
     }
 
     #[Test]
-    public function collective_bookings_are_returned_once_with_their_children(): void
+    public function the_parts_of_a_collective_booking_are_returned_as_one_row(): void
     {
         $this->actingAsAdmin();
         $project = Project::factory()->create();
 
-        $parent = $this->createBooking($project, [
-            'is_collective_booking' => true,
-            'kreditor' => 'Sammel',
-            'buchungsbetrag' => 30,
-        ]);
-        $this->createBooking($project, ['parent_booking_id' => $parent->id, 'kreditor' => 'Kind 1', 'buchungsbetrag' => 10]);
-        $this->createBooking($project, ['parent_booking_id' => $parent->id, 'kreditor' => 'Kind 2', 'buchungsbetrag' => 20]);
+        foreach (['Teil 1' => 10, 'Teil 2' => 20] as $kreditor => $amount) {
+            $this->createBooking($project, [
+                'sage_id' => 770078,
+                'part_of_collective_booking' => true,
+                'kreditor' => $kreditor,
+                'buchungsbetrag' => $amount,
+            ]);
+        }
 
         $response = $this->getJson(route('projects.tabs.sage-invoices', $project))
             ->assertOk()
             ->assertJsonCount(1, 'rows')
-            ->assertJsonCount(2, 'rows.0.find_children');
+            ->assertJsonCount(2, 'rows.0.parts')
+            ->assertJsonPath('rows.0.is_collective_booking', true)
+            ->assertJsonPath('rows.0.source', 'assigned');
 
-        $this->assertSame('Sammel', $response->json('rows.0.kreditor'));
+        $this->assertSame(['assigned', 'assigned'], array_column($response->json('rows.0.parts'), 'status'));
+        $this->assertSame(30.0, (float) $response->json('rows.0.signed_amount'));
         $this->assertSame(30.0, (float) $response->json('total'));
+    }
+
+    #[Test]
+    public function credit_bookings_count_negative(): void
+    {
+        $this->actingAsAdmin();
+        $project = Project::factory()->create();
+
+        $this->createBooking($project, ['buchungsbetrag' => 100]);
+        $this->createBooking($project, ['buchungsbetrag' => 30, 'booking_type' => 'credit']);
+
+        $response = $this->getJson(route('projects.tabs.sage-invoices', $project))->assertOk();
+
+        $this->assertEqualsCanonicalizing(
+            [100.0, -30.0],
+            array_map('floatval', array_column($response->json('rows'), 'signed_amount'))
+        );
+        $this->assertSame(70.0, (float) $response->json('total'));
     }
 
     #[Test]

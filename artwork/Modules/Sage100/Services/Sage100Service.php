@@ -5,7 +5,6 @@ namespace Artwork\Modules\Sage100\Services;
 use Artwork\Core\Services\DatabaseService;
 use Artwork\Modules\Budget\Models\Column;
 use Artwork\Modules\Budget\Models\ColumnCell;
-use Artwork\Modules\Budget\Models\MainPosition;
 use Artwork\Modules\Budget\Models\SageAssignedData;
 use Artwork\Modules\Budget\Models\SageNotAssignedData;
 use Artwork\Modules\Budget\Models\SubPosition;
@@ -14,19 +13,23 @@ use Artwork\Modules\Budget\Models\Table;
 use Artwork\Modules\Budget\Services\ColumnService;
 use Artwork\Modules\Budget\Services\SageAssignedDataCommentService;
 use Artwork\Modules\Budget\Services\SageAssignedDataService;
+use Artwork\Modules\Budget\Services\SageBookingAccountResolver;
+use Artwork\Modules\Budget\Services\SageBookingAssignmentService;
 use Artwork\Modules\Budget\Services\SageBookingLogRecorder;
+use Artwork\Modules\Budget\Services\SageCollectiveBookingRepairService;
+use Artwork\Modules\Budget\Services\SageCollectiveBookingService;
 use Artwork\Modules\Budget\Services\SageNotAssignedDataService;
 use Artwork\Modules\Project\Models\Project;
 use Artwork\Modules\Project\Services\ProjectService;
 use Artwork\Modules\Sage100\Clients\Sage100Client;
 use Artwork\Modules\Sage100\Clients\SageClient;
 use Artwork\Modules\Sage100\Clients\SageClientFactory;
-use Artwork\Modules\Sage100\Helpers\SageDataBookingTypeSplitter;
 use Artwork\Modules\SageApiSettings\Services\SageApiSettingsService;
 use Carbon\Carbon;
-use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Redirect;
 use Throwable;
@@ -53,8 +56,11 @@ class Sage100Service
         private readonly SageNotAssignedDataService $sageNotAssignedDataService,
         private readonly SageApiSettingsService $sageApiSettingsService,
         private readonly ProjectService $projectService,
-        private readonly SageDataBookingTypeSplitter $sageDataBookingTypeSplitter,
-        private readonly SageBookingLogRecorder $sageBookingLogRecorder
+        private readonly SageBookingLogRecorder $sageBookingLogRecorder,
+        private readonly SageBookingAccountResolver $sageBookingAccountResolver,
+        private readonly SageBookingAssignmentService $sageBookingAssignmentService,
+        private readonly SageCollectiveBookingService $sageCollectiveBookingService,
+        private readonly SageCollectiveBookingRepairService $sageCollectiveBookingRepairService,
     ) {
     }
 
@@ -87,14 +93,18 @@ class Sage100Service
 
         try {
             $data = $this->getDataForDateRange($count, $specificDayFrom, $specificDayTo, $ktr);
-            [$regularBookings, $collectiveBookings] = $this->sageDataBookingTypeSplitter
-                ->splitDataIntoRegularAndCollectiveBookings($data);
+            $this->sageBookingAccountResolver->reset();
+
+            // Mit Mengenbegrenzung kann die letzte Rechnung abgeschnitten sein: ihre fehlenden Zeilen
+            // dürfen dann nicht als in Sage entfallen gelten.
+            $this->importBookings($data, $count !== null && $count > 0 && count($data) >= $count);
 
             // A targeted KTR import is a manual backfill and must not move the daily-sync
             // watermark (sage_api_settings.bookingDate), otherwise the next scheduled sync
             // would re-read from the backfilled date.
-            $this->importRegularBookings($regularBookings, $ktr === null);
-            $this->importCollectiveBookings($collectiveBookings);
+            if ($ktr === null && !empty($data)) {
+                $this->updateSageApiSettingsBookingDateFromData($data);
+            }
 
             return 0;
         } finally {
@@ -131,321 +141,281 @@ class Sage100Service
     }
 
     /**
-     * Sammelbuchungen: mehrere Sage-Zeilen mit gleicher ID, gleichem Soll- und Haben-Konto und gleichem
-     * Kostenträger. Die Sammelbuchung wird immer als Ganzes geführt: Die Einzelbuchungen liegen in derselben
-     * Tabelle wie ihre Sammelbuchung und werden nie einzeln einer Budgetzeile zugeordnet, sonst reißt die
-     * Verbindung ab (parent_booking_id zeigt dann in die jeweils andere Tabelle).
+     * Importiert die Sage-Zeilen Rechnung für Rechnung. Alle Zeilen mit derselben Sage-ID gehören zu einer
+     * Rechnung; ist sie auf mehrere Konten oder Kostenstellen aufgeteilt, ist sie eine Sammelbuchung.
+     * Jede Zeile wird als eigene Buchung geführt und einzeln einer Budgetzeile zugeordnet.
      *
-     * @param array<string, array<int, array<string, mixed>>> $collectiveBookings
+     * @param array<int, array<string, mixed>> $data
      */
-    private function importCollectiveBookings(
-        array $collectiveBookings,
-    ): void {
-        foreach ($collectiveBookings as $key => $items) {
-            DB::beginTransaction();
-            try {
-                $this->importCollectiveBooking(explode('|~|', (string) $key), array_values($items));
-                DB::commit();
-            } catch (\Throwable $e) {
-                DB::rollBack();
-                report($e);
-            }
-        }
-    }
-
-    /**
-     * @param array<int, string> $identifiers Sage-ID, Soll-Konto, Haben-Konto, Kostenträger
-     * @param array<int, array<string, mixed>> $items
-     */
-    private function importCollectiveBooking(array $identifiers, array $items): void
+    private function importBookings(array $data, bool $lastBookingMayBeIncomplete): void
     {
-        [$sageId, $ktoSoll, $ktoHaben, $kstTraeger] = $identifiers;
-
-        //same rule as for regular bookings: without ID or KstTraeger nothing is imported
-        if (!$sageId || !$kstTraeger) {
-            return;
-        }
-
-        //cost of the collective booking is the amount of all single bookings
-        $amount = round(
-            array_sum(array_map(static fn (array $item): float => (float) $item['Buchungsbetrag'], $items)),
-            2
-        );
-
-        $assignedParents = $this->sageAssignedDataService->findCollectiveParentsForImport(
-            $amount,
-            $sageId,
-            $ktoSoll,
-            $ktoHaben,
-            $kstTraeger
-        );
-
-        //single bookings are rebuilt from the Sage data on every import, wherever older versions left them
-        $this->sageAssignedDataService->deleteChildBookingsByIdentifiers($sageId, $ktoSoll, $ktoHaben, $kstTraeger);
-        $this->sageNotAssignedDataService->forceDeleteChildBookingsByIdentifiers(
-            $sageId,
-            $ktoSoll,
-            $ktoHaben,
-            $kstTraeger
-        );
-
-        if ($assignedParents->isNotEmpty()) {
-            //already assigned to a budget row (by hand or by an earlier import): it stays there as a whole
-            $this->sageNotAssignedDataService->forceDeleteParentBookingsByIdentifiers(
-                $sageId,
-                $ktoSoll,
-                $ktoHaben,
-                $kstTraeger
-            );
-
-            foreach ($assignedParents as $assignedParent) {
-                foreach ($items as $item) {
-                    $this->sageAssignedDataService->createFromSageApiData(null, $item, $assignedParent);
-                }
-                $this->sageAssignedDataService->update(
-                    $assignedParent,
-                    ['buchungsbetrag' => $amount, 'is_collective_booking' => true]
-                );
-            }
-
-            return;
-        }
-
-        //KstTrager (Kostenstelle) is unique and exists only in one Project, find it
-        $project = $this->projectService->getProjectByCostCenter($kstTraeger);
-
-        $parentBooking = $this->sageNotAssignedDataService->findParentBookingByIdentifiers(
-            $sageId,
-            $ktoSoll,
-            $ktoHaben,
-            $kstTraeger
-        ) ?? $this->sageNotAssignedDataService->createFromSageApiData($items[0], $project?->id);
-
-        foreach ($items as $item) {
-            $this->sageNotAssignedDataService->createFromSageApiData($item, $project?->id, $parentBooking);
-        }
-
-        $this->sageNotAssignedDataService->update(
-            $parentBooking,
-            [
-                'buchungsbetrag' => $amount,
-                'is_collective_booking' => true,
-                'project_id' => $project?->id ?? $parentBooking->project_id,
-            ]
-        );
-
-        if (is_null($project)) {
-            return;
-        }
-
-        //assigned automatically only if all single bookings belong to exactly one and the same budget row
-        $subPositionRow = $this->findCommonSubPositionRow($items, $project, true);
-        if (!$subPositionRow) {
-            return;
-        }
-
-        $sageAssignedData = $this->sageAssignedDataService->createFromSageNotAssignedData(
-            $this->findOrCreateSageCellId($project, $subPositionRow),
-            $parentBooking
-        );
-
-        if ($project->getAttribute('is_group')) {
-            return;
-        }
-
-        foreach ($project->getAttribute('groups') as $projectGroup) {
-            $subPositionRow = $this->findCommonSubPositionRow($items, $projectGroup, false);
-            if (!$subPositionRow) {
+        $bookings = [];
+        foreach ($data as $item) {
+            if (empty($item['ID'])) {
                 continue;
             }
-
-            $this->sageAssignedDataService->copyToCell(
-                $sageAssignedData,
-                $this->findOrCreateSageCellId($projectGroup, $subPositionRow)
-            );
-        }
-    }
-
-    /**
-     * Die Budgetzeile, zu der alle Einzelbuchungen einer Sammelbuchung über KTO und KST passen.
-     * Im Projekt selbst muss die Zeile je Einzelbuchung eindeutig sein, in Projektgruppen zählt wie bei
-     * regulären Buchungen die erste passende Zeile.
-     *
-     * @param array<int, array<string, mixed>> $items
-     */
-    private function findCommonSubPositionRow(array $items, Project $project, bool $unique): ?SubPositionRow
-    {
-        $commonRow = null;
-        foreach ($items as $item) {
-            $subPositionRows = $this->findSubPositionRowsByKtoShouldAndKst(
-                $item['KtoSoll'],
-                $item['KstStelle'],
-                $project
-            );
-
-            if ($subPositionRows->isEmpty() || ($unique && $subPositionRows->count() !== 1)) {
-                return null;
-            }
-
-            /** @var SubPositionRow $subPositionRow */
-            $subPositionRow = $subPositionRows->first();
-            if ($commonRow && $commonRow->id !== $subPositionRow->id) {
-                return null;
-            }
-            $commonRow = $subPositionRow;
+            $bookings[(string) $item['ID']][] = $item;
         }
 
-        return $commonRow;
-    }
-
-    private function findOrCreateSageCellId(Project $project, SubPositionRow $subPositionRow): int
-    {
-        /** @var Column|null $sageColumn */
-        $sageColumn = $project->table->columns->where('type', 'sage')->first();
-        if (!$sageColumn instanceof Column) {
-            $sageColumn = $this->createSageColumnForTable($project->table);
-        }
-
-        $sageColumnCell = $sageColumn->cells()->where('sub_position_row_id', $subPositionRow->id)->first();
-        if (!$sageColumnCell) {
-            $this->createSageCellsForSageColumn($project->table, $sageColumn);
-            $sageColumnCell = $sageColumn->cells()->where('sub_position_row_id', $subPositionRow->id)->first();
-        }
-
-        return $sageColumnCell->id;
-    }
-
-    private function importRegularBookings(
-        array $regularBookings,
-        bool $updateBookingDate = true,
-    ): void {
-        /** @var array $item */
-        foreach ($regularBookings as $item) {
-            // Same per-booking transaction handling as the collective bookings:
-            // one broken booking must neither abort the whole import nor leave
-            // a half-written booking behind.
+        $lastSageId = array_key_last($bookings);
+        foreach ($bookings as $sageId => $items) {
+            // One broken booking must neither abort the whole import nor leave a half-written booking behind.
             DB::beginTransaction();
             try {
-                $this->importBooking($item);
+                $this->importBooking(
+                    (string) $sageId,
+                    $items,
+                    !($lastBookingMayBeIncomplete && $sageId === $lastSageId)
+                );
                 DB::commit();
             } catch (\Throwable $e) {
                 DB::rollBack();
                 report($e);
             }
         }
-
-        //if data was imported update import date from latest given booking-date (Buchungsdatum)
-        if ($updateBookingDate && !empty($regularBookings)) {
-            $this->updateSageApiSettingsBookingDateFromData($regularBookings);
-        }
     }
 
-    private function importBooking(
-        array $item,
-    ): SageAssignedData|SageNotAssignedData|null {
-        if (!$item['ID']) {
-            return null;
+    /**
+     * Gleicht die Zeilen einer Sage-ID mit den vorhandenen Buchungen ab: Bekannte Zeilen werden
+     * aktualisiert und bleiben, wo sie zugeordnet sind. Neue Zeilen werden angelegt und nach Möglichkeit
+     * zugeordnet. Zeilen, die Sage nicht mehr liefert, entfallen.
+     *
+     * @param array<int, array<string, mixed>> $items
+     */
+    private function importBooking(string $sageId, array $items, bool $removeMissing): void
+    {
+        $this->sageCollectiveBookingRepairService->normalizeLegacy($sageId);
+
+        // Zugeordnete zuerst: Bei gleichen Zeilen behält die zugeordnete Buchung ihre Zuordnung
+        $existing = SageAssignedData::query()
+            ->where('sage_id', $sageId)
+            ->where('is_group_copy', false)
+            ->orderBy('id')
+            ->get()
+            ->toBase()
+            ->concat(SageNotAssignedData::withTrashed()->where('sage_id', $sageId)->orderBy('id')->get());
+
+        [$matches, $newItems, $missing] = $this->matchItemsToBookings($items, $existing);
+
+        foreach ($matches as [$item, $booking]) {
+            $this->updateBooking($booking, $item);
         }
 
-        if ($this->updateExistingSageAssignedDataIfExists($item)) {
-            return null;
-        }
-        $sageNotAssignedData = $this->updateExistingSageNotAssignedDataIfExists($item);
-
-        //KstTrager (Kostenstelle) is unique and exists only in one Project, find it
-        if (!$item['KstTraeger']) {
-            return null;
-        }
-        $project = $this->projectService->getProjectByCostCenter($item['KstTraeger']);
-
-        if (is_null($project)) {
-            //create project unrelated SageNotAssignedData if no Project is found
-            return $this->createSageNotAssignedData($item);
+        if ($removeMissing) {
+            $this->removeMissingBookings($missing, $items);
         }
 
-        //find SubPositionRows containing ColumnCells with SaKto (KTO) and KstStelle (KST)
-        $subPositionRows = $this->findSubPositionRowsByKtoShouldAndKst(
-            $item['KtoSoll'],
-            $item['KstStelle'],
-            $project
-        );
-
-        //create project related SageNotAssignedData if not exactly one SubPositionRow
-        if ($subPositionRows->count() !== 1) {
-            return $this->createSageNotAssignedData($item, $project->id);
+        foreach ($newItems as $item) {
+            $this->createBooking($item);
         }
 
-        /** @var Column|null $sageColumn */
-        $sageColumn = $project->table->columns->where('type', 'sage')->first();
-        if (!$sageColumn instanceof Column) {
-            $sageColumn = $this->createSageColumnForTable($project->table);
-        }
+        $this->sageCollectiveBookingService->refreshFlag($sageId);
+    }
 
-        $subPositionRowsSageColumnCell = $sageColumn
-            ->cells
-            ->where('sub_position_row_id', $subPositionRows->first()->id)
-            ->first();
-        if (!$subPositionRowsSageColumnCell) {
-            $this->createSageCellsForSageColumn($project->table, $sageColumn);
-            $subPositionRowsSageColumnCell = $sageColumn
-                ->cells
-                ->where('sub_position_row_id', $subPositionRows->first()->id)
-                ->first();
-        }
-        $subPositionRowsSageColumnCellId = $subPositionRowsSageColumnCell->id;
+    /**
+     * Sage liefert keinen Schlüssel je Zeile. Eine Zeile gilt als bekannt, wenn Soll-Konto, Haben-Konto,
+     * Kostenträger, Kostenstelle und Betrag übereinstimmen. Bleibt danach zu Konten und Kostenträger
+     * (mit, dann ohne Kostenstelle) auf beiden Seiten genau eine Zeile übrig, hat sich diese Zeile in Sage
+     * geändert und wird aktualisiert statt neu angelegt.
+     *
+     * @param array<int, array<string, mixed>> $items
+     * @param Collection<int, SageAssignedData|SageNotAssignedData> $existing
+     * @return array{
+     *     0: array<int, array{0: array<string, mixed>, 1: SageAssignedData|SageNotAssignedData}>,
+     *     1: array<int, array<string, mixed>>,
+     *     2: array<int, SageAssignedData|SageNotAssignedData>
+     * }
+     */
+    private function matchItemsToBookings(array $items, Collection $existing): array
+    {
+        $matches = [];
+        $openItems = array_values($items);
+        $openBookings = $existing->values()->all();
 
-        if ($sageNotAssignedData) {
-            $sageData = $this->sageAssignedDataService->createFromSageNotAssignedData(
-                $subPositionRowsSageColumnCellId,
-                $sageNotAssignedData,
-            );
-        } else {
-            //otherwise create a new SageAssignedData entity
-            $sageData = $this->sageAssignedDataService->createFromSageApiData(
-                $subPositionRowsSageColumnCellId,
-                $item,
-            );
-        }
+        foreach ([2, 1, 0] as $precision) {
+            $itemKeys = array_map(fn (array $item): string => $this->lineKey([
+                $item['KtoSoll'],
+                $item['KtoHaben'],
+                $item['KstTraeger'],
+                $item['KstStelle'],
+                $item['Buchungsbetrag'],
+            ], $precision), $openItems);
+            $bookingKeys = array_map(fn (Model $booking): string => $this->lineKey([
+                $booking->kto_soll,
+                $booking->kto_haben,
+                $booking->kst_traeger,
+                $booking->kst_stelle,
+                $booking->buchungsbetrag,
+            ], $precision), $openBookings);
 
-        if (
-            !$project->getAttribute('is_group') &&
-            ($projectGroups = $project->getAttribute('groups'))->isNotEmpty()
-        ) {
-            //if dataset isnt matching we dont create any SageNotAssignedData entities because its already
-            //assigned to previous handled project
-            foreach ($projectGroups as $projectGroup) {
-                $subPositionRows = $this->findSubPositionRowsByKtoShouldAndKst(
-                    $item['KtoSoll'],
-                    $item['KstStelle'],
-                    $projectGroup
-                );
+            $itemKeyCounts = array_count_values($itemKeys);
+            $bookingKeyCounts = array_count_values($bookingKeys);
 
-                if ($subPositionRows->count() === 0) {
+            foreach ($itemKeys as $itemIndex => $key) {
+                // Nur die genaue Übereinstimmung darf mehrere gleiche Zeilen der Reihe nach paaren
+                $isUnambiguous = $precision === 2
+                    || (($itemKeyCounts[$key] ?? 0) === 1 && ($bookingKeyCounts[$key] ?? 0) === 1);
+                $bookingIndex = $isUnambiguous ? array_search($key, $bookingKeys, true) : false;
+                if ($bookingIndex === false) {
                     continue;
                 }
 
-                /** @var Column|null $sageColumn */
-                $sageColumn = $projectGroup->table->columns->where('type', 'sage')->first();
-                if (!$sageColumn instanceof Column) {
-                    $sageColumn = $this->createSageColumnForTable($projectGroup->table);
-                }
-
-                $subPositionRowsSageColumnCellId = $sageColumn
-                    ->cells
-                    ->where('sub_position_row_id', $subPositionRows->first()->id)
-                    ->first()
-                    ->id;
-
-                $sageData = $this->sageAssignedDataService->createFromSageApiData(
-                    $subPositionRowsSageColumnCellId,
-                    $item
-                );
+                $matches[] = [$openItems[$itemIndex], $openBookings[$bookingIndex]];
+                unset($openItems[$itemIndex], $openBookings[$bookingIndex], $bookingKeys[$bookingIndex]);
             }
+
+            $openItems = array_values($openItems);
+            $openBookings = array_values($openBookings);
         }
 
-        return $sageData;
+        return [$matches, $openItems, $openBookings];
     }
 
+    /**
+     * @param array{0: mixed, 1: mixed, 2: mixed, 3: mixed, 4: mixed} $line Soll-Konto, Haben-Konto,
+     *     Kostenträger, Kostenstelle, Betrag
+     */
+    private function lineKey(array $line, int $precision): string
+    {
+        $parts = [trim((string) $line[0]), trim((string) $line[1]), trim((string) $line[2])];
+        if ($precision >= 1) {
+            $parts[] = trim((string) $line[3]);
+        }
+        if ($precision >= 2) {
+            $parts[] = number_format((float) $line[4], 2, '.', '');
+        }
+
+        return implode('|~|', $parts);
+    }
+
+    /**
+     * @param array<string, mixed> $item
+     */
+    private function updateBooking(SageAssignedData|SageNotAssignedData $booking, array $item): void
+    {
+        $attributes = array_merge(
+            [
+                'buchungsdatum' => $item['Buchungsdatum'],
+                'buchungsbetrag' => $item['Buchungsbetrag'],
+                'belegnummer' => $item['Belegnummer'],
+                'kst_stelle' => $item['KstStelle'],
+            ],
+            $this->sageBookingAccountResolver->resolve($item['KtoSoll'], $item['KtoHaben'])
+        );
+
+        if ($booking instanceof SageAssignedData) {
+            // Kopien in Projektgruppen vor der Änderung suchen: Sie werden am bisherigen Betrag erkannt
+            $copies = $this->sageAssignedDataService->findGroupCopies($booking);
+            $this->sageAssignedDataService->update($booking, $attributes);
+            foreach ($copies as $copy) {
+                $this->sageAssignedDataService->update($copy, $attributes);
+            }
+
+            //dataset already assigned, no need to check if it can be assigned
+            return;
+        }
+
+        $this->sageNotAssignedDataService->update($booking, $attributes);
+
+        //KstTrager (Kostenstelle) is unique and exists only in one Project, find it
+        if (!$item['KstTraeger']) {
+            return;
+        }
+        $project = $this->projectService->getProjectByCostCenter($item['KstTraeger']);
+        if (is_null($project)) {
+            return;
+        }
+
+        if ($booking->project_id === null) {
+            $this->sageNotAssignedDataService->update($booking, ['project_id' => $project->id]);
+        }
+
+        $this->sageBookingAssignmentService->assignToMatchingRow($booking, $project);
+    }
+
+    /**
+     * @param array<string, mixed> $item
+     */
+    private function createBooking(array $item): void
+    {
+        //same rule as before: without KstTraeger nothing is imported
+        if (!$item['KstTraeger']) {
+            return;
+        }
+
+        //KstTrager (Kostenstelle) is unique and exists only in one Project, find it
+        $project = $this->projectService->getProjectByCostCenter($item['KstTraeger']);
+        if (is_null($project)) {
+            //create project unrelated SageNotAssignedData if no Project is found
+            $this->sageNotAssignedDataService->createFromSageApiData($item);
+
+            return;
+        }
+
+        $resolved = $this->sageBookingAccountResolver->resolve($item['KtoSoll'], $item['KtoHaben']);
+        $cellId = $this->sageBookingAssignmentService->findTargetCellId(
+            $project,
+            $resolved['booking_account'] ?? (string) $item['KtoSoll'],
+            (string) $item['KstStelle'],
+            $resolved['booking_type'],
+            true
+        );
+
+        //create project related SageNotAssignedData if not exactly one SubPositionRow matches
+        if ($cellId === null) {
+            $this->sageNotAssignedDataService->createFromSageApiData($item, $project->id);
+
+            return;
+        }
+
+        $this->sageBookingAssignmentService->copyToProjectGroups(
+            $this->sageAssignedDataService->createFromSageApiData($cellId, $item),
+            $project
+        );
+    }
+
+    /**
+     * Entfernt Buchungen, deren Zeile Sage nicht mehr liefert (Rechnung in Sage anders aufgeteilt oder
+     * Zeile storniert). Nur Buchungen, die der Abruf hätte enthalten müssen: gleicher Kostenträger und
+     * gleicher Buchungstag wie eine gelieferte Zeile dieser Sage-ID.
+     *
+     * @param array<int, SageAssignedData|SageNotAssignedData> $missing
+     * @param array<int, array<string, mixed>> $items
+     */
+    private function removeMissingBookings(array $missing, array $items): void
+    {
+        $fetchedScopes = array_map(
+            fn (array $item): string => trim((string) $item['KstTraeger'])
+                . '|~|' . $this->toDateString($item['Buchungsdatum'] ?? null),
+            $items
+        );
+
+        foreach ($missing as $booking) {
+            $scope = trim((string) $booking->kst_traeger) . '|~|' . $this->toDateString($booking->buchungsdatum);
+            if (!in_array($scope, $fetchedScopes, true)) {
+                continue;
+            }
+
+            if ($booking instanceof SageNotAssignedData) {
+                $this->sageNotAssignedDataService->forceDelete($booking);
+                continue;
+            }
+
+            foreach ($this->sageAssignedDataService->findGroupCopies($booking) as $copy) {
+                $this->sageAssignedDataService->delete($copy);
+            }
+            $this->sageAssignedDataService->delete($booking);
+        }
+    }
+
+    private function toDateString(mixed $date): string
+    {
+        try {
+            return $date ? Carbon::parse($date)->toDateString() : '';
+        } catch (Throwable) {
+            return (string) $date;
+        }
+    }
     /**
      * Legt eine leere Zeile hinter der Zeile mit der angegebenen Reihenfolge an (-1 = ganz oben).
      *
@@ -491,7 +461,7 @@ class Sage100Service
         /** @var Column|null $sageColumn */
         $sageColumn = $table->columns->where('type', 'sage')->first();
         if (!$sageColumn instanceof Column) {
-            $sageColumn = $this->createSageColumnForTable($project->table);
+            $sageColumn = $this->sageBookingAssignmentService->createSageColumnForTable($project->table);
         }
 
         $subPositionRow = $this->createRowAfter($subPosition, (int) $request->positionBefore);
@@ -502,9 +472,7 @@ class Sage100Service
                     $subPositionRow->cells()->create([
                         'column_id' => $column->id,
                         'sub_position_row_id' => $subPositionRow->id,
-                        'value' => $sageNotAssignedData->sa_kto !== '' ?
-                            $sageNotAssignedData->sa_kto :
-                            $sageNotAssignedData->kto_soll,
+                        'value' => $sageNotAssignedData->kto,
                         'verified_value' => null,
                         'linked_money_source_id' => null,
                     ]);
@@ -601,7 +569,7 @@ class Sage100Service
             /** @var Column|null $sageColumn */
             $sageColumn = $table->columns->where('type', 'sage')->first();
             if (!$sageColumn instanceof Column) {
-                $sageColumn = $this->createSageColumnForTable($project->table);
+                $sageColumn = $this->sageBookingAssignmentService->createSageColumnForTable($project->table);
             }
 
             $subPositionRow = $this->createRowAfter($subPosition, $positionBefore);
@@ -614,9 +582,7 @@ class Sage100Service
                         $subPositionRow->cells()->create([
                             'column_id' => $column->id,
                             'sub_position_row_id' => $subPositionRow->id,
-                            'value' => $sageAssignedData->sa_kto !== '' ?
-                                $sageAssignedData->sa_kto :
-                                $sageAssignedData->kto_soll,
+                            'value' => $sageAssignedData->kto,
                             'verified_value' => null,
                             'linked_money_source_id' => null,
                         ]);
@@ -682,7 +648,7 @@ class Sage100Service
         /** @var Column|null $sageColumn */
         $sageColumn = $table->columns->where('type', 'sage')->first();
         if (!$sageColumn instanceof Column) {
-            $sageColumn = $this->createSageColumnForTable($project->table);
+            $sageColumn = $this->sageBookingAssignmentService->createSageColumnForTable($project->table);
         }
 
         $subPositionRow = $this->createRowAfter($subPosition, $positionBefore);
@@ -703,9 +669,7 @@ class Sage100Service
                         $subPositionRow->cells()->create([
                             'column_id' => $column->id,
                             'sub_position_row_id' => $subPositionRow->id,
-                            'value' => $sageAssignedData->sa_kto !== '' ?
-                                $sageAssignedData->sa_kto :
-                                $sageAssignedData->kto_soll,
+                            'value' => $sageAssignedData->kto,
                             'verified_value' => null,
                             'linked_money_source_id' => null,
                         ]);
@@ -755,122 +719,6 @@ class Sage100Service
             $sageAssignedData->update(['column_cell_id' => $sageColumnCell->id]);
         }
         $this->deleteMovedColumnCells($columnCell);
-    }
-
-    private function findSubPositionRowsByKtoShouldAndKst(string $ktoShould, string $kst, Project $project): Collection
-    {
-        $subPositionRows = Collection::make();
-
-        $project->table?->mainPositions->each(
-            function (MainPosition $mainPosition) use ($ktoShould, $kst, $subPositionRows): void {
-                $mainPosition->subPositions->each(
-                    function (SubPosition $subPosition) use ($ktoShould, $kst, $subPositionRows): void {
-                        $subPosition->subPositionRows->each(
-                            function (SubPositionRow $subPositionRow) use ($ktoShould, $kst, $subPositionRows): void {
-                                if (
-                                    $subPositionRow->cells->where('value', $ktoShould)->first() &&
-                                    $subPositionRow->cells->where('value', $kst)->first()
-                                ) {
-                                    $subPositionRows->push($subPositionRow);
-                                }
-                            }
-                        );
-                    }
-                );
-            }
-        );
-
-        return $subPositionRows;
-    }
-
-    private function updateExistingSageAssignedDataIfExists(
-        array $item,
-    ): bool {
-        $sageAssignedData = $this->sageAssignedDataService->findBookingByIdentifiers(
-            $item['ID'],
-            $item['KtoSoll'],
-            $item['KtoHaben'],
-            $item['KstTraeger'],
-        );
-
-        if (is_null($sageAssignedData)) {
-            return false;
-        }
-
-        $this->sageAssignedDataService->update(
-            $sageAssignedData,
-            [
-                'buchungsdatum' => $item['Buchungsdatum'],
-                'buchungsbetrag' => $item['Buchungsbetrag'],
-                'belegnummer' => $item['Belegnummer'],
-            ]
-        );
-
-        $assignedSageDataBySageIdExcluded = $this->sageAssignedDataService->findAllBySageIdExcluded(
-            $sageAssignedData->getAttribute('sage_id'),
-            [$sageAssignedData->getAttribute('id')]
-        );
-
-        if ($assignedSageDataBySageIdExcluded->count() > 0) {
-            foreach ($assignedSageDataBySageIdExcluded as $assignedSageData) {
-                $this->sageAssignedDataService->update(
-                    $assignedSageData,
-                    [
-                        'buchungsdatum' => $item['Buchungsdatum'],
-                        'buchungsbetrag' => $item['Buchungsbetrag'],
-                        'belegnummer' => $item['Belegnummer'],
-                    ]
-                );
-            }
-        }
-
-        //dataset already assigned, no need to import again or check if it can be assigned
-        return true;
-    }
-
-    private function updateExistingSageNotAssignedDataIfExists(
-        array $item,
-    ): SageNotAssignedData|null {
-        $sageNotAssignedData = $this->sageNotAssignedDataService->findBookingByIdentifiers(
-            $item['ID'],
-            $item['KtoSoll'],
-            $item['KtoHaben'],
-            $item['KstTraeger'],
-        );
-
-        if ($sageNotAssignedData instanceof SageNotAssignedData) {
-            $this->sageNotAssignedDataService->update(
-                $sageNotAssignedData,
-                [
-                    'buchungsdatum' => $item['Buchungsdatum'],
-                    'buchungsbetrag' => $item['Buchungsbetrag'],
-                    'belegnummer' => $item['Belegnummer'],
-                ]
-            );
-        }
-
-        return $sageNotAssignedData;
-    }
-
-    private function createSageNotAssignedData(
-        array $item,
-        ?int $projectId = null,
-    ): SageNotAssignedData {
-        if (
-            $sageData = $this->sageNotAssignedDataService->findBookingByIdentifiers(
-                $item['ID'],
-                $item['KtoSoll'],
-                $item['KtoHaben'],
-                $item['KstTraeger'],
-            )
-        ) {
-            return $sageData;
-        }
-
-        return $this->sageNotAssignedDataService->createFromSageApiData(
-            $item,
-            $projectId
-        );
     }
 
     private function updateSageApiSettingsBookingDateFromData(
@@ -955,53 +803,6 @@ class Sage100Service
         }
 
         return $ktr;
-    }
-
-    private function createSageCellsForSageColumn(Table $table, Column $sageColumn): void
-    {
-        $table->mainPositions->each(function (MainPosition $mainPosition) use ($sageColumn): void {
-            $mainPosition->subPositions->each(function (SubPosition $subPosition) use ($sageColumn): void {
-                $subPosition->subPositionRows->each(function (SubPositionRow $subPositionRow) use ($sageColumn): void {
-                    $subPositionRow->cells()->create([
-                        'column_id' => $sageColumn->id,
-                        'value' => '0,00',
-                        'verified_value' => null,
-                        'linked_money_source_id' => null,
-                        'commented' => $subPositionRow->commented,
-                    ]);
-                });
-
-                $sageColumn->subPositionSumDetails()->create(['sub_position_id' => $subPosition->id]);
-            });
-
-            $sageColumn->mainPositionSumDetails()->create(['main_position_id' => $mainPosition->id]);
-        });
-    }
-
-    private function createSageColumnForTable(Table $table): Column
-    {
-        $sageColumn = $this->columnService->createColumnInTable(
-            $table,
-            'Sage Abgleich',
-            '-',
-            'sage',
-            //position starts counting at 0 so current column count is desired position for new column
-            $table->columns()->count()
-        );
-
-        $this->columnService->setColumnSubName($table->id);
-
-        $this->createSageCellsForSageColumn($table, $sageColumn);
-
-        $sageColumn->budgetSumDetails()->create([
-            'type' => 'COST',
-        ]);
-
-        $sageColumn->budgetSumDetails()->create([
-            'type' => 'EARNING',
-        ]);
-
-        return $sageColumn;
     }
 
     private function deleteMovedColumnCells(ColumnCell $movedColumn): void

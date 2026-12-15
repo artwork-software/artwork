@@ -32,6 +32,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property string $buchungsdatum
  * @property bool $is_collective_booking
  * @property integer|null $parent_booking_id
+ * @property bool $part_of_collective_booking
  * @property-read SageNotAssignedData[]|Collection $children
  */
 class SageNotAssignedData extends Model implements CollectiveBooking
@@ -40,6 +41,7 @@ class SageNotAssignedData extends Model implements CollectiveBooking
     use SoftDeletes;
     use Prunable;
     use IsCollectiveBooking;
+    use HasBookingAccount;
 
     protected $fillable = [
         'project_id',
@@ -59,6 +61,21 @@ class SageNotAssignedData extends Model implements CollectiveBooking
         'buchungsdatum',
         'is_collective_booking',
         'parent_booking_id',
+        'booking_type',
+        'booking_account',
+        'part_of_collective_booking',
+    ];
+
+    /**
+     * Wie die Spalten-Defaults, damit frisch angelegte Modelle die Werte schon vor dem Neuladen tragen.
+     */
+    protected $attributes = [
+        'booking_type' => 'debit',
+        'part_of_collective_booking' => false,
+    ];
+
+    protected $casts = [
+        'part_of_collective_booking' => 'boolean',
     ];
 
     /**

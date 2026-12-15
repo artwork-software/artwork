@@ -35,7 +35,7 @@
                                 @update:model-value="(checked) => toggleRow(data.id, checked)"
                             />
                         </td>
-                        <td class="px-3 py-2 tabular-nums">{{ data.sa_kto }}</td>
+                        <td class="px-3 py-2 tabular-nums">{{ data.kto }}</td>
                         <td class="px-3 py-2 tabular-nums">{{ data.kst_stelle }}</td>
                         <td class="max-w-64 truncate px-3 py-2" :title="data.buchungstext">{{ data.buchungstext }}</td>
                         <td class="px-3 py-2 text-right tabular-nums">{{ toCurrencyString(data.buchungsbetrag) }}</td>

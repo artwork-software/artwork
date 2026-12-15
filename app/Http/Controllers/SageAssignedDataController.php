@@ -6,7 +6,6 @@ use Artwork\Modules\Budget\Http\Middleware\EnsureUserCanAccessProjectBudget;
 use Artwork\Modules\Budget\Models\SageAssignedData;
 use Artwork\Modules\Budget\Services\BudgetModelProjectResolverService;
 use Artwork\Modules\Budget\Services\SageAssignedDataService;
-use Artwork\Modules\Budget\Services\SageNotAssignedDataService;
 use Artwork\Modules\Project\Models\Project;
 use Artwork\Modules\User\Models\User;
 use Illuminate\Database\Eloquent\Collection;
@@ -18,49 +17,28 @@ class SageAssignedDataController extends Controller
 {
     public function __construct(
         private readonly SageAssignedDataService $sageAssignedDataService,
-        private readonly SageNotAssignedDataService $sageNotAssignedDataService,
         private readonly BudgetModelProjectResolverService $projectResolverService
     ) {
         $this->authorizeResource(SageAssignedData::class, 'sageAssignedData');
     }
 
+    /**
+     * Hebt die Zuordnung einer Buchung zu ihrer Budgetzeile auf. Sie geht zurück unter „Projektbezogene
+     * Sage-Daten“; andere Buchungen derselben Sage-Rechnung bleiben unberührt.
+     */
     public function destroy(SageAssignedData $sageAssignedData): RedirectResponse
     {
-        $columnCell = $sageAssignedData->columnCell;
-        $projectId = $columnCell?->subPositionRow?->subPosition?->mainPosition?->table?->project_id;
-
-        $assignedSageDataBySageIdExcluded = $this->sageAssignedDataService->findAllBySageIdExcluded(
-            $sageAssignedData->getAttribute('sage_id'),
-            [$sageAssignedData->getAttribute('id')]
-        );
-
-        // Kopien derselben Buchung in Projekten ohne eigenen Budgetzugriff bleiben unangetastet;
-        // die Buchung ist dort weiter zugeordnet und kommt deshalb nicht in den globalen Pool.
-        [$accessibleCopies, $inaccessibleCopies] = $this->partitionByBudgetAccess(
-            $assignedSageDataBySageIdExcluded,
+        // Kopien dieser Buchung in Projektgruppen ohne eigenen Budgetzugriff bleiben stehen
+        [$accessibleCopies] = $this->partitionByBudgetAccess(
+            $this->sageAssignedDataService->findGroupCopies($sageAssignedData),
             Auth::user()
         );
+        $removableCopyIds = $accessibleCopies->modelKeys();
 
-        if ($inaccessibleCopies->isNotEmpty()) {
-            $this->sageAssignedDataService->forceDelete($sageAssignedData);
-
-            foreach ($accessibleCopies as $assignedSageData) {
-                $this->sageAssignedDataService->forceDelete($assignedSageData);
-            }
-        } elseif ($accessibleCopies->count() > 0) {
-            $this->sageNotAssignedDataService->createFromSageAssignedData($sageAssignedData);
-            $this->sageAssignedDataService->forceDelete($sageAssignedData);
-
-            foreach ($accessibleCopies as $assignedSageData) {
-                $this->sageAssignedDataService->forceDelete($assignedSageData);
-            }
-        } else {
-            $this->sageNotAssignedDataService->createFromSageAssignedData(
-                $sageAssignedData,
-                $projectId
-            );
-            $this->sageAssignedDataService->forceDelete($sageAssignedData);
-        }
+        $this->sageAssignedDataService->unassign(
+            $sageAssignedData,
+            static fn (SageAssignedData $copy): bool => in_array($copy->getKey(), $removableCopyIds, true)
+        );
 
         return Redirect::back();
     }

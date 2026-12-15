@@ -30,12 +30,16 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string $buchungsdatum
  * @property bool $is_collective_booking
  * @property integer|null $parent_booking_id
+ * @property bool $part_of_collective_booking
+ * @property bool $is_group_copy
+ * @property int|null $column_cell_id
  * @property-read SageAssignedData[]|Collection $children
  */
 class SageAssignedData extends Model implements CollectiveBooking
 {
     use HasFactory;
     use IsCollectiveBooking;
+    use HasBookingAccount;
 
     protected $fillable = [
         'column_cell_id',
@@ -55,6 +59,24 @@ class SageAssignedData extends Model implements CollectiveBooking
         'buchungsdatum',
         'is_collective_booking',
         'parent_booking_id',
+        'booking_type',
+        'booking_account',
+        'part_of_collective_booking',
+        'is_group_copy',
+    ];
+
+    /**
+     * Wie die Spalten-Defaults, damit frisch angelegte Modelle die Werte schon vor dem Neuladen tragen.
+     */
+    protected $attributes = [
+        'booking_type' => 'debit',
+        'part_of_collective_booking' => false,
+        'is_group_copy' => false,
+    ];
+
+    protected $casts = [
+        'part_of_collective_booking' => 'boolean',
+        'is_group_copy' => 'boolean',
     ];
 
     /**

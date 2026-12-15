@@ -184,6 +184,34 @@ final class ArtistResidencyContractPartnerTest extends FeatureTestCase
     }
 
     #[Test]
+    public function per_diem_export_prints_only_contact_fields_the_exporting_user_may_see(): void
+    {
+        $project = Project::factory()->create();
+        $partner = $this->contact('Compagnie Süd', [
+            'Straße, Hausnummer' => 'Hafenweg 3',
+            'Email' => 'buero@compagnie-sued.test',
+        ]);
+        CrmPropertyGroup::query()
+            ->whereIn('id', CrmProperty::query()->whereIn('name', ['Straße, Hausnummer', 'Email'])->pluck('crm_property_group_id'))
+            ->update(['is_confidential' => true]);
+        $project->artistResidencyContractPartners()->attach($partner->id);
+        $this->residency($project, ['name' => 'Anna Süd', 'contract_partner_crm_contact_id' => $partner->id]);
+        $this->actingAs(User::factory()->create());
+
+        $service = app(ArtistResidencyService::class);
+        $pages = $service->perDiemPages($project, $service->getArtistResidenciesByProjectId($project->id));
+
+        $this->assertSame('Compagnie Süd', $pages[0]['partner']['name']);
+        $this->assertNull($pages[0]['partner']['street']);
+        $this->assertNull($pages[0]['partner']['email']);
+
+        // CRM-Manager*innen sehen vertrauliche Gruppen
+        $this->actingAsAdmin();
+        $pages = $service->perDiemPages($project, $service->getArtistResidenciesByProjectId($project->id));
+        $this->assertSame('Hafenweg 3', $pages[0]['partner']['street']);
+    }
+
+    #[Test]
     public function per_diem_export_without_residencies_still_has_one_page(): void
     {
         $project = Project::factory()->create();

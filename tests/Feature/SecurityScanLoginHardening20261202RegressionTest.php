@@ -120,6 +120,26 @@ final class SecurityScanLoginHardening20261202RegressionTest extends FeatureTest
             ->assertStatus(429);
     }
 
+    #[Test]
+    public function web_login_pending_two_factor_session_of_another_account_does_not_hide_failures(): void
+    {
+        $attacker = $this->owner();
+        $victim = $this->owner();
+
+        // Scan 15.12.2026 F2: ein liegengebliebenes login.id (Passwort des eigenen 2FA-Kontos geprüft,
+        // Abfrage nie beendet) ließ Fehlversuche gegen fremde Konten nicht mehr zählen
+        for ($attempt = 0; $attempt < 10; $attempt++) {
+            $this->withSession(['login.id' => $attacker->id, 'login.remember' => false])
+                ->webLogin($victim->email, 'geraten-' . $attempt, '203.0.113.' . (10 + $attempt))
+                ->assertSessionHasErrors('email');
+            $this->flushSession();
+        }
+
+        $this->withSession(['login.id' => $attacker->id, 'login.remember' => false])
+            ->webLogin($victim->email, 'geraten', '203.0.113.99')
+            ->assertStatus(429);
+    }
+
     // ---------------------------------------------------------------------------------------
     // F69: App-Login
     // ---------------------------------------------------------------------------------------

@@ -2,8 +2,8 @@
     <ArtworkBaseModal
         @close="handleClose"
         modal-size="max-w-7xl 2xl:max-w-[104rem]"
-        :title="checkIfEditMode ?  $t('Edit issue of material') : $t('New issue of material')"
-        :description="checkIfEditMode ? $t('Edit the details of the issue of material') : $t('Create a new issue of material')"
+        :title="isRental ? (checkIfEditMode ? $t('Edit rental') : $t('New rental')) : (checkIfEditMode ?  $t('Edit issue of material') : $t('New issue of material'))"
+        :description="isRental ? $t('Lend articles to a borrower') : (checkIfEditMode ? $t('Edit the details of the issue of material') : $t('Create a new issue of material'))"
         classes-in-white-background="!p-0"
     >
         <!-- Übersichts-PDF direkt aus dem Bearbeiten-Modal erstellen (wie Drucker-Icon in der MA-Übersicht) -->
@@ -19,7 +19,7 @@
             </button>
         </template>
 
-        <div class="w-full mb-5 bg-surface-sunken rounded-t-lg p-5" v-if="!checkIfEditMode">
+        <div class="w-full mb-5 bg-surface-sunken rounded-t-lg p-5" v-if="!checkIfEditMode && !isRental">
             <div class="w-fit px-5">
                 <SwitchGroup as="div" class="flex items-center justify-between gap-x-8" >
                     <span class="flex grow flex-col">
@@ -45,7 +45,7 @@
 
         <div class="px-5 pb-5 pt-2">
             <div v-if="internOrExternal" class="flex flex-col gap-y-4">
-                <ExternMaterialIssueModal ref="externFormRef" :load-article-form-basket="loadArticleFormBasket && !checkIfEditMode" :extern-material-issue="externMaterialIssue" :planning-date="planningDate" :project="isInProjectComponent ? project : null" :first-event="firstEvent" :last-event="lastEvent" @close="$emit('close')" @saved="handleSaved" />
+                <ExternMaterialIssueModal ref="externFormRef" :rental="isRental" :load-article-form-basket="loadArticleFormBasket && !checkIfEditMode" :extern-material-issue="externMaterialIssue" :planning-date="planningDate" :project="isInProjectComponent ? project : null" :first-event="firstEvent" :last-event="lastEvent" @close="$emit('close')" @saved="handleSaved" />
             </div>
             <div v-else>
                 <CreateInternMaterialIssueModul ref="internFormRef" :load-article-form-basket="loadArticleFormBasket && !checkIfEditMode" :project="project" :issue-of-material="issueOfMaterial" :is-in-project-component="isInProjectComponent" :first-event="firstEvent" :last-event="lastEvent" :planning-date="planningDate" :project-tab-id="projectTabId" @close="$emit('close')" @saved="handleSaved" />
@@ -102,6 +102,7 @@
 import ArtworkBaseModal from "@/Artwork/Modals/ArtworkBaseModal.vue";
 import IssuePdfPreviewModal from "@/Pages/IssueOfMaterial/Components/IssuePdfPreviewModal.vue";
 import {computed, defineAsyncComponent, ref} from "vue";
+import {usePage} from "@inertiajs/vue3";
 import {Switch, SwitchDescription, SwitchGroup, SwitchLabel} from "@headlessui/vue";
 import {IconPrinter} from "@tabler/icons-vue";
 
@@ -188,6 +189,10 @@ const props = defineProps({
 
 
 const internOrExternal = ref(props.isExternOrIntern)
+// Verleih ist eine eigene Art: eigener Titel, kein Umschalter intern/extern, eigener Aufbau des Formulars
+const isRental = computed(() => internOrExternal.value
+    && !!usePage().props.inventoryRentalEnabled
+    && !!props.externMaterialIssue?.is_rental)
 const showDiscardConfirmation = ref(false)
 
 // Übersichts-PDF aus dem Bearbeiten-Modal: gleiche Vorschau + Routen wie die

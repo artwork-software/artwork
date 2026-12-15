@@ -451,7 +451,7 @@ class BiBudgetExportService
                         'kst_stelle' => (string) $booking->kst_stelle,
                         'kst_traeger' => (string) $booking->kst_traeger,
                         'kreditor' => (string) $booking->kreditor,
-                        'is_collective' => $booking->is_collective_booking ? __('Yes') : __('No'),
+                        'is_collective' => $booking->part_of_collective_booking ? __('Yes') : __('No'),
                     ];
                 }
             }

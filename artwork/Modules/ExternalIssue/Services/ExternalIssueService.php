@@ -10,6 +10,7 @@ use Artwork\Modules\Inventory\Models\InventoryArticle;
 use Artwork\Modules\Inventory\Models\InventoryArticleStatus;
 use Artwork\Modules\Inventory\Models\InventoryDetailedQuantityArticle;
 use Artwork\Modules\Inventory\Models\InventoryShopRequest;
+use Artwork\Modules\Inventory\Notifications\RentalReturnReminderNotification;
 use Artwork\Modules\Inventory\Services\InventoryArticleService;
 use Artwork\Modules\Inventory\Services\InventoryPriceCalculator;
 use Artwork\Modules\Inventory\Services\InventoryShopCatalogService;
@@ -20,6 +21,7 @@ use Artwork\Modules\User\Models\User;
 use Illuminate\Auth\AuthManager;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Notification;
 use Artwork\Modules\Permission\Enums\PermissionEnum;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -42,6 +44,16 @@ class ExternalIssueService
 
     public function store(array $data, array $files = []): ExternalIssue
     {
+        $data['material_value'] = $data['material_value'] ?? 0;
+        $this->assertReleasedForRental($data);
+
+        // ein Verleih, der heute oder früher beginnt, wird an der Kasse direkt übergeben; ein späterer ist reserviert
+        if ($this->countsAsRental($data) && !empty($data['issue_date'])) {
+            $data['handed_over_at'] = Carbon::parse($data['issue_date'])->startOfDay()->lte(Carbon::today())
+                ? now()
+                : null;
+        }
+
         $this->assertPiecesAreFree(
             $data['articles'] ?? [],
             $data['issue_date'] ?? null,
@@ -134,6 +146,11 @@ class ExternalIssueService
             }
         }
 
+        if (array_key_exists('material_value', $data) && $data['material_value'] === null) {
+            unset($data['material_value']);
+        }
+        $this->assertReleasedForRental($data, $issue);
+
         if (!$issue->isReturned()) {
             $this->assertPiecesAreFree(
                 $data['articles'] ?? [],
@@ -195,6 +212,135 @@ class ExternalIssueService
         ]);
 
         return $issue->fresh(['files', 'articles']);
+    }
+
+    /**
+     * Zählen die Formulardaten als Verleih? Die Marke wirkt nur mit eingeschaltetem Verleih-Arbeitsplatz.
+     *
+     * @param array<string, mixed> $data
+     */
+    private function countsAsRental(array $data, ?ExternalIssue $issue = null): bool
+    {
+        if (!$this->lendingSettings->rental_desk_enabled) {
+            return false;
+        }
+
+        return array_key_exists('is_rental', $data) ? (bool) $data['is_rental'] : (bool) $issue?->is_rental;
+    }
+
+    /**
+     * Ein Verleih nimmt nur Artikel auf, die für den Verleih freigegeben sind. Positionen, die ein
+     * bestehender Verleih schon hat, bleiben erlaubt: sonst ließe er sich nach einer geänderten Freigabe
+     * nicht mehr bearbeiten.
+     *
+     * @param array<string, mixed> $data
+     * @throws ValidationException
+     */
+    private function assertReleasedForRental(array $data, ?ExternalIssue $issue = null): void
+    {
+        if (!$this->countsAsRental($data, $issue) || empty($data['articles'])) {
+            return;
+        }
+
+        $ids = collect($data['articles'])->pluck('id')->filter()->map(static fn ($id): int => (int) $id);
+        if ($issue !== null) {
+            $ids = $ids->diff($issue->articles()->pluck('inventory_articles.id'));
+        }
+        if ($ids->isEmpty()) {
+            return;
+        }
+
+        $blocked = InventoryArticle::query()
+            ->whereIn('inventory_articles.id', $ids->all())
+            ->whereNotIn(
+                'inventory_articles.id',
+                InventoryArticle::query()->releasedForRental()->select('inventory_articles.id')
+            )
+            ->pluck('name');
+
+        if ($blocked->isNotEmpty()) {
+            throw ValidationException::withMessages([
+                'articles' => __('Not released for rental: :names', ['names' => $blocked->implode(', ')]),
+            ]);
+        }
+    }
+
+    /**
+     * Übergabe eines Verleihs an die ausleihende Person eintragen oder zurücknehmen.
+     */
+    public function setHandedOver(ExternalIssue $issue, bool $handedOver): ExternalIssue
+    {
+        $issue->update(['handed_over_at' => $handedOver ? ($issue->handed_over_at ?? now()) : null]);
+
+        $this->logActivity(
+            $issue,
+            'updated',
+            $handedOver ? 'Rental handed over' : 'Rental handover withdrawn',
+            ['translation_key' => $handedOver ? 'Rental handed over' : 'Rental handover withdrawn']
+        );
+
+        return $issue;
+    }
+
+    /**
+     * Reservierung absagen: der Verleih wird gelöscht, die Artikel sind wieder frei. Stammt er aus einer
+     * Shop-Anfrage, gilt diese als abgelehnt, auf Wunsch mit Nachricht an die anfragende Person.
+     */
+    public function cancelReservation(ExternalIssue $issue, ?string $reason = null, bool $notifyRequester = false): void
+    {
+        DB::transaction(function () use ($issue, $reason, $notifyRequester): void {
+            $shopRequest = InventoryShopRequest::query()->where('external_issue_id', $issue->id)->first();
+
+            if ($shopRequest) {
+                $user = $this->auth->user();
+                $shopRequest->forceFill(['external_issue_id' => null])->save();
+                $this->shopRequestService->decline(
+                    $shopRequest,
+                    $user instanceof User ? $user : null,
+                    $reason,
+                    $notifyRequester
+                );
+            }
+
+            $this->delete($issue);
+        });
+    }
+
+    /**
+     * Ausleihende Person von Hand an die überfällige Rückgabe erinnern. Der Zeitpunkt wird festgehalten,
+     * damit an der Kasse sichtbar ist, wann zuletzt erinnert wurde.
+     */
+    public function sendOverdueReminder(ExternalIssue $issue): ExternalIssue
+    {
+        $issue->forceFill(['customer_overdue_notice_sent_at' => now()])->saveQuietly();
+
+        Notification::route('mail', $issue->external_email)
+            ->notify(new RentalReturnReminderNotification($issue, true));
+
+        $this->logActivity($issue, 'updated', 'Overdue reminder sent', ['translation_key' => 'Overdue reminder sent']);
+
+        return $issue;
+    }
+
+    /**
+     * Verspätungsgebühr als freie Position an einen überfälligen Verleih hängen.
+     */
+    public function addLateFee(ExternalIssue $issue, float $amount): ExternalIssue
+    {
+        $days = max(1, (int) $issue->return_date->startOfDay()->diffInDays(now()->startOfDay()));
+
+        $issue->charges()->create([
+            'name' => __('Late fee (:days days)', ['days' => $days]),
+            'amount' => round($amount, 2),
+        ]);
+        $issue->unsetRelation('charges');
+
+        $this->logActivity($issue, 'updated', 'Late fee added', [
+            'translation_key' => 'Late fee added',
+            'attributes' => ['amount' => round($amount, 2), 'days' => $days],
+        ]);
+
+        return $issue->load('charges');
     }
 
     public function markSpecialItemsDone(ExternalIssue $issue): ExternalIssue
@@ -456,9 +602,9 @@ class ExternalIssueService
             return;
         }
 
-        // Shop-Anfragen bearbeitet nur, wer sie auch sehen darf (Recht der Materialdisposition): sonst könnte
-        // jede Person mit Schreibrecht in einem Projekt fremde Anfragen erledigen und Zusagen verschicken
-        if (!Gate::allows(PermissionEnum::INVENTORY_DISPOSITION->value)) {
+        // Shop-Anfragen bearbeitet nur, wer sie auch sehen darf (Recht "Verleih" oder Materialdisposition): sonst
+        // könnte jede Person mit Schreibrecht in einem Projekt fremde Anfragen erledigen und Zusagen verschicken
+        if (!Gate::allows('work-rental-desk')) {
             return;
         }
 

@@ -73,6 +73,24 @@ return new PermissionModuleDefinition(
             note: 'Project team members with write permission can create and edit the material issues of their own project without this permission (project tab).',
         ),
         new PermissionDefinition(
+            name: PermissionEnum::INVENTORY_RENTAL,
+            title: 'Rental desk',
+            effect: 'Can handle rentals at the rental desk',
+            unlocks: [
+                'Menu "Rental desk"',
+                'Requests from the public shop',
+            ],
+            allows: [
+                'Create, edit and cancel rentals, hand them over and take them back',
+                'Set the paid note, capture the signature, print slip and statement',
+                'Accept or decline shop requests',
+            ],
+            requires: [$module],
+            implies: [PermissionEnum::INVENTORY_VIEW],
+            personas: [Persona::INVENTORY],
+            note: 'Does not include article planning and internal or external material issues; they require "Inventory disposition". "Inventory disposition" includes the rental desk.',
+        ),
+        new PermissionDefinition(
             name: PermissionEnum::MATERIAL_ISSUE_LOG_VIEW,
             title: 'Material issue log',
             effect: 'Can see the change history of material issues',

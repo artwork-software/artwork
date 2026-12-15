@@ -37,7 +37,13 @@ class UpdateExternalIssueRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'material_value' => 'required|numeric|min:0',
+            // ein Verleih hat keinen Materialwert
+            'material_value' => [
+                \Illuminate\Validation\Rule::requiredIf(fn (): bool => !$this->boolean('is_rental')),
+                'nullable',
+                'numeric',
+                'min:0',
+            ],
             'name' => 'required|string|max:255',
             // zählt zum Verleih (Kasse des Fundus); nur mit eingeschaltetem Verleih-Arbeitsplatz gesetzt
             'is_rental' => 'nullable|boolean',

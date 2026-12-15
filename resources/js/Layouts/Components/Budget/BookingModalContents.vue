@@ -4,6 +4,10 @@
         <span class="text-sm/5 font-bold text-text-subtle text-black">{{ booking.kreditor }}</span>
         <span class="text-sm/5 font-bold text-text-subtle">{{ $t('Amount') }}</span>
         <span class="text-sm/5 font-bold text-text-subtle text-black">{{ toCurrencyString(booking.buchungsbetrag) }} {{ $currencySymbol() }}</span>
+        <span class="text-sm/5 font-bold text-text-subtle">{{ $t('Booking type') }}</span>
+        <span class="text-sm/5 font-bold text-text-subtle text-black">{{ booking.booking_type === 'credit' ? $t('Credit booking') : $t('Debit booking') }}</span>
+        <span class="text-sm/5 font-bold text-text-subtle">{{ $t('Booking account') }}</span>
+        <span class="text-sm/5 font-bold text-text-subtle text-black">{{ booking.kto }}</span>
         <span class="text-sm/5 font-bold text-text-subtle">{{ $t('Booking text') }}</span>
         <span class="text-sm/5 font-bold text-text-subtle text-black">{{ booking.buchungstext }}</span>
         <span class="text-sm/5 font-bold text-text-subtle mt-4">{{ $t('Document number') }}</span>

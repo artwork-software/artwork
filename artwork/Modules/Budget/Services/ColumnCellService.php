@@ -36,35 +36,11 @@ readonly class ColumnCellService
         );
 
         if (!$columnCell->subPositionRow->subPosition->mainPosition->table->is_template) {
+            // Die Buchungen der Zeile gehen zurück unter „Projektbezogene Sage-Daten“; andere Buchungen
+            // derselben Sage-Rechnung in anderen Zeilen bleiben, wo sie sind.
             /** @var SageAssignedData $sageAssignedData */
             foreach ($columnCell->sageAssignedData as $sageAssignedData) {
-                /*
-                 * check if other SageAssignedData entities exist by sage_id, except the given one
-                 * if multiple are found we iterate through and forceDelete them, right after a global SageAssignedData
-                 * entity was created - it means "sage_id" was also assigned to one or more project group(s)
-                 * if not given SageAssignedData is moved to SageNotAssignedData as project related
-                 */
-
-                $assignedSageDataBySageIdExcluded = $sageAssignedDataService->findAllBySageIdExcluded(
-                    $sageAssignedData->getAttribute('sage_id'),
-                    [$sageAssignedData->getAttribute('id')]
-                );
-
-                if ($assignedSageDataBySageIdExcluded->count() > 0) {
-                    $sageNotAssignedDataService->createFromSageAssignedData($sageAssignedData);
-                    $sageAssignedDataService->forceDelete($sageAssignedData);
-
-                    foreach ($assignedSageDataBySageIdExcluded as $assignedSageData) {
-                        $sageAssignedDataService->forceDelete($assignedSageData);
-                    }
-                    continue;
-                }
-
-                $sageNotAssignedDataService->createFromSageAssignedData(
-                    $sageAssignedData,
-                    $columnCell->subPositionRow->subPosition->mainPosition->table->project_id
-                );
-                $sageAssignedDataService->forceDelete($sageAssignedData);
+                $sageAssignedDataService->unassign($sageAssignedData);
             }
         }
 
@@ -243,35 +219,11 @@ readonly class ColumnCellService
         );
 
         if (!$columnCell->subPositionRow->subPosition->mainPosition->table->is_template) {
+            // Die Buchungen der Zeile gehen zurück unter „Projektbezogene Sage-Daten“; andere Buchungen
+            // derselben Sage-Rechnung in anderen Zeilen bleiben, wo sie sind.
             /** @var SageAssignedData $sageAssignedData */
             foreach ($columnCell->sageAssignedData as $sageAssignedData) {
-                /*
-                 * check if other SageAssignedData entities exist by sage_id, except the given one
-                 * if multiple are found we iterate through and forceDelete them, right after a global SageAssignedData
-                 * entity was created - it means "sage_id" was also assigned to one or more project group(s)
-                 * if not given SageAssignedData is moved to SageNotAssignedData as project related
-                 */
-
-                $assignedSageDataBySageIdExcluded = $sageAssignedDataService->findAllBySageIdExcluded(
-                    $sageAssignedData->getAttribute('sage_id'),
-                    [$sageAssignedData->getAttribute('id')]
-                );
-
-                if ($assignedSageDataBySageIdExcluded->count() > 0) {
-                    $sageNotAssignedDataService->createFromSageAssignedData($sageAssignedData);
-                    $sageAssignedDataService->delete($sageAssignedData);
-
-                    foreach ($assignedSageDataBySageIdExcluded as $assignedSageData) {
-                        $sageAssignedDataService->delete($assignedSageData);
-                    }
-                    continue;
-                }
-
-                $sageNotAssignedDataService->createFromSageAssignedData(
-                    $sageAssignedData,
-                    $columnCell->subPositionRow->subPosition->mainPosition->table->project_id
-                );
-                $sageAssignedDataService->delete($sageAssignedData);
+                $sageAssignedDataService->unassign($sageAssignedData);
             }
         }
 

@@ -2,6 +2,7 @@
 
 namespace Artwork\Modules\Project\Exports;
 
+use Artwork\Core\Excel\ExportStamp;
 use Illuminate\Support\Str;
 use PhpOffice\PhpWord\Element\Section;
 use PhpOffice\PhpWord\IOFactory;
@@ -27,6 +28,7 @@ class ProjectContentWordWriter
         $phpWord->setDefaultParagraphStyle(['spaceAfter' => 0, 'spaceBefore' => 0]);
 
         $section = $phpWord->addSection();
+        $section->addFooter()->addText($this->escape(ExportStamp::text()), ['size' => 8, 'color' => '666666']);
 
         foreach ($blocks as $blockIndex => $cells) {
             if ($blockIndex > 0) {

@@ -333,7 +333,7 @@ class BudgetService
                                 static fn (array $booking): array => [
                                     'id' => $booking['id'] ?? null,
                                     'buchungsbetrag' => $booking['buchungsbetrag'] ?? null,
-                                    'is_collective_booking' => $booking['is_collective_booking'] ?? false,
+                                    'part_of_collective_booking' => $booking['part_of_collective_booking'] ?? false,
                                 ],
                                 $cell['sage_assigned_data'] ?? []
                             );
@@ -488,7 +488,6 @@ class BudgetService
                     $query
                         ->with([
                             'sageAssignedData',
-                            'sageAssignedData.findChildren',
                             'sageAssignedData.comments' => function (HasMany $hasMany): HasMany {
                                 return $hasMany->orderBy('created_at', 'desc');
                             },

@@ -211,11 +211,26 @@ class ProjectRepository extends BaseRepository
                 ->where('crm_contacts.display_name', 'like', $like));
     }
 
+    /**
+     * IDs der angepinnten Projekte in der Reihenfolge der Pinned-Sektion der Projektübersicht.
+     *
+     * @return \Illuminate\Support\Collection<int, int>
+     */
+    public function pinnedProjectIds(int $userId): \Illuminate\Support\Collection
+    {
+        return Project::query()
+            ->whereNotNull('pinned_by_users')
+            ->whereJsonContains('pinned_by_users', [$userId])
+            ->orderBy('id')
+            ->pluck('id');
+    }
+
     public function pinnedProjects(int $userId, string $search = ''): Collection
     {
         return $this->applyOverviewSearch(Project::query(), $search)
             ->whereNotNull('pinned_by_users')
             ->whereJsonContains('pinned_by_users', [$userId])
+            ->orderBy('id')
             ->without(['shiftRelevantEventTypes'])
             ->with([
                 'access_budget' => function ($query): void {

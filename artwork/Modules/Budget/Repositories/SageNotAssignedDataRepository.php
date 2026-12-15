@@ -46,41 +46,9 @@ class SageNotAssignedDataRepository extends BaseRepository
             ->first();
     }
 
-    public function findParentBookingBySageIdKtoSollAndKtoHabenTraeger(
-        string $sageId,
-        string $ktoSoll,
-        string $ktoHaben,
-        string $kstTraeger
-    ): SageNotAssignedData|null {
-        return $this->getNewModelQuery()
-            ->where('sage_id', '=', $sageId)
-            ->where('kto_soll', '=', $ktoSoll)
-            ->where('kto_haben', '=', $ktoHaben)
-            ->where('kst_traeger', '=', $kstTraeger)
-            ->where('is_collective_booking', '=', true)
-            ->first();
-    }
-
-    public function findBookingBySageIdKtoSollAndKtoHabenTraeger(
-        string $sageId,
-        string $ktoSoll,
-        string $ktoHaben,
-        string $kstTraeger
-    ): SageNotAssignedData|null {
-        return $this->getNewModelQuery()
-            ->where('sage_id', '=', $sageId)
-            ->where('kto_soll', '=', $ktoSoll)
-            ->where('kto_haben', '=', $ktoHaben)
-            ->where('kst_traeger', '=', $kstTraeger)
-            ->where('is_collective_booking', '=', false)
-            ->first();
-    }
-
     public function getForFrontend(int|null $projectId): Builder
     {
         return SageNotAssignedData::query()
-            ->with('findChildren')
-            ->whereNull('parent_booking_id')
             ->where(function ($q) use ($projectId): void {
                 $q->where('project_id', $projectId)
                     ->orWhereNull('project_id');

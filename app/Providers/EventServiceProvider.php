@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use Artwork\Core\Excel\ExportStamp;
 use App\Http\Middleware\UpdateUserStatus;
 use App\Listeners\RememberStaffDevice;
 use App\Listeners\RememberTrustedLoginSource;
@@ -77,6 +78,8 @@ class EventServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        ExportStamp::register();
+
         $budgetObserver = BudgetModelObserver::class;
         ColumnCell::observe($budgetObserver);
         SubPositionRow::observe($budgetObserver);

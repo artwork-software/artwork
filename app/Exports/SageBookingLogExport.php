@@ -2,6 +2,7 @@
 
 namespace App\Exports;
 
+use Artwork\Core\Excel\WithoutExportStamp;
 use Artwork\Core\Excel\SafeValueBinder;
 use Artwork\Modules\Budget\Models\SageBookingLog;
 use Artwork\Modules\Budget\Models\SageBookingLogEntry;
@@ -11,7 +12,7 @@ use Maatwebsite\Excel\Concerns\FromQuery;
 use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Concerns\WithMapping;
 
-class SageBookingLogExport implements FromQuery, WithHeadings, WithMapping
+class SageBookingLogExport implements FromQuery, WithHeadings, WithMapping, WithoutExportStamp
 {
     use Exportable;
 

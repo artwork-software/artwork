@@ -2,6 +2,7 @@
 
 namespace Artwork\Modules\BusinessIntelligence\Exports;
 
+use Artwork\Core\Excel\WithoutExportStamp;
 use Maatwebsite\Excel\Concerns\Exportable;
 use Maatwebsite\Excel\Concerns\FromArray;
 use Maatwebsite\Excel\Concerns\ShouldAutoSize;
@@ -13,7 +14,7 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
  * Blatt "Info": Herkunft der Datei (Zeitraum, Filter, Ersteller, Zeitstempel),
  * damit ein Export auch Wochen später noch nachvollziehbar ist.
  */
-class BiInfoSheetExport implements FromArray, WithTitle, WithStyles, ShouldAutoSize
+class BiInfoSheetExport implements FromArray, WithTitle, WithStyles, ShouldAutoSize, WithoutExportStamp
 {
     use Exportable;
 

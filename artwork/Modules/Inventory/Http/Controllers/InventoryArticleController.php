@@ -497,6 +497,11 @@ class InventoryArticleController extends Controller
         $user = $this->authManager->user();
         $articlesByFilter = $this->inventoryUserFilterService->getFilteredArticlesNew($user);
 
+        // Verleih-Dialog: nur Artikel, die für den Verleih freigegeben sind (Artikel und Kategorie)
+        if ($request->boolean('rental_only')) {
+            $articlesByFilter->releasedForRental();
+        }
+
         // Apply search filter if provided (search by name, category, or subcategory)
         if (!empty($search)) {
             $articlesByFilter = $articlesByFilter->where(function ($q) use ($search): void {

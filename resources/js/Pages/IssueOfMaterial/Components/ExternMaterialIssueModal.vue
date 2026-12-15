@@ -6,14 +6,24 @@
                 <div>
                     <div class="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-info-surface to-accent-100 px-3 py-1 ring-1 ring-inset ring-info-border">
                         <span class="inline-block size-1.5 rounded-full bg-info"></span>
-                        <span class="text-[11px] font-semibold text-info tracking-wide">{{ $t('External Material Issue') }}</span>
+                        <span class="text-[11px] font-semibold text-info tracking-wide">{{ rental ? $t('Rental') : $t('External Material Issue') }}</span>
                     </div>
-                    <h1 class="mt-2 text-xl md:text-2xl font-bold tracking-tight text-text">
-                        {{ externMaterialIssue?.id ? $t('Edit external material issue') : $t('Create external material issue') }}
-                    </h1>
-                    <p class="text-sm text-text-subtle">
-                        {{ $t('Here you can capture the basic information for the external material issue. Fields marked with * are required.') }}
-                    </p>
+                    <template v-if="rental">
+                        <h1 class="mt-2 text-xl md:text-2xl font-bold tracking-tight text-text">
+                            {{ externMaterialIssue?.id ? $t('Edit rental') : $t('New rental') }}
+                        </h1>
+                        <p class="text-sm text-text-subtle">
+                            {{ $t('Choose the borrower, the period and the articles. Fields marked with * are required.') }}
+                        </p>
+                    </template>
+                    <template v-else>
+                        <h1 class="mt-2 text-xl md:text-2xl font-bold tracking-tight text-text">
+                            {{ externMaterialIssue?.id ? $t('Edit external material issue') : $t('Create external material issue') }}
+                        </h1>
+                        <p class="text-sm text-text-subtle">
+                            {{ $t('Here you can capture the basic information for the external material issue. Fields marked with * are required.') }}
+                        </p>
+                    </template>
                 </div>
                 <div class="flex items-center gap-2">
                     <span class="inline-flex items-center rounded-full bg-accent-50 px-2.5 py-1 text-xs font-medium text-accent-700 ring-1 ring-inset ring-accent-200">
@@ -67,8 +77,118 @@
 
 
         <div class="space-y-8">
+            <!-- Verleih: Ausleiher*in zuerst, dann Zeitraum und Ausgabe. Kein Materialwert, Projekt weiter unten -->
+            <template v-if="rental">
+                <section class="rounded-2xl border border-border-subtle bg-white shadow-sm">
+                    <div class="border-b border-border-subtle bg-gradient-to-r from-info-surface via-info-surface to-transparent px-6 py-4 rounded-t-2xl">
+                        <h2 class="text-base font-semibold text-text flex items-center gap-2">
+                            <span class="inline-block size-2 rounded-full bg-info"></span>
+                            {{ $t('Borrower') }}
+                        </h2>
+                        <p class="text-xs text-text-subtle">
+                            {{ rentalCrmEnabled
+                                ? $t('Link a CRM contact: name, e-mail, phone and address are taken from there.')
+                                : $t('Who borrows the articles?') }}
+                        </p>
+                    </div>
+                    <div class="p-6 grid grid-cols-1 gap-6 md:grid-cols-4">
+                        <div v-if="rentalCrmEnabled" class="md:col-span-4">
+                            <RentalCustomerPicker
+                                :contact="crmContact"
+                                :create="externMaterialIssueForm.create_crm_contact"
+                                @update:contact="onCrmContactChange"
+                                @update:create="externMaterialIssueForm.create_crm_contact = $event"
+                            />
+                            <BaseAlertComponent
+                                v-if="overdueRentalsOfContact > 0"
+                                type="warning"
+                                class="!mb-0 mt-3"
+                                :title="$t('This contact still has overdue rentals')"
+                                :message="$t('{count} rental(s) of this contact are overdue and not returned yet.', { count: overdueRentalsOfContact })"
+                            />
+                        </div>
+                        <div class="md:col-span-4 lg:col-span-2">
+                            <BaseInput id="external_name" v-model="externMaterialIssueForm.external_name" :label="$t('Name of the borrower') + ' *'" type="text" />
+                            <p class="text-xs text-danger mt-0.5" v-if="externMaterialIssueForm.errors.external_name">{{ externMaterialIssueForm.errors.external_name }}</p>
+                        </div>
+                        <div class="md:col-span-2 lg:col-span-1">
+                            <BaseInput id="external_email" v-model="externMaterialIssueForm.external_email" :label="$t('E-mail')" type="email" />
+                            <p class="text-xs text-danger mt-0.5" v-if="externMaterialIssueForm.errors.external_email">{{ externMaterialIssueForm.errors.external_email }}</p>
+                        </div>
+                        <div class="md:col-span-2 lg:col-span-1">
+                            <BaseInput id="external_phone" v-model="externMaterialIssueForm.external_phone" :label="$t('Phone')" type="text" />
+                            <p class="text-xs text-danger mt-0.5" v-if="externMaterialIssueForm.errors.external_phone">{{ externMaterialIssueForm.errors.external_phone }}</p>
+                        </div>
+                        <div class="md:col-span-4">
+                            <BaseInput id="external_address" v-model="externMaterialIssueForm.external_address" :label="$t('Address')" type="text" />
+                            <p class="text-xs text-danger mt-0.5" v-if="externMaterialIssueForm.errors.external_address">{{ externMaterialIssueForm.errors.external_address }}</p>
+                        </div>
+                        <!-- Verleih aus einer Shop-Anfrage: die anfragende Person auf Wunsch über die Zusage informieren -->
+                        <div v-if="externMaterialIssueForm.shop_request_id && externMaterialIssue?.shop_request_has_email" class="md:col-span-4">
+                            <BaseCheckbox
+                                id="notify_shop_requester"
+                                v-model="externMaterialIssueForm.notify_shop_requester"
+                                :label="$t('Inform the requester by e-mail that the request was accepted')"
+                                :description="$t('The e-mail lists the articles and the period of this issue. It goes to the address of the shop request.')"
+                            />
+                        </div>
+                    </div>
+                </section>
+
+                <section class="rounded-2xl border border-border-subtle bg-white shadow-sm">
+                    <div class="border-b border-border-subtle px-6 py-4 rounded-t-2xl">
+                        <h2 class="text-base font-semibold text-text flex items-center gap-2">
+                            <span class="inline-block size-2 rounded-full bg-info"></span>
+                            {{ $t('Period and handover') }}
+                        </h2>
+                    </div>
+                    <div class="p-6 grid grid-cols-1 gap-6 md:grid-cols-4">
+                        <div class="md:col-span-2">
+                            <BaseInput id="issue_date" v-model="externMaterialIssueForm.issue_date" :label="$t('Issue Date') + ' *'" type="date" />
+                            <p class="text-xs text-danger mt-0.5" v-if="externMaterialIssueForm.errors.issue_date">{{ externMaterialIssueForm.errors.issue_date }}</p>
+                        </div>
+                        <div class="md:col-span-2">
+                            <BaseInput id="return_date" v-model="externMaterialIssueForm.return_date" :label="$t('Return Date') + ' *'" type="date" />
+                            <p class="text-xs text-danger mt-0.5" v-if="externMaterialIssueForm.errors.return_date">{{ externMaterialIssueForm.errors.return_date }}</p>
+                            <p class="text-xs font-medium text-danger mt-1" v-if="isReturnDateBeforeIssueDate">{{ $t('Return date cannot be earlier than issue date') }}</p>
+                        </div>
+                        <!-- neue Ausleihe: sagt vor dem Speichern, ob sie als ausgegeben oder als Reservierung angelegt wird -->
+                        <p v-if="!externMaterialIssue?.id && externMaterialIssueForm.issue_date" class="md:col-span-4 -mt-3 text-xs text-text-muted">
+                            {{ $t(startsLater ? 'Starts later: the rental is saved as a reservation until you hand it over.' : 'Starts today or earlier: the rental is saved as handed over.') }}
+                        </p>
+                        <div v-if="externMaterialIssue?.overdue_unreturned" class="md:col-span-4">
+                            <BaseAlertComponent
+                                type="warning"
+                                class="!mb-0"
+                                :title="$t('Return open – material blocked')"
+                                :message="$t('The return date has passed and no return has been entered yet. The articles stay reserved until the return is entered.')"
+                            />
+                        </div>
+                        <div class="md:col-span-2">
+                            <UserSearch @user-selected="selectIssueBy" :label="$t('Issued By')" v-if="!issueBy" />
+                            <div v-else>
+                                <span class="text-xs font-medium text-text-subtle">{{ $t('Issued By') }}</span>
+                                <div class="mt-1 flex items-center justify-between rounded-xl border border-accent-200 bg-accent-50 px-3 py-2">
+                                    <div class="flex items-center gap-2">
+                                        <img class="size-8 rounded-full object-cover" :src="issueBy.profile_photo_url" alt="" />
+                                        <span class="text-sm font-semibold text-accent-700">{{ issueBy.first_name }} {{ issueBy.last_name }}</span>
+                                    </div>
+                                    <button type="button" class="text-xs font-medium text-accent-700 underline" @click="issueBy = null">
+                                        {{ $t('Change') }}
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="md:col-span-2">
+                            <BaseInput id="name" type="text" v-model="externMaterialIssueForm.name" :label="$t('Title of the rental (optional)')" />
+                            <p class="text-xs text-danger mt-0.5" v-if="externMaterialIssueForm.errors.name">{{ externMaterialIssueForm.errors.name }}</p>
+                        </div>
+                    </div>
+                </section>
+            </template>
+
             <!-- Base data & External contact -->
-            <section class="rounded-2xl border border-border-subtle bg-white shadow-sm">
+            <section v-else class="rounded-2xl border border-border-subtle bg-white shadow-sm">
                 <div class="border-b border-border-subtle bg-gradient-to-r from-info-surface via-info-surface to-transparent px-6 py-4 rounded-t-2xl">
                     <h2 class="text-base font-semibold text-text flex items-center gap-2">
                         <span class="inline-block size-2 rounded-full bg-info"></span>
@@ -138,24 +258,6 @@
                         <BaseInput id="external_email" v-model="externMaterialIssueForm.external_email" :label="$t('External E-Mail')" type="email" />
                         <p class="text-xs text-danger mt-0.5" v-if="externMaterialIssueForm.errors.external_email">{{ externMaterialIssueForm.errors.external_email }}</p>
                     </div>
-                    <!-- Verleih mit CRM: Kund*in verknüpfen, ihre Ausleihen stehen dann im Kontaktprofil -->
-                    <div v-if="rentalCrmEnabled && externMaterialIssueForm.is_rental" class="md:col-span-2">
-                        <RentalCustomerPicker
-                            :contact="crmContact"
-                            :create="externMaterialIssueForm.create_crm_contact"
-                            @update:contact="onCrmContactChange"
-                            @update:create="externMaterialIssueForm.create_crm_contact = $event"
-                        />
-                    </div>
-                    <!-- Verleih-Arbeitsplatz eingeschaltet: Ausgabe dem Verleih (Kasse) zuordnen -->
-                    <div v-if="rentalEnabled" class="md:col-span-2">
-                        <BaseCheckbox
-                            id="is_rental"
-                            v-model="externMaterialIssueForm.is_rental"
-                            :label="$t('Counts as rental')"
-                            :description="$t('Rentals appear at the rental desk and can carry a paid note. Switch off for exchanges between houses.')"
-                        />
-                    </div>
                     <!-- Ausgabe aus einer Shop-Anfrage: die anfragende Person auf Wunsch über die Zusage informieren -->
                     <div v-if="externMaterialIssueForm.shop_request_id && externMaterialIssue?.shop_request_has_email" class="md:col-span-2">
                         <BaseCheckbox
@@ -205,7 +307,8 @@
                 <!-- Artikelsuche (links) + Auswahl (rechts) 50/50 nebeneinander -->
                 <div class="grid grid-cols-1 gap-6 lg:grid-cols-2 items-start">
                 <!-- Found articles (left column) -->
-                <div class="rounded-2xl border border-border-subtle bg-white shadow-sm flex flex-col lg:sticky lg:top-0 lg:max-h-[calc(100vh-11rem)]">
+                <!-- Tablet hochkant: Liste begrenzt und in sich scrollbar, damit die Auswahl darunter erreichbar bleibt -->
+                <div class="rounded-2xl border border-border-subtle bg-white shadow-sm flex flex-col max-h-[28rem] lg:sticky lg:top-0 lg:max-h-[calc(100vh-11rem)]">
                     <div class="sticky top-0 z-10 border-b border-border-subtle bg-white/90 backdrop-blur px-5 py-3 rounded-t-2xl space-y-3">
                         <div class="flex items-center w-full gap-x-3">
                             <BaseInput
@@ -215,11 +318,24 @@
                                 :label="$t('Search article, (sub)category...')"
                                 :placeholder="$t('Search article, (sub)category...')"
                             />
-                            <ToolTipComponent @click="showSelectMaterialSetModal = true" :icon="IconPackages" :tooltip-text="$t('Select material set')" icon-size="size-7" tooltip-width="w-fit whitespace-nowrap" position="top" />
-                            <ToolTipComponent @click="showCopyIssueModal = true" :icon="IconCopy" :tooltip-text="$t('Copy material from another material issue')" icon-size="size-7" tooltip-width="w-fit whitespace-nowrap" position="top" />
+                            <!-- Materialsets und Kopien könnten nicht freigegebene Artikel in den Verleih bringen -->
+                            <template v-if="!rental">
+                                <ToolTipComponent @click="showSelectMaterialSetModal = true" :icon="IconPackages" :tooltip-text="$t('Select material set')" icon-size="size-7" tooltip-width="w-fit whitespace-nowrap" position="top" />
+                                <ToolTipComponent @click="showCopyIssueModal = true" :icon="IconCopy" :tooltip-text="$t('Copy material from another material issue')" icon-size="size-7" tooltip-width="w-fit whitespace-nowrap" position="top" />
+                            </template>
+                            <button
+                                v-else-if="scanningEnabled"
+                                type="button"
+                                class="inline-flex h-10 shrink-0 items-center gap-2 rounded-lg bg-accent-600 px-3 text-sm font-semibold text-white hover:bg-accent-700"
+                                @click="scanFieldRef?.openCamera()"
+                            >
+                                <IconScan class="size-5" stroke-width="1.5" aria-hidden="true" />
+                                {{ $t('Scan code') }}
+                            </button>
                             <InventoryFunctionBarFilter @close="reloadArticlesWithNewFilter" />
                         </div>
                         <InventoryScanField
+                            ref="scanFieldRef"
                             id="issueArticleScan"
                             :show-label="false"
                             width-class="w-full"
@@ -228,7 +344,7 @@
                         <div class="flex items-center justify-between gap-3">
                             <h3 class="font-semibold flex items-center gap-2">
                                 <span class="inline-block size-2 rounded-full bg-accent-600"></span>
-                                {{ $t('Found Articles') }}
+                                {{ rental ? $t('Articles released for rental') : $t('Found Articles') }}
                                 <span v-if="filteredArticles && filteredArticles.length > 0" class="text-sm font-normal text-text-subtle">
                                     · {{ filteredArticles.length }} {{ filteredArticles.length === 1 ? $t('article found') : $t('articles found') }}
                                 </span>
@@ -292,7 +408,7 @@
                                     <span class="inline-block size-2 rounded-full bg-accent-600"></span>
                                     {{ $t('Selected items') }}
                                 </h3>
-                                <p class="text-xs text-text-subtle">{{ $t('Here you can see the items you have selected for the material issue. Adjust the quantity or remove items.') }}</p>
+                                <p class="text-xs text-text-subtle">{{ $t(rental ? 'The articles of this rental. Adjust the quantity or remove articles.' : 'Here you can see the items you have selected for the material issue. Adjust the quantity or remove items.') }}</p>
                             </div>
                             <div class="shrink-0 text-right">
                                 <div class="text-lg font-bold tabular-nums leading-none text-text">{{ externMaterialIssueForm.articles?.length || 0 }}</div>
@@ -436,12 +552,40 @@
                 </div>
             </section>
 
+            <!-- Verleih: Projekt und Mängel sind Nebensache und stehen deshalb hier unten -->
+            <section v-if="rental" class="rounded-2xl border border-border-subtle bg-white shadow-sm">
+                <div class="border-b border-border-subtle px-6 py-4 rounded-t-2xl">
+                    <h2 class="text-base font-semibold text-text flex items-center gap-2">
+                        <span class="inline-block size-2 rounded-full bg-text-subtle"></span>
+                        {{ $t('Further details') }}
+                    </h2>
+                    <p class="text-xs text-text-subtle">{{ $t(externMaterialIssue?.id ? 'Optional: assign a project or note defects.' : 'Optional: assign a project.') }}</p>
+                </div>
+                <div class="p-6 space-y-6">
+                    <div>
+                        <template v-if="!selectedProject">
+                            <ProjectSearch @project-selected="addProject" :get-first-last-event="true" :label="$t('Project assignment (optional)')" />
+                        </template>
+                        <div v-else>
+                            <span class="text-xs font-medium text-text-subtle">{{ $t('Selected project') }}</span>
+                            <div class="mt-1 flex items-center justify-between rounded-xl border border-accent-200 bg-accent-50 px-3 py-1">
+                                <div class="text-sm font-semibold text-accent-700">{{ selectedProject.name }}</div>
+                                <button type="button" class="text-xs font-medium text-accent-700 underline" @click="removeProject">
+                                    {{ $t('Remove assignment') }}
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                    <BaseTextarea v-if="externMaterialIssue?.id" id="return_remarks" v-model="externMaterialIssueForm.return_remarks" :label="$t('Defects after return')" />
+                </div>
+            </section>
+
             <!-- Files -->
             <section class="rounded-2xl border border-border-subtle bg-white shadow-sm">
                 <div class="border-b border-border-subtle px-6 py-4 rounded-t-2xl bg-gradient-to-r from-success-surface via-success-surface to-transparent">
                     <h2 class="text-base font-semibold text-text flex items-center gap-2">
                         <span class="inline-block size-2 rounded-full bg-success"></span>
-                        {{ $t('Files for material output') }}
+                        {{ $t(rental ? 'Files for the rental' : 'Files for material output') }}
                     </h2>
                 </div>
                 <div class="p-6 grid grid-cols-1 gap-6 md:grid-cols-2 items-stretch">
@@ -610,13 +754,18 @@ import {issueTotals} from "@/Pages/Inventory/Pricing/inventoryPricing.js";
 import {useIssueScan} from "@/Pages/Inventory/Identifiers/useIssueScan.js";
 import {attachPiece, detachPiece, initialPieces, pieceLabel} from "@/Pages/IssueOfMaterial/Components/issuePieces.js";
 import RentalCustomerPicker from "@/Pages/IssueOfMaterial/Components/RentalCustomerPicker.vue";
+import {borrowerFromContact, isReleasedForRental, rentalTitle} from "@/Pages/IssueOfMaterial/Components/rentalDeskTools.js";
+import {useInventoryIdentifiers} from "@/Pages/Inventory/Identifiers/useInventoryIdentifiers.js";
+import {useTranslation} from "@/Composeables/Translation.js";
 import axios from "axios";
 import ArticleUsageModal from "@/Pages/Inventory/Components/Planning/ArticleUsageModal.vue";
 import ArticleDetailModal from "@/Pages/Inventory/Components/Article/Modals/ArticleDetailModal.vue";
 import FilePreview from "@/Artwork/Files/FilePreview.vue";
 import FileViewerModal from "@/Artwork/Files/FileViewerModal.vue";
 import Galleria from "primevue/galleria";
-import {IconCircleCheck, IconCirclePlus, IconCopy, IconFile, IconInfoCircle, IconListDetails, IconLoader, IconPackages, IconTrash, IconWindowMaximize, IconX} from "@tabler/icons-vue";
+import {IconCircleCheck, IconCirclePlus, IconCopy, IconFile, IconInfoCircle, IconListDetails, IconLoader, IconPackages, IconScan, IconTrash, IconWindowMaximize, IconX} from "@tabler/icons-vue";
+
+const $t = useTranslation()
 
 const props = defineProps({
     externMaterialIssue: {
@@ -642,6 +791,12 @@ const props = defineProps({
         })
     },
     loadArticleFormBasket: {
+        type: Boolean,
+        required: false,
+        default: false,
+    },
+    /** Verleih: eigener Aufbau (Ausleiher*in zuerst), nur freigegebene Artikel, kein Materialwert */
+    rental: {
         type: Boolean,
         required: false,
         default: false,
@@ -731,7 +886,7 @@ const externMaterialIssueForm = useForm({
     crm_contact_id: props.externMaterialIssue?.crm_contact_id ?? null,
     create_crm_contact: false,
     // Verleih-Marke: aus der Ausgabe, sonst für Ausgaben aus einer Shop-Anfrage vorbelegt
-    is_rental: Boolean(props.externMaterialIssue?.is_rental ?? props.externMaterialIssue?.shop_request_id),
+    is_rental: props.rental || Boolean(props.externMaterialIssue?.is_rental ?? props.externMaterialIssue?.shop_request_id),
     shop_request_id: props.externMaterialIssue?.shop_request_id ?? null,
     notify_shop_requester: !!props.externMaterialIssue?.shop_request_id && !!props.externMaterialIssue?.shop_request_has_email,
     price_mode: props.externMaterialIssue?.price_mode || defaultPriceMode.value,
@@ -744,30 +899,44 @@ const externMaterialIssueForm = useForm({
         : null,
 })
 
-// gewählter CRM-Kontakt: der Name wandert in den externen Namen, solange dort noch nichts steht
+// gewählter CRM-Kontakt: Name, E-Mail, Telefon und Adresse kommen aus dem CRM und ersetzen die Eingaben
+// Datum des Rechners: heute oder früher wird direkt ausgegeben, später reserviert (wie ExternalIssueService::store)
+const startsLater = computed(() => {
+    const now = new Date()
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+
+    return String(externMaterialIssueForm.issue_date).slice(0, 10) > today
+})
+const overdueRentalsOfContact = ref(0)
 const onCrmContactChange = (contact) => {
     crmContact.value = contact
+    overdueRentalsOfContact.value = 0
     externMaterialIssueForm.crm_contact_id = contact?.id ?? null
-    if (contact && !String(externMaterialIssueForm.external_name ?? '').trim()) {
-        externMaterialIssueForm.external_name = contact.display_name
-    }
     if (contact) {
+        Object.assign(externMaterialIssueForm, borrowerFromContact(externMaterialIssueForm, { name: contact.display_name }))
         fillContactData(contact.id)
     }
 }
-// E-Mail und Telefon aus den im CRM dafür gewählten Feldern, nur in leere Felder
+// E-Mail, Telefon und Adresse aus den im CRM dafür gewählten Feldern
 const fillContactData = async (contactId) => {
     try {
         const { data } = await axios.get(route('extern-issue-of-material.customer-contact', contactId), { skipErrorToast: true })
-        if (data.email && !String(externMaterialIssueForm.external_email ?? '').trim()) {
-            externMaterialIssueForm.external_email = data.email
-        }
-        if (data.phone && !String(externMaterialIssueForm.external_phone ?? '').trim()) {
-            externMaterialIssueForm.external_phone = data.phone
+        // inzwischen ein anderer Kontakt gewählt: diese Antwort gehört nicht mehr dazu
+        if (externMaterialIssueForm.crm_contact_id === contactId) {
+            Object.assign(externMaterialIssueForm, borrowerFromContact(externMaterialIssueForm, data))
+            if (!crmContact.value?.display_name && data.name) {
+                crmContact.value = { id: contactId, display_name: data.name }
+            }
+            overdueRentalsOfContact.value = Number(data.overdue_rentals ?? 0)
         }
     } catch (error) {
         // ohne die Angaben bleibt es beim Namen
     }
+}
+
+// neue Ausleihe mit vorbelegtem Kontakt (Einstieg aus dem CRM): Angaben direkt aus dem CRM holen
+if (props.rental && !props.externMaterialIssue?.id && externMaterialIssueForm.crm_contact_id) {
+    fillContactData(externMaterialIssueForm.crm_contact_id)
 }
 
 const pricingTotals = computed(() => issueTotals(externMaterialIssueForm.articles, {
@@ -876,7 +1045,11 @@ const removeProject = () => {
 const showArticleFilterModal = ref(false)
 const showSelectMaterialSetModal = ref(false)
 const showCopyIssueModal = ref(false)
-const issueBy = ref(props.externMaterialIssue?.issued_by || null)
+// Verleih: wer ihn anlegt, gibt in der Regel auch aus (änderbar)
+const issueBy = ref(props.externMaterialIssue?.issued_by
+    || (props.rental && !props.externMaterialIssue?.id ? usePage().props.auth?.user ?? null : null))
+const scanFieldRef = ref(null)
+const { scanningEnabled } = useInventoryIdentifiers()
 
 // Artikel Pagination State (aligned with internal)
 const articles = ref([])
@@ -1092,7 +1265,11 @@ const addArticleToIssue = (article, piece = null) => {
     return true;
 };
 
-const { addScannedArticle } = useIssueScan(addArticleToIssue);
+// Verleih: ein gescannter Artikel ohne Freigabe für den Verleih wird nicht hinzugefügt
+const { addScannedArticle } = useIssueScan(
+    addArticleToIssue,
+    (article) => (props.rental && !isReleasedForRental(article) ? 'This article is not released for rental.' : null)
+);
 
 // Set-Anwendung mit Rückfrage: Überschneiden sich Set-Artikel mit bereits gewählten,
 // entscheidet der Nutzer im Modal, ob die Set-Mengen addiert werden.
@@ -1214,6 +1391,7 @@ const fetchArticles = async ({ reset = false } = {}) => {
             search: search || undefined,
             start_date: externMaterialIssueForm.issue_date || undefined,
             end_date: externMaterialIssueForm.return_date || undefined,
+            rental_only: props.rental ? 1 : undefined,
         }));
 
         const paginator = response.data.articles;
@@ -1339,6 +1517,11 @@ const submit = () => {
         externMaterialIssueForm.issued_by_id = issueBy.value.id
     } else {
         externMaterialIssueForm.issued_by_id = null
+    }
+
+    // Verleih ohne eigene Bezeichnung: er heißt nach der ausleihenden Person
+    if (props.rental && !String(externMaterialIssueForm.name ?? '').trim()) {
+        externMaterialIssueForm.name = rentalTitle($t('Rental'), externMaterialIssueForm.external_name)
     }
 
     // unvollständige freie Positionen (ohne Text oder Betrag) nicht mitschicken

@@ -22,6 +22,7 @@ use Artwork\Core\Console\Commands\MarkPayableOvertimeCommand;
 use Artwork\Core\Console\Commands\PurgeTrashCommand;
 use Artwork\Modules\Crm\Console\Commands\CleanupCrmImportFilesCommand;
 use Artwork\Modules\Inventory\Console\Commands\PruneInventoryShopRequestsCommand;
+use Artwork\Modules\Inventory\Console\Commands\CancelUnclaimedRentalReservationsCommand;
 use Artwork\Modules\Inventory\Console\Commands\SendRentalCustomerRemindersCommand;
 use Artwork\Core\Console\Commands\SendNotificationsEmailSummariesCommand;
 use Artwork\Core\Console\Commands\SendScheduledNotificationsCommand;
@@ -110,6 +111,7 @@ class Kernel extends ConsoleKernel
         $schedule->command(CleanupCrmImportFilesCommand::class)->dailyAt('02:00')->runInBackground();
         $schedule->command(PruneInventoryShopRequestsCommand::class)->dailyAt('02:15')->runInBackground();
         $schedule->command(SendRentalCustomerRemindersCommand::class)->dailyAt('08:30')->runInBackground();
+        $schedule->command(CancelUnclaimedRentalReservationsCommand::class)->dailyAt('06:30')->runInBackground();
         $schedule->command(RemoveDatabaseNotificationsCommand::class)
             ->dailyAt('01:00')
             ->runInBackground();

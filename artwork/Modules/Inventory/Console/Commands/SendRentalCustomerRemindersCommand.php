@@ -28,6 +28,8 @@ class SendRentalCustomerRemindersCommand extends Command
 
         $issues = ExternalIssue::query()
             ->where('is_rental', true)
+            // nur übergebene Verleihe: wer eine Reservierung nicht abgeholt hat, hat nichts zurückzugeben
+            ->whereNotNull('handed_over_at')
             ->whereNotNull('external_email')
             ->where('external_email', '!=', '')
             ->whereNotNull('return_date')

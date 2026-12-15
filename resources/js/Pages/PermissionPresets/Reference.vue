@@ -18,6 +18,7 @@
 
         <template #default>
             <div class="print:space-y-6">
+                <p class="hidden print:block text-xs text-text-muted">{{ $t('Printed on {0}', [printDate]) }}</p>
                 <PermissionCatalogEditor
                     :catalog="catalog"
                     :model-value="[]"
@@ -39,6 +40,8 @@ import PermissionCatalogEditor from '@/Artwork/Permissions/PermissionCatalogEdit
 defineProps({
     catalog: { type: Object, required: true },
 })
+
+const printDate = new Date().toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })
 
 const print = () => window.print()
 </script>

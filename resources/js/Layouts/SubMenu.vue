@@ -583,7 +583,7 @@ const moduleIsVisible = (module) => {
 
 // Spiegel des Gates view-inventory: "Inventar sehen" oder ein Recht, das es enthält
 const canViewInventory = () => {
-    return is('artwork admin') || can('inventory.view | inventory.create_edit | inventory.delete | inventory.disposition')
+    return is('artwork admin') || can('inventory.view | inventory.create_edit | inventory.delete | inventory.disposition | inventory.rental')
 }
 
 // Zahl offener eingehender Anfragen am Menüpunkt; höchstens einmal je Minute nachgeladen
@@ -794,7 +794,7 @@ const navigation = ref([
                 current: route().current('extern-issue-of-material.rental-desk'),
                 // nur mit eingeschaltetem Verleih-Arbeitsplatz (Inventar-Einstellungen)
                 has_permission: !!usePage().props.inventoryRentalEnabled
-                    && (is('artwork admin') || can('inventory.disposition')),
+                    && (is('artwork admin') || can('inventory.disposition | inventory.rental')),
             },
         ]
     },

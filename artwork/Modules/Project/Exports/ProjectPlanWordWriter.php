@@ -2,6 +2,7 @@
 
 namespace Artwork\Modules\Project\Exports;
 
+use Artwork\Core\Excel\ExportStamp;
 use Illuminate\Support\Str;
 use PhpOffice\PhpWord\Element\Cell;
 use PhpOffice\PhpWord\Element\Section;
@@ -120,6 +121,10 @@ class ProjectPlanWordWriter
             'marginLeft' => 720,
             'marginRight' => 720,
         ]);
+        $section->addFooter()->addText(
+            $this->escape(ExportStamp::text('de')),
+            ['size' => 8, 'color' => '666666']
+        );
 
         return [$phpWord, $section];
     }

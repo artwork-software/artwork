@@ -44,7 +44,7 @@
 </div>
 
 <div class="mb-4">
-    <p class="font-bold">{{ __('External person/company') }}:</p>
+    <p class="font-bold">{{ $issue->is_rental ? __('Borrower') : __('External person/company') }}:</p>
     <p>{{ $issue->external_name }}<br>
         {{ $issue->external_address }}<br>
         {{ $issue->external_email }} | {{ $issue->external_phone }}</p>
@@ -59,9 +59,11 @@
     @endif
 </div>
 
-<div class="mb-6">
-    <p><span class="font-bold">{{ __('Material value') }}:</span> {{ $formatter->currency($issue->material_value) }}</p>
-</div>
+@unless($issue->is_rental)
+    <div class="mb-6">
+        <p><span class="font-bold">{{ __('Material value') }}:</span> {{ $formatter->currency($issue->material_value) }}</p>
+    </div>
+@endunless
 
 <div class="mb-6">
     <p class="font-bold mb-2">{{ __('Articles') }}:</p>

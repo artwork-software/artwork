@@ -42,5 +42,13 @@
     "Can create and edit material sets": "Kann Material-Sets anlegen und bearbeiten",
     "Can delete material sets": "Kann Material-Sets löschen",
     "Can manage categories, properties, status, tags and manufacturers": "Kann Kategorien, Eigenschaften, Status, Tags und Hersteller verwalten",
-    "Can see the inventory overview and its articles": "Kann die Inventarübersicht und ihre Artikel sehen"
+    "Can see the inventory overview and its articles": "Kann die Inventarübersicht und ihre Artikel sehen",
+    "Rental desk": "Verleih",
+    "Can handle rentals at the rental desk": "Kann Ausleihen am Verleih-Arbeitsplatz bearbeiten",
+    "Menu \"Rental desk\"": "Menüpunkt „Verleih“",
+    "Requests from the public shop": "Anfragen aus dem öffentlichen Shop",
+    "Create, edit and cancel rentals, hand them over and take them back": "Ausleihen anlegen, bearbeiten und absagen, ausgeben und zurücknehmen",
+    "Set the paid note, capture the signature, print slip and statement": "Bezahlt-Vermerk setzen, Unterschrift erfassen, Leihschein und Abrechnung drucken",
+    "Accept or decline shop requests": "Shop-Anfragen übernehmen oder ablehnen",
+    "Does not include article planning and internal or external material issues; they require \"Inventory disposition\". \"Inventory disposition\" includes the rental desk.": "Enthält nicht die Artikelplanung und interne oder externe Materialausgaben; dafür braucht es „Inventardisposition“. „Inventardisposition“ schließt den Verleih ein."
 }

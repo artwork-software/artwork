@@ -2,24 +2,20 @@
 
 namespace Artwork\Modules\Budget\Services;
 
-use Artwork\Modules\Budget\Models\CollectiveBookings\CollectiveBooking;
 use Artwork\Modules\Budget\Models\ColumnCell;
 use Artwork\Modules\Budget\Models\SageAssignedData;
 use Artwork\Modules\Budget\Models\SageNotAssignedData;
 use Artwork\Modules\Budget\Repositories\SageAssignedDataRepository;
-use Artwork\Modules\Budget\Services\CollectiveBookings\CollectiveBookingService;
-use Artwork\Modules\Budget\Services\CollectiveBookings\HandlesCollectiveBookings;
 use Illuminate\Database\Eloquent\Collection;
 
-class SageAssignedDataService implements CollectiveBookingService
+class SageAssignedDataService
 {
-    use HandlesCollectiveBookings;
-
     public function __construct(
         private readonly SageAssignedDataRepository $sageAssignedDataRepository,
         private readonly SageNotAssignedDataService $sageNotAssignedDataService,
         private readonly ColumnCellService $columnCellService,
         private readonly SageBookingLogRecorder $sageBookingLogRecorder,
+        private readonly SageBookingAccountResolver $sageBookingAccountResolver,
     ) {
     }
 
@@ -59,13 +55,20 @@ class SageAssignedDataService implements CollectiveBookingService
             $this->sageBookingLogRecorder->record('updated', $sageAssignedData);
         }
 
+        // Summen- und Differenzspalten, die auf der Sage-Spalte aufbauen, mitziehen
+        if ($sageAssignedData->wasChanged('buchungsbetrag')) {
+            $this->recalculateForCell($sageAssignedData->column_cell_id);
+        }
+
         return $sageAssignedData;
     }
 
+    /**
+     * @param array<string, mixed> $sageApiData
+     */
     public function createFromSageApiData(
-        int $columnCellId,
+        ?int $columnCellId,
         array $sageApiData,
-        CollectiveBooking|null $collectiveBooking = null,
     ): SageAssignedData {
         $attributes = [
             'column_cell_id' => $columnCellId,
@@ -84,16 +87,18 @@ class SageAssignedDataService implements CollectiveBookingService
             'kst_stelle' => $sageApiData['KstStelle'],
             'buchungsdatum' => $sageApiData['Buchungsdatum'],
             'is_collective_booking' => false,
-            'parent_booking_id' => $collectiveBooking?->id,
+            'parent_booking_id' => null,
         ];
 
-        return $this->create($attributes);
+        return $this->create(array_merge(
+            $attributes,
+            $this->sageBookingAccountResolver->resolve($sageApiData['KtoSoll'], $sageApiData['KtoHaben'])
+        ));
     }
 
     public function createFromSageNotAssignedData(
         int|null $columnCellId,
         SageNotAssignedData $sageNotAssignedData,
-        CollectiveBooking|null $newParent = null
     ): SageAssignedData {
         $sageAssignedData = $this->create([
             'column_cell_id' => $columnCellId,
@@ -111,18 +116,62 @@ class SageAssignedDataService implements CollectiveBookingService
             'kst_traeger' => $sageNotAssignedData->kst_traeger,
             'kst_stelle' => $sageNotAssignedData->kst_stelle,
             'buchungsdatum' => $sageNotAssignedData->buchungsdatum,
-            'is_collective_booking' => $sageNotAssignedData->is_collective_booking,
-            'parent_booking_id' => $newParent?->id,
+            'is_collective_booking' => false,
+            'parent_booking_id' => null,
+            'booking_type' => $sageNotAssignedData->booking_type,
+            'booking_account' => $sageNotAssignedData->booking_account,
+            'part_of_collective_booking' => $sageNotAssignedData->part_of_collective_booking,
         ]);
-        if ($sageNotAssignedData->is_collective_booking) {
-            foreach ($sageNotAssignedData->findChildren()->get() as $child) {
-                $this->createFromSageNotAssignedData(null, $child, $sageAssignedData);
-            }
-            $this->sageNotAssignedDataService->deleteChildData($sageNotAssignedData);
-        }
         $this->sageNotAssignedDataService->forceDelete($sageNotAssignedData);
 
         return $sageAssignedData;
+    }
+
+    /**
+     * Hebt die Zuordnung zu einer Budgetzeile auf: Die Buchung geht zurück unter „Projektbezogene
+     * Sage-Daten“ ihres Projekts. Andere Buchungen derselben Sage-Rechnung bleiben, wo sie sind; mit
+     * entfernt werden nur die Kopien genau dieser Buchung in Projektgruppen.
+     *
+     * @param (callable(SageAssignedData): bool)|null $mayRemoveCopy Kopien, für die das false liefert,
+     *     bleiben stehen (z. B. Projektgruppe ohne Budgetzugriff der handelnden Person)
+     */
+    public function unassign(
+        SageAssignedData $sageAssignedData,
+        ?callable $mayRemoveCopy = null,
+        bool $removedManually = false
+    ): ?SageNotAssignedData {
+        if ($sageAssignedData->is_group_copy) {
+            // Die Buchung selbst bleibt in ihrem Projekt zugeordnet, nur die Kopie in der Gruppe fällt weg
+            $this->forceDelete($sageAssignedData);
+
+            return null;
+        }
+
+        foreach ($this->findGroupCopies($sageAssignedData) as $copy) {
+            if ($mayRemoveCopy === null || $mayRemoveCopy($copy)) {
+                $this->forceDelete($copy);
+            }
+        }
+
+        $projectId = $sageAssignedData->columnCell?->subPositionRow?->subPosition?->mainPosition?->table?->project_id;
+        $sageNotAssignedData = $this->sageNotAssignedDataService->createFromSageAssignedData(
+            $sageAssignedData,
+            $projectId,
+            $removedManually
+        );
+        $this->forceDelete($sageAssignedData);
+
+        return $sageNotAssignedData;
+    }
+
+    /**
+     * Kopien derselben Sage-Zeile in Budgettabellen von Projektgruppen.
+     *
+     * @return Collection<int, SageAssignedData>
+     */
+    public function findGroupCopies(SageAssignedData $sageAssignedData): Collection
+    {
+        return $this->sageAssignedDataRepository->findGroupCopies($sageAssignedData);
     }
 
     public function delete(SageAssignedData $sageAssignedData): void
@@ -151,50 +200,20 @@ class SageAssignedDataService implements CollectiveBookingService
         return $this->sageAssignedDataRepository->findBySageId($sageId);
     }
 
-    public function findAllBySageIdExcluded(int $sageId, array $excludedIds): Collection
-    {
-        return $this->sageAssignedDataRepository->findAllBySageIdExcluded($sageId, $excludedIds);
-    }
-
     public function forceDeleteAll(): void
     {
         $this->sageAssignedDataRepository->forceDeleteAll();
     }
 
-    public function findParentBookingByIdentifiers(
-        ...$identifiers
-    ): SageAssignedData|null {
-        [
-            $sageId,
-            $ktoSoll,
-            $ktoHaben,
-            $kstTraeger
-        ] = $identifiers;
-
-        return $this->sageAssignedDataRepository->findParentBookingBySageIdKtoSollAndKtoHabenTraeger(
-            $sageId,
-            $ktoSoll,
-            $ktoHaben,
-            $kstTraeger
-        );
-    }
-
-    public function findBookingByIdentifiers(
-        ...$identifiers
-    ): SageAssignedData|null {
-        [
-            $sageId,
-            $ktoSoll,
-            $ktoHaben,
-            $kstTraeger
-        ] = $identifiers;
-
-        return $this->sageAssignedDataRepository->findBookingBySageIdKtoSollAndKtoHabenTraeger(
-            $sageId,
-            $ktoSoll,
-            $ktoHaben,
-            $kstTraeger
-        );
+    /**
+     * Legt eine Kopie der Buchung in einer weiteren Zelle an (Budgettabelle einer Projektgruppe).
+     */
+    public function copyToCell(SageAssignedData $sageAssignedData, int $columnCellId): SageAssignedData
+    {
+        return $this->create(array_merge(
+            $sageAssignedData->only($sageAssignedData->getFillable()),
+            ['column_cell_id' => $columnCellId, 'parent_booking_id' => null, 'is_group_copy' => true]
+        ));
     }
 
     // restore

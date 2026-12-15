@@ -105,7 +105,7 @@ class SageBookingLogRecorder
                 'kst_traeger' => $model->kst_traeger,
                 'kst_stelle' => $model->kst_stelle,
                 'buchungsdatum' => $model->buchungsdatum,
-                'is_collective_booking' => (bool) $model->is_collective_booking,
+                'is_collective_booking' => (bool) $model->part_of_collective_booking,
                 'project_id' => $isAssigned ? null : $model->project_id,
                 'column_cell_id' => $isAssigned ? $model->column_cell_id : null,
                 'created_at' => Carbon::now(),

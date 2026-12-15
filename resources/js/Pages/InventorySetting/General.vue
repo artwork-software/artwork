@@ -333,8 +333,17 @@
                         @update:model-value="saveRentalSettings"
                     />
                 </div>
+                <div>
+                    <label class="mb-1 block font-lexend text-xs font-medium text-[#3F424A]">{{ $t('CRM field for the address of customers') }}</label>
+                    <SearchableSelect
+                        v-model="rentalForm.rental_crm_address_property_id"
+                        :options="rentalSettings.crm_properties"
+                        :empty-option="{ label: 'Not linked', value: null }"
+                        @update:model-value="saveRentalSettings"
+                    />
+                </div>
                 <p class="text-xs text-text-subtle md:col-span-2">
-                    {{ $t('When a rental is linked to a CRM contact, e-mail and phone are taken from these fields. A new fundus customer gets them filled from the rental.') }}
+                    {{ $t('When a rental is linked to a CRM contact, e-mail, phone and address are taken from these fields. A new fundus customer gets them filled from the rental.') }}
                 </p>
             </div>
             <div v-if="rentalForm.rental_desk_enabled" class="mt-4">
@@ -344,6 +353,19 @@
                     :description="$t('One day before the return date and once when a rental is overdue. Only for rentals with an e-mail address.')"
                     @change="saveRentalSettings"
                 />
+            </div>
+            <div v-if="rentalForm.rental_desk_enabled" class="mt-4 max-w-md">
+                <BaseInput
+                    id="rental-auto-cancel-days"
+                    v-model="rentalForm.rental_auto_cancel_days"
+                    type="number"
+                    :label="$t('Cancel reservations that were not picked up after (days)')"
+                    without-translation
+                    @focusout="saveRentalSettings"
+                />
+                <p class="mt-1 text-xs text-text-subtle">
+                    {{ $t('0 switches this off. Counted from the pickup date. The articles are free again; a request from the shop counts as declined. Paid reservations stay.') }}
+                </p>
             </div>
         </div>
 
@@ -691,8 +713,10 @@ const removeDiscountTemplate = (index) => {
 const rentalForm = useForm({
     rental_desk_enabled: props.rentalSettings.rental_desk_enabled,
     rental_customer_reminders: props.rentalSettings.rental_customer_reminders,
+    rental_auto_cancel_days: props.rentalSettings.rental_auto_cancel_days ?? 0,
     rental_crm_email_property_id: props.rentalSettings.rental_crm_email_property_id,
     rental_crm_phone_property_id: props.rentalSettings.rental_crm_phone_property_id,
+    rental_crm_address_property_id: props.rentalSettings.rental_crm_address_property_id,
 })
 const saveRentalSettings = () => {
     rentalForm.patch(route('inventory-management.settings.general.update-rental'), { preserveScroll: true })

@@ -4,24 +4,20 @@ namespace Artwork\Modules\Budget\Services;
 
 use Artwork\Modules\Budget\Models\Column;
 use Artwork\Modules\Budget\Models\ColumnCell;
-use Artwork\Modules\Budget\Models\CollectiveBookings\CollectiveBooking;
 use Artwork\Modules\Budget\Models\SageAssignedData;
 use Artwork\Modules\Budget\Models\SageNotAssignedData;
 use Artwork\Modules\Budget\Repositories\SageNotAssignedDataRepository;
-use Artwork\Modules\Budget\Services\CollectiveBookings\HandlesCollectiveBookings;
-use Artwork\Modules\Budget\Services\CollectiveBookings\CollectiveBookingService;
 use Artwork\Modules\Project\Models\Project;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Redirect;
 
-readonly class SageNotAssignedDataService implements CollectiveBookingService
+readonly class SageNotAssignedDataService
 {
-    use HandlesCollectiveBookings;
-
     public function __construct(
         private SageNotAssignedDataRepository $sageNotAssignedDataRepository,
         private SageBookingLogRecorder $sageBookingLogRecorder,
         private ColumnCellService $columnCellService,
+        private SageBookingAccountResolver $sageBookingAccountResolver,
     ) {
     }
 
@@ -48,39 +44,45 @@ readonly class SageNotAssignedDataService implements CollectiveBookingService
         return $sageNotAssignedData;
     }
 
+    /**
+     * @param array<string, mixed> $data
+     */
     public function createFromSageApiData(
         array $data,
         int|null $projectId = null,
-        CollectiveBooking|null $collectiveBooking = null,
     ): SageNotAssignedData {
-        return $this->create([
-            'project_id' => $projectId,
-            'sage_id' => $data['ID'],
-            'tan' => $data['Tan'],
-            'periode' => $data['Periode'],
-            'kto_haben' => $data['KtoHaben'],
-            'kreditor' => $data['Kreditor'] ?? '',
-            'buchungstext' => $data['Buchungstext'],
-            'buchungsbetrag' => $data['Buchungsbetrag'],
-            'belegnummer' => $data['Belegnummer'],
-            'belegdatum' => $data['Belegdatum'],
-            'kto_soll' => $data['KtoSoll'],
-            'sa_kto' => $data['SaKto'] ?? '',
-            'kst_traeger' => $data['KstTraeger'],
-            'kst_stelle' => $data['KstStelle'],
-            'buchungsdatum' => $data['Buchungsdatum'],
-            'is_collective_booking' => false,
-            'parent_booking_id' => $collectiveBooking?->id,
-        ]);
+        return $this->create(array_merge(
+            [
+                'project_id' => $projectId,
+                'sage_id' => $data['ID'],
+                'tan' => $data['Tan'],
+                'periode' => $data['Periode'],
+                'kto_haben' => $data['KtoHaben'],
+                'kreditor' => $data['Kreditor'] ?? '',
+                'buchungstext' => $data['Buchungstext'],
+                'buchungsbetrag' => $data['Buchungsbetrag'],
+                'belegnummer' => $data['Belegnummer'],
+                'belegdatum' => $data['Belegdatum'],
+                'kto_soll' => $data['KtoSoll'],
+                'sa_kto' => $data['SaKto'] ?? '',
+                'kst_traeger' => $data['KstTraeger'],
+                'kst_stelle' => $data['KstStelle'],
+                'buchungsdatum' => $data['Buchungsdatum'],
+                'is_collective_booking' => false,
+                'parent_booking_id' => null,
+            ],
+            $this->sageBookingAccountResolver->resolve($data['KtoSoll'], $data['KtoHaben'])
+        ));
     }
 
     public function createFromSageAssignedData(
         SageAssignedData $sageAssignedData,
         int|null $projectId = null,
-        CollectiveBooking|null $newParent = null,
+        bool $assignmentRemovedManually = false,
     ): SageNotAssignedData {
-        $sageNotAssignedData = $this->create([
+        return $this->create([
             'project_id' => $projectId,
+            'assignment_removed_manually' => $assignmentRemovedManually,
             'sage_id' => $sageAssignedData->sage_id,
             'tan' => $sageAssignedData->tan,
             'periode' => $sageAssignedData->periode,
@@ -95,17 +97,12 @@ readonly class SageNotAssignedDataService implements CollectiveBookingService
             'kst_traeger' => $sageAssignedData->kst_traeger,
             'kst_stelle' => $sageAssignedData->kst_stelle,
             'buchungsdatum' => $sageAssignedData->buchungsdatum,
-            'is_collective_booking' => $sageAssignedData->is_collective_booking,
-            'parent_booking_id' => $newParent?->id,
+            'is_collective_booking' => false,
+            'parent_booking_id' => null,
+            'booking_type' => $sageAssignedData->booking_type,
+            'booking_account' => $sageAssignedData->booking_account,
+            'part_of_collective_booking' => $sageAssignedData->part_of_collective_booking,
         ]);
-        if ($sageAssignedData->is_collective_booking) {
-            foreach ($sageAssignedData->findChildren()->get() as $child) {
-                $this->createFromSageAssignedData($child, null, $sageNotAssignedData);
-            }
-            app(SageAssignedDataService::class)->deleteChildData($sageAssignedData);
-        }
-
-        return $sageNotAssignedData;
     }
 
     public function findBySageId(int $sageId): SageNotAssignedData|null
@@ -154,10 +151,10 @@ readonly class SageNotAssignedDataService implements CollectiveBookingService
      * Ordnet eine nicht zugeordnete Buchung der Sage-Zelle einer Budgetzeile zu, wenn KTO und KST
      * der Zeile zur Buchung passen.
      *
-     * Verglichen wird mit den ersten beiden Spalten der Tabelle (KTO, KST). Als KTO der Buchung gilt
-     * das Sachkonto (sa_kto) oder das Soll-Konto (kto_soll). Die Listen "Sage-Daten" zeigen das Soll-Konto,
-     * wenn kein Sachkonto hinterlegt ist; der Import ordnet über das Soll-Konto zu. Beides muss hier passen,
-     * sonst lehnt der Drop eine Zeile ab, deren angezeigte Werte übereinstimmen.
+     * Verglichen wird mit den ersten beiden Spalten der Tabelle (KTO, KST); beim KTO zählen führende Nullen
+     * nicht. Als KTO der Buchung gilt das über die Kontenpflege erkannte Buchungskonto. Ohne erkanntes
+     * Buchungskonto passen Sachkonto (sa_kto) und Soll-Konto (kto_soll): Die Listen "Sage-Daten" zeigen das
+     * Soll-Konto, wenn kein Sachkonto hinterlegt ist, und der Import ordnet über das Soll-Konto zu.
      */
     public function moveSageData(SageNotAssignedData $sageNotAssignedData, ColumnCell $columnCell)
     {
@@ -168,11 +165,20 @@ readonly class SageNotAssignedDataService implements CollectiveBookingService
             ->limit(2)
             ->pluck('id');
 
-        $rowKto = trim((string) $rowCells->get($keyColumnIds->get(0))?->value);
+        $rowKto = SageBookingAccountResolver::normalizeAccountNumber(
+            (string) $rowCells->get($keyColumnIds->get(0))?->value
+        );
         $rowKst = trim((string) $rowCells->get($keyColumnIds->get(1))?->value);
 
+        // Mit erkanntem Buchungskonto zählt nur dieses; sonst wie bisher Sachkonto oder Soll-Konto
+        $bookingAccount = trim((string) $sageNotAssignedData->booking_account);
         $bookingKtos = array_filter(
-            [trim((string) $sageNotAssignedData->sa_kto), trim((string) $sageNotAssignedData->kto_soll)],
+            array_map(
+                SageBookingAccountResolver::normalizeAccountNumber(...),
+                $bookingAccount !== ''
+                    ? [$bookingAccount]
+                    : [(string) $sageNotAssignedData->sa_kto, (string) $sageNotAssignedData->kto_soll]
+            ),
             static fn (string $kto): bool => $kto !== ''
         );
 
@@ -180,31 +186,19 @@ readonly class SageNotAssignedDataService implements CollectiveBookingService
         $kstMatches = $rowKst !== '' && $rowKst === trim((string) $sageNotAssignedData->kst_stelle);
 
         if ($ktoMatches && $kstMatches) {
-            $columnCell->sageAssignedData()->create([
-                'sage_id' => $sageNotAssignedData->sage_id,
-                'tan' => $sageNotAssignedData->tan,
-                'periode' => $sageNotAssignedData->periode,
-                'kto_haben' => $sageNotAssignedData->kto_haben,
-                'kreditor' => $sageNotAssignedData->kreditor,
-                'buchungstext' => $sageNotAssignedData->buchungstext,
-                'buchungsbetrag' => $sageNotAssignedData->buchungsbetrag,
-                'belegnummer' => $sageNotAssignedData->belegnummer,
-                'belegdatum' => $sageNotAssignedData->belegdatum,
-                'kto_soll' => $sageNotAssignedData->kto_soll,
-                'sa_kto' => $sageNotAssignedData->sa_kto,
-                'kst_traeger' => $sageNotAssignedData->kst_traeger,
-                'kst_stelle' => $sageNotAssignedData->kst_stelle,
-                'buchungsdatum' => $sageNotAssignedData->buchungsdatum,
-            ]);
+            $bookingAmount = $sageNotAssignedData->buchungsbetrag;
+
+            app(SageAssignedDataService::class)->createFromSageNotAssignedData(
+                $columnCell->id,
+                $sageNotAssignedData
+            );
 
             $columnCell->update(
                 [
                     'value' => floatval(str_replace(',', '.', $columnCell->value)) +
-                        floatval(str_replace(',', '.', $sageNotAssignedData->buchungsbetrag))
+                        floatval(str_replace(',', '.', $bookingAmount))
                 ]
             );
-
-            $this->forceDelete($sageNotAssignedData);
 
             // Summen- und Differenzspalten, die auf der Sage-Spalte aufbauen, mitziehen
             $this->columnCellService->recalculateAutomaticColumns($columnCell->sub_position_row_id);
@@ -221,30 +215,6 @@ readonly class SageNotAssignedDataService implements CollectiveBookingService
     public function forceDeleteAll(): void
     {
         $this->sageNotAssignedDataRepository->forceDeleteAll();
-    }
-
-    public function findParentBookingByIdentifiers(
-        ...$identifiers
-    ): CollectiveBooking|null {
-        [$sageId, $ktoSoll, $ktoHaben, $kstTraeger] = $identifiers;
-        return $this->sageNotAssignedDataRepository->findParentBookingBySageIdKtoSollAndKtoHabenTraeger(
-            $sageId,
-            $ktoSoll,
-            $ktoHaben,
-            $kstTraeger
-        );
-    }
-
-    public function findBookingByIdentifiers(
-        ...$identifiers
-    ): CollectiveBooking|null {
-        [$sageId, $ktoSoll, $ktoHaben, $kstTraeger] = $identifiers;
-        return $this->sageNotAssignedDataRepository->findBookingBySageIdKtoSollAndKtoHabenTraeger(
-            $sageId,
-            $ktoSoll,
-            $ktoHaben,
-            $kstTraeger
-        );
     }
 
     public function getForFrontend(?Project $project): Collection

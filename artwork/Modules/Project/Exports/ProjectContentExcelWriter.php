@@ -2,6 +2,7 @@
 
 namespace Artwork\Modules\Project\Exports;
 
+use Artwork\Core\Excel\ExportStamp;
 use Illuminate\Support\Str;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
@@ -66,6 +67,8 @@ class ProjectContentExcelWriter
             $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($columnIndex))
                 ->setWidth(min(max($longestLine + 2, 12), 60));
         }
+
+        ExportStamp::stampWorksheet($sheet);
 
         // Eindeutiger Name statt tempnam(): tempnam legt die Datei ohne Endung an, die sonst liegen bleibt
         $path = sys_get_temp_dir() . '/project-content-' . Str::uuid()->toString() . '.xlsx';

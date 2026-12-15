@@ -298,6 +298,27 @@ final class AppMaterialIssueTest extends TestCase
     }
 
     #[Test]
+    public function theRentalPermissionAloneCreatesNoIssueInAProjectThroughTheApp(): void
+    {
+        $settings = app(InventoryLendingSettings::class);
+        $settings->rental_desk_enabled = true;
+        $settings->save();
+        $this->actingAsApiUserWith(PermissionEnum::INVENTORY_RENTAL->value);
+
+        // is_rental=true würde den Verleih-Zweig der Rechteprüfung nehmen; gespeichert würde eine Projektausgabe
+        $this->postJson(route('app.v1.projects.material-issues.external.store', $this->project), [
+            'name' => 'Untergeschoben',
+            'material_value' => 1,
+            'issue_date' => '2030-02-01',
+            'return_date' => '2030-02-10',
+            'external_name' => 'Jemand',
+            'is_rental' => true,
+        ])->assertForbidden();
+
+        $this->assertSame(0, ExternalIssue::query()->where('project_id', $this->project->id)->count());
+    }
+
+    #[Test]
     public function onlyDispositionOrTheIssuerAnswersAReturn(): void
     {
         $this->member(canWrite: true);

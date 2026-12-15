@@ -52,7 +52,7 @@
 </template>
 
 <script setup>
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { router } from '@inertiajs/vue3'
 import axios from 'axios'
 import ArtworkBaseModal from '@/Artwork/Modals/ArtworkBaseModal.vue'
@@ -78,6 +78,9 @@ let drawing = false
 // Zeichenfläche in Gerätepixeln anlegen, sonst wirkt die Linie auf dem Tablet unscharf
 const prepare = () => {
     const element = canvas.value
+    if (!element) {
+        return
+    }
     const ratio = Math.min(window.devicePixelRatio || 1, 2)
     const { width, height } = element.getBoundingClientRect()
     element.width = Math.round(width * ratio)
@@ -130,6 +133,13 @@ const save = async () => {
         busy.value = false
     }
 }
+
+// Das Fenster blendet seinen Inhalt erst nach dem Einhängen ein: die Zeichenfläche gibt es dann noch nicht
+watch(canvas, (element) => {
+    if (element) {
+        prepare()
+    }
+}, { flush: 'post' })
 
 onMounted(() => {
     prepare()

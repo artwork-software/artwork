@@ -94,8 +94,10 @@ class GeneralSettingsController extends Controller
             'rentalSettings' => [
                 'rental_desk_enabled' => $lendingSettings->rental_desk_enabled,
                 'rental_customer_reminders' => $lendingSettings->rental_customer_reminders,
+                'rental_auto_cancel_days' => $lendingSettings->rental_auto_cancel_days,
                 'rental_crm_email_property_id' => $lendingSettings->rental_crm_email_property_id,
                 'rental_crm_phone_property_id' => $lendingSettings->rental_crm_phone_property_id,
+                'rental_crm_address_property_id' => $lendingSettings->rental_crm_address_property_id,
                 // CRM-Felder zur Auswahl; leer, wenn das CRM-Modul aus ist
                 'crm_properties' => app(\Artwork\Modules\ModuleSettings\Models\ModuleSettings::class)->crm
                     ? \Artwork\Modules\Crm\Models\CrmProperty::query()->orderBy('name')->get(['id', 'name'])

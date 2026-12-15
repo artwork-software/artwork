@@ -434,7 +434,7 @@ const activeTab = ref('info')
 const { can: canPermission, hasAdminRole: isAdminForRentals } = usePermission(usePage().props)
 // Reiter "Ausleihen": Verleih mit CRM eingeschaltet und Recht auf die Materialdisposition
 const showRentals = computed(() => !!usePage().props.inventoryRentalCrm
-    && (isAdminForRentals() || canPermission('inventory.disposition')))
+    && (isAdminForRentals() || canPermission('inventory.disposition | inventory.rental')))
 const canInviteExternal = computed(() => usePage().props.externalAccessEnabled === true && canPermission('can invite externals'))
 const showInviteModal = ref(false)
 const formatIsoDate = (iso) => (iso ? new Date(iso).toLocaleDateString() : '')

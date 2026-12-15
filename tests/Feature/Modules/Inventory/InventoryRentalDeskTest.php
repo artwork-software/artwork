@@ -132,8 +132,9 @@ final class InventoryRentalDeskTest extends FeatureTestCase
 
         $this->get(route('extern-issue-of-material.index', ['rental_only' => 1]))
             ->assertInertia(fn ($page) => $page->has('issues.data', 2));
+        // ohne den Schalter zeigt die Liste nur die Materialausgaben
         $this->get(route('extern-issue-of-material.index'))
-            ->assertInertia(fn ($page) => $page->has('issues.data', 3));
+            ->assertInertia(fn ($page) => $page->has('issues.data', 1)->where('issues.data.0.name', 'Von Hand'));
     }
 
     #[Test]

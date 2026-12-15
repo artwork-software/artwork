@@ -18,6 +18,7 @@ use Artwork\Modules\Notification\Services\NotificationService;
 use Artwork\Modules\Project\Enum\ProjectSortEnum;
 use Artwork\Modules\Project\Models\Comment;
 use Artwork\Modules\Project\Models\Project;
+use Artwork\Modules\Project\Policies\ProjectPolicy;
 use Artwork\Modules\Project\Models\ProjectFile;
 use Artwork\Modules\Project\Repositories\ProjectRepository;
 use Artwork\Modules\Project\Services\ProjectTabService;
@@ -322,6 +323,65 @@ class ProjectService
             $projectFilters->filter(fn ($enabled) => (bool) $enabled)->keys()
         );
         return $projectQuery->paginate($perPage);
+    }
+
+    /**
+     * Vorheriges und nächstes Projekt in der Reihenfolge der Projektübersicht der Person:
+     * erst die angepinnten Projekte, dann die Liste mit gespeicherter Sortierung und Filtern.
+     * Projekte, die die Person nicht öffnen darf, werden übersprungen. Steht das Projekt selbst
+     * nicht in der Übersicht (weggefiltert), gibt es keine Nachbarn.
+     *
+     * @param IlluminateCollection<int, int>|null $projectStateIds
+     * @param IlluminateCollection<string, bool>|null $projectFilters
+     * @return array{previous: int|null, next: int|null}
+     */
+    public function getNeighborProjectIds(
+        Project $project,
+        User $user,
+        ?ProjectSortEnum $sortEnum = null,
+        ?IlluminateCollection $projectStateIds = null,
+        ?IlluminateCollection $projectFilters = null,
+    ): array {
+        $listQuery = $this->getProjects(
+            '',
+            $sortEnum,
+            $projectStateIds,
+            ($projectFilters ?? new IlluminateCollection())->filter(fn ($enabled) => (bool) $enabled)->keys()
+        );
+
+        $orderedIds = $this->projectRepository->pinnedProjectIds($user->id)
+            ->concat($listQuery->setEagerLoads([])->pluck('projects.id'))
+            ->map(fn ($id) => (int) $id)
+            ->values();
+
+        $position = $orderedIds->search($project->id);
+        if ($position === false) {
+            return ['previous' => null, 'next' => null];
+        }
+
+        $canEnterAllProjects = collect(ProjectPolicy::GLOBAL_ENTER_PERMISSIONS)
+            ->contains(fn (string $permission) => $user->can($permission));
+
+        if (!$canEnterAllProjects) {
+            $enterableIds = Project::query()
+                ->whereIn('id', $orderedIds)
+                ->where(function (Builder $query) use ($user): void {
+                    $query
+                        ->whereHas('users', fn ($userQuery) => $userQuery->whereKey($user->id))
+                        ->orWhereHas('departments.users', fn ($userQuery) => $userQuery->whereKey($user->id));
+                })
+                ->pluck('id')
+                ->push($project->id)
+                ->flip();
+
+            $orderedIds = $orderedIds->filter(fn (int $id) => $enterableIds->has($id))->values();
+            $position = $orderedIds->search($project->id);
+        }
+
+        return [
+            'previous' => $orderedIds->get($position - 1),
+            'next' => $orderedIds->get($position + 1),
+        ];
     }
 
     public function getProjectGroups(): Collection

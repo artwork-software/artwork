@@ -387,6 +387,7 @@ import {useColorHelper} from "@/Composeables/UseColorHelper.js";
 import axios from "axios";
 import SingleEntityInShift from "@/Pages/Shifts/DailyViewComponents/SingleEntityInShift.vue";
 import {can, is} from "laravel-permission-to-vuejs";
+import {buildCollisionTooltip} from "@/Composeables/shiftCollisionTooltip.js";
 import {useI18n} from "vue-i18n";
 import {
     IconAlertTriangle,
@@ -991,37 +992,12 @@ const getAssignablePeopleWithCollision = (shiftQualificationId) => {
     return people;
 };
 
-// Function to generate a more informative tooltip for collision warnings
-const getCollisionTooltip = (user) => {
-    // Basic collision message
-    let tooltip = t('Collisions with shifts:');
-
-    // Add details for each collision shift
-    const collisionDetails = user.collisionShifts.map(shift => {
-        let detail = '';
-
-        // Add craft abbreviation if available
-        if (shift.craftAbbreviation) {
-            detail += ` ${shift.craftAbbreviation}`;
-        }
-        // Add time information
-        let shiftStartDate = new Date(shift.start);
-        let shiftEndDate = new Date(shift.end);
-        let shiftStart = shiftStartDate.getHours().toString().padStart(2, '0') + ':' + shiftStartDate.getMinutes().toString().padStart(2, '0');
-        let shiftEnd = shiftEndDate.getHours().toString().padStart(2, '0') + ':' + shiftEndDate.getMinutes().toString().padStart(2, '0');
-
-        //check Same day
-        if (shiftStartDate.toDateString() !== shiftEndDate.toDateString()) {
-            detail += ` ${shiftStartDate.toLocaleDateString()} ${shiftStart} - ${shiftEndDate.toLocaleDateString()} ${shiftEnd}`;
-        } else {
-            detail += ` ${shiftStartDate.toLocaleDateString()} ${shiftStart} - ${shiftEnd}`;
-        }
-
-        return detail;
-    });
-
-    return tooltip + '<br>' + collisionDetails.join('<br>');
-};
+// Mehrzeiliger Tooltip der Kollisions-Uhr (Zeilenumbruch per \n, der Tooltip rendert kein HTML)
+const getCollisionTooltip = (user) => buildCollisionTooltip(user.collisionShifts, {
+    heading: t('Collisions:'),
+    individualTimeLabel: t('Individual time'),
+    allDayLabel: t('all day'),
+});
 
 const createOnDropElementAndSave = (user, craft, shiftQualificationId, isOverbooked = false) => {
 

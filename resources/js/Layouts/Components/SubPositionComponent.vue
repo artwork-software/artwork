@@ -298,7 +298,8 @@
                                             />
 
                                             <PropertyIcon
-                                                v-if="cell.sage_assigned_data?.length >= 1 && cell.sage_assigned_data[0].is_collective_booking"
+                                                v-if="cell.sage_assigned_data?.some((booking) => booking.part_of_collective_booking)"
+                                                v-tooltip.top="{ value: $t('Part of a collective booking'), class: 'aw-tooltip' }"
                                                 name="IconAbacus"
                                                 class="h-4 w-4 text-text-muted"
                                             />

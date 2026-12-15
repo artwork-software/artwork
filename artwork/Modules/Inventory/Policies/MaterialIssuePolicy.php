@@ -26,6 +26,14 @@ class MaterialIssuePolicy
     }
 
     /**
+     * Verleih-Arbeitsplatz: Ausleihen, Kasse und Shop-Anfragen (Recht "Verleih" oder Disposition).
+     */
+    public function viewRentals(User $user): bool
+    {
+        return $user->can('work-rental-desk');
+    }
+
+    /**
      * Lesen (Detail, Druckansicht): wer verwalten darf – zusätzlich alle mit Lesezugriff auf das
      * Projekt der Ausgabe (Projekt-Tab "Materialausgaben" zeigt die Druckansicht auch Lesenden).
      */
@@ -47,9 +55,13 @@ class MaterialIssuePolicy
     /**
      * Anlegen: hausweites Recht ODER Schreibrecht im Projekt, dem die Ausgabe zugeordnet wird.
      */
-    public function create(User $user, ?int $projectId = null): bool
+    public function create(User $user, ?int $projectId = null, bool $rental = false): bool
     {
         if ($user->can(PermissionEnum::INVENTORY_DISPOSITION->value)) {
+            return true;
+        }
+
+        if ($rental && $user->can('work-rental-desk')) {
             return true;
         }
 
@@ -72,7 +84,9 @@ class MaterialIssuePolicy
      */
     public function handleReturn(User $user, ExternalIssue $issue): bool
     {
-        return $user->can(PermissionEnum::INVENTORY_DISPOSITION->value) || $issue->issued_by_id === $user->id;
+        return $user->can(PermissionEnum::INVENTORY_DISPOSITION->value)
+            || $issue->issued_by_id === $user->id
+            || ($issue->is_rental && $user->can('work-rental-desk'));
     }
 
     private function manage(User $user, InternalIssue|ExternalIssue $issue): bool
@@ -82,6 +96,11 @@ class MaterialIssuePolicy
         }
 
         if ($issue instanceof ExternalIssue && $issue->issued_by_id === $user->id) {
+            return true;
+        }
+
+        // Ausleihen des Verleihs bearbeitet auch, wer nur das Recht "Verleih" hat
+        if ($issue instanceof ExternalIssue && $issue->is_rental && $user->can('work-rental-desk')) {
             return true;
         }
 

@@ -78,7 +78,8 @@ class ExternalIssueController extends Controller
 
     public function index()
     {
-        $this->authorize('viewAny', ExternalIssue::class);
+        // Liste der Verleihe auch mit dem Recht "Verleih"; rentalListScope() zeigt dann nur diese
+        $this->authorize($this->onlyRentalsAllowed() ? 'viewRentals' : 'viewAny', ExternalIssue::class);
 
         $entitiesPerPage = min(max(request()->integer('entitiesPerPage', 10), 1), 100);
         $articleIds = $this->requestedIds('article_ids');
@@ -140,12 +141,11 @@ class ExternalIssueController extends Controller
             ])->find(request()?->get('articleId'))),
             // optional, falls du urlParameters nutzt:
             'first_project_tab_id' => $this->projectTabService->getFirstProjectTabId(),
-            'urlParameters' => request()->only([
+            'urlParameters' => array_merge(request()->only([
                 'article_ids', 'date_from', 'date_to', 'issued_by_id', 'received_by_id',
                 'project_id', 'overdue_only', 'q', 'issue', 'return_state', 'special_open', 'sort', 'direction',
-                'rental_only',
                 'shop_requests',
-            ]),
+            ]), ['rental_only' => $this->rentalListScope() === true]),
         ]);
     }
 
@@ -173,6 +173,46 @@ class ExternalIssueController extends Controller
     }
 
     /**
+     * Recht "Verleih" ohne Inventardisposition: von den externen Ausgaben sind nur die Verleihe zugänglich.
+     */
+    private function onlyRentalsAllowed(): bool
+    {
+        $user = $this->auth->user();
+
+        return $user instanceof \Artwork\Modules\User\Models\User
+            && app(InventoryLendingSettings::class)->rental_desk_enabled
+            && !$user->can('viewAny', ExternalIssue::class)
+            && $user->can('viewRentals', ExternalIssue::class);
+    }
+
+    /**
+     * Welche Art die Liste zeigt: true nur Verleihe, false nur Materialausgaben, null beides (ohne
+     * Verleih-Arbeitsplatz gibt es die Trennung nicht). Der Deep-Link auf eine bestimmte Ausgabe (?issue=)
+     * zeigt die Art, zu der sie gehört.
+     */
+    private function rentalListScope(): ?bool
+    {
+        if ($this->onlyRentalsAllowed()) {
+            return true;
+        }
+
+        if (!app(InventoryLendingSettings::class)->rental_desk_enabled) {
+            return request()->boolean('rental_only') ? true : null;
+        }
+
+        // Projekt-Tab: alle Ausgaben des Projekts, gleich welcher Art
+        if (request()->filled('project_id')) {
+            return request()->boolean('rental_only') ? true : null;
+        }
+
+        if (request()->filled('issue') && !request()->has('rental_only')) {
+            return (bool) ExternalIssue::query()->whereKey((int) request()->input('issue'))->value('is_rental');
+        }
+
+        return request()->boolean('rental_only');
+    }
+
+    /**
      * Gefilterte und sortierte Ausgaben – gemeinsame Grundlage für Liste und Excel-Export, damit
      * beide dieselben Filter anwenden.
      *
@@ -194,6 +234,7 @@ class ExternalIssueController extends Controller
         $sort = in_array(request()->input('sort'), self::SORTABLE_COLUMNS, true) ? request()->input('sort') : null;
         $direction = request()->input('direction') === 'desc' ? 'desc' : 'asc';
         $today = now()->toDateString();
+        $rentalOnly = $this->rentalListScope();
 
         return ExternalIssue::query()
             ->when($selectedIds !== [], fn ($query) => $query->whereIn('external_issues.id', $selectedIds))
@@ -208,8 +249,13 @@ class ExternalIssueController extends Controller
             ->when($receivedBy !== null, fn ($query) => $query->where('received_by_id', $receivedBy))
             ->when($projectId !== null, fn ($query) => $query->where('project_id', $projectId))
             // Rückgabe: gleiche Regel wie Verfügbarkeit/Abzeichen (Status, „Erhalten von“, Altbestand)
-            // nur Ausleihen des Verleihs (Schalter der Liste bei eingeschaltetem Verleih-Arbeitsplatz)
-            ->when(request()->boolean('rental_only'), fn ($query) => $query->where('is_rental', true))
+            // Verleihe sind eine eigene Art: die Liste zeigt Materialausgaben, mit dem Schalter "Ausleihen des
+            // Verleihs" stattdessen nur die Verleihe. Eine ausdrückliche Auswahl (ids) gilt unabhängig davon,
+            // außer für das Recht "Verleih" allein: dort bleiben es immer nur Verleihe.
+            ->when(
+                $rentalOnly !== null && ($selectedIds === [] || $this->onlyRentalsAllowed()),
+                fn ($query) => $query->where('is_rental', $rentalOnly)
+            )
             ->when($returnState === 'overdue', fn ($query) => $query
                 ->notReturned()
                 ->whereDate('return_date', '<', $today))
@@ -283,7 +329,11 @@ class ExternalIssueController extends Controller
 
     public function store(StoreExternalIssueRequest $request): \Illuminate\Http\RedirectResponse
     {
-        $this->authorize('create', [ExternalIssue::class, $request->integer('project_id') ?: null]);
+        $this->authorize('create', [
+            ExternalIssue::class,
+            $request->integer('project_id') ?: null,
+            $request->boolean('is_rental') && app(InventoryLendingSettings::class)->rental_desk_enabled,
+        ]);
 
         $issue = $this->externalIssueService->store($request->validated(), $request->file('files', []));
         // zurück zur aufrufenden Seite: aus dem Projekt-Reiter heraus fehlt oft das Recht für die Listenseite
@@ -565,12 +615,21 @@ class ExternalIssueController extends Controller
      */
     public function customerContact(CrmContact $crmContact, RentalCustomerService $rentalCustomers): JsonResponse
     {
-        $this->authorize('viewAny', ExternalIssue::class);
+        $this->authorize('viewRentals', ExternalIssue::class);
         abort_unless($rentalCustomers->enabled(), 404);
         // Kontaktdaten aus dem CRM nur mit dem Recht, das auch die Kontaktsuche verlangt
         Gate::authorize('crm.contacts.lookup', $crmContact);
 
-        return response()->json($rentalCustomers->contactData($crmContact));
+        return response()->json($rentalCustomers->contactData($crmContact) + [
+            // Hinweis im Verleih-Dialog: die Person hat noch etwas, das längst zurück sein sollte
+            'overdue_rentals' => ExternalIssue::query()
+                ->where('crm_contact_id', $crmContact->id)
+                ->where('is_rental', true)
+                ->whereNotNull('handed_over_at')
+                ->where('return_date', '<', now()->toDateString())
+                ->notReturned()
+                ->count(),
+        ]);
     }
 
     /**
@@ -581,7 +640,7 @@ class ExternalIssueController extends Controller
         RentalCustomerService $rentalCustomers,
         InventoryLendingSettings $lendingSettings
     ): JsonResponse {
-        $this->authorize('viewAny', ExternalIssue::class);
+        $this->authorize('viewRentals', ExternalIssue::class);
         abort_unless($rentalCustomers->enabled(), 404);
 
         $issues = ExternalIssue::query()
@@ -615,7 +674,7 @@ class ExternalIssueController extends Controller
      */
     public function payments(Request $request, InventoryLendingSettings $lendingSettings): JsonResponse
     {
-        $this->authorize('viewAny', ExternalIssue::class);
+        $this->authorize('viewRentals', ExternalIssue::class);
         abort_unless($lendingSettings->rental_desk_enabled, 404);
 
         return response()->json($this->dayClose($request));
@@ -629,7 +688,7 @@ class ExternalIssueController extends Controller
         InventoryLendingSettings $lendingSettings,
         InstanceFormatter $formatter
     ): \Symfony\Component\HttpFoundation\Response {
-        $this->authorize('viewAny', ExternalIssue::class);
+        $this->authorize('viewRentals', ExternalIssue::class);
         abort_unless($lendingSettings->rental_desk_enabled, 404);
 
         $dayClose = $this->dayClose($request);
@@ -758,7 +817,7 @@ class ExternalIssueController extends Controller
      */
     public function rentalDesk(InventoryLendingSettings $lendingSettings): \Inertia\Response
     {
-        $this->authorize('viewAny', ExternalIssue::class);
+        $this->authorize('viewRentals', ExternalIssue::class);
         abort_unless($lendingSettings->rental_desk_enabled, 404);
 
         $rentals = ExternalIssue::query()
@@ -781,19 +840,64 @@ class ExternalIssueController extends Controller
 
         ExternalIssue::preloadArticlePieces($rentals);
 
+        // Reservierung absagen: nur wer über den Shop mit E-Mail angefragt hat, lässt sich benachrichtigen
+        $notifiable = \Artwork\Modules\Inventory\Models\InventoryShopRequest::query()
+            ->whereIn('external_issue_id', $rentals->pluck('id'))
+            ->whereNotNull('email')
+            ->where('email', '!=', '')
+            ->pluck('external_issue_id')
+            ->flip();
+        $rentals->each(fn (ExternalIssue $issue) => $issue->setAttribute(
+            'shop_request_notifiable',
+            $notifiable->has($issue->id)
+        ));
+        // Positionen ohne Leihpreis: die Zeile zeigt „Preis fehlt“, solange nicht bezahlt ist
+        if ($lendingSettings->pricing_enabled) {
+            $rentals->each(fn (ExternalIssue $issue) => $issue->setAttribute(
+                'unpriced_positions',
+                $issue->unpricedPositions()
+            ));
+        }
+
         $this->inventoryUserFilterShareService->getFilterDataForUser($this->auth->user());
+
+        // zurückgenommen, aber ohne Bezahlt-Vermerk: verschwindet sonst mit der Rückgabe aus dem Blick
+        $returnedUnpaid = $lendingSettings->pricing_enabled
+            ? ExternalIssue::query()
+                ->where('is_rental', true)
+                ->where('return_status', ExternalIssue::RETURN_STATUS_RETURNED)
+                ->whereNull('paid_at')
+                ->with(['articles', 'charges'])
+                ->latest('id')
+                ->limit(100)
+                ->get()
+                ->filter(fn (ExternalIssue $issue): bool => (float) ($issue->pricing['total'] ?? 0) > 0)
+                ->count()
+            : null;
 
         return Inertia::render('IssueOfMaterial/RentalDesk', [
             'rentals' => $rentals,
+            'returnedUnpaid' => $returnedUnpaid,
             'stats' => [
                 'active' => $rentals->count(),
-                'overdue' => $rentals->filter(fn (ExternalIssue $issue): bool => $issue->overdue_unreturned)->count(),
+                'reserved' => $rentals->filter(
+                    fn (ExternalIssue $issue): bool => $issue->rental_state === ExternalIssue::RENTAL_STATE_RESERVED
+                )->count(),
+                // überfällig ist nur, was auch übergeben wurde; eine nicht abgeholte Reservierung zählt eigens
+                'overdue' => $rentals->filter(
+                    fn (ExternalIssue $issue): bool => $issue->overdue_unreturned && $issue->handed_over_at !== null
+                )->count(),
                 'unpaid' => $lendingSettings->pricing_enabled
-                    // auch bezahlte Ausleihen, bei denen seit dem Vermerk etwas dazugekommen ist
                     ? $rentals->filter(
-                        fn (ExternalIssue $issue): bool => ($issue->paid_at === null
-                            && (float) ($issue->pricing['total'] ?? 0) > 0)
-                            || (float) $issue->payment_open > 0
+                        fn (ExternalIssue $issue): bool => $issue->paid_at === null
+                            && (float) ($issue->pricing['total'] ?? 0) > 0
+                    )->count()
+                    : null,
+                // bezahlt, aber seit dem Vermerk ist etwas dazugekommen (Verlängerung, freie Position)
+                'rest_open' => $lendingSettings->pricing_enabled
+                    ? $rentals->filter(
+                        fn (ExternalIssue $issue): bool => $issue->paid_at !== null
+                            && (float) $issue->payment_open > 0
                     )->count()
                     : null,
                 'due_today' => $rentals->filter(
@@ -906,15 +1010,124 @@ class ExternalIssueController extends Controller
     }
 
     /**
+     * Übergabe eines Verleihs eintragen (handed_over true) oder zurücknehmen (false).
+     */
+    public function handOver(
+        Request $request,
+        ExternalIssue $externalIssue,
+        InventoryLendingSettings $lendingSettings
+    ): JsonResponse {
+        $this->authorize('update', $externalIssue);
+        abort_unless($lendingSettings->rental_desk_enabled && $externalIssue->is_rental, 404);
+        abort_if($externalIssue->isReturned(), 409, __('The rental has already been returned.'));
+
+        $validated = $request->validate(['handed_over' => ['required', 'boolean']]);
+        $issue = $this->externalIssueService->setHandedOver($externalIssue, (bool) $validated['handed_over']);
+
+        return response()->json([
+            'handed_over_at' => $issue->handed_over_at?->toIso8601String(),
+            'rental_state' => $issue->rental_state,
+        ]);
+    }
+
+    /**
+     * Reservierung absagen: nur solange der Verleih noch nicht übergeben ist.
+     */
+    public function cancelReservation(
+        Request $request,
+        ExternalIssue $externalIssue,
+        InventoryLendingSettings $lendingSettings
+    ): JsonResponse {
+        $this->authorize('delete', $externalIssue);
+        abort_unless($lendingSettings->rental_desk_enabled && $externalIssue->is_rental, 404);
+        abort_unless(
+            $externalIssue->rental_state === ExternalIssue::RENTAL_STATE_RESERVED,
+            409,
+            __('Only a reservation that has not been handed over can be cancelled.')
+        );
+
+        $validated = $request->validate([
+            'reason' => ['nullable', 'string', 'max:1000'],
+            'notify_requester' => ['nullable', 'boolean'],
+        ]);
+
+        $this->externalIssueService->cancelReservation(
+            $externalIssue,
+            $validated['reason'] ?? null,
+            (bool) ($validated['notify_requester'] ?? false)
+        );
+
+        return response()->json(null, 204);
+    }
+
+    /**
+     * Überfälligen Verleih von Hand per E-Mail anmahnen.
+     */
+    public function remind(ExternalIssue $externalIssue, InventoryLendingSettings $lendingSettings): JsonResponse
+    {
+        $this->authorize('update', $externalIssue);
+        abort_unless($lendingSettings->rental_desk_enabled && $externalIssue->is_rental, 404);
+        abort_unless(
+            $externalIssue->handed_over_at !== null && $externalIssue->overdue_unreturned,
+            409,
+            __('Only an overdue rental can be reminded.')
+        );
+        abort_if(
+            blank($externalIssue->external_email),
+            422,
+            __('This rental has no e-mail address.')
+        );
+
+        $issue = $this->externalIssueService->sendOverdueReminder($externalIssue);
+
+        return response()->json([
+            'customer_overdue_notice_sent_at' => $issue->customer_overdue_notice_sent_at?->toIso8601String(),
+        ]);
+    }
+
+    /**
+     * Verspätungsgebühr an einen überfälligen Verleih hängen; die Summe und ein offener Rest kommen zurück.
+     */
+    public function lateFee(
+        Request $request,
+        ExternalIssue $externalIssue,
+        InventoryLendingSettings $lendingSettings
+    ): JsonResponse {
+        $this->authorize('update', $externalIssue);
+        abort_unless(
+            $lendingSettings->rental_desk_enabled && $lendingSettings->pricing_enabled && $externalIssue->is_rental,
+            404
+        );
+        abort_unless(
+            $externalIssue->handed_over_at !== null && $externalIssue->overdue_unreturned,
+            409,
+            __('A late fee is only possible for an overdue rental.')
+        );
+
+        $validated = $request->validate(['amount' => ['required', 'numeric', 'gt:0', 'max:999999']]);
+
+        $issue = $this->externalIssueService->addLateFee($externalIssue, (float) $validated['amount']);
+        $issue->loadMissing('articles');
+
+        return response()->json([
+            'pricing' => $issue->pricing,
+            'payment_open' => $issue->payment_open,
+        ]);
+    }
+
+    /**
      * Verleihübersicht: jede Position, die noch nicht zurück ist, mit Empfänger, Rückgabetermin und Preis.
      */
     public function lentOverview(InventoryLendingSettings $lendingSettings): JsonResponse
     {
-        $this->authorize('viewAny', ExternalIssue::class);
+        $this->authorize('viewRentals', ExternalIssue::class);
         abort_unless($lendingSettings->rental_desk_enabled, 404);
 
         $issues = ExternalIssue::query()
             ->notReturned()
+            // reservierte Ausleihen sind noch im Haus: verliehen ist erst, was übergeben wurde
+            ->where(fn ($query) => $query->where('is_rental', false)->orWhereNotNull('handed_over_at'))
+            ->when($this->onlyRentalsAllowed(), fn ($query) => $query->where('is_rental', true))
             ->with(['charges', 'articles' => fn ($query) => $query->withTrashed()->select([
                 'inventory_articles.id',
                 'inventory_articles.name',
@@ -985,7 +1198,7 @@ class ExternalIssueController extends Controller
         ]);
 
         $pdfContent = $pdf->output();
-        $fileName = 'ext._Materialausgabe_Nr._' . $externalIssue->id . '_' . now()->format('Y-m-d') . '.pdf';
+        $fileName = ($externalIssue->is_rental ? 'Leihschein_Nr._' : 'ext._Materialausgabe_Nr._') . $externalIssue->id . '_' . now()->format('Y-m-d') . '.pdf';
 
         // Vorschau-Modus (Abnahme MAT-03 Ref. 1.14): PDF nur anzeigen, NICHT speichern
         // und NICHT als Datei an die Ausgabe hängen — das passiert erst beim finalen Erstellen

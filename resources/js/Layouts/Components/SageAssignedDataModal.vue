@@ -2,7 +2,7 @@
     <ArtworkBaseModal
         v-if="show"
         title="Booking details"
-        :description="currentSageAssignedData?.is_collective_booking ? 'Collective Booking' : ''"
+        :description="currentSageAssignedData?.part_of_collective_booking ? 'Part of a collective booking' : ''"
         modal-size="sm:max-w-2xl"
         @close="close"
     >
@@ -56,35 +56,22 @@
 
             <div v-if="currentSageAssignedData">
                 <BookingModalContents :booking="currentSageAssignedData"/>
+                <!-- Einzelbuchung einer in Sage aufgeteilten Rechnung: Hinweis und Sprung zur ganzen Sammelbuchung -->
                 <div
-                    v-if="currentSageAssignedData.find_children?.length"
-                    class="mt-6 space-y-3"
+                    v-if="currentSageAssignedData.part_of_collective_booking"
+                    class="mt-5 flex items-center justify-between gap-3 rounded-lg border border-border-subtle bg-surface-sunken px-3 py-2"
                 >
-                    <div
-                        v-for="(childBooking, index) in currentSageAssignedData.find_children"
-                        :key="childBooking.id"
-                        class="ml-6 border-l-2 border-border-subtle pl-4"
-                    >
-                        <button
-                            type="button"
-                            class="flex w-full cursor-pointer items-center justify-between rounded-md bg-surface-sunken px-3 py-2 text-left text-sm font-medium text-text transition-colors duration-150 motion-reduce:transition-none hover:bg-surface-hover"
-                            :aria-expanded="isOpen(childBooking.id)"
-                            @click="toggleChild(childBooking.id)"
-                        >
-                            <span>{{ $t('single booking') }} {{ index + 1 }}</span>
-                            <PropertyIcon
-                                :name="isOpen(childBooking.id) ? 'IconChevronUp' : 'IconChevronDown'"
-                                class="size-4 text-text-subtle"
-                                stroke-width="1.5"
-                                aria-hidden="true"
-                            />
-                        </button>
-                        <transition name="fade">
-                            <div v-show="isOpen(childBooking.id)" class="mt-2">
-                                <BookingModalContents :booking="childBooking" :is-child="true"/>
-                            </div>
-                        </transition>
+                    <div class="flex items-center gap-2 text-sm text-text">
+                        <PropertyIcon name="IconAbacus" class="size-4 shrink-0 text-text-muted" stroke-width="1.5" aria-hidden="true"/>
+                        {{ $t('Part of a collective booking') }}
                     </div>
+                    <BaseUIButton
+                        label="Show collective booking"
+                        variant="ghost"
+                        size="sm"
+                        hide-icon
+                        @click="showCollectiveBookingModal = true"
+                    />
                 </div>
 
                 <!-- Nur lesend (z. B. nicht zugeordnete Buchungen in der Sage-Rechnungsübersicht):
@@ -152,18 +139,27 @@
             />
             <BaseUIButton
                 v-if="canDelete"
-                label="Move to the trash"
-                variant="danger"
-                icon="IconTrash"
+                label="Remove booking assignment"
+                variant="secondary"
+                icon="IconLinkOff"
                 @click="showDeleteConfirmation"
             />
         </template>
         <ConfirmationComponent
             v-if="showDeleteConfirmationModal"
             @closed="handleDeleteConfirmation"
-            :description="$t('Do you really want to put the data set in the trash?', [currentSageAssignedData?.buchungstext])"
-            :titel="$t('Move to the trash')"
+            :description="$t('Do you want to remove the assignment of the booking {0}? It will be listed under the project-related Sage data again.', [currentSageAssignedData?.buchungstext])"
+            :titel="$t('Remove booking assignment')"
+            :confirm="$t('Remove booking assignment')"
+            :destructive="false"
             :z-index="200"
+        />
+        <SageCollectiveBookingModal
+            v-if="showCollectiveBookingModal && currentSageAssignedData"
+            :sage-id="currentSageAssignedData.sage_id"
+            :project-id="projectId"
+            :highlight-key="`${readOnly ? 'unassigned' : 'assigned'}-${currentSageAssignedData.id}`"
+            @close="showCollectiveBookingModal = false"
         />
     </ArtworkBaseModal>
 </template>
@@ -181,6 +177,7 @@ import BookingModalContents from '@/Layouts/Components/Budget/BookingModalConten
 import UserPopoverTooltip from '@/Layouts/Components/UserPopoverTooltip.vue';
 import CurrencyFloatToStringFormatter from '@/Mixins/CurrencyFloatToStringFormatter.vue';
 import ConfirmationComponent from '@/Layouts/Components/ConfirmationComponent.vue';
+import SageCollectiveBookingModal from '@/Pages/Projects/Components/CollectiveBooking/SageCollectiveBookingModal.vue';
 
 export default defineComponent({
     components: {
@@ -190,7 +187,8 @@ export default defineComponent({
         BaseTextarea,
         BookingModalContents,
         UserPopoverTooltip,
-        ConfirmationComponent
+        ConfirmationComponent,
+        SageCollectiveBookingModal
     },
     mixins: [Permissions, CurrencyFloatToStringFormatter],
     props: {
@@ -199,6 +197,8 @@ export default defineComponent({
         // Startindex, wenn das Modal aus einer Liste heraus für eine bestimmte Buchung geöffnet wird
         // (Sage-Rechnungsübersicht); die Budgettabelle startet weiterhin bei 0.
         initialIndex: {type: Number, default: 0},
+        // Projekt, in dem das Fenster geöffnet wurde; ohne Angabe das Projekt der aktuellen Seite
+        projectId: {type: [Number, String], default: null},
         // Nur anzeigen: verbirgt Löschen und Kommentare (Buchungen ohne Zuordnung haben beides nicht)
         readOnly: {type: Boolean, default: false}
     },
@@ -213,7 +213,7 @@ export default defineComponent({
             }),
             currentIndex: Math.min(Math.max(0, this.initialIndex), Math.max(0, length - 1)),
             maxIndex: length,
-            openChildren: {},
+            showCollectiveBookingModal: false,
             showDeleteConfirmationModal: false
         };
     },
@@ -228,6 +228,9 @@ export default defineComponent({
         }
     },
     watch: {
+        currentIndex() {
+            this.showCollectiveBookingModal = false;
+        },
         // Liste kann von außen ersetzt werden (Neuladen nach Löschen/Kommentar) → Pager nachziehen
         'cell.sage_assigned_data.length'(length) {
             this.maxIndex = length ?? 0;
@@ -237,12 +240,6 @@ export default defineComponent({
         }
     },
     methods: {
-        toggleChild(id) {
-            this.openChildren[id] = !this.openChildren[id];
-        },
-        isOpen(id) {
-            return Boolean(this.openChildren[id]);
-        },
         formatBookingDataDate,
         formatDateTime,
         formattedAmount(value) {

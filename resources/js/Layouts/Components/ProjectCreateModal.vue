@@ -366,6 +366,7 @@ import CrmArtistLinkManager from "@/Components/Crm/CrmArtistLinkManager.vue";
 import ProjectTypeChangeConfirmModal from "@/Layouts/Components/ProjectTypeChangeConfirmModal.vue";
 import ProjectStateSelect from "@/Layouts/Components/ProjectStateSelect.vue";
 import ProjectSimilarNamesHint from "@/Layouts/Components/ProjectSimilarNamesHint.vue";
+import { planningStateChangePrompt } from "@/Layouts/Components/projectPlanningStateChange.js";
 
 // Define props
 const props = defineProps({
@@ -479,7 +480,7 @@ const projectGroupSearchResults = ref([]);
 const projectGroupQuery = ref('');
 const selectedState = ref(props.project && props.project.state && props.states ? props.states.find(state => state.id === (typeof props.project.state === 'object' ? props.project.state.id : props.project.state)) : null);
 const selectedStateObject = ref(props.project ? props.project?.state : null);
-const initialStatePlanning = ref(props.project && props.project.state ? props.states?.find(state => state.id === (typeof props.project.state === 'object' ? props.project.state.id : props.project.state))?.is_planning : null);
+const initialState = props.project && props.project.state ? props.states?.find(state => state.id === (typeof props.project.state === 'object' ? props.project.state.id : props.project.state)) ?? null : null;
 const assignedUsers = ref(props.project ? props.project.manager_users ? props.project.manager_users : [] : []);
 const keyVisualForm = useForm({
     keyVisual: null,
@@ -607,9 +608,10 @@ const addProject = async (bool) => {
         createProjectForm.patch(
             route('projects.update', props.project.id), {
                 onSuccess: () => {
-                    if(initialStatePlanning.value === 1 && selectedState.value?.is_planning === 0) {
+                    const planningPrompt = planningStateChangePrompt(initialState, selectedState.value);
+                    if (planningPrompt === 'fromPlanning') {
                         emit('openProjectStateChangeModal', props.project);
-                    } else if(initialStatePlanning.value === 0 && selectedState.value?.is_planning === 1) {
+                    } else if (planningPrompt === 'toPlanning') {
                         emit('openProjectPlanningStateChangeModal', props.project);
                     }
                     emit('closeCreateProjectModal', bool);

@@ -37,7 +37,8 @@ class SageAssignedDataController extends Controller
 
         $this->sageAssignedDataService->unassign(
             $sageAssignedData,
-            static fn (SageAssignedData $copy): bool => in_array($copy->getKey(), $removableCopyIds, true)
+            static fn (SageAssignedData $copy): bool => in_array($copy->getKey(), $removableCopyIds, true),
+            true
         );
 
         return Redirect::back();

@@ -135,8 +135,11 @@ class SageAssignedDataService
      * @param (callable(SageAssignedData): bool)|null $mayRemoveCopy Kopien, für die das false liefert,
      *     bleiben stehen (z. B. Projektgruppe ohne Budgetzugriff der handelnden Person)
      */
-    public function unassign(SageAssignedData $sageAssignedData, ?callable $mayRemoveCopy = null): ?SageNotAssignedData
-    {
+    public function unassign(
+        SageAssignedData $sageAssignedData,
+        ?callable $mayRemoveCopy = null,
+        bool $removedManually = false
+    ): ?SageNotAssignedData {
         if ($sageAssignedData->is_group_copy) {
             // Die Buchung selbst bleibt in ihrem Projekt zugeordnet, nur die Kopie in der Gruppe fällt weg
             $this->forceDelete($sageAssignedData);
@@ -153,7 +156,8 @@ class SageAssignedDataService
         $projectId = $sageAssignedData->columnCell?->subPositionRow?->subPosition?->mainPosition?->table?->project_id;
         $sageNotAssignedData = $this->sageNotAssignedDataService->createFromSageAssignedData(
             $sageAssignedData,
-            $projectId
+            $projectId,
+            $removedManually
         );
         $this->forceDelete($sageAssignedData);
 

@@ -33,6 +33,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property bool $is_collective_booking
  * @property integer|null $parent_booking_id
  * @property bool $part_of_collective_booking
+ * @property bool $assignment_removed_manually
  * @property-read SageNotAssignedData[]|Collection $children
  */
 class SageNotAssignedData extends Model implements CollectiveBooking
@@ -64,6 +65,7 @@ class SageNotAssignedData extends Model implements CollectiveBooking
         'booking_type',
         'booking_account',
         'part_of_collective_booking',
+        'assignment_removed_manually',
     ];
 
     /**
@@ -72,10 +74,12 @@ class SageNotAssignedData extends Model implements CollectiveBooking
     protected $attributes = [
         'booking_type' => 'debit',
         'part_of_collective_booking' => false,
+        'assignment_removed_manually' => false,
     ];
 
     protected $casts = [
         'part_of_collective_booking' => 'boolean',
+        'assignment_removed_manually' => 'boolean',
     ];
 
     /**

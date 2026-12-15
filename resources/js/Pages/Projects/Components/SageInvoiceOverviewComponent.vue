@@ -349,6 +349,9 @@ function partAssignment(part) {
     if (part.in_context_project) {
         return place
     }
+    if (!part.project_id) {
+        return `${$t('Without project')}: ${place}`
+    }
     return `${part.project_name || $t('Other project')}: ${place}`
 }
 

@@ -107,15 +107,15 @@
                                 :message="$t('{count} rental(s) of this contact are overdue and not returned yet.', { count: overdueRentalsOfContact })"
                             />
                         </div>
-                        <div class="md:col-span-2">
+                        <div class="md:col-span-4 lg:col-span-2">
                             <BaseInput id="external_name" v-model="externMaterialIssueForm.external_name" :label="$t('Name of the borrower') + ' *'" type="text" />
                             <p class="text-xs text-danger mt-0.5" v-if="externMaterialIssueForm.errors.external_name">{{ externMaterialIssueForm.errors.external_name }}</p>
                         </div>
-                        <div>
+                        <div class="md:col-span-2 lg:col-span-1">
                             <BaseInput id="external_email" v-model="externMaterialIssueForm.external_email" :label="$t('E-mail')" type="email" />
                             <p class="text-xs text-danger mt-0.5" v-if="externMaterialIssueForm.errors.external_email">{{ externMaterialIssueForm.errors.external_email }}</p>
                         </div>
-                        <div>
+                        <div class="md:col-span-2 lg:col-span-1">
                             <BaseInput id="external_phone" v-model="externMaterialIssueForm.external_phone" :label="$t('Phone')" type="text" />
                             <p class="text-xs text-danger mt-0.5" v-if="externMaterialIssueForm.errors.external_phone">{{ externMaterialIssueForm.errors.external_phone }}</p>
                         </div>
@@ -307,7 +307,8 @@
                 <!-- Artikelsuche (links) + Auswahl (rechts) 50/50 nebeneinander -->
                 <div class="grid grid-cols-1 gap-6 lg:grid-cols-2 items-start">
                 <!-- Found articles (left column) -->
-                <div class="rounded-2xl border border-border-subtle bg-white shadow-sm flex flex-col lg:sticky lg:top-0 lg:max-h-[calc(100vh-11rem)]">
+                <!-- Tablet hochkant: Liste begrenzt und in sich scrollbar, damit die Auswahl darunter erreichbar bleibt -->
+                <div class="rounded-2xl border border-border-subtle bg-white shadow-sm flex flex-col max-h-[28rem] lg:sticky lg:top-0 lg:max-h-[calc(100vh-11rem)]">
                     <div class="sticky top-0 z-10 border-b border-border-subtle bg-white/90 backdrop-blur px-5 py-3 rounded-t-2xl space-y-3">
                         <div class="flex items-center w-full gap-x-3">
                             <BaseInput

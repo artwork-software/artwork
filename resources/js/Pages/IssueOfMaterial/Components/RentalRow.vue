@@ -1,11 +1,14 @@
 <template>
-    <!-- Ausleihe an der Kasse: wer, wann, Stand und der nächste Handgriff als Knopf -->
+    <!--
+        Ausleihe an der Kasse: wer, wann, Stand und der nächste Handgriff als Knopf.
+        Tablet: zwei flache Zeilen (Name, Zeitraum, Knopf; darunter Artikel und Zahlung), breit: alles nebeneinander.
+    -->
     <div
-        class="grid grid-cols-1 gap-x-4 gap-y-2 border-b border-border-subtle px-1 py-3 text-sm last:border-b-0 md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_auto] xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,0.8fr)_auto]"
+        class="grid grid-cols-1 gap-x-4 gap-y-1.5 border-b border-border-subtle px-1 py-3 text-sm last:border-b-0 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_auto] md:[grid-template-areas:'who_when_action'_'articles_pay_pay'] xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,0.8fr)_auto] xl:[grid-template-areas:'who_when_pay_action'_'articles_when_pay_action']"
         :data-rental-id="rental.id"
     >
-        <!-- Ausleiher*in und Artikel -->
-        <div class="min-w-0">
+        <!-- Ausleiher*in -->
+        <div class="min-w-0 md:[grid-area:who]">
             <div class="flex flex-wrap items-center gap-2">
                 <button type="button" class="truncate text-left font-semibold text-text hover:text-accent-700 hover:underline" @click="showEdit = true">
                     {{ rental.external_name || rental.name }}
@@ -19,7 +22,11 @@
                 <span class="font-mono tabular-nums">{{ $t('No. {number}', { number: rental.id }) }}</span>
                 <template v-if="rental.name && rental.name !== rental.external_name"> · {{ rental.name }}</template>
             </p>
-            <button type="button" class="mt-1.5 flex max-w-full items-center gap-2 text-left" :title="articleSummary" @click="showDetail = true">
+        </div>
+
+        <!-- Artikel -->
+        <div class="min-w-0 md:[grid-area:articles]">
+            <button type="button" class="flex max-w-full items-center gap-2 text-left" :title="articleSummary" @click="showDetail = true">
                 <span class="flex -space-x-2">
                     <span
                         v-for="article in (rental.articles ?? []).slice(0, 4)"
@@ -41,8 +48,10 @@
         </div>
 
         <!-- Zeitraum und nächster Termin -->
-        <div class="min-w-0 text-xs">
-            <p class="tabular-nums text-text">{{ rental.issue_date_formatted }} – {{ rental.return_date_formatted }}</p>
+        <div class="min-w-0 text-xs md:[grid-area:when]">
+            <p class="tabular-nums text-text" :title="rental.issue_date_formatted + ' – ' + rental.return_date_formatted">
+                {{ formatDate(rental.issue_date) }} – {{ formatDate(rental.return_date) }}
+            </p>
             <p class="mt-0.5 font-medium" :class="status.kind === 'overdue' || status.kind === 'pickup_missed' ? 'text-danger' : 'text-text-muted'">
                 {{ nextStep }}
             </p>
@@ -52,42 +61,43 @@
         </div>
 
         <!-- Preis und Zahlung -->
-        <div class="min-w-0 text-xs md:col-start-2 xl:col-start-auto">
-            <template v-if="rental.pricing">
-                <p class="font-lexend text-sm font-semibold tabular-nums text-text">{{ formatCurrency(rental.pricing.total) }}</p>
+        <div class="min-w-0 text-xs md:[grid-area:pay]">
+            <!-- Tablet: Preis und Zahlung in einer Zeile, breit: Preis oben, Zahlung darunter -->
+            <div v-if="rental.pricing" class="flex flex-wrap items-center gap-x-2 gap-y-1 md:justify-end xl:justify-start">
+                <p class="font-lexend text-sm font-semibold tabular-nums text-text xl:basis-full">{{ formatCurrency(rental.pricing.total) }}</p>
                 <span
                     v-if="payment.paid_at"
-                    class="mt-1 inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-success-border bg-success-surface px-1.5 py-0.5 text-[11px] font-medium text-success"
+                    class="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-success-border bg-success-surface px-1.5 py-0.5 text-[11px] font-medium text-success"
                     :title="$t('Paid on {date}', { date: formatDate(payment.paid_at) })"
                 >
                     {{ $t('Paid') }}<template v-if="payment.payment_method"> · {{ $t(paymentMethodLabel(payment.payment_method)) }}</template>
                 </span>
                 <span
                     v-if="paymentNoticeKind === 'open' || paymentNoticeKind === 'credit'"
-                    class="mt-1 inline-flex whitespace-nowrap rounded-full border border-warning-border bg-warning-surface px-1.5 py-0.5 text-[11px] font-medium text-warning"
+                    class="inline-flex whitespace-nowrap rounded-full border border-warning-border bg-warning-surface px-1.5 py-0.5 text-[11px] font-medium text-warning"
                     :title="$t('The total has changed since the paid note.')"
                 >
                     {{ $t(paymentNoticeKind === 'open' ? 'Still to pay' : 'Credit') }}: {{ formatCurrency(Math.abs(payment.payment_open)) }}
                 </span>
                 <!-- unbezahlt: Zahlungsart direkt wählen, ohne Umweg über das Menü -->
-                <div v-else-if="paymentNoticeKind === 'unpaid' && canWork" class="mt-1 flex flex-wrap items-center gap-1">
+                <div v-else-if="paymentNoticeKind === 'unpaid' && canWork" class="flex flex-wrap items-center gap-1">
                     <span class="text-[11px] font-medium text-warning">{{ $t('Unpaid') }}:</span>
                     <button
                         v-for="method in PAYMENT_METHODS"
                         :key="method.value"
                         type="button"
-                        class="rounded-full border border-border px-2 py-0.5 text-[11px] font-medium text-text hover:border-accent-200 hover:bg-accent-50 hover:text-accent-700"
+                        class="rounded-full border border-border px-2 py-0.5 text-[11px] font-medium text-text hover:border-accent-200 hover:bg-accent-50 hover:text-accent-700 pointer-coarse:px-3 pointer-coarse:py-1.5 pointer-coarse:text-xs"
                         :title="$t('Paid') + ': ' + $t(method.label)"
                         @click="setPayment(true, method.value)"
                     >
                         {{ $t(method.label) }}
                     </button>
                 </div>
-            </template>
+            </div>
         </div>
 
         <!-- nächster Handgriff und Menü -->
-        <div class="flex items-start justify-end gap-2 md:row-span-2 md:row-start-1 md:col-start-3 xl:row-span-1 xl:col-start-4">
+        <div class="flex items-start justify-end gap-2 md:[grid-area:action]">
             <template v-if="canWork">
                 <BaseUIButton
                     v-if="!status.handedOver"

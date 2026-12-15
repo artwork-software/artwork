@@ -7883,6 +7883,8 @@
     "You can still assign; the conflict will be marked on the shift.": "Je kunt alsnog toewijzen. Het conflict wordt bij de dienst gemarkeerd.",
     "Please check the conflicts before assigning.": "Controleer de conflicten voordat je iemand toewijst.",
     "Overlaps with another shift": "Overlapt met een andere dienst",
+    "Overlaps with an individual time": "Overlapt met een individuele tijd",
+    "Collisions:": "Conflicten:",
     "Free day": "Vrije dag",
     "all day": "Alle dag",
     "The selected person could not be found.": "De geselecteerde persoon is niet gevonden.",

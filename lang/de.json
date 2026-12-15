@@ -7876,6 +7876,8 @@
     "You can still assign; the conflict will be marked on the shift.": "Du kannst trotzdem zuweisen; der Konflikt wird an der Schicht markiert.",
     "Please check the conflicts before assigning.": "Bitte prüfe die Konflikte vor der Zuweisung.",
     "Overlaps with another shift": "Überschneidung mit einer anderen Schicht",
+    "Overlaps with an individual time": "Überschneidung mit einer individuellen Zeit",
+    "Collisions:": "Kollisionen:",
     "Free day": "Freier Tag",
     "all day": "ganztags",
     "The selected person could not be found.": "Die ausgewählte Person wurde nicht gefunden.",

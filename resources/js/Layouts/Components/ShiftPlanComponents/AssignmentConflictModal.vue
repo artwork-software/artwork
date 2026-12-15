@@ -53,7 +53,7 @@ import PropertyIcon from '@/Artwork/Icon/PropertyIcon.vue'
 defineOptions({ name: 'AssignmentConflictModal' })
 
 const props = defineProps({
-    /** [{ type: 'overlap'|'vacation'|'unavailable', label, detail }] */
+    /** [{ type: 'overlap'|'individual_time'|'vacation'|'unavailable', label, detail }] */
     conflicts: { type: Array, default: () => [] },
     personName: { type: String, default: '' },
     /** { date, start, end, craft } */
@@ -74,6 +74,7 @@ const contextLine = computed(() => {
 function iconFor(type) {
     switch (type) {
         case 'overlap':
+        case 'individual_time':
             return 'IconClockExclamation'
         case 'vacation':
             return 'IconBeach'
@@ -87,6 +88,7 @@ function iconFor(type) {
 function iconWrapperClass(type) {
     switch (type) {
         case 'overlap':
+        case 'individual_time':
             return 'bg-danger-surface text-danger'
         case 'vacation':
             return 'bg-accent-50 text-accent-700'

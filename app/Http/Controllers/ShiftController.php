@@ -1935,6 +1935,13 @@ class ShiftController extends Controller
                     return $typeKey . '_' . $pivot->employable_id;
                 });
 
+            // Individuelle Zeiten der Personen im Zeitraum der Schicht: wer dort verbucht ist, kollidiert ebenfalls
+            $individualTimesByPerson = ShiftAssignmentPreflightService::overlappingIndividualTimes(
+                $peopleByType,
+                $currentStart,
+                $currentEnd,
+            );
+
             $results = [];
             foreach ($people as $person) {
                 if (!isset($person['type']) || !isset($person['id'])) {
@@ -2003,6 +2010,22 @@ class ShiftController extends Controller
                         'currentEndTime' => $currentEnd->format('H:i')
                         ];
                     }
+                }
+
+                foreach ($individualTimesByPerson[$type . '_' . $id] ?? [] as $entry) {
+                    $individualTime = $entry['individualTime'];
+                    $hasCollision = true;
+                    $collisionShifts[] = [
+                        'id' => 'individual-time-' . $individualTime->id,
+                        'isIndividualTime' => true,
+                        'title' => $individualTime->title,
+                        'fullDay' => (bool) $individualTime->full_day
+                            || !$individualTime->start_time
+                            || !$individualTime->end_time,
+                        'start' => $entry['start']->format('Y-m-d H:i'),
+                        'end' => $entry['end']->format('Y-m-d H:i'),
+                        'craftAbbreviation' => '',
+                    ];
                 }
 
             // Double-check that hasCollision is set correctly based on collisionShifts

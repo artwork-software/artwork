@@ -366,4 +366,155 @@ final class ShiftAssignmentPreflightTest extends FeatureTestCase
             'employable_id' => 1,
         ])->assertStatus(422)->assertJsonValidationErrors(['employable_type']);
     }
+
+    /**
+     * @param list<User|Freelancer> $workers
+     */
+    private function collisions(Shift $shift, array $workers): \Illuminate\Testing\TestResponse
+    {
+        return $this->postJson(route('shift.check-collisions'), [
+            'people' => array_map(static fn(User|Freelancer $worker): array => [
+                'id' => $worker->id,
+                'type' => $worker instanceof User ? 'user' : 'freelancer',
+            ], $workers),
+            // Die Oberfläche schickt reine Datumswerte (Y-m-d), keinen UTC-Zeitstempel
+            'start_date' => \Carbon\Carbon::parse($shift->start_date)->toDateString(),
+            'end_date' => \Carbon\Carbon::parse($shift->end_date)->toDateString(),
+            'start' => $shift->start,
+            'end' => $shift->end,
+            'shift_id' => $shift->id,
+        ]);
+    }
+
+    #[Test]
+    public function overlapping_individual_time_is_reported_by_the_preflight(): void
+    {
+        $this->actingAsUserWith('can plan shifts');
+        $worker = User::factory()->create();
+        $target = $this->createShift('2026-09-14', '10:00', '18:00');
+        $worker->individualTimes()->create([
+            'title' => 'Probe',
+            'start_date' => '2026-09-14',
+            'end_date' => '2026-09-14',
+            'start_time' => '16:00',
+            'end_time' => '20:00',
+            'full_day' => false,
+        ]);
+
+        $response = $this->preflight($target, $worker)->assertOk();
+
+        $this->assertSame([ShiftAssignmentPreflightService::TYPE_INDIVIDUAL_TIME], $this->conflictTypes($response));
+        $this->assertSame('Probe 14.09.2026 16:00–20:00', $response->json('conflicts.0.detail'));
+    }
+
+    #[Test]
+    public function individual_time_outside_the_shift_is_no_conflict(): void
+    {
+        $this->actingAsUserWith('can plan shifts');
+        $worker = User::factory()->create();
+        $target = $this->createShift('2026-09-14', '10:00', '18:00');
+        // Direkt anschließend, am Vortag und bei einer anderen Person
+        $worker->individualTimes()->create([
+            'title' => 'Danach',
+            'start_date' => '2026-09-14',
+            'end_date' => '2026-09-14',
+            'start_time' => '18:00',
+            'end_time' => '20:00',
+            'full_day' => false,
+        ]);
+        $worker->individualTimes()->create([
+            'title' => 'Vortag',
+            'start_date' => '2026-09-13',
+            'end_date' => '2026-09-13',
+            'start_time' => '10:00',
+            'end_time' => '18:00',
+            'full_day' => false,
+        ]);
+        User::factory()->create()->individualTimes()->create([
+            'title' => 'Andere Person',
+            'start_date' => '2026-09-14',
+            'end_date' => '2026-09-14',
+            'start_time' => '10:00',
+            'end_time' => '18:00',
+            'full_day' => false,
+        ]);
+
+        $this->assertSame([], $this->conflictTypes($this->preflight($target, $worker)->assertOk()));
+        $this->assertFalse($this->collisions($target, [$worker])->assertOk()->json('0.hasCollision'));
+    }
+
+    #[Test]
+    public function full_day_and_overnight_individual_times_are_conflicts(): void
+    {
+        $this->actingAsUserWith('can plan shifts');
+        $fullDayWorker = User::factory()->create();
+        $overnightWorker = Freelancer::factory()->create();
+        $target = $this->createShift('2026-09-14', '02:00', '06:00');
+        $fullDayWorker->individualTimes()->create([
+            'title' => 'Gastspiel',
+            'start_date' => '2026-09-14',
+            'end_date' => '2026-09-14',
+            'full_day' => true,
+        ]);
+        // Beginnt am Vortag und läuft über Mitternacht in die Schicht hinein
+        $overnightWorker->individualTimes()->create([
+            'title' => 'Nachtabbau',
+            'start_date' => '2026-09-13',
+            'end_date' => '2026-09-13',
+            'start_time' => '22:00',
+            'end_time' => '03:00',
+            'full_day' => false,
+        ]);
+
+        $fullDay = $this->preflight($target, $fullDayWorker)->assertOk();
+        $this->assertSame([ShiftAssignmentPreflightService::TYPE_INDIVIDUAL_TIME], $this->conflictTypes($fullDay));
+        $this->assertStringContainsString('Gastspiel 14.09.2026', $fullDay->json('conflicts.0.detail'));
+
+        $overnight = $this->preflight($target, $overnightWorker)->assertOk();
+        $this->assertSame([ShiftAssignmentPreflightService::TYPE_INDIVIDUAL_TIME], $this->conflictTypes($overnight));
+        $this->assertSame('Nachtabbau 13.09.2026 22:00–03:00', $overnight->json('conflicts.0.detail'));
+    }
+
+    #[Test]
+    public function collision_check_marks_people_booked_with_an_individual_time(): void
+    {
+        $this->actingAsUserWith('can plan shifts');
+        $booked = User::factory()->create();
+        $free = User::factory()->create();
+        $bookedFreelancer = Freelancer::factory()->create();
+        $target = $this->createShift('2026-09-14', '10:00', '18:00');
+        $booked->individualTimes()->create([
+            'title' => 'Probe',
+            'start_date' => '2026-09-14',
+            'end_date' => '2026-09-14',
+            'start_time' => '09:00',
+            'end_time' => '11:00',
+            'full_day' => false,
+        ]);
+        $bookedFreelancer->individualTimes()->create([
+            'title' => 'Gastspiel',
+            'start_date' => '2026-09-14',
+            'end_date' => '2026-09-14',
+            'full_day' => true,
+        ]);
+
+        $results = collect($this->collisions($target, [$booked, $free, $bookedFreelancer])->assertOk()->json())
+            ->keyBy(static fn(array $row): string => $row['type'] . '_' . $row['id']);
+
+        $bookedRow = $results['user_' . $booked->id];
+        $this->assertTrue($bookedRow['hasCollision']);
+        $this->assertCount(1, $bookedRow['collisionShifts']);
+        $this->assertTrue($bookedRow['collisionShifts'][0]['isIndividualTime']);
+        $this->assertSame('Probe', $bookedRow['collisionShifts'][0]['title']);
+        $this->assertSame('2026-09-14 09:00', $bookedRow['collisionShifts'][0]['start']);
+        $this->assertSame('2026-09-14 11:00', $bookedRow['collisionShifts'][0]['end']);
+        $this->assertFalse($bookedRow['collisionShifts'][0]['fullDay']);
+
+        $this->assertFalse($results['user_' . $free->id]['hasCollision']);
+        $this->assertSame([], $results['user_' . $free->id]['collisionShifts']);
+
+        $freelancerRow = $results['freelancer_' . $bookedFreelancer->id];
+        $this->assertTrue($freelancerRow['hasCollision']);
+        $this->assertTrue($freelancerRow['collisionShifts'][0]['fullDay']);
+    }
 }

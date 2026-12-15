@@ -184,7 +184,7 @@
                                     <div class="flex items-end gap-x-2">
                                         <BaseInput
                                             id="start" label="Short Description" type="text" class="max-w-56 text-xs"
-                                            v-model="person.pivot.short_description"
+                                            v-model="shortDescriptionDraft"
                                         />
                                         <BaseUIButton label="Save" use-translation :icon="IconDeviceFloppy" icon-size="size-4" @click.stop="saveShortDescription(close)"/>
                                     </div>
@@ -265,7 +265,7 @@ import {Float} from "@headlessui-float/vue";
 import {usePage} from "@inertiajs/vue3";
 import axios from "axios";
 import RequestWorkTimeChangeModal from "@/Pages/Shifts/Components/RequestWorkTimeChangeModal.vue";
-import {computed, inject, ref, onMounted, onBeforeUnmount} from "vue";
+import {computed, inject, ref, watch, onMounted, onBeforeUnmount} from "vue";
 import {IconDeviceFloppy, IconNote, IconChevronDown, IconTrash, IconCircleCheck, IconCircleX, IconClockQuestion} from "@tabler/icons-vue";
 import {can, is} from "laravel-permission-to-vuejs";
 import BaseUIButton from "@/Artwork/Buttons/BaseUIButton.vue";
@@ -500,13 +500,22 @@ const saveIndividualShiftTime = async (closePopover) => {
     }
 }
 
+// Eigener Entwurf statt v-model auf person.pivot: die Schichtdaten der Ansichten sind nicht tief reaktiv
+// (shallowRef), ein programmatisches Leeren über das X im Feld käme sonst nie im Eingabefeld an.
+const shortDescriptionDraft = ref(props.person?.pivot?.short_description ?? '');
+watch(() => props.person?.pivot?.short_description, (value) => {
+    shortDescriptionDraft.value = value ?? '';
+});
+
 const saveShortDescription = async (closePopover) => {
     try {
+        const shortDescription = shortDescriptionDraft.value ?? '';
         await axios.post(route('shifts.updateShortDescription'), {
             entity: props.person,
             shiftPivotId: props.person.pivot.id,
-            short_description: props.person.pivot.short_description,
+            short_description: shortDescription,
         });
+        props.person.pivot.short_description = shortDescription;
         if (typeof closePopover === 'function') closePopover();
     } catch (error) {
         console.error('Error saving short description:', error);

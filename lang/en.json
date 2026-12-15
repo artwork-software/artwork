@@ -7876,6 +7876,8 @@
     "You can still assign; the conflict will be marked on the shift.": "You can still assign; the conflict will be marked on the shift.",
     "Please check the conflicts before assigning.": "Please check the conflicts before assigning.",
     "Overlaps with another shift": "Overlaps with another shift",
+    "Overlaps with an individual time": "Overlaps with an individual time",
+    "Collisions:": "Collisions:",
     "Free day": "Free day",
     "all day": "all day",
     "The selected person could not be found.": "The selected person could not be found.",

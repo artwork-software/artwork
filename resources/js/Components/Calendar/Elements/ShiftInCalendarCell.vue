@@ -21,11 +21,16 @@
     </div>
 
     <!-- Schicht-Karte im Kalender: Optik wie der obere Teil von SingleShiftInDailyShiftView,
-         ohne Zuweisungen/Funktions-Verwaltung. Bearbeiten nur über das 3-Punkte-Menü. -->
+         ohne Zuweisungen/Funktions-Verwaltung. Bearbeiten nur über das 3-Punkte-Menü.
+         Tagesansicht: die Karte füllt genau die Höhe ihrer Zeitspanne (wie Termine), statt sich nach
+         dem Inhalt zu richten; abgeschnittener Inhalt klappt beim Überfahren auf. -->
     <div
         v-else
         class="w-full rounded-sm select-none border font-lexend"
-        :class="adaptsToTileWidth ? '@container/shift overflow-hidden' : ''"
+        :class="[
+            adaptsToTileWidth ? '@container/shift overflow-hidden' : '',
+            isInDailyView ? 'h-full hover:h-auto hover:min-h-full' : '',
+        ]"
         :style="{ ...cardBackgroundStyle, zoom: contentZoom }"
     >
         <div class="flex flex-col w-full">

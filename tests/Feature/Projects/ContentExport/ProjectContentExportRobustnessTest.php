@@ -172,6 +172,10 @@ final class ProjectContentExportRobustnessTest extends FeatureTestCase
         $rows = IOFactory::load($file['path'])->getActiveSheet()->toArray(null, false, false);
         unlink($file['path']);
 
+        // Unter den Daten stehen eine Leerzeile und das Exportdatum (ExportStamp)
+        $this->assertStringStartsWith('Export date: ', (string) array_pop($rows)[0]);
+        array_pop($rows);
+
         return $rows;
     }
 

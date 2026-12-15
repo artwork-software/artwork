@@ -90,7 +90,8 @@ class RentalCustomerService
             $data['crm_contact_id'] = $this->createCustomer(
                 trim((string) $data['external_name']),
                 $data['external_email'] ?? null,
-                $data['external_phone'] ?? null
+                $data['external_phone'] ?? null,
+                $data['external_address'] ?? null
             )->id;
         }
 
@@ -98,13 +99,22 @@ class RentalCustomerService
     }
 
     /**
-     * Legt eine*n Funduskund*in an. E-Mail und Telefon wandern in die CRM-Felder, die in den
+     * Legt eine*n Funduskund*in an. E-Mail, Telefon und Adresse wandern in die CRM-Felder, die in den
      * Inventar-Einstellungen dafür gewählt sind.
      */
-    public function createCustomer(string $name, ?string $email = null, ?string $phone = null): CrmContact
-    {
+    public function createCustomer(
+        string $name,
+        ?string $email = null,
+        ?string $phone = null,
+        ?string $address = null
+    ): CrmContact {
         $values = [];
-        foreach ([[$this->emailPropertyId(), $email], [$this->phonePropertyId(), $phone]] as [$propertyId, $value]) {
+        $fields = [
+            [$this->emailPropertyId(), $email],
+            [$this->phonePropertyId(), $phone],
+            [$this->addressPropertyId(), $address],
+        ];
+        foreach ($fields as [$propertyId, $value]) {
             if ($propertyId !== null && trim((string) $value) !== '') {
                 $values[$propertyId] = trim((string) $value);
             }
@@ -117,22 +127,29 @@ class RentalCustomerService
     }
 
     /**
-     * E-Mail und Telefon eines Kontakts aus den gewählten CRM-Feldern.
+     * Name, E-Mail, Telefon und Adresse eines Kontakts; die drei letzten aus den gewählten CRM-Feldern.
      *
-     * @return array{email: string|null, phone: string|null}
+     * @return array{name: string, email: string|null, phone: string|null, address: string|null}
      */
     public function contactData(CrmContact $contact): array
     {
-        $ids = array_values(array_filter([$this->emailPropertyId(), $this->phonePropertyId()]));
+        $propertyIds = [
+            'email' => $this->emailPropertyId(),
+            'phone' => $this->phonePropertyId(),
+            'address' => $this->addressPropertyId(),
+        ];
+        $ids = array_values(array_filter($propertyIds));
         $values = $ids === [] ? collect() : CrmPropertyValue::query()
             ->where('crm_contact_id', $contact->id)
             ->whereIn('crm_property_id', $ids)
             ->pluck('value', 'crm_property_id');
 
-        return [
-            'email' => $this->emailPropertyId() ? ($values->get($this->emailPropertyId()) ?: null) : null,
-            'phone' => $this->phonePropertyId() ? ($values->get($this->phonePropertyId()) ?: null) : null,
-        ];
+        $data = ['name' => (string) $contact->display_name];
+        foreach ($propertyIds as $field => $propertyId) {
+            $data[$field] = $propertyId ? ($values->get($propertyId) ?: null) : null;
+        }
+
+        return $data;
     }
 
     private function emailPropertyId(): ?int
@@ -143,6 +160,11 @@ class RentalCustomerService
     private function phonePropertyId(): ?int
     {
         return $this->existingPropertyId($this->lendingSettings->rental_crm_phone_property_id);
+    }
+
+    private function addressPropertyId(): ?int
+    {
+        return $this->existingPropertyId($this->lendingSettings->rental_crm_address_property_id);
     }
 
     /**

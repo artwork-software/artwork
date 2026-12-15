@@ -100,10 +100,11 @@ final class BiExportControllerTest extends FeatureTestCase
         self::assertSame(__('Project ID'), $projectSheet[0][0]);
         self::assertEquals($project->id, $projectSheet[1][0]);
         self::assertSame($project->name, $projectSheet[1][1]);
-        self::assertCount(2, $projectSheet);
+        // Datenzeilen plus Leerzeile und Exportdatum (ExportStamp)
+        self::assertCount(4, $projectSheet);
 
         // Terminblatt: Kopf + eine Zeile pro Termin, IDs + Projektname in jeder Zeile
-        self::assertCount(3, $eventSheet);
+        self::assertCount(5, $eventSheet);
         self::assertEquals($project->id, $eventSheet[1][1]);
         self::assertSame($project->name, $eventSheet[1][2]);
         self::assertSame($project->name, $eventSheet[2][2]);
@@ -206,7 +207,8 @@ final class BiExportControllerTest extends FeatureTestCase
         ]);
 
         self::assertCount(2, $taggedSheets);
-        self::assertCount(2, $taggedSheets[0]);
+        // Datenzeilen plus Leerzeile und Exportdatum (ExportStamp)
+        self::assertCount(4, $taggedSheets[0]);
         self::assertSame($taggedEvent->event_type->name, $taggedSheets[0][1][$this->eventColumnIndex('event_type')]);
 
         $untaggedSheets = $this->generateWorkbookSheets([
@@ -216,7 +218,7 @@ final class BiExportControllerTest extends FeatureTestCase
             'event_tag_filter' => ['untagged'],
         ]);
 
-        self::assertCount(2, $untaggedSheets[0]);
+        self::assertCount(4, $untaggedSheets[0]);
         self::assertSame($untaggedEvent->event_type->name, $untaggedSheets[0][1][$this->eventColumnIndex('event_type')]);
     }
 

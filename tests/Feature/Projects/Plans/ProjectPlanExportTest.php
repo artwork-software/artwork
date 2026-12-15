@@ -213,6 +213,24 @@ final class ProjectPlanExportTest extends FeatureTestCase
     }
 
     #[Test]
+    public function plans_carry_the_export_date_in_the_footer(): void
+    {
+        $this->actingAsAdmin();
+        $this->travelTo('2026-12-14 09:30:00');
+
+        $response = $this->get(route('projects.plans.event-plan', $this->project))->assertOk();
+        $path = $response->baseResponse->getFile()->getPathname();
+
+        $zip = new ZipArchive();
+        $this->assertTrue($zip->open($path));
+        $footer = (string) $zip->getFromName('word/footer1.xml');
+        $zip->close();
+        @unlink($path);
+
+        $this->assertStringContainsString('Exportdatum: 14.12.2026 09:30', $footer);
+    }
+
+    #[Test]
     public function empty_sections_are_left_out(): void
     {
         $this->actingAsAdmin();

@@ -69,6 +69,7 @@ class UpdateArtwork extends Command
         $this->migrateToCrm();
         $this->syncCrmContacts();
         $this->cleanupFalseConflicts();
+        $this->repairSageCollectiveBookings();
         $this->migrateChangesHistoryToActivityLog();
         $this->backfillShiftPlanRequestShifts();
         $this->backfillShiftWorkerAssignedBy();
@@ -617,6 +618,25 @@ class UpdateArtwork extends Command
         }
 
         $this->call('artwork:migrate-to-crm');
+    }
+
+    /**
+     * Ältere Importe haben Sammelbuchungen und ihre Einzelbuchungen getrennt. Ein Fehler darf das Update
+     * nicht abbrechen; der Lauf ändert intakte Buchungen nicht und kann beliebig oft wiederholt werden.
+     */
+    private function repairSageCollectiveBookings(): void
+    {
+        if (!Schema::hasTable('sage_assigned_data') || !Schema::hasTable('sage_not_assigned_data')) {
+            return;
+        }
+
+        $this->section('Repair Sage collective bookings');
+
+        try {
+            $this->call('artwork:repair-sage-collective-bookings');
+        } catch (\Throwable $exception) {
+            $this->warn('Repairing Sage collective bookings failed: ' . $exception->getMessage());
+        }
     }
 
     private function cleanupFalseConflicts(): void

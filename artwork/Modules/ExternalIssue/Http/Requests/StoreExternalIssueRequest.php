@@ -17,7 +17,11 @@ class StoreExternalIssueRequest extends FormRequest
         // mit einem Validierungs-Redirect (302) statt 403.
         $projectId = $this->integer('project_id') ?: null;
 
-        return $this->user()?->can('create', [ExternalIssue::class, $projectId]) ?? false;
+        // ein Verleih braucht nur das Recht "Verleih" (bei eingeschaltetem Verleih-Arbeitsplatz)
+        $rental = $this->boolean('is_rental')
+            && app(\Artwork\Modules\Inventory\Settings\InventoryLendingSettings::class)->rental_desk_enabled;
+
+        return $this->user()?->can('create', [ExternalIssue::class, $projectId, $rental]) ?? false;
     }
 
     /**
@@ -28,7 +32,13 @@ class StoreExternalIssueRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'material_value' => 'required|numeric|min:0',
+            // ein Verleih hat keinen Materialwert
+            'material_value' => [
+                \Illuminate\Validation\Rule::requiredIf(fn (): bool => !$this->boolean('is_rental')),
+                'nullable',
+                'numeric',
+                'min:0',
+            ],
             'name' => 'required|string|max:255',
             // zählt zum Verleih (Kasse des Fundus); nur mit eingeschaltetem Verleih-Arbeitsplatz gesetzt
             'is_rental' => 'nullable|boolean',

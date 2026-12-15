@@ -66,14 +66,14 @@
                 </span>
                 <!-- seit dem Vermerk hat sich die Summe geändert (Gebühr nach der Zahlung, frühere Rückgabe) -->
                 <span
-                    v-if="payment.paid_at && payment.payment_open"
+                    v-if="paymentNoticeKind === 'open' || paymentNoticeKind === 'credit'"
                     class="mt-1 inline-flex whitespace-nowrap rounded-full border border-warning-border bg-warning-surface px-1.5 py-0.5 text-[11px] font-medium text-warning"
                     :title="$t('The total has changed since the paid note.')"
                 >
-                    {{ $t(payment.payment_open > 0 ? 'Still to pay' : 'Credit') }}: {{ numberFmt(Math.abs(payment.payment_open)) }}
+                    {{ $t(paymentNoticeKind === 'open' ? 'Still to pay' : 'Credit') }}: {{ numberFmt(Math.abs(payment.payment_open)) }}
                 </span>
                 <span
-                    v-else-if="externMaterialIssue.pricing && externMaterialIssue.pricing.total > 0"
+                    v-else-if="paymentNoticeKind === 'unpaid'"
                     class="mt-1 inline-flex whitespace-nowrap rounded-full border border-warning-border bg-warning-surface px-1.5 py-0.5 text-[11px] font-medium text-warning"
                 >
                     {{ $t('Unpaid') }}
@@ -248,7 +248,7 @@ import { Link, router, usePage } from "@inertiajs/vue3";
 import { usePermission } from "@/Composeables/Permission.js";
 import axios from "axios";
 import { failedRequestMessage, showAppToast } from "@/Helper/appToast";
-import { PAYMENT_METHODS, paymentMethodLabel } from "@/Pages/IssueOfMaterial/Components/rentalDeskTools.js";
+import { PAYMENT_METHODS, paymentMethodLabel, paymentNotice } from "@/Pages/IssueOfMaterial/Components/rentalDeskTools.js";
 
 const props = defineProps({
     externMaterialIssue: {
@@ -304,6 +304,7 @@ const canEnterReturn = computed(() => {
     const currentUserId = usePage().props.auth?.user?.id ?? usePage().props.user?.id ?? null;
     return hasAdminRole()
         || can('inventory.disposition')
+        || (!!props.externMaterialIssue.is_rental && can('inventory.rental'))
         || (currentUserId != null && String(props.externMaterialIssue.issued_by?.id) === String(currentUserId));
 });
 
@@ -386,6 +387,7 @@ watch(
         payment.value = { paid_at: paidAt ?? null, payment_method: method ?? null, payment_open: open ?? null };
     }
 );
+const paymentNoticeKind = computed(() => paymentNotice(payment.value, props.externMaterialIssue.pricing?.total));
 const formatPaidDate = (value) => createInstanceFormatter(usePage().props.instanceFormat).formatDate(value);
 const setPayment = async (paid, method = null) => {
     try {

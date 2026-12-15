@@ -333,8 +333,17 @@
                         @update:model-value="saveRentalSettings"
                     />
                 </div>
+                <div>
+                    <label class="mb-1 block font-lexend text-xs font-medium text-[#3F424A]">{{ $t('CRM field for the address of customers') }}</label>
+                    <SearchableSelect
+                        v-model="rentalForm.rental_crm_address_property_id"
+                        :options="rentalSettings.crm_properties"
+                        :empty-option="{ label: 'Not linked', value: null }"
+                        @update:model-value="saveRentalSettings"
+                    />
+                </div>
                 <p class="text-xs text-text-subtle md:col-span-2">
-                    {{ $t('When a rental is linked to a CRM contact, e-mail and phone are taken from these fields. A new fundus customer gets them filled from the rental.') }}
+                    {{ $t('When a rental is linked to a CRM contact, e-mail, phone and address are taken from these fields. A new fundus customer gets them filled from the rental.') }}
                 </p>
             </div>
             <div v-if="rentalForm.rental_desk_enabled" class="mt-4">
@@ -693,6 +702,7 @@ const rentalForm = useForm({
     rental_customer_reminders: props.rentalSettings.rental_customer_reminders,
     rental_crm_email_property_id: props.rentalSettings.rental_crm_email_property_id,
     rental_crm_phone_property_id: props.rentalSettings.rental_crm_phone_property_id,
+    rental_crm_address_property_id: props.rentalSettings.rental_crm_address_property_id,
 })
 const saveRentalSettings = () => {
     rentalForm.patch(route('inventory-management.settings.general.update-rental'), { preserveScroll: true })

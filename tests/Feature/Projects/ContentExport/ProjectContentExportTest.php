@@ -462,6 +462,11 @@ final class ProjectContentExportTest extends FeatureTestCase
         $rows = IOFactory::load($path)->getActiveSheet()->toArray(null, false, false);
         @unlink($path);
 
+        // Unter den Daten stehen eine Leerzeile und das Exportdatum (ExportStamp)
+        $stamp = array_pop($rows);
+        $this->assertStringStartsWith('Export date: ', (string) $stamp[0]);
+        $this->assertSame([], array_filter(array_pop($rows), static fn ($cell) => $cell !== null));
+
         return array_map(
             static fn (array $row): array => array_map(static fn ($cell) => $cell === null ? null : (string) $cell, $row),
             $rows

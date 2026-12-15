@@ -278,19 +278,42 @@ class ProjectController extends Controller
         }
     }
 
+    /**
+     * Gespeicherte Sortierung und Filter der Projektübersicht einer Person (legt Standardwerte an).
+     *
+     * @return array<string, mixed>
+     */
+    private function projectManagementSettingsOf(User $user): array
+    {
+        $settingModel = $this->userProjectManagementSettingService->getFromUser($user)
+            ?? $this->userProjectManagementSettingService
+                ->updateOrCreateIfNecessary($user, $this->userProjectManagementSettingService->getDefaults());
+
+        return $settingModel->getAttribute('settings');
+    }
+
+    /**
+     * Vorheriges und nächstes Projekt in der Reihenfolge der Projektübersicht (Pfeile im Projektkopf).
+     */
+    public function neighbors(Project $project): JsonResponse
+    {
+        $user = $this->userService->getAuthUser();
+        $settings = $this->projectManagementSettingsOf($user);
+
+        return response()->json($this->projectService->getNeighborProjectIds(
+            $project,
+            $user,
+            ($settings['sort_by'] ?? null) ? ProjectSortEnum::from($settings['sort_by']) : null,
+            Collection::make($settings['project_state_ids'] ?? []),
+            Collection::make($settings['project_filters'] ?? []),
+        ));
+    }
+
     public function index(ProjectIndexPaginateRequest $request): Response|ResponseFactory
     {
 
         $user = $this->userService->getAuthUser();
-        $userProjectManagementSettingModel = $this->userProjectManagementSettingService
-            ->getFromUser($user);
-
-        if (!$userProjectManagementSettingModel) {
-            $userProjectManagementSettingModel = $this->userProjectManagementSettingService
-                ->updateOrCreateIfNecessary($user, $this->userProjectManagementSettingService->getDefaults());
-        }
-
-        $userProjectManagementSetting = $userProjectManagementSettingModel->getAttribute('settings');
+        $userProjectManagementSetting = $this->projectManagementSettingsOf($user);
 
         if ($request->integer('entitiesPerPage') && $user->entities_per_page !== $request->integer('entitiesPerPage')) {
             $user->update(['entities_per_page' => $request->integer('entitiesPerPage')]);

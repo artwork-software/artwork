@@ -3,6 +3,7 @@
 namespace Artwork\Modules\Shift\Services;
 
 use Artwork\Modules\Freelancer\Models\Freelancer;
+use Artwork\Modules\IndividualTimes\Models\IndividualTime;
 use Artwork\Modules\ServiceProvider\Models\ServiceProvider;
 use Artwork\Modules\Shift\Models\Shift;
 use Artwork\Modules\Shift\Models\ShiftWorker;
@@ -17,7 +18,8 @@ use Illuminate\Database\Eloquent\Model;
  *  1. Zeitüberschneidung mit anderen Zuweisungen der Person (Pivot-Zeiten vor
  *     Schichtzeiten, Mitternachtsschichten),
  *  2. Urlaub / freier Tag (OFF_WORK, FREE_WORK) an einem Tag der Schicht,
- *  3. Nicht verfügbar (NOT_AVAILABLE) ganztags oder mit überlappendem Zeitfenster.
+ *  3. Nicht verfügbar (NOT_AVAILABLE) ganztags oder mit überlappendem Zeitfenster,
+ *  4. Überschneidung mit einer individuellen Zeit der Person (ganztägig oder Zeitfenster).
  *
  * Bewusst KEIN Regel-Check (zu teuer für den Drop-Pfad). Die eigentlichen
  * Konflikt-Datensätze legt weiterhin ShiftWorkerService::handleAssignedToShift an.
@@ -27,6 +29,7 @@ class ShiftAssignmentPreflightService
     public const TYPE_OVERLAP = 'overlap';
     public const TYPE_VACATION = 'vacation';
     public const TYPE_UNAVAILABLE = 'unavailable';
+    public const TYPE_INDIVIDUAL_TIME = 'individual_time';
 
     /**
      * @return array{
@@ -52,6 +55,7 @@ class ShiftAssignmentPreflightService
 
         $conflicts = [
             ...$this->overlapConflicts($shift, $worker, $currentStart, $currentEnd),
+            ...$this->individualTimeConflicts($worker, $currentStart, $currentEnd),
             ...$this->absenceConflicts($worker, $currentStart, $currentEnd),
         ];
 
@@ -123,6 +127,98 @@ class ShiftAssignmentPreflightService
             $pivot->end_date ?: ($shift->end_date ?: $shift->start_date),
             $pivot->end_time ?: $shift->end,
         );
+    }
+
+    /**
+     * Intervall einer individuellen Zeit: ganztägig = Beginn des ersten bis Ende des letzten Tages,
+     * sonst Datum + Uhrzeit (Ende vor/bei Beginn am selben Tag = über Mitternacht).
+     *
+     * @return array{0: Carbon, 1: Carbon}|null
+     */
+    public static function resolveIndividualTimeInterval(IndividualTime $individualTime): ?array
+    {
+        $startDate = $individualTime->start_date;
+        $endDate = $individualTime->end_date ?: $startDate;
+        if (!$startDate) {
+            return null;
+        }
+
+        if ($individualTime->full_day || !$individualTime->start_time || !$individualTime->end_time) {
+            try {
+                return [
+                    Carbon::parse($startDate)->startOfDay(),
+                    Carbon::parse($endDate)->startOfDay()->addDay(),
+                ];
+            } catch (\Throwable) {
+                return null;
+            }
+        }
+
+        return self::resolveInterval($startDate, $individualTime->start_time, $endDate, $individualTime->end_time);
+    }
+
+    /**
+     * Individuelle Zeiten mehrerer Personen, die das Intervall überschneiden; Schlüssel "<typ>_<id>"
+     * (typ = user | freelancer | service_provider).
+     *
+     * @param array<string, list<int>> $idsByTypeKey
+     * @return array<string, list<array{individualTime: IndividualTime, start: Carbon, end: Carbon}>>
+     */
+    public static function overlappingIndividualTimes(array $idsByTypeKey, Carbon $start, Carbon $end): array
+    {
+        $idsByMorphClass = [];
+        foreach ($idsByTypeKey as $typeKey => $ids) {
+            $morphClass = self::morphClassFor((string) $typeKey);
+            if ($morphClass !== null && $ids !== []) {
+                $idsByMorphClass[$morphClass] = array_values(array_unique(array_map('intval', $ids)));
+            }
+        }
+        if ($idsByMorphClass === []) {
+            return [];
+        }
+
+        // Ein Tag Puffer davor: Zeiten über Mitternacht tragen nur das Startdatum
+        $scopeStart = $start->copy()->subDay()->toDateString();
+        $scopeEnd = $end->toDateString();
+
+        $individualTimes = IndividualTime::query()
+            ->where(function ($query) use ($idsByMorphClass): void {
+                foreach ($idsByMorphClass as $morphClass => $ids) {
+                    $query->orWhere(function ($personQuery) use ($morphClass, $ids): void {
+                        $personQuery->where('timeable_type', $morphClass)->whereIn('timeable_id', $ids);
+                    });
+                }
+            })
+            ->whereDate('start_date', '<=', $scopeEnd)
+            ->whereRaw('DATE(COALESCE(end_date, start_date)) >= ?', [$scopeStart])
+            ->orderBy('start_date')
+            ->orderBy('start_time')
+            ->get();
+
+        $typeKeyByMorphClass = [
+            User::class => 'user',
+            Freelancer::class => 'freelancer',
+            ServiceProvider::class => 'service_provider',
+        ];
+
+        $result = [];
+        foreach ($individualTimes as $individualTime) {
+            $interval = self::resolveIndividualTimeInterval($individualTime);
+            if ($interval === null || !self::intervalsOverlap($start, $end, $interval[0], $interval[1])) {
+                continue;
+            }
+            $typeKey = $typeKeyByMorphClass[$individualTime->getAttribute('timeable_type')] ?? null;
+            if ($typeKey === null) {
+                continue;
+            }
+            $result[$typeKey . '_' . $individualTime->getAttribute('timeable_id')][] = [
+                'individualTime' => $individualTime,
+                'start' => $interval[0],
+                'end' => $interval[1],
+            ];
+        }
+
+        return $result;
     }
 
     public static function intervalsOverlap(Carbon $aStart, Carbon $aEnd, Carbon $bStart, Carbon $bEnd): bool
@@ -201,6 +297,39 @@ class ShiftAssignmentPreflightService
                     $otherStart->format('H:i'),
                     $otherEnd->format('H:i'),
                 )),
+            ];
+        }
+
+        return $conflicts;
+    }
+
+    /**
+     * @return list<array{type: string, label: string, detail: string}>
+     */
+    private function individualTimeConflicts(Model $worker, Carbon $currentStart, Carbon $currentEnd): array
+    {
+        $key = self::typeKeyFor($worker) . '_' . $worker->getKey();
+        $entries = self::overlappingIndividualTimes(
+            [self::typeKeyFor($worker) => [(int) $worker->getKey()]],
+            $currentStart,
+            $currentEnd,
+        )[$key] ?? [];
+
+        $conflicts = [];
+        foreach ($entries as $entry) {
+            $individualTime = $entry['individualTime'];
+            $when = $individualTime->full_day || !$individualTime->start_time || !$individualTime->end_time
+                ? $entry['start']->format('d.m.Y') . ' (' . __('all day') . ')'
+                : sprintf(
+                    '%s %s–%s',
+                    $entry['start']->format('d.m.Y'),
+                    $entry['start']->format('H:i'),
+                    $entry['end']->format('H:i'),
+                );
+            $conflicts[] = [
+                'type' => self::TYPE_INDIVIDUAL_TIME,
+                'label' => __('Overlaps with an individual time'),
+                'detail' => trim(($individualTime->title ?? '') . ' ' . $when),
             ];
         }
 

@@ -6,6 +6,10 @@
             class="sticky left-0 z-20 bg-white px-4 py-2 text-xs text-text font-medium border-r border-border-subtle w-[220px] min-w-[220px]"
         >
             {{ article.name }}
+            <!-- offene Rückgaben: wer hat den Artikel, seit wann ist er fällig -->
+            <div v-for="open in openReturns" :key="open.issue_id" class="mt-0.5 truncate text-[10px] font-normal text-danger" :title="openReturnLabel(open)">
+                {{ openReturnLabel(open) }}
+            </div>
         </div>
         <div
             v-for="(date, idx) in dates"
@@ -77,6 +81,8 @@ const props = defineProps({
     dates: { type: Array, required: true },
     availability: { type: Object, required: true },
     issuesForArticle: { type: Array, default: () => [] },
+    /** offene Rückgaben dieses Artikels (nur bei aktivem Filter gefüllt) */
+    openReturns: { type: Array, default: () => [] },
     highlightedProjectIds: { type: Array, default: () => [] },
 });
 
@@ -196,12 +202,19 @@ const barStyle = (bar) => {
 
     if (bar.issue.type === 'extern') {
         const lighter = bar.color + '66';
-        base.backgroundImage = `repeating-linear-gradient(45deg, ${bar.color} 0, ${bar.color} 3px, ${lighter} 3px, ${lighter} 6px)`;
+        // Verleih: senkrecht gestreift, externe Materialausgabe: schräg gestreift
+        const angle = bar.issue.is_rental ? 90 : 45;
+        base.backgroundImage = `repeating-linear-gradient(${angle}deg, ${bar.color} 0, ${bar.color} 3px, ${lighter} 3px, ${lighter} 6px)`;
     } else {
         base.backgroundColor = bar.color;
     }
 
     return base;
+};
+
+const openReturnLabel = (open) => {
+    const due = open.return_date.split('-').reverse().join('.');
+    return `${open.quantity}× ${open.borrower ?? ''} · ${due}`;
 };
 
 const isHighlighted = (issue) => {

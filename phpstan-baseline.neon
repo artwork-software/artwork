@@ -2056,12 +2056,6 @@ parameters:
 			path: artwork/Modules/Room/Services/RoomService.php
 
 		-
-			message: '#^Access to an undefined property Artwork\\Modules\\Budget\\Models\\CollectiveBookings\\CollectiveBooking\:\:\$buchungsbetrag\.$#'
-			identifier: property.notFound
-			count: 2
-			path: artwork/Modules/Sage100/Services/Sage100Service.php
-
-		-
 			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$id\.$#'
 			identifier: property.notFound
 			count: 5
@@ -2071,12 +2065,6 @@ parameters:
 			message: '#^Call to an undefined method Artwork\\Core\\Database\\Models\\Model\:\:budgetSumDetails\(\)\.$#'
 			identifier: method.notFound
 			count: 2
-			path: artwork/Modules/Sage100/Services/Sage100Service.php
-
-		-
-			message: '#^Call to an undefined method Artwork\\Modules\\Budget\\Models\\CollectiveBookings\\CollectiveBooking\:\:save\(\)\.$#'
-			identifier: method.notFound
-			count: 1
 			path: artwork/Modules/Sage100/Services/Sage100Service.php
 
 		-

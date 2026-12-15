@@ -322,6 +322,10 @@ final class InventoryRentalWorkflowTest extends FeatureTestCase
         $later = $this->store(['name' => 'Später', 'return_date' => '2026-12-20', 'external_email' => 'b@example.test', 'is_rental' => true]);
         $noMail = $this->store(['name' => 'Ohne Mail', 'return_date' => '2026-12-11', 'is_rental' => true]);
         $noRental = $this->store(['name' => 'Tausch', 'return_date' => '2026-12-11', 'external_email' => 'c@example.test']);
+        // erinnert wird nur, wer die Sachen abgeholt hat
+        foreach ([$due, $later, $noMail] as $rental) {
+            $this->postJson(route('extern-issue-of-material.hand-over', $rental), ['handed_over' => true])->assertOk();
+        }
 
         Carbon::setTestNow('2026-12-10 08:30:00');
         $this->artisan('inventory:send-rental-customer-reminders')->assertSuccessful();
@@ -560,28 +564,46 @@ final class InventoryRentalWorkflowTest extends FeatureTestCase
     {
         $email = CrmProperty::factory()->create(['name' => 'E-Mail']);
         $phone = CrmProperty::factory()->create(['name' => 'Telefon']);
-        $this->configure(['rental_crm_email_property_id' => $email->id, 'rental_crm_phone_property_id' => $phone->id]);
+        $address = CrmProperty::factory()->create(['name' => 'Adresse']);
+        $this->configure([
+            'rental_crm_email_property_id' => $email->id,
+            'rental_crm_phone_property_id' => $phone->id,
+            'rental_crm_address_property_id' => $address->id,
+        ]);
         $this->actingAsAdmin();
 
-        // neue*r Funduskund*in: E-Mail und Telefon der Ausleihe landen in den gewählten CRM-Feldern
+        // neue*r Funduskund*in: E-Mail, Telefon und Adresse des Verleihs landen in den gewählten CRM-Feldern
         $issue = $this->store([
             'external_name' => 'Mara Lind',
             'external_email' => 'mara@example.test',
             'external_phone' => '0123 456',
+            'external_address' => 'Hafenweg 3, 20457 Hamburg',
             'create_crm_contact' => true,
         ]);
         $contact = CrmContact::query()->findOrFail($issue->crm_contact_id);
 
-        // beim Verknüpfen kommen sie von dort zurück
+        // beim Verknüpfen kommen sie samt Name von dort zurück
         $this->getJson(route('extern-issue-of-material.customer-contact', $contact))
             ->assertOk()
-            ->assertExactJson(['email' => 'mara@example.test', 'phone' => '0123 456']);
+            ->assertExactJson([
+                'name' => 'Mara Lind',
+                'email' => 'mara@example.test',
+                'phone' => '0123 456',
+                'address' => 'Hafenweg 3, 20457 Hamburg',
+                'overdue_rentals' => 0,
+            ]);
 
-        // ohne gewählte Felder gibt es nichts zu übernehmen; ein gelöschtes Feld gilt als nicht gewählt
+        // ohne gewählte Felder gibt es nur den Namen; ein gelöschtes Feld gilt als nicht gewählt
         $phone->delete();
-        $this->configure(['rental_crm_email_property_id' => null]);
+        $this->configure(['rental_crm_email_property_id' => null, 'rental_crm_address_property_id' => null]);
         $this->getJson(route('extern-issue-of-material.customer-contact', $contact))
-            ->assertExactJson(['email' => null, 'phone' => null]);
+            ->assertExactJson(['name' => 'Mara Lind', 'email' => null, 'phone' => null, 'address' => null, 'overdue_rentals' => 0]);
+
+        $this->patch(route('inventory-management.settings.general.update-rental'), [
+            'rental_desk_enabled' => true,
+            'rental_crm_address_property_id' => $address->id,
+        ])->assertSessionHasNoErrors();
+        $this->assertSame($address->id, app(InventoryLendingSettings::class)->rental_crm_address_property_id);
 
         $this->patch(route('inventory-management.settings.general.update-rental'), [
             'rental_desk_enabled' => true,
@@ -990,7 +1012,7 @@ final class InventoryRentalWorkflowTest extends FeatureTestCase
         $this->assertSame(1, $pieceQueries);
 
         $pieceQueries = 0;
-        $this->get(route('extern-issue-of-material.index'))
+        $this->get(route('extern-issue-of-material.index', ['rental_only' => 1]))
             ->assertOk()
             ->assertInertia(fn ($page) => $page->has('issues.data.0.article_pieces.' . $this->frock->id, 1));
         $this->assertSame(1, $pieceQueries);
@@ -1075,7 +1097,7 @@ final class InventoryRentalWorkflowTest extends FeatureTestCase
         $this->assertEqualsWithDelta(15.0, $issue->payment_open, 0.001);
         $this->assertEqualsWithDelta((float) $issue->pricing['total'] - 15, (float) $issue->paid_amount, 0.001);
         $this->get(route('extern-issue-of-material.rental-desk'))
-            ->assertInertia(fn ($page) => $page->where('stats.unpaid', 1));
+            ->assertInertia(fn ($page) => $page->where('stats.unpaid', 0)->where('stats.rest_open', 1));
 
         // frühere Rückgabe: ein Tag weniger, es entsteht ein Guthaben
         $issue->charges()->delete();
@@ -1086,6 +1108,78 @@ final class InventoryRentalWorkflowTest extends FeatureTestCase
     /**
      * @param array<string, mixed> $overrides
      */
+    #[Test]
+    public function theRentalDialogOnlyOffersArticlesReleasedForRental(): void
+    {
+        $this->actingAsAdmin();
+        $hiddenArticle = InventoryArticle::factory()->create([
+            'name' => 'Leihgabe Museum',
+            'inventory_category_id' => $this->category->id,
+            'show_in_shop' => false,
+        ]);
+        $hiddenCategory = InventoryCategory::factory()->create(['show_in_shop' => false]);
+        $articleInHiddenCategory = InventoryArticle::factory()->create([
+            'name' => 'Werkstattleiter',
+            'inventory_category_id' => $hiddenCategory->id,
+        ]);
+
+        $names = fn (array $query): array => collect(
+            $this->getJson(route('inventory.articles.api', $query))->assertOk()->json('articles.data')
+        )->pluck('name')->all();
+
+        // Materialausgabe: alle Artikel
+        $all = $names([]);
+        $this->assertContains($hiddenArticle->name, $all);
+        $this->assertContains($articleInHiddenCategory->name, $all);
+
+        // Verleih: nur was am Artikel und an der Kategorie freigegeben ist, auch mit Suchbegriff
+        $rental = $names(['rental_only' => 1]);
+        $this->assertContains('Gehrock', $rental);
+        $this->assertContains('Frack', $rental);
+        $this->assertNotContains($hiddenArticle->name, $rental);
+        $this->assertNotContains($articleInHiddenCategory->name, $rental);
+        $this->assertSame([], $names(['rental_only' => 1, 'search' => 'Leihgabe']));
+        $this->assertSame(['Gehrock'], $names(['rental_only' => 1, 'search' => 'Gehrock']));
+    }
+
+    #[Test]
+    public function thePlanningKnowsTheArticlesWithOpenReturns(): void
+    {
+        $this->actingAsAdmin();
+        // Rückgabe am 12.12. fällig
+        $overdue = $this->store(['name' => 'Überfällig']);
+        $running = $this->store([
+            'name' => 'Läuft noch',
+            'return_date' => '2026-12-20',
+            'articles' => [['id' => $this->frock->id, 'quantity' => 1, 'unit_price' => 12]],
+        ]);
+        $planning = app(\Artwork\Modules\Inventory\Services\InventoryPlanningService::class);
+        $ids = [$this->costume->id, $this->frock->id];
+
+        // am Rückgabetag selbst ist noch nichts offen
+        Carbon::setTestNow('2026-12-12 09:00:00');
+        $this->assertSame([], $planning->articleIdsWithOpenReturns($ids));
+
+        // danach nur der Artikel der überfälligen Ausgabe
+        Carbon::setTestNow('2026-12-15 09:00:00');
+        $this->assertSame([$this->costume->id], $planning->articleIdsWithOpenReturns($ids));
+        $this->assertSame([], $planning->articleIdsWithOpenReturns([$this->frock->id]));
+        $this->assertSame([], $planning->articleIdsWithOpenReturns([]));
+
+        $this->get(route('inventory-management.article.planning'))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('openReturns.' . $this->costume->id . '.0.borrower', 'Freie Bühne')
+                ->where('openReturns.' . $this->costume->id . '.0.return_date', '2026-12-12')
+                ->where('openReturns.' . $this->costume->id . '.0.quantity', 1)
+                ->missing('openReturns.' . $this->frock->id));
+
+        // Rückgabe eingetragen: der Artikel ist wieder da
+        $overdue->forceFill(['return_status' => ExternalIssue::RETURN_STATUS_RETURNED])->save();
+        $this->assertSame([], $planning->articleIdsWithOpenReturns($ids));
+        $this->assertFalse($running->fresh()->overdue_unreturned);
+    }
+
     private function store(array $overrides = []): ExternalIssue
     {
         $payload = array_merge([

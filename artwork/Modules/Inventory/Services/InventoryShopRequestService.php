@@ -410,6 +410,12 @@ class InventoryShopRequestService
     private function dispositionUsers(): Collection
     {
         return User::permission(PermissionEnum::INVENTORY_DISPOSITION->value)->active()->get()
+            // auch wer nur den Verleih bearbeitet; das Recht fehlt, bis artwork:update-permissions gelaufen ist
+            ->merge(rescue(
+                static fn () => User::permission(PermissionEnum::INVENTORY_RENTAL->value)->active()->get(),
+                collect(),
+                false
+            ))
             ->merge(User::role(RoleEnum::ARTWORK_ADMIN->value)->active()->get())
             ->unique('id')
             ->values();

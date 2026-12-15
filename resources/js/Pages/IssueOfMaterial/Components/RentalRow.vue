@@ -55,6 +55,9 @@
             <p class="mt-0.5 font-medium" :class="status.kind === 'overdue' || status.kind === 'pickup_missed' ? 'text-danger' : 'text-text-muted'">
                 {{ nextStep }}
             </p>
+            <p v-if="remindedAt && status.kind === 'overdue'" class="mt-0.5 text-text-muted">
+                {{ $t('Reminded on {date}', { date: formatDate(remindedAt) }) }}
+            </p>
             <p v-if="rental.signed_at" class="mt-0.5 inline-flex items-center gap-1 text-text-muted">
                 <IconSignature class="size-3.5" stroke-width="1.5" aria-hidden="true" />{{ $t('Signed') }}
             </p>
@@ -63,8 +66,19 @@
         <!-- Preis und Zahlung -->
         <div class="min-w-0 text-xs md:[grid-area:pay]">
             <!-- Tablet: Preis und Zahlung in einer Zeile, breit: Preis oben, Zahlung darunter -->
-            <div v-if="rental.pricing" class="flex flex-wrap items-center gap-x-2 gap-y-1 md:justify-end xl:justify-start">
-                <p class="font-lexend text-sm font-semibold tabular-nums text-text xl:basis-full">{{ formatCurrency(rental.pricing.total) }}</p>
+            <div v-if="rental.pricing || missingPrice" class="flex flex-wrap items-center gap-x-2 gap-y-1 md:justify-end xl:justify-start">
+                <p v-if="rental.pricing" class="font-lexend text-sm font-semibold tabular-nums text-text xl:basis-full">{{ formatCurrency(rental.pricing.total) }}</p>
+                <!-- Position ohne Preis: etwa aus einer Shop-Anfrage übernommen; ein Klick öffnet die Ausleihe -->
+                <button
+                    v-if="missingPrice"
+                    type="button"
+                    class="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-warning-border bg-warning-surface px-1.5 py-0.5 text-[11px] font-medium text-warning hover:underline pointer-coarse:px-3 pointer-coarse:py-1.5 pointer-coarse:text-xs"
+                    :title="$t('{count} position(s) have no price yet.', { count: rental.unpriced_positions })"
+                    @click="showEdit = true"
+                >
+                    <IconAlertTriangle class="size-3.5" stroke-width="1.75" aria-hidden="true" />
+                    {{ $t('Price missing') }}
+                </button>
                 <span
                     v-if="payment.paid_at"
                     class="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-success-border bg-success-surface px-1.5 py-0.5 text-[11px] font-medium text-success"
@@ -133,6 +147,13 @@
                         @click="showSignature = true"
                     />
                     <BaseMenuItem white-menu-background :title="$t('Move the return date')" :icon="IconCalendarPlus" @click="showExtend = true" />
+                    <BaseMenuItem
+                        v-if="remindable"
+                        white-menu-background
+                        :title="remindedAt ? $t('Send reminder again') : $t('Send reminder')"
+                        :icon="IconMailForward"
+                        @click="sendReminder"
+                    />
                     <BaseMenuItem v-if="payment.paid_at" white-menu-background :title="$t('Remove paid note')" :icon="IconCashOff" @click="setPayment(false)" />
                     <BaseMenuItem v-if="status.handedOver" white-menu-background :title="$t('Withdraw handover')" :icon="IconArrowBackUp" @click="setHandedOver(false)" />
                     <BaseMenuItem v-if="!status.handedOver" white-menu-background :title="$t('Cancel reservation')" :icon="IconCalendarX" @click="showCancel = true" />
@@ -145,7 +166,13 @@
     <issue-of-material-modal v-if="showEdit" :extern-material-issue="rental" :is-extern-or-intern="true" @close="showEdit = false" />
     <SignatureModal v-if="showSignature" :issue="rental" @close="showSignature = false" />
     <ExtendRentalModal v-if="showExtend" :issue="rental" @close="showExtend = false" />
-    <EnterExternalIssueReturnModal v-if="showReturn" :external-issue="rentalWithPayment" @close="showReturn = false" />
+    <EnterExternalIssueReturnModal
+        v-if="showReturn"
+        :external-issue="rentalWithPayment"
+        @close="showReturn = false"
+        @payment-updated="onPaymentUpdated"
+        @changed="router.reload({ only: ['rentals', 'stats'] })"
+    />
     <ExternalMaterialIssueDetailModal v-if="showDetail" :issue="rental" @close="showDetail = false" />
     <CancelReservationModal v-if="showCancel" :rental="rental" @close="showCancel = false" />
     <ConfirmDeleteModal
@@ -164,7 +191,7 @@ import { router, usePage } from '@inertiajs/vue3'
 import axios from 'axios'
 import {
     IconAlertTriangle, IconArrowBackUp, IconCalendarClock, IconCalendarPlus, IconCalendarX, IconCashOff, IconEdit,
-    IconEye, IconHandGrab, IconPackageExport, IconPrinter, IconReceipt, IconSignature, IconTrash,
+    IconEye, IconHandGrab, IconMailForward, IconPackageExport, IconPrinter, IconReceipt, IconSignature, IconTrash,
 } from '@tabler/icons-vue'
 import BaseMenu from '@/Components/Menu/BaseMenu.vue'
 import BaseMenuItem from '@/Components/Menu/BaseMenuItem.vue'
@@ -181,7 +208,9 @@ import { usePermission } from '@/Composeables/Permission.js'
 import { useInstanceFormat } from '@/Composeables/InstanceFormat.js'
 import { useTranslation } from '@/Composeables/Translation.js'
 import { failedRequestMessage, showAppToast } from '@/Helper/appToast'
-import { PAYMENT_METHODS, paymentMethodLabel, paymentNotice, rentalStatus } from '@/Pages/IssueOfMaterial/Components/rentalDeskTools.js'
+import {
+    PAYMENT_METHODS, canRemind, paymentMethodLabel, paymentNotice, priceMissing, rentalStatus, withPayment,
+} from '@/Pages/IssueOfMaterial/Components/rentalDeskTools.js'
 
 defineOptions({ name: 'RentalRow', components: { IssueOfMaterialModal } })
 
@@ -259,7 +288,26 @@ watch(
 )
 const paymentNoticeKind = computed(() => paymentNotice(payment.value, props.rental.pricing?.total))
 /** Der Rückgabe-Dialog bekommt den Zahlungsstand der Zeile, sonst meldet er nach einem frischen Bezahlt-Vermerk noch „nicht bezahlt“ */
-const rentalWithPayment = computed(() => ({ ...props.rental, ...payment.value }))
+const rentalWithPayment = computed(() => withPayment(props.rental, payment.value))
+const missingPrice = computed(() => priceMissing(props.rental, payment.value))
+const onPaymentUpdated = (data) => {
+    payment.value = data
+    router.reload({ only: ['stats'] })
+}
+
+/** Überfällige anmahnen: die Zeile zeigt danach, wann zuletzt erinnert wurde */
+const remindedAt = ref(props.rental.customer_overdue_notice_sent_at ?? null)
+watch(() => props.rental.customer_overdue_notice_sent_at, (value) => { remindedAt.value = value ?? null })
+const remindable = computed(() => canRemind(props.rental, props.today))
+const sendReminder = async () => {
+    try {
+        const { data } = await axios.post(route('extern-issue-of-material.remind', props.rental.id))
+        remindedAt.value = data.customer_overdue_notice_sent_at
+        showAppToast('success', $t('The reminder was sent to {email}.', { email: props.rental.external_email }))
+    } catch (error) {
+        showAppToast('error', failedRequestMessage(error))
+    }
+}
 const setPayment = async (paid, method = null) => {
     try {
         const { data } = await axios.post(route('extern-issue-of-material.payment', props.rental.id), { paid, payment_method: method })

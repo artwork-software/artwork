@@ -222,6 +222,16 @@ class ExternalIssue extends Model
     }
 
     /**
+     * Positionen ohne Leihpreis (leer oder 0): an der Kasse fällt so auf, wo der Preis noch fehlt.
+     */
+    public function unpricedPositions(): int
+    {
+        return $this->articles->filter(
+            static fn ($article): bool => (float) ($article->getRelationValue('pivot')?->unit_price ?? 0) <= 0
+        )->count();
+    }
+
+    /**
      * Betrag, um den die heutige Summe vom beim Bezahlt-Vermerk festgehaltenen Betrag abweicht: positiv ist
      * eine offene Nachzahlung (etwa eine Gebühr nach der Zahlung), negativ ein Guthaben (etwa eine frühere
      * Rückgabe). Null ohne Vermerk, ohne festgehaltenen Betrag und ohne Abweichung.

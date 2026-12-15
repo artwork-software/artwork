@@ -163,3 +163,44 @@ export function groupRentals(rentals) {
         { label: 'Past rentals', rentals: rentals.filter((rental) => rental.returned) },
     ].filter((group) => group.rentals.length)
 }
+
+/** Ausleihe mit dem Zahlungsstand, den die Zeile gerade zeigt (frischer als die geladene Ausleihe). */
+export function withPayment(rental, payment) {
+    return { ...rental, ...payment }
+}
+
+/**
+ * Fehlt an einer Position der Leihpreis? Gilt, solange nicht bezahlt ist: mit dem Bezahlt-Vermerk ist der
+ * Betrag bewusst abgeschlossen. Ohne Preise an der Instanz kommt `unpriced_positions` nicht mit.
+ */
+export function priceMissing(rental, payment = rental) {
+    return Number(rental?.unpriced_positions ?? 0) > 0 && !payment?.paid_at
+}
+
+/**
+ * Vorschlag für die Verspätungsgebühr eines überfälligen Verleihs: Tage seit dem Rückgabetermin und, bei
+ * Preisen je Tag, der Tagespreis der Ausleihe mal diese Tage. Bei Pauschalpreisen gibt es keinen Betrag.
+ *
+ * @returns {{days: number, amount: number|null}|null} null, wenn der Verleih nicht überfällig ist
+ */
+export function lateFeeSuggestion(rental, today) {
+    const status = rentalStatus(rental, today)
+    if (status.kind !== 'overdue') {
+        return null
+    }
+
+    const days = Math.abs(status.days)
+    const pricing = rental?.pricing
+    const rentalDays = Number(pricing?.days ?? 0)
+    const base = Number(pricing?.subtotal ?? 0) - Number(pricing?.discount ?? 0)
+    const amount = pricing?.price_mode === 'per_day' && rentalDays > 0 && base > 0
+        ? Math.round((base / rentalDays) * days * 100) / 100
+        : null
+
+    return { days, amount }
+}
+
+/** Lässt sich die ausleihende Person anmahnen? Nur überfällige Verleihe mit E-Mail-Adresse. */
+export function canRemind(rental, today) {
+    return rentalStatus(rental, today).kind === 'overdue' && String(rental?.external_email ?? '').trim() !== ''
+}

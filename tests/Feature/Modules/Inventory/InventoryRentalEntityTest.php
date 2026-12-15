@@ -295,6 +295,117 @@ final class InventoryRentalEntityTest extends FeatureTestCase
         ]))->assertSessionHasErrors('articles');
     }
 
+    #[Test]
+    public function anOverdueRentalCanBeRemindedByHandAndGetsALateFee(): void
+    {
+        Notification::fake();
+        $this->actingAsAdmin();
+        $overdue = $this->store([
+            'name' => 'Überfällig',
+            'issue_date' => '2026-12-05',
+            'return_date' => '2026-12-08',
+            'external_email' => 'kundin@example.test',
+        ]);
+        $running = $this->store(['name' => 'Läuft', 'external_email' => 'kundin@example.test']);
+        $noMail = $this->store(['name' => 'Ohne Mail', 'issue_date' => '2026-12-05', 'return_date' => '2026-12-08']);
+
+        // Erinnerung: nur überfällig und nur mit Adresse; der Zeitpunkt wird festgehalten
+        $this->postJson(route('extern-issue-of-material.remind', $running))->assertStatus(409);
+        $this->postJson(route('extern-issue-of-material.remind', $noMail))->assertStatus(422);
+        $this->postJson(route('extern-issue-of-material.remind', $overdue))
+            ->assertOk()
+            ->assertJsonPath('customer_overdue_notice_sent_at', now()->toIso8601String());
+        Notification::assertSentOnDemandTimes(RentalReturnReminderNotification::class, 1);
+        $this->assertNotNull($overdue->fresh()->customer_overdue_notice_sent_at);
+
+        // Verspätungsgebühr: freie Position mit den überfälligen Tagen, nach dem Bezahlen als offener Rest
+        $this->postJson(route('extern-issue-of-material.payment', $overdue), ['paid' => true, 'payment_method' => 'cash'])
+            ->assertOk();
+        $this->postJson(route('extern-issue-of-material.late-fee', $running), ['amount' => 5])->assertStatus(409);
+        $this->postJson(route('extern-issue-of-material.late-fee', $overdue), ['amount' => 0])->assertStatus(422);
+        $this->postJson(route('extern-issue-of-material.late-fee', $overdue), ['amount' => 9.5])
+            ->assertOk()
+            ->assertJsonPath('pricing.total', 21.5)
+            ->assertJsonPath('pricing.charges.0.amount', 9.5)
+            ->assertJsonPath('payment_open', 9.5);
+        $this->assertStringContainsString('3', (string) $overdue->charges()->first()->name);
+
+        // ohne Preise keine Gebühr
+        $this->configure(['pricing_enabled' => false]);
+        $this->postJson(route('extern-issue-of-material.late-fee', $overdue), ['amount' => 5])->assertNotFound();
+    }
+
+    #[Test]
+    public function theDeskFlagsPositionsWithoutAPrice(): void
+    {
+        $this->actingAsAdmin();
+        $this->store(['name' => 'Mit Preis']);
+        $this->store([
+            'name' => 'Ohne Preis',
+            'return_date' => '2026-12-13',
+            'articles' => [['id' => $this->costume->id, 'quantity' => 1, 'unit_price' => 0]],
+        ]);
+
+        $this->get(route('extern-issue-of-material.rental-desk'))
+            ->assertInertia(fn ($page) => $page
+                ->where('rentals.0.unpriced_positions', 0)
+                ->where('rentals.1.unpriced_positions', 1));
+
+        // ohne Preise an der Instanz gibt es die Angabe nicht
+        $this->configure(['pricing_enabled' => false]);
+        $this->get(route('extern-issue-of-material.rental-desk'))
+            ->assertInertia(fn ($page) => $page->missing('rentals.0.unpriced_positions'));
+    }
+
+    #[Test]
+    public function reservationsThatWereNotPickedUpAreCancelledAfterTheConfiguredDays(): void
+    {
+        Notification::fake();
+        $this->actingAsAdmin();
+        $old = $this->store(['name' => 'Alt', 'issue_date' => '2026-12-20', 'return_date' => '2026-12-22']);
+        $paid = $this->store(['name' => 'Alt bezahlt', 'issue_date' => '2026-12-20', 'return_date' => '2026-12-22']);
+        $fresh = $this->store(['name' => 'Frisch', 'issue_date' => '2026-12-23', 'return_date' => '2026-12-24']);
+        $collected = $this->store(['name' => 'Abgeholt', 'issue_date' => '2026-12-20', 'return_date' => '2026-12-30']);
+        $collected->update(['handed_over_at' => now()]);
+        $paid->update(['paid_at' => now(), 'payment_method' => 'cash', 'paid_amount' => 12]);
+        $request = InventoryShopRequest::query()->create([
+            'token' => str_repeat('a', 40),
+            'name' => 'Anfragende',
+            'email' => 'anfrage@example.test',
+            'start_date' => '2026-12-20',
+            'end_date' => '2026-12-22',
+            'status' => InventoryShopRequestStatusEnum::Converted,
+            'external_issue_id' => $old->id,
+        ]);
+
+        // ausgeschaltet (0 Tage): nichts passiert
+        Carbon::setTestNow('2026-12-24 06:30:00');
+        $this->artisan('inventory:cancel-unclaimed-rental-reservations')->assertSuccessful();
+        $this->assertNotNull($old->fresh());
+
+        // drei Tage nach dem Abholtermin: nur die unbezahlte, nicht abgeholte Reservierung fällt weg
+        $this->configure(['rental_auto_cancel_days' => 3]);
+        $this->artisan('inventory:cancel-unclaimed-rental-reservations')->assertSuccessful();
+        $this->assertNull($old->fresh());
+        $this->assertNotNull($paid->fresh());
+        $this->assertNotNull($fresh->fresh());
+        $this->assertNotNull($collected->fresh());
+        $this->assertSame(InventoryShopRequestStatusEnum::Declined, $request->fresh()->status);
+        // der Lauf schreibt niemandem von sich aus
+        Notification::assertNothingSent();
+
+        // die Einstellung lässt sich speichern und begrenzt den Wert
+        $this->patch(route('inventory-management.settings.general.update-rental'), [
+            'rental_desk_enabled' => true,
+            'rental_auto_cancel_days' => 7,
+        ])->assertSessionHasNoErrors();
+        $this->assertSame(7, app(InventoryLendingSettings::class)->refresh()->rental_auto_cancel_days);
+        $this->patch(route('inventory-management.settings.general.update-rental'), [
+            'rental_desk_enabled' => true,
+            'rental_auto_cancel_days' => -1,
+        ])->assertSessionHasErrors('rental_auto_cancel_days');
+    }
+
     /**
      * @param array<string, mixed> $overrides
      * @return array<string, mixed>

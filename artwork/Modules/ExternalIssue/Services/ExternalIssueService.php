@@ -10,6 +10,7 @@ use Artwork\Modules\Inventory\Models\InventoryArticle;
 use Artwork\Modules\Inventory\Models\InventoryArticleStatus;
 use Artwork\Modules\Inventory\Models\InventoryDetailedQuantityArticle;
 use Artwork\Modules\Inventory\Models\InventoryShopRequest;
+use Artwork\Modules\Inventory\Notifications\RentalReturnReminderNotification;
 use Artwork\Modules\Inventory\Services\InventoryArticleService;
 use Artwork\Modules\Inventory\Services\InventoryPriceCalculator;
 use Artwork\Modules\Inventory\Services\InventoryShopCatalogService;
@@ -20,6 +21,7 @@ use Artwork\Modules\User\Models\User;
 use Illuminate\Auth\AuthManager;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Notification;
 use Artwork\Modules\Permission\Enums\PermissionEnum;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -302,6 +304,43 @@ class ExternalIssueService
 
             $this->delete($issue);
         });
+    }
+
+    /**
+     * Ausleihende Person von Hand an die überfällige Rückgabe erinnern. Der Zeitpunkt wird festgehalten,
+     * damit an der Kasse sichtbar ist, wann zuletzt erinnert wurde.
+     */
+    public function sendOverdueReminder(ExternalIssue $issue): ExternalIssue
+    {
+        $issue->forceFill(['customer_overdue_notice_sent_at' => now()])->saveQuietly();
+
+        Notification::route('mail', $issue->external_email)
+            ->notify(new RentalReturnReminderNotification($issue, true));
+
+        $this->logActivity($issue, 'updated', 'Overdue reminder sent', ['translation_key' => 'Overdue reminder sent']);
+
+        return $issue;
+    }
+
+    /**
+     * Verspätungsgebühr als freie Position an einen überfälligen Verleih hängen.
+     */
+    public function addLateFee(ExternalIssue $issue, float $amount): ExternalIssue
+    {
+        $days = max(1, (int) $issue->return_date->startOfDay()->diffInDays(now()->startOfDay()));
+
+        $issue->charges()->create([
+            'name' => __('Late fee (:days days)', ['days' => $days]),
+            'amount' => round($amount, 2),
+        ]);
+        $issue->unsetRelation('charges');
+
+        $this->logActivity($issue, 'updated', 'Late fee added', [
+            'translation_key' => 'Late fee added',
+            'attributes' => ['amount' => round($amount, 2), 'days' => $days],
+        ]);
+
+        return $issue->load('charges');
     }
 
     public function markSpecialItemsDone(ExternalIssue $issue): ExternalIssue

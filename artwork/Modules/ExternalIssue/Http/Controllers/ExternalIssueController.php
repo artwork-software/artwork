@@ -850,6 +850,13 @@ class ExternalIssueController extends Controller
             'shop_request_notifiable',
             $notifiable->has($issue->id)
         ));
+        // Positionen ohne Leihpreis: die Zeile zeigt „Preis fehlt“, solange nicht bezahlt ist
+        if ($lendingSettings->pricing_enabled) {
+            $rentals->each(fn (ExternalIssue $issue) => $issue->setAttribute(
+                'unpriced_positions',
+                $issue->unpricedPositions()
+            ));
+        }
 
         $this->inventoryUserFilterShareService->getFilterDataForUser($this->auth->user());
 
@@ -1050,6 +1057,61 @@ class ExternalIssueController extends Controller
         );
 
         return response()->json(null, 204);
+    }
+
+    /**
+     * Überfälligen Verleih von Hand per E-Mail anmahnen.
+     */
+    public function remind(ExternalIssue $externalIssue, InventoryLendingSettings $lendingSettings): JsonResponse
+    {
+        $this->authorize('update', $externalIssue);
+        abort_unless($lendingSettings->rental_desk_enabled && $externalIssue->is_rental, 404);
+        abort_unless(
+            $externalIssue->handed_over_at !== null && $externalIssue->overdue_unreturned,
+            409,
+            __('Only an overdue rental can be reminded.')
+        );
+        abort_if(
+            blank($externalIssue->external_email),
+            422,
+            __('This rental has no e-mail address.')
+        );
+
+        $issue = $this->externalIssueService->sendOverdueReminder($externalIssue);
+
+        return response()->json([
+            'customer_overdue_notice_sent_at' => $issue->customer_overdue_notice_sent_at?->toIso8601String(),
+        ]);
+    }
+
+    /**
+     * Verspätungsgebühr an einen überfälligen Verleih hängen; die Summe und ein offener Rest kommen zurück.
+     */
+    public function lateFee(
+        Request $request,
+        ExternalIssue $externalIssue,
+        InventoryLendingSettings $lendingSettings
+    ): JsonResponse {
+        $this->authorize('update', $externalIssue);
+        abort_unless(
+            $lendingSettings->rental_desk_enabled && $lendingSettings->pricing_enabled && $externalIssue->is_rental,
+            404
+        );
+        abort_unless(
+            $externalIssue->handed_over_at !== null && $externalIssue->overdue_unreturned,
+            409,
+            __('A late fee is only possible for an overdue rental.')
+        );
+
+        $validated = $request->validate(['amount' => ['required', 'numeric', 'gt:0', 'max:999999']]);
+
+        $issue = $this->externalIssueService->addLateFee($externalIssue, (float) $validated['amount']);
+        $issue->loadMissing('articles');
+
+        return response()->json([
+            'pricing' => $issue->pricing,
+            'payment_open' => $issue->payment_open,
+        ]);
     }
 
     /**

@@ -46,6 +46,7 @@ class InventoryLendingSettingsController extends Controller
         $validated = $request->validate([
             'rental_desk_enabled' => ['required', 'boolean'],
             'rental_customer_reminders' => ['sometimes', 'boolean'],
+            'rental_auto_cancel_days' => ['sometimes', 'integer', 'min:0', 'max:365'],
             // CRM-Felder für E-Mail, Telefon und Adresse der Funduskund*innen
             'rental_crm_email_property_id' => ['sometimes', 'nullable', 'integer', 'exists:crm_properties,id'],
             'rental_crm_phone_property_id' => ['sometimes', 'nullable', 'integer', 'exists:crm_properties,id'],
@@ -58,6 +59,9 @@ class InventoryLendingSettingsController extends Controller
             if (array_key_exists($key, $validated)) {
                 $this->settings->{$key} = $validated[$key] !== null ? (int) $validated[$key] : null;
             }
+        }
+        if (array_key_exists('rental_auto_cancel_days', $validated)) {
+            $this->settings->rental_auto_cancel_days = (int) $validated['rental_auto_cancel_days'];
         }
         if (array_key_exists('rental_customer_reminders', $validated)) {
             $this->settings->rental_customer_reminders = (bool) $validated['rental_customer_reminders'];

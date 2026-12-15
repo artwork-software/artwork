@@ -35,6 +35,9 @@ class InventoryLendingSettings extends Settings
     /** Erinnerungsmails an Ausleihende (Vortag der Rückgabe und einmal bei Überfälligkeit). */
     public bool $rental_customer_reminders = true;
 
+    /** Nicht abgeholte Reservierungen nach so vielen Tagen automatisch absagen (0 = nie). */
+    public int $rental_auto_cancel_days = 0;
+
     /** CRM-Felder, in denen E-Mail, Telefon und Adresse von Funduskund*innen stehen (IDs von CRM-Eigenschaften). */
     public ?int $rental_crm_email_property_id = null;
 

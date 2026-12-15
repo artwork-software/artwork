@@ -119,5 +119,8 @@ const onCameraScan = async (content) => {
     await handle(content)
 }
 
-defineExpose({ focus: () => inputRef.value?.focus?.() })
+defineExpose({
+    focus: () => inputRef.value?.focus?.(),
+    openCamera: () => { showCamera.value = true },
+})
 </script>

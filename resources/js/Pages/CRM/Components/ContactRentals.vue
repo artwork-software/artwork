@@ -1,6 +1,12 @@
 <template>
     <!-- Ausleihen aus dem Fundus dieses Kontakts: laufende zuerst, dann vergangene -->
     <div>
+        <div class="mb-4 flex justify-end">
+            <a :href="route('extern-issue-of-material.rental-desk', { contact: contactId })" class="ui-button">
+                <IconCirclePlus class="size-4" stroke-width="1.5" aria-hidden="true" />
+                {{ $t('New rental') }}
+            </a>
+        </div>
         <div v-if="loading" class="space-y-2 animate-pulse" aria-hidden="true">
             <div class="h-14 rounded-lg bg-surface-sunken"></div>
             <div class="h-14 rounded-lg bg-surface-sunken"></div>
@@ -41,6 +47,7 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import axios from 'axios'
+import { IconCirclePlus } from '@tabler/icons-vue'
 import BaseAlertComponent from '@/Components/Alerts/BaseAlertComponent.vue'
 import { useInstanceFormat } from '@/Composeables/InstanceFormat.js'
 import { groupRentals } from '@/Pages/IssueOfMaterial/Components/rentalDeskTools.js'

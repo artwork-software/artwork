@@ -665,6 +665,16 @@ class InventoryArticle extends Model
     }
 
     /**
+     * Für den Verleih freigegeben: „Im Shop zeigen“ am Artikel und an seiner Kategorie.
+     */
+    public function scopeReleasedForRental(Builder $builder): Builder
+    {
+        return $builder
+            ->where('inventory_articles.show_in_shop', true)
+            ->whereHas('category', fn (Builder $query) => $query->where('show_in_shop', true));
+    }
+
+    /**
      * Inventarartikel, die diese Person sehen darf (core-visibility-scopes, Konzept B1 §2).
      *
      * Aus der Oberflaeche extrahiert, nicht erfunden: Die Inventarliste

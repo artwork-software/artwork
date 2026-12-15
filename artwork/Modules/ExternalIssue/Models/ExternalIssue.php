@@ -29,6 +29,8 @@ use Illuminate\Database\Eloquent\Relations\MorphToMany;
  * @property \Illuminate\Support\Carbon|null $updated_at
  * @property-read bool $counts_as_returned
  * @property-read bool $overdue_unreturned
+ * @property \Illuminate\Support\Carbon|null $handed_over_at
+ * @property-read string|null $rental_state
  */
 class ExternalIssue extends Model
 {
@@ -36,6 +38,10 @@ class ExternalIssue extends Model
 
     public const RETURN_STATUS_RETURNED = 'returned';
     public const RETURN_STATUS_NOT_RETURNED = 'not_returned';
+
+    public const RENTAL_STATE_RESERVED = 'reserved';
+    public const RENTAL_STATE_LENT = 'lent';
+    public const RENTAL_STATE_RETURNED = 'returned';
 
     /**
      * Frühester Start der Rückgabe-Erfassung (Status + Erinnerung, Release 13.08.2026). Der tatsächliche
@@ -52,7 +58,7 @@ class ExternalIssue extends Model
         'name', 'price_mode', 'discount_name', 'discount_type', 'discount_value',
         'is_rental', 'paid_at', 'payment_method', 'paid_amount',
         'crm_contact_id', 'customer_reminder_sent_at', 'customer_overdue_notice_sent_at',
-        'signature_path', 'signed_name', 'signed_at', 'return_conditions_applied_at',
+        'signature_path', 'signed_name', 'signed_at', 'return_conditions_applied_at', 'handed_over_at',
     ];
 
     /** Der Dateipfad der Unterschrift bleibt intern; nach außen geht nur, dass und wann unterschrieben wurde. */
@@ -73,6 +79,7 @@ class ExternalIssue extends Model
         'customer_overdue_notice_sent_at' => 'datetime',
         'signed_at' => 'datetime',
         'return_conditions_applied_at' => 'datetime',
+        'handed_over_at' => 'datetime',
         'issue_date' => 'date:Y-m-d',
         'return_date' => 'date:Y-m-d',
         'return_notification_sent_at' => 'datetime',
@@ -90,6 +97,7 @@ class ExternalIssue extends Model
         'return_date_formatted',
         'counts_as_returned',
         'overdue_unreturned',
+        'rental_state',
         'pricing',
         'payment_open',
         'article_pieces',
@@ -381,6 +389,23 @@ class ExternalIssue extends Model
         return $this->return_status === self::RETURN_STATUS_RETURNED ||
             $this->received_by_id !== null ||
             $this->isUntrackedLegacyIssue();
+    }
+
+    /**
+     * Stand eines Verleihs: reserviert (noch nicht übergeben), ausgegeben oder zurück.
+     * Andere Ausgaben haben keinen.
+     */
+    public function getRentalStateAttribute(): ?string
+    {
+        if (!$this->is_rental) {
+            return null;
+        }
+
+        if ($this->isReturned()) {
+            return self::RENTAL_STATE_RETURNED;
+        }
+
+        return $this->handed_over_at === null ? self::RENTAL_STATE_RESERVED : self::RENTAL_STATE_LENT;
     }
 
     /**

@@ -104,9 +104,27 @@
                                 <span class="inline-flex items-center gap-1.5">
                                     <span class="inline-block h-1 w-3 rounded-sm bar-stripe-legend-dropdown"></span>{{ $t('External issue') }}
                                 </span>
+                                <span v-if="$page.props.inventoryRentalEnabled" class="inline-flex items-center gap-1.5">
+                                    <span class="inline-block h-1.5 w-3 rounded-sm bar-stripe-legend-rental"></span>{{ $t('Rental') }}
+                                </span>
                             </div>
                         </div>
                     </teleport>
+
+                    <!-- Offene Rückgaben auf einen Blick: sichtbar, sobald es welche gibt, ein Klick filtert -->
+                    <button
+                        v-if="openReturnArticleIds.length || onlyOpenReturns"
+                        type="button"
+                        class="inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[11px] font-medium transition-colors"
+                        :class="onlyOpenReturns ? 'border-danger bg-danger text-white' : 'border-danger-border bg-danger-surface text-danger hover:bg-danger-surface/70'"
+                        :aria-pressed="onlyOpenReturns"
+                        v-tooltip.bottom="{ value: $t('Return date passed and return not entered yet'), class: 'aw-tooltip' }"
+                        @click="onlyOpenReturns = !onlyOpenReturns"
+                    >
+                        <IconClockExclamation class="size-4" />
+                        {{ $t('Open returns') }}
+                        <span class="tabular-nums">{{ openReturnArticleIds.length }}</span>
+                    </button>
 
                     <!-- Display settings (extensible panel; holds the "only planned" toggle) -->
                     <div class="relative shrink-0" data-settings-wrapper ref="settingsBtnRef">
@@ -146,6 +164,15 @@
                                     class="size-3.5 rounded border-border text-accent-600 focus:ring-accent-600"
                                 />
                                 {{ $t('Only overbooked articles') }}
+                            </label>
+                            <label class="mt-2 flex items-center gap-2 text-[12px] font-medium text-text-muted cursor-pointer select-none">
+                                <input
+                                    type="checkbox"
+                                    v-model="onlyOpenReturns"
+                                    class="size-3.5 rounded border-border text-accent-600 focus:ring-accent-600"
+                                />
+                                {{ $t('Only articles with open returns') }}
+                                <span v-if="openReturnArticleIds.length" class="rounded-full bg-danger-surface px-1.5 text-[10px] font-semibold text-danger">{{ openReturnArticleIds.length }}</span>
                             </label>
 
                             <!-- Ansichtsübergreifend (users-Spalte) — gleiche Einstellung wie in den Kalender-Anzeigeoptionen -->
@@ -210,10 +237,10 @@
                             <div v-if="!(filteredGroupedArticles ?? []).length" class="sticky left-0 w-fit px-4 py-8 text-sm text-text-subtle flex items-center gap-3">
                                 <span>{{ $t('No articles match your search or filters.') }}</span>
                                 <button
-                                    v-if="searchFilter || onlyPlanned || onlyOverbooked"
+                                    v-if="searchFilter || onlyPlanned || onlyOverbooked || onlyOpenReturns"
                                     type="button"
                                     class="text-accent-600 hover:text-accent-700 underline underline-offset-2"
-                                    @click="searchFilter = ''; onlyPlanned = false; onlyOverbooked = false"
+                                    @click="searchFilter = ''; onlyPlanned = false; onlyOverbooked = false; onlyOpenReturns = false"
                                 >
                                     {{ $t('Reset all filters') }}
                                 </button>
@@ -249,6 +276,7 @@
                                         :dates="dates"
                                         :availability="availability"
                                         :issues-for-article="issuesByArticle[article.id] || []"
+                                        :open-returns="onlyOpenReturns ? openReturns[article.id] : undefined"
                                         :highlighted-project-ids="highlightedProjectIds"
                                         @cellClick="openCellPanel"
                                         @barClick="openBarPanel"
@@ -286,6 +314,7 @@
                                                 :dates="dates"
                                                 :availability="availability"
                                                 :issues-for-article="issuesByArticle[article.id] || []"
+                                        :open-returns="onlyOpenReturns ? openReturns[article.id] : undefined"
                                                 :highlighted-project-ids="highlightedProjectIds"
                                                 @cellClick="openCellPanel"
                                                 @barClick="openBarPanel"
@@ -381,7 +410,8 @@
 import AppLayout from "@/Layouts/AppLayout.vue";
 import { router, usePage } from "@inertiajs/vue3";
 import { ref, reactive, onMounted, onUnmounted, watch, computed, defineAsyncComponent, provide, nextTick } from "vue";
-import { IconAdjustmentsHorizontal, IconCalendarEvent, IconChevronRight, IconInfoCircle } from "@tabler/icons-vue";
+import { IconAdjustmentsHorizontal, IconCalendarEvent, IconChevronRight, IconClockExclamation, IconInfoCircle } from "@tabler/icons-vue";
+import { groupsWithOpenReturns } from "@/Pages/IssueOfMaterial/Components/rentalDeskTools.js";
 import { overbookedArticleIds } from "@/Pages/Inventory/Composables/inventoryListTools.js";
 import debounce from "lodash.debounce";
 import axios from "axios";
@@ -407,6 +437,8 @@ const props = defineProps({
     issues: { type: Array, required: false, default: () => [] },
     projects: { type: Array, required: false, default: () => [] },
     projectMaterialIssueTabId: { type: Number, required: false, default: 1 },
+    /** offene Rückgaben je Artikel-ID: Rückgabedatum überschritten, Rückgabe nicht eingetragen */
+    openReturns: { type: Object, required: false, default: () => ({}) },
     planningSettings: {
         type: Object,
         required: false,
@@ -584,6 +616,9 @@ const shareCalendarDate = ref(usePage().props.auth.user.share_calendar_date ?? f
 const isArticlePlanned = (article) => (issuesByArticle.value[article.id]?.length ?? 0) > 0;
 // Schnellfilter "nur überbuchte" (bewusst nicht gespeichert: ein Blick, kein Dauerzustand)
 const onlyOverbooked = ref(false);
+// Schnellfilter "offene Rückgaben": Rückgabedatum vorbei, Rückgabe noch nicht eingetragen
+const onlyOpenReturns = ref(false);
+const openReturnArticleIds = computed(() => Object.keys(props.openReturns ?? {}).map(Number));
 const overbookedIds = computed(() => overbookedArticleIds(props.availability, props.dates));
 const todayInRange = computed(() => (props.dates ?? []).some((date) => date.date === todayIso));
 // Spaltenbreite 96px (w-24), davor die 220px breite, angeheftete Artikelspalte
@@ -644,7 +679,9 @@ const searchFilteredGroups = computed(() => {
 
 // Ref 1.18: apply the "only planned" filter on top of the search result.
 const filteredGroupedArticles = computed(() => {
-    const groups = searchFilteredGroups.value;
+    const groups = onlyOpenReturns.value
+        ? groupsWithOpenReturns(searchFilteredGroups.value, openReturnArticleIds.value)
+        : searchFilteredGroups.value;
     if (!onlyPlanned.value && !onlyOverbooked.value) {
         return groups;
     }
@@ -930,6 +967,16 @@ const InventoryFunctionBarFilter = defineAsyncComponent({
     position: sticky;
     position: -webkit-sticky;
     box-shadow: 2px 0 4px -1px rgba(0, 0, 0, 0.1);
+}
+
+.bar-stripe-legend-rental {
+    background-image: repeating-linear-gradient(
+        90deg,
+        rgb(16 185 129) 0,
+        rgb(16 185 129) 2px,
+        rgba(16, 185, 129, 0.35) 2px,
+        rgba(16, 185, 129, 0.35) 4px
+    );
 }
 
 .bar-stripe-legend,

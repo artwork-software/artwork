@@ -321,6 +321,16 @@ class AuthServiceProvider extends ServiceProvider
                 PermissionEnum::INVENTORY_CREATE_EDIT->value,
                 PermissionEnum::INVENTORY_DELETE->value,
                 PermissionEnum::INVENTORY_DISPOSITION->value,
+                PermissionEnum::INVENTORY_RENTAL->value,
+            ]);
+        });
+
+        // Verleih-Arbeitsplatz (Kasse, Ausleihen, Shop-Anfragen): eigenes Recht "Verleih"; die
+        // Inventardisposition schließt ihn ein. Admins via Gate::before.
+        Gate::define('work-rental-desk', static function (User $user): bool {
+            return $user->canAny([
+                PermissionEnum::INVENTORY_DISPOSITION->value,
+                PermissionEnum::INVENTORY_RENTAL->value,
             ]);
         });
     }

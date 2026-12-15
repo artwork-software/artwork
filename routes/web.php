@@ -3681,7 +3681,8 @@ Route::group(['middleware' => ['auth']], function (): void {
             ->name('inventory.identifiers.labels');
 
         // Anfragen aus dem öffentlichen Shop: ansehen, in eine Ausgabe übernehmen oder ablehnen
-        Route::middleware('can:' . PermissionEnum::INVENTORY_DISPOSITION->value)->group(function (): void {
+        // (Recht "Verleih" oder Inventardisposition)
+        Route::middleware('can:work-rental-desk')->group(function (): void {
             Route::get('/shop-requests', [
                 \Artwork\Modules\Inventory\Http\Controllers\InventoryShopRequestController::class,
                 'index',
@@ -4423,6 +4424,9 @@ Route::group(['middleware' => ['auth']], function (): void {
         Route::get('/{externalIssue}/return-options', 'returnOptions')
             ->name('extern-issue-of-material.return-options');
         Route::post('/{externalIssue}/extend', 'extend')->name('extern-issue-of-material.extend');
+        Route::post('/{externalIssue}/hand-over', 'handOver')->name('extern-issue-of-material.hand-over');
+        Route::post('/{externalIssue}/cancel-reservation', 'cancelReservation')
+            ->name('extern-issue-of-material.cancel-reservation');
         Route::post('/{externalIssue}/signature', 'sign')->name('extern-issue-of-material.signature');
         Route::delete('/{externalIssue}/signature', 'unsign')->name('extern-issue-of-material.signature.destroy');
         Route::get('/customer-contact/{crmContact}', 'customerContact')

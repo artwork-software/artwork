@@ -323,7 +323,7 @@ const closeIssueOfMaterialModal = () => {
  * Anfragen aus dem öffentlichen Shop: Liste öffnen und aus einer Anfrage eine vorbelegte Ausgabe bauen.
  */
 const shopRequestsAvailable = computed(() => !!page.props.inventoryShopEnabled
-    && (can('inventory.disposition') || is('artwork admin')));
+    && (can('inventory.disposition | inventory.rental') || is('artwork admin')));
 const showShopRequestsModal = ref(page.props.urlParameters?.shop_requests === '1' && shopRequestsAvailable.value);
 const openShopRequestCount = ref(0);
 const showLentOverview = ref(false);

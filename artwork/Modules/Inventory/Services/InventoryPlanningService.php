@@ -85,6 +85,8 @@ class InventoryPlanningService
             'dataArray'       => [$start->format('Y-m-d'), $end->format('Y-m-d')],
             'issues'          => $issuesData['issues'],
             'projects'        => $issuesData['projects'],
+            // Schnellfilter "offene Rückgaben": unabhängig vom gezeigten Zeitraum
+            'openReturns' => $this->openReturnsByArticle($articleIds),
             // Ref 1.18: persistierte Planungs-View-Einstellungen pro User.
             'planningSettings' => [
                 'only_planned'       => (bool) ($filter->only_planned ?? false),
@@ -92,6 +94,62 @@ class InventoryPlanningService
                 'open_subcategories' => $filter->open_subcategories ?? [],
             ],
         ];
+    }
+
+    /**
+     * Artikel, die in einer externen Ausgabe oder einem Verleih stecken, deren Rückgabedatum vorbei
+     * und deren Rückgabe noch nicht eingetragen ist.
+     *
+     * @param array<int, int> $articleIds
+     * @return array<int, int>
+     */
+    public function articleIdsWithOpenReturns(array $articleIds): array
+    {
+        return array_keys($this->openReturnsByArticle($articleIds));
+    }
+
+    /**
+     * Offene Rückgaben je Artikel mit dem, was man zum Nachfassen braucht: wer hat es, seit wann fällig.
+     * Eine Reservierung, die nie übergeben wurde, ist keine offene Rückgabe.
+     *
+     * @param array<int, int> $articleIds
+     * @return array<int, array<int, array{issue_id: int, borrower: string|null, return_date: string,
+     *     is_rental: bool, quantity: int}>>
+     */
+    public function openReturnsByArticle(array $articleIds): array
+    {
+        if ($articleIds === []) {
+            return [];
+        }
+
+        $issues = ExternalIssue::query()
+            ->where('external_issues.return_date', '<', Carbon::today()->toDateString())
+            ->notReturned()
+            ->where(function ($query): void {
+                $query->where('is_rental', false)->orWhereNotNull('handed_over_at');
+            })
+            ->whereHas('articles', fn ($query) => $query->whereIn('inventory_articles.id', $articleIds))
+            ->with(['articles' => fn ($query) => $query
+                ->select('inventory_articles.id')
+                ->whereIn('inventory_articles.id', $articleIds)])
+            ->orderBy('return_date')
+            ->get();
+
+        $byArticle = [];
+        foreach ($issues as $issue) {
+            foreach ($issue->articles as $article) {
+                $byArticle[(int) $article->id][] = [
+                    'issue_id' => (int) $issue->id,
+                    'borrower' => $issue->external_name ?: $issue->name,
+                    'return_date' => $issue->return_date->toDateString(),
+                    'is_rental' => (bool) $issue->is_rental,
+                    'quantity' => (int) ($article->pivot->quantity ?? 0),
+                ];
+            }
+        }
+        ksort($byArticle);
+
+        return $byArticle;
     }
 
     /**
@@ -202,6 +260,9 @@ class InventoryPlanningService
             $issues[] = [
                 'id'                 => $issue->id,
                 'type'               => 'extern',
+                // Verleih an Publikum statt Ausgabe an ein Partnerhaus: eigener Balken in der Planung
+                'is_rental'          => (bool) $issue->is_rental,
+                'rental_state'       => $issue->rental_state,
                 'name'               => $issue->name ?: ($receiverName ?: 'Leihschein #' . $issue->id),
                 'start'              => Carbon::parse($issue->issue_date)->toDateString(),
                 'end'                => ($issue->effectiveReturnDate() ?? Carbon::parse($issue->issue_date))

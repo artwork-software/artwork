@@ -1,5 +1,13 @@
 <template>
-    <ArtworkBaseModal title="Enter return" description="Enter the return of an external material issue" @close="$emit('close')">
+    <ArtworkBaseModal
+        :title="isRental ? 'Take back rental' : 'Enter return'"
+        :description="isRental ? 'Check the returned items and close the rental.' : 'Enter the return of an external material issue'"
+        @close="$emit('close')"
+    >
+        <!-- Verleih: bei der Rückgabe an offene Beträge erinnern, solange die Person noch am Tresen steht -->
+        <p v-if="openAmountNotice" class="mb-4 rounded-md border border-warning-border bg-warning-surface p-3 text-sm text-warning" role="alert">
+            {{ openAmountNotice }}
+        </p>
         <!-- Zustand je Stück: wer nicht einsatzbereit zurückkommt, zählt bis zur Freigabe nicht als verfügbar -->
         <div v-if="positions.length" class="mb-4">
             <h3 class="font-lexend text-sm font-semibold text-text">{{ $t('Condition of the returned items') }}</h3>
@@ -27,7 +35,7 @@
             </ul>
         </div>
 
-        <BaseTextarea id="return_remarks" label="Defects after return" v-model="externalIssueForm.return_remarks" placeholder="Enter return remarks" />
+        <BaseTextarea id="return_remarks" label="Defects after return" v-model="externalIssueForm.return_remarks" :placeholder="$t('Enter return remarks')" />
 
         <div class="flex items-center justify-between mt-4">
             <BaseUIButton is-cancel-button :label="$t('Cancel')" @click="$emit('close')"/>
@@ -47,6 +55,9 @@ import {useForm} from "@inertiajs/vue3";
 import BaseUIButton from "@/Artwork/Buttons/BaseUIButton.vue";
 import SearchableSelect from "@/Artwork/Listbox/SearchableSelect.vue";
 import { changedConditions, returnRows } from "@/Pages/IssueOfMaterial/Components/returnConditions.js";
+import { paymentNotice } from "@/Pages/IssueOfMaterial/Components/rentalDeskTools.js";
+import { useInstanceFormat } from "@/Composeables/InstanceFormat.js";
+import { useTranslation } from "@/Composeables/Translation.js";
 
 const props = defineProps({
     externalIssue: {
@@ -69,6 +80,24 @@ const props = defineProps({
 })
 
 const emits = defineEmits(['close'])
+
+const $t = useTranslation()
+const { formatCurrency } = useInstanceFormat()
+const isRental = computed(() => !!props.externalIssue.is_rental)
+const openAmountNotice = computed(() => {
+    if (!isRental.value || !props.externalIssue.pricing) {
+        return ''
+    }
+    const kind = paymentNotice(props.externalIssue, props.externalIssue.pricing.total)
+    if (kind === 'unpaid') {
+        return $t('Not paid yet: {amount}', { amount: formatCurrency(props.externalIssue.pricing.total) })
+    }
+    if (kind === 'open') {
+        return $t('Still to pay: {amount}', { amount: formatCurrency(props.externalIssue.payment_open) })
+    }
+
+    return ''
+})
 
 const externalIssueForm = useForm({
     return_remarks: props.externalIssue.return_remarks,

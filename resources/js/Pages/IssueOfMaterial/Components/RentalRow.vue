@@ -135,7 +135,7 @@
     <issue-of-material-modal v-if="showEdit" :extern-material-issue="rental" :is-extern-or-intern="true" @close="showEdit = false" />
     <SignatureModal v-if="showSignature" :issue="rental" @close="showSignature = false" />
     <ExtendRentalModal v-if="showExtend" :issue="rental" @close="showExtend = false" />
-    <EnterExternalIssueReturnModal v-if="showReturn" :external-issue="rental" @close="showReturn = false" />
+    <EnterExternalIssueReturnModal v-if="showReturn" :external-issue="rentalWithPayment" @close="showReturn = false" />
     <ExternalMaterialIssueDetailModal v-if="showDetail" :issue="rental" @close="showDetail = false" />
     <CancelReservationModal v-if="showCancel" :rental="rental" @close="showCancel = false" />
     <ConfirmDeleteModal
@@ -248,6 +248,8 @@ watch(
     }
 )
 const paymentNoticeKind = computed(() => paymentNotice(payment.value, props.rental.pricing?.total))
+/** Der Rückgabe-Dialog bekommt den Zahlungsstand der Zeile, sonst meldet er nach einem frischen Bezahlt-Vermerk noch „nicht bezahlt“ */
+const rentalWithPayment = computed(() => ({ ...props.rental, ...payment.value }))
 const setPayment = async (paid, method = null) => {
     try {
         const { data } = await axios.post(route('extern-issue-of-material.payment', props.rental.id), { paid, payment_method: method })

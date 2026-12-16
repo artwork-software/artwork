@@ -138,20 +138,8 @@
         "area": null
     },
     {
-        "name": "checklists.create",
-        "path": "/checklists/create",
-        "label": null,
-        "area": null
-    },
-    {
         "name": "collecting_societies.index",
         "path": "/collecting_societies",
-        "label": null,
-        "area": null
-    },
-    {
-        "name": "comments.create",
-        "path": "/comments/create",
         "label": null,
         "area": null
     },
@@ -282,6 +270,12 @@
         "area": "Kalender"
     },
     {
+        "name": "event-verifications.open-count",
+        "path": "/event-verifications/open-count",
+        "label": null,
+        "area": null
+    },
+    {
         "name": "event-verifications.requests",
         "path": "/event-verifications/requests",
         "label": null,
@@ -356,6 +350,12 @@
     {
         "name": "extern-issue-of-material.index",
         "path": "/extern-issue-of-material",
+        "label": null,
+        "area": null
+    },
+    {
+        "name": "extern-issue-of-material.print-many",
+        "path": "/extern-issue-of-material/print-many",
         "label": null,
         "area": null
     },
@@ -448,6 +448,12 @@
         "path": "/issue-of-material",
         "label": "Materialausgaben",
         "area": "Inventarsystem"
+    },
+    {
+        "name": "issue-of-material.print-many",
+        "path": "/issue-of-material/print-many",
+        "label": null,
+        "area": null
     },
     {
         "name": "issue-of-material.search-for-copy",
@@ -588,6 +594,12 @@
         "area": "Kalender"
     },
     {
+        "name": "process-builder.index",
+        "path": "/settings/process-builder",
+        "label": null,
+        "area": null
+    },
+    {
         "name": "project-day-assignments.full-period.index",
         "path": "/project-day-assignments/full-period",
         "label": null,
@@ -666,12 +678,6 @@
         "area": null
     },
     {
-        "name": "projects.create",
-        "path": "/projects/create",
-        "label": null,
-        "area": null
-    },
-    {
         "name": "projects.search",
         "path": "/projects/search",
         "label": null,
@@ -686,6 +692,12 @@
     {
         "name": "projects.settings.trashed",
         "path": "/trashedProjects/settings",
+        "label": null,
+        "area": null
+    },
+    {
+        "name": "projects.similar-names",
+        "path": "/projects/similar-names",
         "label": null,
         "area": null
     },
@@ -752,6 +764,12 @@
     {
         "name": "settings.tickets.billing",
         "path": "/settings/tickets/billing",
+        "label": null,
+        "area": null
+    },
+    {
+        "name": "settings.tickets.discounts",
+        "path": "/settings/tickets/discounts",
         "label": null,
         "area": null
     },
@@ -906,12 +924,6 @@
         "area": "Dienstplan"
     },
     {
-        "name": "shifts.copy-week.preview",
-        "path": "/project/copy-week/preview",
-        "label": null,
-        "area": null
-    },
-    {
         "name": "shifts.crafts",
         "path": "/shifts/crafts",
         "label": null,
@@ -986,12 +998,6 @@
     {
         "name": "tab.list",
         "path": "/settings/tab/list",
-        "label": null,
-        "area": null
-    },
-    {
-        "name": "task_templates.create",
-        "path": "/task_templates/create",
         "label": null,
         "area": null
     },
@@ -1110,6 +1116,12 @@
         "area": null
     },
     {
+        "name": "trash.counts",
+        "path": "/trash/counts",
+        "label": null,
+        "area": null
+    },
+    {
         "name": "two-factor.login",
         "path": "/two-factor-challenge",
         "label": null,
@@ -1142,12 +1154,6 @@
     {
         "name": "user.browser-sessions.index",
         "path": "/user/browser-sessions",
-        "label": null,
-        "area": null
-    },
-    {
-        "name": "user.invite",
-        "path": "/users/invitations/invite",
         "label": null,
         "area": null
     },

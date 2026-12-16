@@ -6,9 +6,11 @@ use Artwork\Modules\AiAssistant\Models\AiActionBatch;
 use Artwork\Modules\AiAssistant\Models\AiConversation;
 use Artwork\Modules\AiAssistant\Models\AiConversationTurn;
 use Artwork\Modules\AiAssistant\Support\AiActionHash;
+use Artwork\Modules\AiAssistant\Support\AiScopes;
 use Artwork\Modules\User\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
+use Laravel\Passport\AccessToken;
 use Laravel\Passport\Passport;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -132,9 +134,24 @@ class AiActionService
 
         $this->releaseConversation($turn);
 
-        // Single-Use: das Write-Token ist mit der Ausfuehrung verbraucht (W2 §3).
-        if (is_string($action['jti'] ?? null)) {
-            Passport::token()->newQuery()->whereKey($action['jti'])->update(['revoked' => true]);
+        // Single-Use (W2 §3): eine zweite Ausfuehrung scheitert ab hier am Status `executed`. Das
+        // Token selbst wird erst mit dem Bestaetigungs-Turn revoziert (burnWriteToken) — artwork-ai
+        // speichert ihn mit genau diesem Token (ai:transcript); hier revoziert, bekam es 401.
+    }
+
+    /**
+     * Revoziert das aufrufende Token, wenn es ein Write-Token ist (AiConversationApiController::storeTurn).
+     * Unbenutzt laeuft es nach AiSessionService::TTL_MINUTES ab; schreiben kann es nach der
+     * Ausfuehrung ohnehin nicht mehr.
+     */
+    public function burnWriteToken(User $user): void
+    {
+        $token = $user->token();
+
+        if ($token instanceof AccessToken && $token->can(AiScopes::WRITE)) {
+            Passport::token()->newQuery()
+                ->whereKey((string) $token->oauth_access_token_id)
+                ->update(['revoked' => true]);
         }
     }
 

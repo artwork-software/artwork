@@ -98,6 +98,10 @@ class GeneralSettings extends Settings
     // und verdichtet, das Original wird dabei ersetzt.
     public bool $inventory_article_image_keep_original = true;
 
+    // Ansprechweg bei fehlenden Rechten (z. B. "IT-Support, Tel. 123"); steht in jeder Ablehnungsmeldung.
+    // Leer: allgemeiner Hinweis auf Personen mit Admin-Rechten.
+    public string $permission_contact_hint = '';
+
     public static function group(): string
     {
         return 'general';

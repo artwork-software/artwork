@@ -62,6 +62,26 @@
             </SettingsCard>
 
             <SettingsCard
+                :title="$t('Contact for permissions')"
+                :description="$t('Shown whenever artwork refuses an action because a permission is missing or a module is switched off.')"
+            >
+                <div class="max-w-3xl">
+                    <BaseInput
+                        id="permissionContactHint"
+                        v-model="form.permissionContactHint"
+                        label="Who grants permissions in your house?"
+                        :maxlength="PERMISSION_CONTACT_HINT_MAX_LENGTH"
+                        :error="form.errors.permissionContactHint ?? ''"
+                        :disabled="!canEdit"
+                        @update:model-value="form.clearErrors('permissionContactHint')"
+                    />
+                    <p class="mt-1 text-xs text-text-subtle">
+                        {{ $t('For example a team, a name or a phone number. If the field is empty, the message asks people to contact a person with admin rights.') }}
+                    </p>
+                </div>
+            </SettingsCard>
+
+            <SettingsCard
                 :title="$t('Emails')"
                 :description="$t('Sender addresses and the footer that is added to every email.')"
             >
@@ -249,6 +269,7 @@ import {useUnsavedChangesGuard} from '@/Composeables/useUnsavedChangesGuard.js'
 import {showAppToast, toastValidationErrors} from '@/Helper/appToast.js'
 import {
     EMAIL_FOOTER_MAX_LENGTH,
+    PERMISSION_CONTACT_HINT_MAX_LENGTH,
     formValuesFrom,
     invalidFields,
 } from '@/Pages/CommunicationAndLegal/communicationAndLegal.js'

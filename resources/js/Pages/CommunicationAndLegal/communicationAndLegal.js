@@ -18,6 +18,7 @@ export const FORM_FIELDS = [
     'letterheadZipCode',
     'letterheadCity',
     'letterheadEmail',
+    'permissionContactHint',
 ]
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -25,6 +26,9 @@ const HTTPS_URL_PATTERN = /^https:\/\/[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}(:[0-9]+)?(\/[
 
 const EMAIL_FIELDS = ['invitationEmail', 'businessEmail', 'letterheadEmail']
 const LINK_FIELDS = ['impressumLink', 'privacyLink']
+
+/** Ansprechweg bei fehlenden Rechten: steht in jeder Ablehnungsmeldung, deshalb kurz */
+export const PERMISSION_CONTACT_HINT_MAX_LENGTH = 160
 
 /** Mail-Fuß: höchstens so viele Zeichen nimmt der Server an */
 export const EMAIL_FOOTER_MAX_LENGTH = 5000

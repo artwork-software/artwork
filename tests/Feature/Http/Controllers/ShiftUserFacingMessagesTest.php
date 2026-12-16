@@ -33,7 +33,11 @@ final class ShiftUserFacingMessagesTest extends FeatureTestCase
         ]);
 
         $response->assertForbidden()
-            ->assertJsonPath('message', __('You need the permission "Plan shifts" for this.'));
+            ->assertJsonPath('denial.headline', __('You need the permission "Plan shifts" for this.'))
+            ->assertJsonPath(
+                'message',
+                __('You need the permission "Plan shifts" for this.') . ' ' . __('Please ask a person with admin rights.')
+            );
     }
 
     #[Test]

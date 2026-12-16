@@ -311,11 +311,16 @@ final class SecurityScanAiChannelRegressionTest extends TestCase
         $this->actingAsUserWith([PermissionEnum::INVENTORY_VIEW->value]);
 
         $this->setModule('inventory', false);
-        $this->getJson('/%69nventory/articles')->assertStatus(401);
-        $this->getJson('/inventory/articles')->assertStatus(401);
+        // Ein abgeschaltetes Modul antwortet mit 403 und nennt das Modul (vorher 401 ohne Begründung).
+        $this->getJson('/%69nventory/articles')
+            ->assertForbidden()
+            ->assertJsonPath('denial.reason', 'module');
+        $this->getJson('/inventory/articles')
+            ->assertForbidden()
+            ->assertJsonPath('denial.reason', 'module');
 
         $this->setModule('inventory', true);
-        $this->assertNotSame(401, $this->getJson('/%69nventory/articles')->status());
+        $this->assertNotSame('module', $this->getJson('/%69nventory/articles')->json('denial.reason'));
     }
 
     // ---------------------------------------------------------------- F81: Datei einer Artikeleigenschaft löschen

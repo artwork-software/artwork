@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import {
     hasVisibleShiftInCells,
     resolveShiftPlanEmptyState,
+    shiftListEmptyReasons,
     shiftPlanFilteredReasons,
 } from '../../resources/js/Layouts/Components/ShiftPlanComponents/shiftPlanEmptyState.js'
 
@@ -70,4 +71,26 @@ test('week and daily view pass visibility and causes to the empty state', () => 
     assert.match(dailyView, /<ShiftPlanEmptyState[\s\S]*?:has-visible-shifts="dailyPlanHasVisibleShifts"[\s\S]*?:hide-unoccupied-days="hideUnoccupiedDays"/)
     // Tagesansicht: Summe aus dem Index-Rebuild statt eigenem Durchlauf über Räume × Tage
     assert.match(dailyView, /dailyPlanHasVisibleShifts = computed<boolean>\(\s*\(\) => filteredShiftsIndexPending\.value \|\| filteredShiftsTotal\.value > 0/)
+})
+
+test('list view names hidden fully staffed shifts and active filters as causes for an empty list', () => {
+    assert.deepEqual(shiftListEmptyReasons({}), [
+        '"Show fully staffed shifts" is off in the display settings: fully staffed shifts are hidden.',
+    ])
+    assert.deepEqual(shiftListEmptyReasons({showFullyStaffedShifts: true}), [])
+    assert.deepEqual(shiftListEmptyReasons({showFullyStaffedShifts: true, filtersActive: true}), [
+        'A filter is active — shifts outside the filter are not shown.',
+    ])
+    assert.equal(shiftListEmptyReasons({filtersActive: true}).length, 2)
+})
+
+test('list view wires the empty reasons and every reason is translated', () => {
+    const listView = read('resources/js/Pages/Shifts/ShiftPlanListView.vue')
+    assert.match(listView, /v-for="reason in emptyReasons"/)
+    for (const lang of ['de', 'en', 'nl']) {
+        const translations = JSON.parse(read(`lang/${lang}.json`))
+        for (const reason of shiftListEmptyReasons({filtersActive: true})) {
+            assert.ok(translations[reason], `${lang}: ${reason}`)
+        }
+    }
 })

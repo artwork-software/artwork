@@ -10,6 +10,7 @@
                 'Changes are saved automatically.',
             ]"
         />
+        <ReadOnlyNotice v-if="!canEdit" class="mb-4" permission="Tool settings" />
         <!-- Transparenz über die Serverobergrenze (Abnahme RG-04): PHP-Limit ist auslesbar,
              nginx kann zusätzlich begrenzen -->
         <div
@@ -134,6 +135,7 @@ import {useI18n} from 'vue-i18n'
 import {IconAlertTriangle, IconInfoCircle, IconX} from '@tabler/icons-vue'
 import ToolSettingsHeader from '@/Pages/ToolSettings/ToolSettingsHeader.vue'
 import SettingsGuideBanner from '@/Artwork/Guide/SettingsGuideBanner.vue'
+import ReadOnlyNotice from '@/Artwork/Feedback/ReadOnlyNotice.vue'
 import SettingsCard from '@/Artwork/Settings/SettingsCard.vue'
 import ArtworkBaseListbox from '@/Artwork/Listbox/ArtworkBaseListbox.vue'
 import BaseInput from '@/Artwork/Inputs/BaseInput.vue'

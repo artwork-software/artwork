@@ -305,6 +305,7 @@ class HandleInertiaRequests extends Middleware
                 'emailFooter' => $generalSettings->email_footer,
                 'invitationEmail' => $generalSettings->invitation_email,
                 'businessEmail' => $generalSettings->business_email,
+                'permissionContactHint' => $generalSettings->permission_contact_hint,
                 'playingTimeWindowStart' => $generalSettings->playing_time_window_start,
                 'playingTimeWindowEnd' => $generalSettings->playing_time_window_end,
                 'letterheadName' => $generalSettings->letterhead_name,

@@ -90,3 +90,22 @@ test('installed version links to its changelog page, everything else to the over
         `${MANUAL_BASE_URL}/en/docs/changelog/v1.8.1`,
     );
 });
+
+test('the manual entry of the navigation opens the chapter of the current page', async () => {
+    const { manualPathForPage, DEFAULT_MANUAL_PAGE } = await import('../../resources/js/Helper/manualLinks.js')
+
+    assert.equal(manualPathForPage('/calendar/view?date=2026-12-16'), 'calendar/calendar-view')
+    assert.equal(manualPathForPage('/shifts/view'), 'shift-plan/duty-roster')
+    assert.equal(manualPathForPage('/projects'), 'projects')
+    assert.equal(manualPathForPage('/projects/12/tab/3'), 'projects/project-view')
+    assert.equal(manualPathForPage('/users/7/info'), 'users/profiles-and-work-data')
+    assert.equal(manualPathForPage('/users'), 'users')
+    assert.equal(manualPathForPage('/inventory-management/article/planning'), 'inventory/article-planning')
+    assert.equal(manualPathForPage('/inventory/'), 'inventory/catalog')
+    assert.equal(manualPathForPage('/tool/branding'), 'system/tool-settings')
+    assert.equal(manualPathForPage('/trashedProjects'), 'recycle-bin')
+    // Unbekannte Seiten und Ähnlichkeiten im Präfix führen zum Einstieg, nicht in ein falsches Kapitel
+    assert.equal(manualPathForPage('/projectsettings'), DEFAULT_MANUAL_PAGE)
+    assert.equal(manualPathForPage('/something/else'), DEFAULT_MANUAL_PAGE)
+    assert.equal(manualPathForPage(null), DEFAULT_MANUAL_PAGE)
+})

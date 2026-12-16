@@ -151,3 +151,32 @@ test('components that show request errors themselves opt out of the global toast
         assert.equal(optOuts(read(file)), count, file)
     }
 })
+
+test('403 mit Erklärung des Servers: Toast nennt Recht und Ansprechweg', async () => {
+    const { accessDenialMessage, toastMessageForResponse } = await import('../../resources/js/Helper/appToast.js')
+    const response = {
+        status: 403,
+        data: {
+            message: 'Dir fehlt das Recht „Schichten planen“. Wende dich an eine Person mit Admin-Rechten.',
+            denial: {
+                reason: 'permission',
+                message: 'Dir fehlt das Recht „Schichten planen“. Wende dich an eine Person mit Admin-Rechten.',
+            },
+        },
+    }
+
+    assert.equal(accessDenialMessage(response), response.data.denial.message)
+    assert.equal(toastMessageForResponse(response), response.data.denial.message)
+})
+
+test('403 ohne Erklärung und andere Status: allgemeine Meldung wie bisher', async () => {
+    const { accessDenialMessage, toastMessageForResponse } = await import('../../resources/js/Helper/appToast.js')
+
+    assert.equal(accessDenialMessage({ status: 403, data: { message: 'This action is unauthorized.' } }), null)
+    assert.equal(accessDenialMessage({ status: 500, data: { denial: { message: 'x' } } }), null)
+    assert.equal(
+        toastMessageForResponse({ status: 403, data: {} }),
+        'You are not allowed to perform this action.',
+    )
+    assert.equal(toastMessageForResponse({ status: 422, data: {} }), '')
+})

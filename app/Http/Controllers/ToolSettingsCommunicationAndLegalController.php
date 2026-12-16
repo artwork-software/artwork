@@ -47,6 +47,7 @@ class ToolSettingsCommunicationAndLegalController extends Controller
             'letterheadZipCode' => ['nullable', 'string', 'max:255'],
             'letterheadCity' => ['nullable', 'string', 'max:255'],
             'letterheadEmail' => ['nullable', 'email', 'max:255'],
+            'permissionContactHint' => ['nullable', 'string', 'max:160'],
         ], [
             'playingTimeWindowEnd.after' => __('The playing time window start must be before its end.'),
         ]);
@@ -65,6 +66,7 @@ class ToolSettingsCommunicationAndLegalController extends Controller
         $generalSettings->letterhead_zip_code = $request->get('letterheadZipCode') ?? '';
         $generalSettings->letterhead_city = $request->get('letterheadCity') ?? '';
         $generalSettings->letterhead_email = $request->get('letterheadEmail') ?? '';
+        $generalSettings->permission_contact_hint = trim((string) $request->get('permissionContactHint'));
         $generalSettings->save();
 
         return Redirect::back()->with('success', __('flash-messages.communication_and_legal.update'));

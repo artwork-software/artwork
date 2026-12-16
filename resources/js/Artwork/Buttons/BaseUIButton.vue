@@ -4,6 +4,7 @@
         :class="buttonClasses"
         :disabled="disabled || processing"
         :aria-disabled="disabled ? 'true' : 'false'"
+        v-tooltip.top="{ value: disabledReasonResolved, class: 'aw-tooltip', disabled: !disabledReasonResolved }"
         @click="onClick"
         v-bind="$attrs"
     >
@@ -42,6 +43,8 @@ const { t } = useI18n();
 const props = withDefaults(defineProps<{
     /** Button deaktivieren */
     disabled?: boolean;
+    /** Begründung, warum der Button gesperrt ist (Tooltip, nur im gesperrten Zustand) */
+    disabledReason?: string;
     /** Icon-Komponente oder Name (z. B. 'IconCirclePlus' oder tatsächliche Komponente) */
     icon?: string | Component;
     /** Strichstärke für Tabler-Icons */
@@ -71,6 +74,7 @@ const props = withDefaults(defineProps<{
     onBand?: boolean;
 }>(), {
     disabled: false,
+    disabledReason: '',
     icon: undefined,
     strokeWidth: 1.5,
     label: '',
@@ -105,6 +109,11 @@ const iconResolved = computed(() => {
 const labelResolved = computed(() => {
     if (!props.label) return '';
     return props.useTranslation ? t(props.label) : props.label;
+});
+
+const disabledReasonResolved = computed(() => {
+    if (!props.disabled || !props.disabledReason) return '';
+    return props.useTranslation ? t(props.disabledReason) : props.disabledReason;
 });
 
 function onClick(evt: MouseEvent) {

@@ -13,6 +13,7 @@
                 'This tab is only saved when you click the save button.',
             ]"
         />
+        <ReadOnlyNotice v-if="!canEdit" class="mb-4" permission="Project settings" />
 
         <SettingsCard
             :title="$t('Default values for new artist residencies')"
@@ -136,6 +137,7 @@ import {useForm, usePage} from '@inertiajs/vue3'
 import {useI18n} from 'vue-i18n'
 import ProjectSettingsHeader from '@/Pages/Settings/Components/ProjectSettingsHeader.vue'
 import SettingsGuideBanner from '@/Artwork/Guide/SettingsGuideBanner.vue'
+import ReadOnlyNotice from '@/Artwork/Feedback/ReadOnlyNotice.vue'
 import SettingsCard from '@/Artwork/Settings/SettingsCard.vue'
 import SettingsRowAction from '@/Artwork/Settings/SettingsRowAction.vue'
 import BaseInput from '@/Artwork/Inputs/BaseInput.vue'

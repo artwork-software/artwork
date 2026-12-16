@@ -246,6 +246,18 @@
                             v-memo="[project.id, project.updated_at, project.title, selectionMode, selectedProjectIds.includes(project.id)]"
                         />
                     </div>
+
+                    <!-- Leere Liste: sagen, warum nichts da ist, und den nächsten Schritt anbieten -->
+                    <EmptyState
+                        v-if="showEmptyState"
+                        class="m-4"
+                        icon="IconGeometry"
+                        data-testid="projects-empty-state"
+                        :title="isNarrowed ? $t('No projects match your search or filters.') : $t('There are no projects yet.')"
+                        :description="emptyStateDescription"
+                        :action-label="emptyStateActionLabel"
+                        @action="onEmptyStateAction"
+                    />
                 </div>
             </div>
 
@@ -404,8 +416,11 @@ import BaseInput from "@/Artwork/Inputs/BaseInput.vue";
 import BaseMenu from "@/Components/Menu/BaseMenu.vue";
 import ToolbarHeader from "@/Artwork/Toolbar/ToolbarHeader.vue";
 import BaseUIButton from "@/Artwork/Buttons/BaseUIButton.vue";
+import EmptyState from "@/Artwork/Feedback/EmptyState.vue";
+import { useI18n } from "vue-i18n";
 
 const { can, role, canSeeComponent } = usePermission(usePage().props);
+const { t } = useI18n();
 const { getSortEnumTranslation } = useSortEnumTranslation();
 const exportTabEnums = useExportTabEnums();
 
@@ -531,6 +546,35 @@ const showOnlyWithBiData = ref(userProjectManagementSetting?.project_filters.sho
 const sortBy = ref(userProjectManagementSetting?.sort_by === null ? undefined : userProjectManagementSetting?.sort_by);
 
 const showProjectStateFilter = ref(true);
+
+// Leerzustand der Liste: mit Suche/Filter "nichts gefunden" samt Zurücksetzen, sonst Erklärung und Anlegen
+const canCreateProject = computed(() => can('create and edit own project') || role('artwork admin'));
+const isNarrowed = computed(() => hasActiveFilters.value || Boolean(project_search.value));
+const showEmptyState = computed(() => !isLoading.value
+    && Object.keys(props.projectComponents ?? {}).length === 0
+    && Object.keys(props.pinnedProjects ?? {}).length === 0);
+const emptyStateDescription = computed(() => {
+    if (isNarrowed.value) {
+        return t('Change the search term or the filters to see more projects.');
+    }
+    const explanation = t('A project bundles events, team, budget and documents of a production.');
+    return canCreateProject.value
+        ? explanation
+        : `${explanation} ${t('Creating projects needs the permission "{permission}".', {permission: t('Create own projects')})}`;
+});
+const emptyStateActionLabel = computed(() => {
+    if (isNarrowed.value) {
+        return project_search.value ? t('Reset search') : '';
+    }
+    return canCreateProject.value ? t('New project') : '';
+});
+const onEmptyStateAction = () => {
+    if (isNarrowed.value) {
+        project_search.value = "";
+        return;
+    }
+    openCreateProjectModal();
+};
 
 const hasActiveFilters = computed(() => {
     return !!showOnlyMyProjects.value

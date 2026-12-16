@@ -1,6 +1,6 @@
 import axios from 'axios';
 import pusher from 'pusher-js';
-import {messageForFailedRequest, shouldHandleSessionExpiry, shouldToastAxiosError, showAppToast, t} from './Helper/appToast';
+import {shouldHandleSessionExpiry, shouldToastAxiosError, showAppToast, t, toastMessageForResponse} from './Helper/appToast';
 
 
 /**
@@ -17,7 +17,6 @@ window.axios.defaults.headers.common['X-Requested-With'] = 'XMLHttpRequest';
 window.axios.interceptors.response.use(
     response => response,
     error => {
-        const status = error.response?.status
         // Inertia-Requests meldet der 'invalid'-Handler in app.js (sonst zwei Alerts)
         if (shouldHandleSessionExpiry(error)) {
             alert(t('Your session has expired. The page will reload so you can sign in again.'))
@@ -25,10 +24,8 @@ window.axios.interceptors.response.use(
         } else if (shouldToastAxiosError(error)) {
             // Viele Speicher-/Löschaktionen fangen Fehler nur per console.error ab;
             // ohne diese Meldung sähe die Aktion erfolgreich aus.
-            const message = messageForFailedRequest(status)
-            if (message) {
-                showAppToast('error', t(message))
-            }
+            // 403 trägt die Erklärung des Servers (fehlendes Recht, Modul aus, Ansprechweg)
+            showAppToast('error', toastMessageForResponse(error.response))
         }
         return Promise.reject(error)
     }

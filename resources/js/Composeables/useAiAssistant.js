@@ -506,6 +506,11 @@ export function useAiAssistant() {
             }
 
             action.status = 'confirming'
+            // Der Ausfuehrungstext landet in derselben Blase wie die Vorschau — als eigener Absatz,
+            // sonst klebt „…dort an.1 Schicht angelegt."
+            if (turn.answer.trim() !== '' && !/\s$/.test(turn.answer)) {
+                turn.answer += '\n\n'
+            }
             state.status = 'streaming'
             state.error = null
             turn.status = 'streaming'

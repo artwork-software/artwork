@@ -89,7 +89,7 @@
                                 </div>
 
                                 <!-- Verlauf -->
-                                <div ref="scrollArea" class="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
+                                <div ref="scrollArea" class="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4" @scroll.passive="onScroll">
                                     <p v-if="state.turns.length === 0" class="text-sm text-text-subtle">
                                         {{ $t('Ask a question about your projects, schedules or shifts.') }}
                                     </p>
@@ -285,6 +285,7 @@ import AiAttachment from '@/Components/AiAssistant/AiAttachment.vue'
 import AiChoiceList from '@/Components/AiAssistant/AiChoiceList.vue'
 import AiConversationPanel from '@/Components/AiAssistant/AiConversationPanel.vue'
 import { MAX_MESSAGE_LENGTH, useAiAssistant } from '@/Composeables/useAiAssistant'
+import { isNearBottom } from '@/Components/AiAssistant/aiScroll'
 
 const assistant = useAiAssistant()
 const state = assistant.state
@@ -371,15 +372,48 @@ const onKeydown = (event) => {
     assistant.toggle()
 }
 
+/** Klebt die Ansicht am Ende? Nur dann ziehen neue Inhalte sie mit. */
+const pinned = ref(true)
+
 const scrollToBottom = () => {
     if (scrollArea.value) {
         scrollArea.value.scrollTop = scrollArea.value.scrollHeight
     }
 }
 
+const onScroll = () => {
+    pinned.value = isNearBottom(scrollArea.value)
+}
+
+// Mitscrollen am gerenderten DOM statt an den Rohdaten: Der Antworttext erscheint erst einen Frame
+// nach dem Delta (Markdown pro Frame), Bestaetigungen, Auswahllisten, Ergebnisse und Downloads
+// hingen an gar keinem Ausloeser — die Antwort war da, aber unterhalb des sichtbaren Bereichs.
 watch(
-    () => state.turns.map((turn) => turn.answer.length + turn.tools.length).join(','),
-    () => nextTick(scrollToBottom),
+    scrollArea,
+    (element, _previous, onCleanup) => {
+        if (!element || typeof MutationObserver === 'undefined') {
+            return
+        }
+
+        const observer = new MutationObserver(() => {
+            if (pinned.value) {
+                scrollToBottom()
+            }
+        })
+        observer.observe(element, { childList: true, subtree: true, characterData: true })
+        onCleanup(() => observer.disconnect())
+    },
+    { flush: 'post' },
+)
+
+// Eine neue Frage (getippt, Auswahl oder automatischer Planschritt) holt die Ansicht wieder nach unten.
+watch(
+    () => state.turns.length,
+    async () => {
+        pinned.value = true
+        await nextTick()
+        scrollToBottom()
+    },
 )
 
 watch(
@@ -391,6 +425,7 @@ watch(
 
         await nextTick()
         input.value?.focus()
+        pinned.value = true
         scrollToBottom()
     },
 )

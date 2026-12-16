@@ -82,7 +82,7 @@
             <!-- Zeile 2: Auslastung pro Funktion + globale Qualifikationen -->
             <div class="flex justify-between flex-wrap items-center gap-1 ml-2 @max-[8rem]/shift:ml-1.5">
                 <div class="flex flex-wrap gap-x-2">
-                    <div v-for="qualification in shift.shifts_qualifications" :key="qualification.shift_qualification_id">
+                    <div v-for="qualification in visibleShiftQualifications" :key="qualification.shift_qualification_id">
                         <div class="text-text-muted text-[11px] tabular-nums flex items-center gap-x-1">
                             <div :class="{ 'text-warning font-semibold': getAssignedCountForQualification(qualification.shift_qualification_id) > (qualification.value ?? 0) }">
                                 {{ getAssignedCountForQualification(qualification.shift_qualification_id) }}/{{ qualification.value ? qualification.value : '0' }}
@@ -323,6 +323,16 @@ const getAssignedCountForQualification = (id) => {
     const workers = props.shift.workers || [];
     return workers.filter((w) => w.pivot?.shift_qualification_id === id).length;
 };
+
+// Nur Funktionen mit Bedarfsplatz (regulär oder Überbuchung) oder tatsächlicher Besetzung:
+// ungenutzte Funktionen des Gewerks füllen die Kachel sonst mit „0/0“
+const visibleShiftQualifications = computed(() =>
+    (props.shift.shifts_qualifications ?? []).filter((sq) =>
+        (Number(sq?.value) || 0) > 0
+        || (Number(sq?.overbooked_value) || 0) > 0
+        || getAssignedCountForQualification(sq.shift_qualification_id) > 0
+    )
+);
 
 const demandedGlobalQualifications = computed(() => {
     const arr = toArray(props.shift?.globalQualifications);

@@ -11152,5 +11152,6 @@
     "Late fee (:days days)": "Vertragingskosten (:days dagen)",
     "The reservation was not picked up within :days days.": "De reservering is niet binnen :days dagen opgehaald.",
     "Overdue reminder sent": "Herinnering voor te late teruggave verstuurd",
-    "Late fee added": "Vertragingskosten toegevoegd"
+    "Late fee added": "Vertragingskosten toegevoegd",
+    "\"Show fully staffed shifts\" is off in the display settings: fully staffed shifts are hidden.": "„Volledig bezette diensten tonen“ staat uit in de weergave-instellingen: volledig bezette diensten zijn verborgen."
 }

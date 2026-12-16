@@ -523,8 +523,9 @@
                     </div>
                 </template>
 
-                <div v-else class="flex items-center justify-center py-20 text-text-subtle text-sm">
-                    {{ $t('No shifts found for the selected time range.') }}
+                <div v-else class="flex flex-col items-center justify-center gap-2 py-20 text-text-subtle text-sm">
+                    <p>{{ $t('No shifts found for the selected time range.') }}</p>
+                    <p v-for="reason in emptyReasons" :key="reason" class="text-xs">{{ $t(reason) }}</p>
                 </div>
             </div>
         </div>
@@ -612,6 +613,7 @@ import NotificationToast from '@/Artwork/Feedback/NotificationToast.vue';
 import {useI18n} from 'vue-i18n';
 import {usePermission} from '@/Composeables/Permission.js';
 import axios from 'axios';
+import {shiftListEmptyReasons} from '@/Layouts/Components/ShiftPlanComponents/shiftPlanEmptyState.js';
 import {createdShiftDays} from '@/Helper/shiftPlanReloads.js';
 import {mergeShiftUpdate} from '@/Helper/listViewShiftUpdate.js';
 import {chunkRanges, chunksOwningDays, chunksToLoadNow, mergeDayChunk, ownedRange, prioritizeChunks, rangesNearVisibleDays} from '@/Helper/listViewChunks.js';
@@ -1199,6 +1201,16 @@ const hasContent = computed(() => {
         || loadingMoreDays.value
         || dayChunkFailed.value;
 });
+
+// Leere Liste: benennen, was vorhandene Schichten ausblenden kann (Einstellung "voll besetzte", Filter)
+const FILTER_ID_KEYS = [
+    'craft_ids', 'room_ids', 'event_type_ids', 'area_ids',
+    'room_category_ids', 'room_attribute_ids', 'event_property_ids',
+];
+const emptyReasons = computed(() => shiftListEmptyReasons({
+    filtersActive: FILTER_ID_KEYS.some((key) => (props.user_filters?.[key]?.length ?? 0) > 0),
+    showFullyStaffedShifts: !!props.listViewSettings?.show_fully_staffed_shifts,
+}));
 
 const formatDayHeader = (dateString) => {
     const date = new Date(dateString);

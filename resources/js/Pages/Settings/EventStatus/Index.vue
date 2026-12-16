@@ -21,6 +21,8 @@
                 ]"
             />
 
+            <ReadOnlyNotice v-if="!canEdit" class="mb-4" permission="Event settings" />
+
             <div class="space-y-4">
                 <SettingsCard
                     :title="$t('Event status module')"
@@ -151,6 +153,7 @@ import AppLayout from '@/Layouts/AppLayout.vue'
 import EventSettingHeader from '@/Pages/Settings/EventSettingComponents/EventSettingHeader.vue'
 import AddEditEventStatusModal from '@/Pages/Settings/EventStatus/Components/AddEditEventStatusModal.vue'
 import SettingsGuideBanner from '@/Artwork/Guide/SettingsGuideBanner.vue'
+import ReadOnlyNotice from '@/Artwork/Feedback/ReadOnlyNotice.vue'
 import SettingsCard from '@/Artwork/Settings/SettingsCard.vue'
 import SettingsRow from '@/Artwork/Settings/SettingsRow.vue'
 import SettingsRowAction from '@/Artwork/Settings/SettingsRowAction.vue'

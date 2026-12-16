@@ -2,16 +2,19 @@
 
 namespace App\Exceptions;
 
+use Artwork\Modules\Permission\Denial\AccessDenial;
+use Artwork\Modules\Permission\Denial\AccessDenialExplainer;
 use Artwork\Modules\Project\Models\Project;
 use Artwork\Modules\Ticketing\Exceptions\TicketingLockedException;
+use Artwork\Modules\User\Models\User;
 use Illuminate\Foundation\Exceptions\Handler as ExceptionHandler;
+use Illuminate\Http\Request;
 use Throwable;
-use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\Route;
 use League\OAuth2\Server\Exception\OAuthServerException;
 use Inertia\Inertia;
-use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
+use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 
 class Handler extends ExceptionHandler
@@ -72,18 +75,12 @@ class Handler extends ExceptionHandler
 
     public function render($request, Throwable $e)
     {
-        if (!$request->expectsJson()) {
-            // 403 innerhalb der App (Inertia-Navigation) als App-Seite statt nackter Laravel-Fehlerseite
-            $status = $e instanceof HttpExceptionInterface ? $e->getStatusCode() : null;
-            if (($status === 403 || $e instanceof AuthorizationException) && $request->header('X-Inertia')) {
-                return Inertia::render('Errors/ProjectError', [
-                    'status' => 403,
-                    'title' => 'No permission',
-                    'message' => 'You do not have permission to open this page. Ask an admin for the required right.',
-                    'homeHref' => Route::has('dashboard') ? route('dashboard') : url('/'),
-                ])->toResponse($request)->setStatusCode(403);
-            }
+        $denied = $this->renderAccessDenial($request, $e);
+        if ($denied !== null) {
+            return $denied;
+        }
 
+        if (!$request->expectsJson()) {
             if ($e instanceof ModelNotFoundException && $e->getModel() === Project::class) {
                 $projectsIndexHref = Route::has('projects.index') ? route('projects.index') : url('/projects');
                 $homeHref = Route::has('dashboard') ? route('dashboard') : url('/');
@@ -99,5 +96,46 @@ class Handler extends ExceptionHandler
         }
 
         return parent::render($request, $e);
+    }
+
+    /**
+     * 403 für angemeldete Personen der Web-Oberfläche: statt "No permission" ohne Grund nennt die
+     * Antwort das fehlende Recht, das abgeschaltete Modul oder die Meldung des Codes sowie den
+     * Ansprechweg des Hauses (AccessDenialExplainer).
+     *
+     * - Seitenaufruf (GET, mit oder ohne Inertia): Fehlerseite in der App.
+     * - Schreibende Inertia-Anfrage (Speichern in einem Dialog): JSON-403. Inertia meldet das als
+     *   "invalid", app.js zeigt die Meldung als Toast; Seite und Dialog bleiben stehen.
+     * - axios/JSON: JSON-403 mit derselben Meldung.
+     *
+     * Maschinen- und App-API, externe Zugänge und Gäste behalten die Standardantwort.
+     */
+    private function renderAccessDenial(Request $request, Throwable $e): ?SymfonyResponse
+    {
+        $explainer = app(AccessDenialExplainer::class);
+        $user = $request->user();
+
+        if (!$explainer->isAccessDenial($e) || !$user instanceof User || $request->is('api/*')) {
+            return null;
+        }
+
+        $denial = $explainer->explain($e, $user);
+        $isInertia = (bool) $request->header('X-Inertia');
+
+        if ($request->isMethod('GET') && ($isInertia || !$request->expectsJson())) {
+            return Inertia::render('Errors/ProjectError', [
+                'status' => 403,
+                'title' => $denial->reason === AccessDenial::REASON_MODULE ? 'Module switched off' : 'No permission',
+                'message' => $denial->headline,
+                'denial' => $denial->toArray(),
+                'homeHref' => Route::has('dashboard') ? route('dashboard') : url('/'),
+            ])->toResponse($request)->setStatusCode(403);
+        }
+
+        if ($isInertia || $request->expectsJson()) {
+            return response()->json(['message' => $denial->message(), 'denial' => $denial->toArray()], 403);
+        }
+
+        return null;
     }
 }

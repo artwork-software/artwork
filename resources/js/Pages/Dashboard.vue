@@ -98,6 +98,9 @@
                 />
             </section>
 
+            <!-- Einstieg: Einrichtung des Hauses (Admins) oder erste Schritte (neue Personen) -->
+            <DashboardOnboardingCard :onboarding="onboarding" />
+
             <!-- Content Grid -->
             <main class="mt-8 grid grid-cols-6 gap-6">
                 <!-- Left: Events (neu) + Shifts -->
@@ -174,7 +177,13 @@
                         </div>
 
                         <div v-else class="p-4">
-                            <EmptyState :title="$t('No events found')" icon="IconCalendarMonth" />
+                            <EmptyState
+                                :title="$t('No events for you today')"
+                                :description="$t('This card shows today\'s events of the projects whose team you belong to. All events of the house are in the calendar.')"
+                                :action-label="$t('Open calendar')"
+                                icon="IconCalendarMonth"
+                                @action="router.visit(route('events'))"
+                            />
                         </div>
                     </BaseCard>
 
@@ -256,7 +265,11 @@
                         </div>
 
                         <div v-else-if="!dayServicesOfDay.length" class="p-4">
-                            <EmptyState :title="$t('You don\'t have any shifts today.')" icon="IconCalendarUser" />
+                            <EmptyState
+                                :title="$t('You don\'t have any shifts today.')"
+                                :description="$t('Shifts appear here as soon as someone schedules you for today.')"
+                                icon="IconCalendarUser"
+                            />
                         </div>
                         <!-- Nur Tagesdienste, keine Schichten: Abstand unter den Balken statt EmptyState -->
                         <div v-else class="pb-4"></div>
@@ -408,7 +421,11 @@
                         </div>
 
                         <div v-else class="p-4">
-                            <EmptyState :title="$t('You have no open tasks.')" icon="IconListCheck" />
+                            <EmptyState
+                                :title="$t('You have no open tasks.')"
+                                :description="$t('To-dos assigned to you appear here, sorted by deadline.')"
+                                icon="IconListCheck"
+                            />
                         </div>
                     </BaseCard>
                 </section>
@@ -437,6 +454,7 @@ import CardHeadline from '@/Artwork/Cards/CardHeadline.vue'
 import EmptyState from '@/Artwork/Feedback/EmptyState.vue'
 import BaseSkeleton from '@/Artwork/Feedback/BaseSkeleton.vue'
 import BaseUIButton from '@/Artwork/Buttons/BaseUIButton.vue'
+import DashboardOnboardingCard from '@/Artwork/Onboarding/DashboardOnboardingCard.vue'
 
 defineOptions({ mixins: [Permissions] })
 
@@ -459,7 +477,8 @@ const props = defineProps<{
     first_project_shift_tab_id: number | string,
     first_project_tasks_tab_id: number | string,
     first_project_budget_tab_id: number | string,
-    first_project_calendar_tab_id: number | string
+    first_project_calendar_tab_id: number | string,
+    onboarding?: { setupChecklist: any[] | null, firstSteps: any[] | null } | null
 }>()
 
 const page = usePage()

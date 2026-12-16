@@ -686,7 +686,11 @@ class UserController extends Controller
 
     public function showUserWorkTimes(User $user): Response|ResponseFactory
     {
-        abort_unless(WorkTimeAccounting::isEnabled(), 403);
+        abort_unless(
+            WorkTimeAccounting::isEnabled(),
+            403,
+            __('Working time accounts are switched off for this house.')
+        );
 
         $startInput = request()->input('start');
         $endInput = request()->input('end');
@@ -856,7 +860,11 @@ class UserController extends Controller
 
     public function shiftUserInfoWorktimes(User $user): JsonResponse
     {
-        abort_unless(WorkTimeAccounting::isEnabled(), 403);
+        abort_unless(
+            WorkTimeAccounting::isEnabled(),
+            403,
+            __('Working time accounts are switched off for this house.')
+        );
         $this->authorizeHourAccountAccess($user);
         $start = $this->parseDateOrDefault(request()->input('start'), Carbon::now()->startOfMonth())->startOfDay();
         $end = $this->parseDateOrDefault(request()->input('end'), $start->copy()->endOfMonth())->startOfDay();
@@ -1138,7 +1146,11 @@ class UserController extends Controller
 
     public function shiftUserInfoOvertime(User $user): JsonResponse
     {
-        abort_unless(WorkTimeAccounting::isEnabled(), 403);
+        abort_unless(
+            WorkTimeAccounting::isEnabled(),
+            403,
+            __('Working time accounts are switched off for this house.')
+        );
         $this->authorizeHourAccountAccess($user);
 
         return response()->json($this->buildOvertimePayload($user));
@@ -1168,7 +1180,11 @@ class UserController extends Controller
 
     public function editUserOvertime(User $user): Response|ResponseFactory
     {
-        abort_unless(WorkTimeAccounting::isEnabled(), 403);
+        abort_unless(
+            WorkTimeAccounting::isEnabled(),
+            403,
+            __('Working time accounts are switched off for this house.')
+        );
 
         return inertia('Users/UserOvertime', [
             'userToEdit' => new UserShowResource($user),
@@ -1179,7 +1195,11 @@ class UserController extends Controller
 
     public function payOutOvertime(Request $request, User $user, OvertimeService $service): JsonResponse
     {
-        abort_unless(WorkTimeAccounting::isEnabled(), 403);
+        abort_unless(
+            WorkTimeAccounting::isEnabled(),
+            403,
+            __('Working time accounts are switched off for this house.')
+        );
 
         $validated = $request->validate([
             'minutes' => 'required|integer|min:1',

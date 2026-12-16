@@ -12,7 +12,7 @@ import LaravelPermissionToVueJS from 'laravel-permission-to-vuejs'
 import PrimeVue from 'primevue/config'
 import Aura from '@primeuix/themes/aura'
 import Tooltip from 'primevue/tooltip'
-import {messageForFailedRequest, setAppToastTranslator, showAppToast, t} from './Helper/appToast'
+import {setAppToastTranslator, showAppToast, t, toastMessageForResponse} from './Helper/appToast'
 import { hasInlineFeedback } from './Helper/sequentialUpload.js'
 
 async function loadLocaleMessages(locale) {
@@ -112,10 +112,8 @@ createInertiaApp({
         } else {
             // 403/404/5xx: vorher stillschweigend verworfen – das Modal blieb offen,
             // ohne Hinweis, dass nichts gespeichert wurde.
-            const message = messageForFailedRequest(status)
-            if (message) {
-                showAppToast('error', t(message))
-            }
+            // Bei 403 nennt der Server Grund und Ansprechweg (Handler::renderAccessDenial).
+            showAppToast('error', toastMessageForResponse(event.detail.response))
         }
     })
 })

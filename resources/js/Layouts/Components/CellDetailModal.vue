@@ -23,9 +23,17 @@
             </div>
 
             <!-- Lock Indicator -->
-            <div v-if="cell?.column?.is_locked" class="flex items-center mb-4 text-warning bg-warning-surface p-3 rounded-md">
-                <IconLock stroke-width="1.5" class="mr-2 h-5 w-5" />
-                <span class="text-sm font-medium">{{ $t('This cell is locked') }}</span>
+            <div v-if="cell?.column?.is_locked" class="flex items-start mb-4 text-warning bg-warning-surface p-3 rounded-md">
+                <IconLock stroke-width="1.5" class="mr-2 mt-0.5 h-5 w-5 shrink-0" />
+                <div class="text-sm">
+                    <div class="font-medium">{{ $t('This cell is locked') }}</div>
+                    <div>
+                        {{ columnLockedByName
+                            ? $t('This column was locked by {name}.', {name: columnLockedByName})
+                            : $t('This column is locked.') }}
+                        {{ $t('People with the permission "{permission}" unlock it in the menu of the column header.', {permission: $t('Remove verifications & locks')}) }}
+                    </div>
+                </div>
             </div>
 
             <!-- Tabs Navigation -->
@@ -501,6 +509,14 @@ export default {
         };
     },
     computed: {
+        /** Name der Person, die die Spalte gesperrt hat (Budget liefert locked_by als Person mit) */
+        columnLockedByName() {
+            const lockedBy = this.cell?.column?.locked_by
+            if (!lockedBy || typeof lockedBy !== 'object') {
+                return ''
+            }
+            return lockedBy.full_name ?? [lockedBy.first_name, lockedBy.last_name].filter(Boolean).join(' ')
+        },
         availableTabs() {
             const tabs = [];
 

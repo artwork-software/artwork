@@ -503,8 +503,9 @@
                 v-if="filteredMoneySources.length === 0"
                 icon="IconCurrencyEuro"
                 :title="hasAnyFilter ? $t('No sources of funding match your search or filters.') : $t('No sources of funding have been created yet.')"
-                :action-label="hasAnyFilter ? $t('Reset filters') : ''"
-                @action="resetAllFilters"
+                :description="hasAnyFilter ? '' : $t('A source of funding holds a grant or a budget pot. Its amounts can be linked to the budgets of your projects.')"
+                :action-label="hasAnyFilter ? $t('Reset filters') : (canCreateMoneySource ? $t('New source of funding') : '')"
+                @action="hasAnyFilter ? resetAllFilters() : (showMoneySourceModal = true)"
             />
         </div>
 
@@ -644,6 +645,8 @@ const lastChanger = (moneySource) =>
     moneySource.history?.[0]?.change_by ?? moneySource.history?.[0]?.changes?.[0]?.changed_by ?? null
 
 const showMoneySourceModal = ref(false)
+// Anlegen im Leerzustand nur anbieten, wenn der Server es auch annimmt (MoneySourcePolicy::create)
+const canCreateMoneySource = computed(() => can('view edit add money_sources') || is('artwork admin'))
 const showDeleteSourceModal = ref(false)
 const sourceToDelete = ref(null)
 

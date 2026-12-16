@@ -11,20 +11,22 @@
         <div class="flex items-start gap-3">
             <PropertyIcon name="IconAlertTriangle" class="size-5 shrink-0 text-warning" :stroke-width="1.5" aria-hidden="true" />
             <div class="min-w-0 flex-1">
-                <p class="text-sm font-semibold text-text">{{ $t('Waiting for confirmation') }}</p>
+                <p class="text-sm font-semibold text-text">
+                    {{ status === 'executed' ? $t('Confirmed') : $t('Waiting for confirmation') }}
+                </p>
                 <p class="mt-1 text-sm text-text break-words">{{ preview?.summary }}</p>
 
                 <ul class="mt-3 space-y-2">
                     <li v-for="(item, index) in preview?.items ?? []" :key="index" class="text-sm text-text">
-                        <span class="font-medium">{{ actionLabel(item.action) }}:</span>
-                        <span class="break-words">{{ item.label }}</span>
+                        <!-- Leerzeichen ausdruecklich: Vue entfernt Whitespace mit Zeilenumbruch zwischen Elementen -->
+                        <span class="font-medium">{{ actionLabel(item.action) }}:</span>{{ ' ' }}<span class="break-words">{{ item.label }}</span>
                         <ul v-if="item.conflicts?.length" class="mt-1 ml-4 list-disc text-xs text-danger">
                             <li v-for="(conflict, conflictIndex) in item.conflicts" :key="conflictIndex">{{ conflict }}</li>
                         </ul>
                     </li>
                 </ul>
 
-                <p v-if="expiresAt" class="mt-3 text-xs text-text-subtle" data-ai-confirm-expiry>
+                <p v-if="expiresAt && status === 'pending'" class="mt-3 text-xs text-text-subtle" data-ai-confirm-expiry>
                     {{ expired ? $t('The confirmation window has expired.') : remainingText }}
                 </p>
 
@@ -129,6 +131,6 @@ const remainingText = computed(() => {
     const minutes = Math.floor(totalSeconds / 60)
     const seconds = `${totalSeconds % 60}`.padStart(2, '0')
 
-    return t('Confirm within :time', { time: `${minutes}:${seconds}` })
+    return t('Confirm within {time}', { time: `${minutes}:${seconds}` })
 })
 </script>

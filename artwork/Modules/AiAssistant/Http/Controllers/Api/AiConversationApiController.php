@@ -8,6 +8,7 @@ use Artwork\Modules\AiAssistant\DTOs\AiConversationTurnData;
 use Artwork\Modules\AiAssistant\DTOs\AiConversationWithTurnsData;
 use Artwork\Modules\AiAssistant\Http\Requests\StoreAiConversationRequest;
 use Artwork\Modules\AiAssistant\Http\Requests\StoreAiConversationTurnRequest;
+use Artwork\Modules\AiAssistant\Services\AiActionService;
 use Artwork\Modules\AiAssistant\Services\AiConversationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -21,8 +22,10 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class AiConversationApiController extends Controller
 {
-    public function __construct(private readonly AiConversationService $service)
-    {
+    public function __construct(
+        private readonly AiConversationService $service,
+        private readonly AiActionService $actions,
+    ) {
     }
 
     public function store(StoreAiConversationRequest $request): JsonResponse
@@ -56,6 +59,9 @@ class AiConversationApiController extends Controller
         $model = $this->service->findForUserOrFail($request->user(), $conversation);
 
         [$turn, $created] = $this->service->recordTurn($model, $request->validated());
+
+        // Bestaetigungs-Turn (W2 §3): artwork-ai speichert ihn mit dem Write-Token — danach ist es verbraucht.
+        $this->actions->burnWriteToken($request->user());
 
         $data = AiConversationTurnData::fromModel($turn);
 

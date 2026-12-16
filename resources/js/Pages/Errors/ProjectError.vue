@@ -61,10 +61,13 @@ function goBack() {
                         </p>
 
                         <template v-if="denial">
-                            <p v-if="denial.detail" class="mt-2 text-sm leading-6 text-text-muted" data-testid="denial-detail">
+                            <p v-if="denial.detail && !denial.permissions.length" class="mt-2 text-sm leading-6 text-text-muted" data-testid="denial-detail">
                                 {{ denial.detail }}
                             </p>
-                            <ul v-if="denial.permissions.length" class="mt-4 space-y-2" data-testid="denial-permissions">
+                            <p v-if="denial.permissions.length && denial.reason !== 'permission'" class="mt-4 text-xs font-medium uppercase tracking-wide text-text-subtle">
+                                {{ $t('Checked permissions you do not have') }}
+                            </p>
+                            <ul v-if="denial.permissions.length" class="mt-2 space-y-2" data-testid="denial-permissions">
                                 <li
                                     v-for="permission in denial.permissions"
                                     :key="permission.name"

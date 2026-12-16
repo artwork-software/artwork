@@ -77,6 +77,7 @@ class AccessDenialExplainer
         'InventoryArticle' => 'Article',
         'Craft' => 'Craft',
         'GeneralSettings' => 'Tool settings',
+        'ModuleSettings' => 'Module visibility',
     ];
 
     private const MAX_PERMISSIONS = 3;
@@ -128,9 +129,15 @@ class AccessDenialExplainer
         }
 
         $checked = $this->describe($this->missing($this->recorder->abilities(), $user));
-        $detail = $checked === [] ? null : __('Permissions checked for this that you do not have: :permissions.', [
-            'permissions' => $this->quotedTitles($checked),
-        ]);
+        $detail = match (count($checked)) {
+            0 => null,
+            1 => __('The permission ":permission" was checked for this and you do not have it.', [
+                'permission' => $checked[0]['title'],
+            ]),
+            default => __('Permissions checked for this that you do not have: :permissions.', [
+                'permissions' => $this->quotedTitles($checked),
+            ]),
+        };
 
         if ($last !== null && $last['subject'] !== null) {
             return new AccessDenial(

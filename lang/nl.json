@@ -11176,5 +11176,22 @@
     "Contact for permissions": "Contact voor rechten",
     "Shown whenever artwork refuses an action because a permission is missing or a module is switched off.": "Verschijnt wanneer artwork een actie weigert omdat een recht ontbreekt of een module is uitgeschakeld.",
     "Who grants permissions in your house?": "Wie kent bij jullie rechten toe?",
-    "For example a team, a name or a phone number. If the field is empty, the message asks people to contact a person with admin rights.": "Bijvoorbeeld een team, een naam of een telefoonnummer. Is het veld leeg, dan verwijst de melding naar iemand met beheerdersrechten."
+    "For example a team, a name or a phone number. If the field is empty, the message asks people to contact a person with admin rights.": "Bijvoorbeeld een team, een naam of een telefoonnummer. Is het veld leeg, dan verwijst de melding naar iemand met beheerdersrechten.",
+    "Working time accounts are switched off for this house.": "Werktijdrekeningen zijn voor dit huis uitgeschakeld.",
+    "You are not allowed to create events without a room.": "Je mag geen afspraken zonder ruimte aanmaken.",
+    "You are not allowed to request this room.": "Je mag deze ruimte niet aanvragen.",
+    "Shift overbooking is not enabled for this instance.": "Het overboeken van diensten is voor dit huis niet ingeschakeld.",
+    "You do not have permission to access this project.": "Je hebt geen toegang tot dit project. Toegang krijg je via het projectteam of het recht 'Alle projecten bekijken'.",
+    "You do not have permission to access this project component.": "Dit onderdeel van het project is voor jou niet vrijgegeven.",
+    "You do not have permission to edit this project component.": "Je mag dit onderdeel van het project niet bewerken.",
+    "Only pending requests can be deleted": "Alleen openstaande aanvragen kunnen worden verwijderd.",
+    "Only pending requests can be processed": "Alleen openstaande aanvragen kunnen worden verwerkt.",
+    "You can read this page but not change it. Editing needs the permission \"{permission}\".": "Je kunt deze pagina lezen, maar niets wijzigen. Voor bewerken heb je het recht '{permission}' nodig.",
+    "You can read this page but not change it.": "Je kunt deze pagina lezen, maar niets wijzigen.",
+    "Contact for permissions: {contact}": "Contact voor rechten: {contact}",
+    "This column was locked by {name}.": "Deze kolom is vergrendeld door {name}.",
+    "This column is locked.": "Deze kolom is vergrendeld.",
+    "People with the permission \"{permission}\" unlock it in the menu of the column header.": "Personen met het recht '{permission}' ontgrendelen de kolom in het menu van de kolomkop.",
+    "The permission \":permission\" was checked for this and you do not have it.": "Hiervoor is het recht ':permission' gecontroleerd, dat je niet hebt.",
+    "Checked permissions you do not have": "Gecontroleerde rechten die je niet hebt"
 }

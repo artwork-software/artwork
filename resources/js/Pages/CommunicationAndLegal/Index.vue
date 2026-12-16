@@ -9,6 +9,7 @@
                 'This tab is only saved when you click the save button.',
             ]"
         />
+        <ReadOnlyNotice v-if="!canEdit" class="mb-4" permission="Tool settings" />
 
         <form id="communicationAndLegalForm" class="space-y-4 pb-8" novalidate @submit.prevent="save">
             <SettingsCard
@@ -260,6 +261,7 @@ import {useForm, usePage} from '@inertiajs/vue3'
 import {useI18n} from 'vue-i18n'
 import ToolSettingsHeader from '@/Pages/ToolSettings/ToolSettingsHeader.vue'
 import SettingsGuideBanner from '@/Artwork/Guide/SettingsGuideBanner.vue'
+import ReadOnlyNotice from '@/Artwork/Feedback/ReadOnlyNotice.vue'
 import SettingsCard from '@/Artwork/Settings/SettingsCard.vue'
 import BaseInput from '@/Artwork/Inputs/BaseInput.vue'
 import BaseTextarea from '@/Artwork/Inputs/BaseTextarea.vue'

@@ -9,6 +9,7 @@
                 'Changes are saved immediately.',
             ]"
         />
+        <ReadOnlyNotice v-if="!canEdit" class="mb-4" permission="Tool settings" />
 
         <div class="grid grid-cols-1 gap-4 pb-8 lg:grid-cols-2">
             <SettingsCard
@@ -57,6 +58,7 @@ import {router, usePage} from '@inertiajs/vue3'
 import {useI18n} from 'vue-i18n'
 import ToolSettingsHeader from '@/Pages/ToolSettings/ToolSettingsHeader.vue'
 import SettingsGuideBanner from '@/Artwork/Guide/SettingsGuideBanner.vue'
+import ReadOnlyNotice from '@/Artwork/Feedback/ReadOnlyNotice.vue'
 import SettingsCard from '@/Artwork/Settings/SettingsCard.vue'
 import ArtworkBaseListbox from '@/Artwork/Listbox/ArtworkBaseListbox.vue'
 import {createInstanceFormatter} from '@/Helper/instanceFormat.js'

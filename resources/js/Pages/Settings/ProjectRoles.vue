@@ -24,6 +24,8 @@
             ]"
         />
 
+        <ReadOnlyNotice v-if="!canEdit" class="mb-4" permission="Project settings" />
+
         <SettingsCard
             :title="$t('Project roles')"
             :description="$t('The order of this list is the order in which the roles are offered in the project team. Drag a role to move it.')"
@@ -148,6 +150,7 @@ import {useI18n} from 'vue-i18n'
 import draggable from 'vuedraggable'
 import ProjectSettingsHeader from '@/Pages/Settings/Components/ProjectSettingsHeader.vue'
 import SettingsGuideBanner from '@/Artwork/Guide/SettingsGuideBanner.vue'
+import ReadOnlyNotice from '@/Artwork/Feedback/ReadOnlyNotice.vue'
 import SettingsCard from '@/Artwork/Settings/SettingsCard.vue'
 import SettingsRow from '@/Artwork/Settings/SettingsRow.vue'
 import SettingsRowAction from '@/Artwork/Settings/SettingsRowAction.vue'

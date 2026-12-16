@@ -120,7 +120,10 @@ final class AccessDenialExplanationTest extends FeatureTestCase
             ->assertForbidden()
             ->assertJsonPath('denial.reason', AccessDenial::REASON_UNKNOWN)
             ->assertJsonPath('denial.permissions.0.name', PermissionEnum::WRITE_PROJECTS->value)
-            ->assertJsonPath('denial.detail', 'Dafür geprüfte Rechte, die dir fehlen: „Schreibrechte für alle Projekte“.');
+            ->assertJsonPath(
+                'denial.detail',
+                'Dafür wurde das Recht „Schreibrechte für alle Projekte“ geprüft, das du nicht hast.'
+            );
 
         // Die nächste Anfrage beginnt ohne die Prüfungen der vorigen
         $this->postJson('/_denial/bare')

@@ -1685,7 +1685,7 @@ class EventController extends Controller
                     ]);
                 }
 
-                abort(403);
+                abort(403, __('You are not allowed to create events without a room.'));
             }
 
             return $isOption;
@@ -1702,7 +1702,9 @@ class EventController extends Controller
 
         if (!$isOption && !$canBookDirectly) {
             if (!$canRequest) {
-                abort(403);
+                abort(403, __(
+                    'To create events you need a calendar permission or a role as room admin or requester in this room.'
+                ));
             }
 
             $isOption = true;
@@ -1710,7 +1712,7 @@ class EventController extends Controller
 
         // Request booking (isOption=true): must have global request permission or room-specific can_request
         if ($isOption && !$canRequest) {
-            abort(403);
+            abort(403, __('You are not allowed to request this room.'));
         }
 
         return $isOption;

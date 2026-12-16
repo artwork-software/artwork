@@ -52,6 +52,7 @@ use Artwork\Modules\Event\Services\SeriesEventsService;
 use Artwork\Modules\Event\Models\EventProperty;
 use Artwork\Modules\Event\Services\EventPropertyService;
 use Artwork\Modules\Notification\Services\NotificationDialogDataService;
+use Artwork\Modules\Onboarding\Services\DashboardOnboardingService;
 use Artwork\Modules\EventType\Http\Resources\EventTypeResource;
 use Artwork\Modules\EventType\Models\EventType;
 use Artwork\Modules\Filter\Services\FilterService;
@@ -1337,7 +1338,8 @@ class EventController extends Controller
     public function showDashboardPage(
         GlobalNotificationService $globalNotificationService,
         CarbonService $carbonService,
-        EventPropertyService $eventPropertyService
+        EventPropertyService $eventPropertyService,
+        DashboardOnboardingService $dashboardOnboardingService
     ): Response {
         $tasks = Task::query()
             ->where('done', false)
@@ -1492,7 +1494,12 @@ class EventController extends Controller
                 ->getFirstProjectTabWithTypeIdOrFirstProjectTabId(ProjectTabComponentEnum::BUDGET),
             'first_project_calendar_tab_id' => $this->projectTabService
                 ->getFirstProjectTabWithTypeIdOrFirstProjectTabId(ProjectTabComponentEnum::CALENDAR),
-            'event_properties' => $eventPropertyService->getAll()
+            'event_properties' => $eventPropertyService->getAll(),
+            // Einstieg: Einrichtung des Hauses für Admins, erste Schritte für neue Personen
+            'onboarding' => [
+                'setupChecklist' => $dashboardOnboardingService->setupChecklist($user),
+                'firstSteps' => $dashboardOnboardingService->firstSteps($user),
+            ],
         ]);
     }
 

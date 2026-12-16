@@ -98,6 +98,9 @@
                 />
             </section>
 
+            <!-- Einstieg: Einrichtung des Hauses (Admins) oder erste Schritte (neue Personen) -->
+            <DashboardOnboardingCard :onboarding="onboarding" />
+
             <!-- Content Grid -->
             <main class="mt-8 grid grid-cols-6 gap-6">
                 <!-- Left: Events (neu) + Shifts -->
@@ -437,6 +440,7 @@ import CardHeadline from '@/Artwork/Cards/CardHeadline.vue'
 import EmptyState from '@/Artwork/Feedback/EmptyState.vue'
 import BaseSkeleton from '@/Artwork/Feedback/BaseSkeleton.vue'
 import BaseUIButton from '@/Artwork/Buttons/BaseUIButton.vue'
+import DashboardOnboardingCard from '@/Artwork/Onboarding/DashboardOnboardingCard.vue'
 
 defineOptions({ mixins: [Permissions] })
 
@@ -459,7 +463,8 @@ const props = defineProps<{
     first_project_shift_tab_id: number | string,
     first_project_tasks_tab_id: number | string,
     first_project_budget_tab_id: number | string,
-    first_project_calendar_tab_id: number | string
+    first_project_calendar_tab_id: number | string,
+    onboarding?: { setupChecklist: any[] | null, firstSteps: any[] | null } | null
 }>()
 
 const page = usePage()

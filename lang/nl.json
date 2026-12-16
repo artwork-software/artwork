@@ -11238,5 +11238,19 @@
     "Setup guide for administrators": "Inrichting voor beheerders",
     "The manual has a short introduction for every role:": "De handleiding heeft voor elke rol een korte introductie:",
     "Getting started by role": "Aan de slag per rol",
-    "Your shifts of the day appear here on the dashboard, including time, room and colleagues.": "Je diensten van de dag staan hier op het dashboard, met tijd, ruimte en collega's."
+    "Your shifts of the day appear here on the dashboard, including time, room and colleagues.": "Je diensten van de dag staan hier op het dashboard, met tijd, ruimte en collega's.",
+    "User manual: help for this page": "Handleiding: hulp bij deze pagina",
+    "No events for you today": "Vandaag geen afspraken voor jou",
+    "This card shows today's events of the projects whose team you belong to. All events of the house are in the calendar.": "Deze kaart toont de afspraken van vandaag van de projecten waarvan je in het team zit. Alle afspraken van het huis staan in de agenda.",
+    "Open calendar": "Agenda openen",
+    "Shifts appear here as soon as someone schedules you for today.": "Diensten verschijnen hier zodra iemand je voor vandaag inplant.",
+    "To-dos assigned to you appear here, sorted by deadline.": "To-do's die aan jou zijn toegewezen verschijnen hier, gesorteerd op deadline.",
+    "No projects match your search or filters.": "Er zijn geen projecten die bij je zoekopdracht of filters passen.",
+    "There are no projects yet.": "Er zijn nog geen projecten.",
+    "Change the search term or the filters to see more projects.": "Wijzig de zoekterm of de filters om meer projecten te zien.",
+    "Creating projects needs the permission \"{permission}\".": "Voor het aanmaken van projecten heb je het recht '{permission}' nodig.",
+    "No people in this list yet": "Nog geen personen in deze lijst",
+    "People appear here once they are invited. The invitation already assigns their permissions.": "Personen verschijnen hier zodra ze zijn uitgenodigd. Met de uitnodiging ken je meteen hun rechten toe.",
+    "A team groups people, for example a department. Create the first team with the button at the top right.": "Een team bundelt personen, bijvoorbeeld een afdeling. Het eerste team maak je aan met de knop rechtsboven.",
+    "A source of funding holds a grant or a budget pot. Its amounts can be linked to the budgets of your projects.": "Een financieringsbron staat voor een subsidie of een budgetpot. De bedragen kunnen worden gekoppeld aan de budgetten van jullie projecten."
 }

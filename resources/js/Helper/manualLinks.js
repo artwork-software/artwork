@@ -124,3 +124,62 @@ export function settingsGuideManualPath(storageKey) {
     const [, area, tab] = match;
     return SETTINGS_GUIDE_PAGES[`${area}.${tab}`] ?? SETTINGS_GUIDE_PAGES[area] ?? null;
 }
+
+/**
+ * Manual page per working page, keyed by URL path prefix (the longest matching prefix wins).
+ * Used by the "User manual" entry of the main navigation so that it opens the chapter of the
+ * page the person is on. A pattern with "/:id" matches a numeric segment.
+ */
+const PAGE_MANUAL_PAGES = [
+    ['/dashboard', 'dashboard'],
+    ['/calendar/view', 'calendar/calendar-view'],
+    ['/planning-event-calendar', 'calendar/planning-calendar'],
+    ['/areas', 'calendar/rooms-and-access'],
+    ['/shifts/view', 'shift-plan/duty-roster'],
+    ['/shift-plan', 'shift-plan/duty-roster'],
+    ['/projects', 'projects'],
+    ['/projects/:id', 'projects/project-view'],
+    ['/inventory', 'inventory/catalog'],
+    ['/inventory-management', 'inventory'],
+    ['/inventory-management/article/planning', 'inventory/article-planning'],
+    ['/issue-of-material', 'inventory/material-issues'],
+    ['/extern-issue-of-material', 'inventory/material-issues'],
+    ['/material-sets', 'inventory/material-sets'],
+    ['/tasks/own', 'todos/my-todos'],
+    ['/money_sources', 'funding-sources'],
+    ['/users', 'users'],
+    ['/users/:id', 'users/profiles-and-work-data'],
+    ['/contracts', 'documents/contracts'],
+    ['/document-requests', 'documents/document-requests'],
+    ['/crm', 'crm'],
+    ['/notifications', 'notifications'],
+    ['/bi', 'bi-dashboard'],
+    ['/tool', 'system/tool-settings'],
+    ['/trashed', 'recycle-bin'],
+];
+
+/** Chapter the manual opens when a page has no chapter of its own. */
+export const DEFAULT_MANUAL_PAGE = 'start';
+
+/**
+ * Manual page for the page the person is on.
+ *
+ * @param {string|null|undefined} urlPath page URL or path, with or without query string
+ * @returns {string} page path below /<lang>/docs
+ */
+export function manualPathForPage(urlPath) {
+    const path = String(urlPath ?? '').split(/[?#]/)[0].replace(/\/+$/, '') || '/';
+    let best = null;
+
+    PAGE_MANUAL_PAGES.forEach(([pattern, manualPage]) => {
+        const prefix = pattern.replace('/:id', '');
+        const matches = pattern.endsWith('/:id')
+            ? new RegExp(`^${prefix}/\\d+(/|$)`).test(path)
+            : path === prefix || path.startsWith(`${prefix}/`) || (prefix === '/trashed' && path.startsWith(prefix));
+        if (matches && (best === null || pattern.length > best.pattern.length)) {
+            best = {pattern, manualPage};
+        }
+    });
+
+    return best?.manualPage ?? DEFAULT_MANUAL_PAGE;
+}

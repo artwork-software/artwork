@@ -12267,5 +12267,19 @@
     "Setup guide for administrators": "Setup guide for administrators",
     "The manual has a short introduction for every role:": "The manual has a short introduction for every role:",
     "Getting started by role": "Getting started by role",
-    "Your shifts of the day appear here on the dashboard, including time, room and colleagues.": "Your shifts of the day appear here on the dashboard, including time, room and colleagues."
+    "Your shifts of the day appear here on the dashboard, including time, room and colleagues.": "Your shifts of the day appear here on the dashboard, including time, room and colleagues.",
+    "User manual: help for this page": "User manual: help for this page",
+    "No events for you today": "No events for you today",
+    "This card shows today's events of the projects whose team you belong to. All events of the house are in the calendar.": "This card shows today's events of the projects whose team you belong to. All events of the house are in the calendar.",
+    "Open calendar": "Open calendar",
+    "Shifts appear here as soon as someone schedules you for today.": "Shifts appear here as soon as someone schedules you for today.",
+    "To-dos assigned to you appear here, sorted by deadline.": "To-dos assigned to you appear here, sorted by deadline.",
+    "No projects match your search or filters.": "No projects match your search or filters.",
+    "There are no projects yet.": "There are no projects yet.",
+    "Change the search term or the filters to see more projects.": "Change the search term or the filters to see more projects.",
+    "Creating projects needs the permission \"{permission}\".": "Creating projects needs the permission \"{permission}\".",
+    "No people in this list yet": "No people in this list yet",
+    "People appear here once they are invited. The invitation already assigns their permissions.": "People appear here once they are invited. The invitation already assigns their permissions.",
+    "A team groups people, for example a department. Create the first team with the button at the top right.": "A team groups people, for example a department. Create the first team with the button at the top right.",
+    "A source of funding holds a grant or a budget pot. Its amounts can be linked to the budgets of your projects.": "A source of funding holds a grant or a budget pot. Its amounts can be linked to the budgets of your projects."
 }

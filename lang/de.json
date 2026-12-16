@@ -12267,5 +12267,19 @@
     "Setup guide for administrators": "Einrichtung für Administrator*innen",
     "The manual has a short introduction for every role:": "Das Handbuch hat für jede Rolle einen kurzen Einstieg:",
     "Getting started by role": "Einstieg nach Rolle",
-    "Your shifts of the day appear here on the dashboard, including time, room and colleagues.": "Deine Schichten des Tages stehen hier im Dashboard, mit Uhrzeit, Raum und Kolleg*innen."
+    "Your shifts of the day appear here on the dashboard, including time, room and colleagues.": "Deine Schichten des Tages stehen hier im Dashboard, mit Uhrzeit, Raum und Kolleg*innen.",
+    "User manual: help for this page": "Handbuch: Hilfe zu dieser Seite",
+    "No events for you today": "Heute keine Termine für dich",
+    "This card shows today's events of the projects whose team you belong to. All events of the house are in the calendar.": "Diese Karte zeigt die heutigen Termine der Projekte, in deren Team du bist. Alle Termine des Hauses findest du im Kalender.",
+    "Open calendar": "Kalender öffnen",
+    "Shifts appear here as soon as someone schedules you for today.": "Schichten erscheinen hier, sobald dich jemand für heute einteilt.",
+    "To-dos assigned to you appear here, sorted by deadline.": "To-dos, die dir zugewiesen sind, erscheinen hier nach Frist sortiert.",
+    "No projects match your search or filters.": "Zu deiner Suche oder deinen Filtern gibt es keine Projekte.",
+    "There are no projects yet.": "Es gibt noch keine Projekte.",
+    "Change the search term or the filters to see more projects.": "Ändere den Suchbegriff oder die Filter, um mehr Projekte zu sehen.",
+    "Creating projects needs the permission \"{permission}\".": "Zum Anlegen von Projekten brauchst du das Recht „{permission}“.",
+    "No people in this list yet": "Noch keine Personen in dieser Liste",
+    "People appear here once they are invited. The invitation already assigns their permissions.": "Personen erscheinen hier, sobald sie eingeladen sind. Mit der Einladung vergibst du gleich ihre Rechte.",
+    "A team groups people, for example a department. Create the first team with the button at the top right.": "Ein Team fasst Personen zusammen, zum Beispiel eine Abteilung. Das erste Team legst du mit dem Knopf oben rechts an.",
+    "A source of funding holds a grant or a budget pot. Its amounts can be linked to the budgets of your projects.": "Eine Finanzierungsquelle steht für eine Förderung oder einen Budgettopf. Ihre Beträge lassen sich mit den Budgets eurer Projekte verknüpfen."
 }

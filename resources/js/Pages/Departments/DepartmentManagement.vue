@@ -33,7 +33,7 @@
                       v-model:page="currentPage"
                       @page-change="onPageChange"
                       :empty-title="$t('No teams')"
-                      :empty-message="$t('There are currently no teams.')"
+                      :empty-message="$t('A team groups people, for example a department. Create the first team with the button at the top right.')"
                   >
                       <!-- Team (Icon + Name) -->
                       <template #cell-department="{ row }">

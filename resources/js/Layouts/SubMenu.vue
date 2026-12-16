@@ -296,8 +296,8 @@
                                     :href="item.externalHref()"
                                     target="_blank"
                                     rel="noopener"
-                                    :title="$t(item.name)"
-                                    :aria-label="$t(item.name)"
+                                    :title="$t('User manual: help for this page')"
+                                    :aria-label="$t('User manual: help for this page')"
                                     :class="[
                                       'w-full group flex items-center rounded-lg min-h-10 py-1.5 select-none transition-colors border-l-2 border-transparent text-white hover:bg-white/10 hover:text-white',
                                       isFullSideBar ? 'justify-start gap-3 px-2' : 'justify-center px-0',
@@ -539,7 +539,7 @@ import { is, can } from 'laravel-permission-to-vuejs'
 import { canOpenPlanningCalendar } from '@/Helper/planningRights.js'
 import {Float} from "@headlessui-float/vue";
 import {useI18n} from "vue-i18n";
-import {manualUrl} from "@/Helper/manualLinks.js";
+import {manualPathForPage, manualUrl} from "@/Helper/manualLinks.js";
 import {
     IconBell,
     IconBrowserShare,
@@ -1029,7 +1029,8 @@ const subNavigation = ref([
     {
         name: 'User manual',
         external: true,
-        externalHref: () => manualUrl('start', locale.value),
+        // Öffnet das Kapitel zur aktuellen Seite (manualPathForPage), sonst den Einstieg
+        externalHref: () => manualUrl(manualPathForPage(usePage().url), locale.value),
         icon: 'IconBook',
         current: false,
         isMenu: false,

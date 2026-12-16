@@ -177,7 +177,13 @@
                         </div>
 
                         <div v-else class="p-4">
-                            <EmptyState :title="$t('No events found')" icon="IconCalendarMonth" />
+                            <EmptyState
+                                :title="$t('No events for you today')"
+                                :description="$t('This card shows today\'s events of the projects whose team you belong to. All events of the house are in the calendar.')"
+                                :action-label="$t('Open calendar')"
+                                icon="IconCalendarMonth"
+                                @action="router.visit(route('events'))"
+                            />
                         </div>
                     </BaseCard>
 
@@ -259,7 +265,11 @@
                         </div>
 
                         <div v-else-if="!dayServicesOfDay.length" class="p-4">
-                            <EmptyState :title="$t('You don\'t have any shifts today.')" icon="IconCalendarUser" />
+                            <EmptyState
+                                :title="$t('You don\'t have any shifts today.')"
+                                :description="$t('Shifts appear here as soon as someone schedules you for today.')"
+                                icon="IconCalendarUser"
+                            />
                         </div>
                         <!-- Nur Tagesdienste, keine Schichten: Abstand unter den Balken statt EmptyState -->
                         <div v-else class="pb-4"></div>
@@ -411,7 +421,11 @@
                         </div>
 
                         <div v-else class="p-4">
-                            <EmptyState :title="$t('You have no open tasks.')" icon="IconListCheck" />
+                            <EmptyState
+                                :title="$t('You have no open tasks.')"
+                                :description="$t('To-dos assigned to you appear here, sorted by deadline.')"
+                                icon="IconListCheck"
+                            />
                         </div>
                     </BaseCard>
                 </section>

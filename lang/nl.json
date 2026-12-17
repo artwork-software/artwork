@@ -11153,5 +11153,20 @@
     "The reservation was not picked up within :days days.": "De reservering is niet binnen :days dagen opgehaald.",
     "Overdue reminder sent": "Herinnering voor te late teruggave verstuurd",
     "Late fee added": "Vertragingskosten toegevoegd",
-    "\"Show fully staffed shifts\" is off in the display settings: fully staffed shifts are hidden.": "„Volledig bezette diensten tonen“ staat uit in de weergave-instellingen: volledig bezette diensten zijn verborgen."
+    "\"Show fully staffed shifts\" is off in the display settings: fully staffed shifts are hidden.": "„Volledig bezette diensten tonen“ staat uit in de weergave-instellingen: volledig bezette diensten zijn verborgen.",
+    "Change name, type and time of events": "Naam, type en tijdstip van activiteiten wijzigen",
+    "Can change the name, the event type and the time of day of all events": "Kan de naam, het activiteitstype en het tijdstip van alle activiteiten wijzigen",
+    "Event dialog of other people's events with the fields name, event type and time": "Activiteitenvenster van andermans activiteiten met de velden naam, activiteitstype en tijdstip",
+    "Change event name, event type and start and end time": "Naam, activiteitstype en begin- en eindtijd van de activiteit wijzigen",
+    "Not the date, room, project, status, description, properties or series": "Niet de datum, ruimte, het project, de status, beschrijving, eigenschappen of reeks",
+    "No moving, duplicating, declining or deleting": "Niet verplaatsen, dupliceren, afwijzen of verwijderen",
+    "Smaller permission below \"Plan events directly\" for small adjustments to events that are already planned. A longer time span follows the same rule as for everyone without booking rights in the room: beyond the confirmed booking it is requested again. Planned events additionally need \"View planning calendar\".": "Kleiner recht onder „Activiteiten rechtstreeks plannen“ voor kleine aanpassingen aan reeds ingeplande activiteiten. Een langere tijdsduur volgt dezelfde regel als voor iedereen zonder boekingsrecht in de ruimte: buiten de bevestigde boeking wordt deze opnieuw aangevraagd. Voorlopige activiteiten vereisen daarnaast „Planningsagenda bekijken“.",
+    "You can change the name, the event type and the time of this event. All other details are locked for you.": "Je kunt de naam, het activiteitstype en het tijdstip van deze activiteit wijzigen. Alle andere gegevens zijn voor jou vergrendeld.",
+    "With your permission you can change the time of this event, but not the date.": "Met jouw recht kun je het tijdstip van deze activiteit wijzigen, maar niet de datum.",
+    "This person comes from the address book \"{type}\". The contact details are shown here and maintained there.": "Deze persoon komt uit het adresboek „{type}“. De contactgegevens worden hier alleen getoond en daar beheerd.",
+    "Address books for residencies": "Adresboeken voor verblijven",
+    "Artists can always be assigned to a residency. Enable further address books here, for example for technicians. Their contact details are only shown at the residency and are maintained in the address book.": "Artiesten kunnen altijd aan een verblijf worden toegewezen. Schakel hier extra adresboeken in, bijvoorbeeld voor technici. Hun contactgegevens worden bij het verblijf alleen getoond en in het adresboek beheerd.",
+    "There are no further address books yet.": "Er zijn nog geen andere adresboeken.",
+    "Large font": "Grote letters",
+    "For printouts that are put up on a wall: all text is one and a half times as large. The plan can take more pages; A3 keeps more on one page.": "Voor afdrukken die worden opgehangen: alle tekst is anderhalf keer zo groot. Het rooster kan daardoor meer pagina's beslaan; op A3 past meer op één pagina."
 }

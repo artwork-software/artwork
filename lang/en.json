@@ -12182,5 +12182,20 @@
     "You do not have permission to view this collective booking.": "You do not have permission to view this collective booking.",
     "Different accounts": "Different accounts",
     "Without project": "Without project",
-    "\"Show fully staffed shifts\" is off in the display settings: fully staffed shifts are hidden.": "\"Show fully staffed shifts\" is off in the display settings: fully staffed shifts are hidden."
+    "\"Show fully staffed shifts\" is off in the display settings: fully staffed shifts are hidden.": "\"Show fully staffed shifts\" is off in the display settings: fully staffed shifts are hidden.",
+    "You can change the name, the event type and the time of this event. All other details are locked for you.": "You can change the name, the event type and the time of this event. All other details are locked for you.",
+    "With your permission you can change the time of this event, but not the date.": "With your permission you can change the time of this event, but not the date.",
+    "Change name, type and time of events": "Change name, type and time of events",
+    "Can change the name, the event type and the time of day of all events": "Can change the name, the event type and the time of day of all events",
+    "Event dialog of other people's events with the fields name, event type and time": "Event dialog of other people's events with the fields name, event type and time",
+    "Change event name, event type and start and end time": "Change event name, event type and start and end time",
+    "Not the date, room, project, status, description, properties or series": "Not the date, room, project, status, description, properties or series",
+    "No moving, duplicating, declining or deleting": "No moving, duplicating, declining or deleting",
+    "Smaller permission below \"Plan events directly\" for small adjustments to events that are already planned. A longer time span follows the same rule as for everyone without booking rights in the room: beyond the confirmed booking it is requested again. Planned events additionally need \"View planning calendar\".": "Smaller permission below \"Plan events directly\" for small adjustments to events that are already planned. A longer time span follows the same rule as for everyone without booking rights in the room: beyond the confirmed booking it is requested again. Planned events additionally need \"View planning calendar\".",
+    "This person comes from the address book \"{type}\". The contact details are shown here and maintained there.": "This person comes from the address book \"{type}\". The contact details are shown here and maintained there.",
+    "Address books for residencies": "Address books for residencies",
+    "Artists can always be assigned to a residency. Enable further address books here, for example for technicians. Their contact details are only shown at the residency and are maintained in the address book.": "Artists can always be assigned to a residency. Enable further address books here, for example for technicians. Their contact details are only shown at the residency and are maintained in the address book.",
+    "There are no further address books yet.": "There are no further address books yet.",
+    "Large font": "Large font",
+    "For printouts that are put up on a wall: all text is one and a half times as large. The plan can take more pages; A3 keeps more on one page.": "For printouts that are put up on a wall: all text is one and a half times as large. The plan can take more pages; A3 keeps more on one page."
 }

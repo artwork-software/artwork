@@ -12182,5 +12182,20 @@
     "You do not have permission to view this collective booking.": "Du hast keine Berechtigung, diese Sammelbuchung zu sehen.",
     "Different accounts": "Verschiedene Konten",
     "Without project": "Ohne Projekt",
-    "\"Show fully staffed shifts\" is off in the display settings: fully staffed shifts are hidden.": "„Voll besetzte Schichten anzeigen“ ist in den Anzeigeeinstellungen ausgeschaltet: Voll besetzte Schichten sind ausgeblendet."
+    "\"Show fully staffed shifts\" is off in the display settings: fully staffed shifts are hidden.": "„Voll besetzte Schichten anzeigen“ ist in den Anzeigeeinstellungen ausgeschaltet: Voll besetzte Schichten sind ausgeblendet.",
+    "You can change the name, the event type and the time of this event. All other details are locked for you.": "Du kannst Name, Termintyp und Uhrzeit dieses Termins ändern. Alle anderen Angaben sind für dich gesperrt.",
+    "With your permission you can change the time of this event, but not the date.": "Mit deinem Recht kannst du die Uhrzeit dieses Termins ändern, aber nicht das Datum.",
+    "Change name, type and time of events": "Name, Termintyp und Uhrzeit von Terminen ändern",
+    "Can change the name, the event type and the time of day of all events": "Kann Name, Termintyp und Uhrzeit aller Termine ändern",
+    "Event dialog of other people's events with the fields name, event type and time": "Terminfenster fremder Termine mit den Feldern Name, Termintyp und Uhrzeit",
+    "Change event name, event type and start and end time": "Terminname, Termintyp sowie Start- und Endzeit ändern",
+    "Not the date, room, project, status, description, properties or series": "Nicht Datum, Raum, Projekt, Status, Beschreibung, Eigenschaften oder Serie",
+    "No moving, duplicating, declining or deleting": "Kein Verschieben, Duplizieren, Absagen oder Löschen",
+    "Smaller permission below \"Plan events directly\" for small adjustments to events that are already planned. A longer time span follows the same rule as for everyone without booking rights in the room: beyond the confirmed booking it is requested again. Planned events additionally need \"View planning calendar\".": "Kleineres Recht unterhalb von „Termine fest planen“ für kleine Anpassungen an bereits disponierten Terminen. Ein längerer Zeitraum folgt derselben Regel wie für alle ohne Buchungsrecht im Raum: Über die bestätigte Belegung hinaus wird er neu angefragt. Geplante Termine brauchen zusätzlich „Planungskalender sehen“.",
+    "This person comes from the address book \"{type}\". The contact details are shown here and maintained there.": "Diese Person stammt aus dem Adressbuch „{type}“. Die Kontaktdaten werden hier nur angezeigt und dort gepflegt.",
+    "Address books for residencies": "Adressbücher für Aufenthalte",
+    "Artists can always be assigned to a residency. Enable further address books here, for example for technicians. Their contact details are only shown at the residency and are maintained in the address book.": "Künstler*innen lassen sich einem Aufenthalt immer zuweisen. Schalte hier weitere Adressbücher frei, zum Beispiel für Techniker*innen. Deren Kontaktdaten werden am Aufenthalt nur angezeigt und im Adressbuch gepflegt.",
+    "There are no further address books yet.": "Es gibt noch keine weiteren Adressbücher.",
+    "Large font": "Große Schrift",
+    "For printouts that are put up on a wall: all text is one and a half times as large. The plan can take more pages; A3 keeps more on one page.": "Für Ausdrucke, die ausgehängt werden: Alle Texte sind anderthalbmal so groß. Der Plan kann dadurch mehr Seiten brauchen; auf A3 passt mehr auf eine Seite."
 }

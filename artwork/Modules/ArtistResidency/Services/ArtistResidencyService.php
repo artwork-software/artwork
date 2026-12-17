@@ -11,6 +11,7 @@ use Artwork\Modules\ArtistResidency\Models\ArtistResidency;
 use Artwork\Modules\ArtistResidency\Repositories\ArtistRepository;
 use Artwork\Modules\ArtistResidency\Repositories\ArtistResidencyRepository;
 use Artwork\Modules\Crm\Enums\CrmSystemContactTypeEnum;
+use Artwork\Modules\Crm\Models\CrmContact;
 use Artwork\Modules\Crm\Models\CrmContactType;
 use Artwork\Modules\Crm\Enums\CrmPropertyTypeEnum;
 use Artwork\Modules\Crm\Models\CrmProperty;
@@ -48,6 +49,7 @@ readonly class ArtistResidencyService
         private CrmContactService $crmContactService,
         private CrmPropertyGroupService $crmPropertyGroupService,
         private CrmPropertyValueValidator $crmPropertyValueValidator,
+        private ArtistResidencyContactTypeService $contactTypeService,
     ) {
     }
 
@@ -56,6 +58,17 @@ readonly class ArtistResidencyService
     {
         return DB::transaction(function () use ($payload) {
             [$artistInput, $resData] = $this->splitPayload($payload);
+
+            // Kontakt aus einem anderen Adressbuch (z. B. Freelancer): nur verknüpfen. Seine Daten werden dort
+            // gepflegt, es entsteht weder ein Künstler*innen-Datensatz noch wird etwas zurückgeschrieben.
+            $displayOnlyContact = $this->displayOnlyContact($artistInput['artist_crm_contact_id'] ?? null);
+            if ($displayOnlyContact !== null) {
+                return $this->residencies->create(array_merge(
+                    $resData,
+                    $this->displayOnlyContactNames($displayOnlyContact, $artistInput),
+                    ['artist_crm_contact_id' => $displayOnlyContact->id, 'artist_id' => null]
+                ));
+            }
 
             // Wenn Checkbox aktiv: Daten direkt auf Residency speichern, keinen Artist anlegen
             if (!empty($payload['do_not_save_artist'])) {
@@ -115,6 +128,17 @@ readonly class ArtistResidencyService
         return DB::transaction(function () use ($residency, $payload) {
             [$artistInput, $resData] = $this->splitPayload($payload);
 
+            // Kontakt aus einem anderen Adressbuch: nur die Aufenthaltsdaten ändern (siehe create())
+            $displayOnlyContact = $this->displayOnlyContact($residency->artist_crm_contact_id);
+            if ($displayOnlyContact !== null) {
+                $this->residencies->update($residency, array_merge(
+                    $resData,
+                    $this->displayOnlyContactNames($displayOnlyContact, $artistInput)
+                ));
+
+                return $residency->refresh();
+            }
+
             // Wenn do_not_save_artist aktiv: Daten lokal auf Residency speichern
             if ($residency->do_not_save_artist) {
                 $resData['name'] = $artistInput['name'] ?? $residency->name;
@@ -167,6 +191,39 @@ readonly class ArtistResidencyService
     }
 
     // ---------- Hilfen ----------
+
+    /**
+     * Der verknüpfte Kontakt, wenn er aus einem anderen Adressbuch als Künstler*innen stammt.
+     */
+    private function displayOnlyContact(mixed $contactId): ?CrmContact
+    {
+        if (empty($contactId)) {
+            return null;
+        }
+
+        $contact = $this->crmContactService->findById((int) $contactId);
+
+        return $this->contactTypeService->isDisplayOnly($contact) ? $contact : null;
+    }
+
+    /**
+     * Namensfelder des Aufenthalts für einen Kontakt aus einem anderen Adressbuch: Der Anzeigename kommt immer
+     * aus dem Kontakt, Vorname, Nachname, Telefon und Position liefert das Fenster aus dessen Eigenschaften.
+     *
+     * @param array<string, mixed> $artistInput
+     * @return array<string, mixed>
+     */
+    private function displayOnlyContactNames(CrmContact $contact, array $artistInput): array
+    {
+        return [
+            'name' => $contact->display_name,
+            'first_name' => $artistInput['first_name'] ?? null,
+            'last_name' => $artistInput['last_name'] ?? null,
+            'phone_number' => $artistInput['phone_number'] ?? null,
+            'position' => $artistInput['position'] ?? null,
+            'do_not_save_artist' => false,
+        ];
+    }
 
     /** Trennt Artist-Felder von Residency-Feldern */
     private function splitPayload(array $payload): array

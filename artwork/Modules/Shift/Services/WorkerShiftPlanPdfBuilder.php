@@ -63,6 +63,10 @@ readonly class WorkerShiftPlanPdfBuilder
             ->values();
 
         $rowsPerPage = ($options['paperSize'] ?? 'a3') === 'a3' ? 18 : 12;
+        if (!empty($options['largeFont'])) {
+            // Große Schrift: höhere Zeilen, also weniger Personen je Seite
+            $rowsPerPage = (int) ceil($rowsPerPage * 2 / 3);
+        }
         $weeks = $this->buildWeeks($startDate, $endDate);
         $pages = [];
 

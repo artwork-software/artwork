@@ -1932,7 +1932,12 @@ class EventController extends Controller
         EventUpdateRequest $request,
         Event $event
     ): ?JsonResponse {
-        $this->authorize('update', $event);
+        // Ohne volles Bearbeiten-Recht reicht „Name, Termintyp und Uhrzeit von Terminen ändern“: dann zählen nur
+        // diese Felder, alles andere aus der Anfrage wird verworfen, bevor irgendetwas davon gelesen wird.
+        if ($request->user()->cannot('update', $event)) {
+            $this->authorize('updateBasics', $event);
+            $request->restrictToBasics($event);
+        }
 
         $shouldAcceptRoomRequest = $event->occupancy_option &&
             $request->has('isOption') &&
@@ -4854,6 +4859,8 @@ class EventController extends Controller
         return new JsonResponse([
             'description' => $event->description,
             'can_update' => $this->authManager->user()?->can('update', $event) ?? false,
+            // Nur Terminname, Termintyp und Uhrzeit: der Dialog sperrt dann alle übrigen Bereiche
+            'can_update_basics' => $this->authManager->user()?->can('updateBasics', $event) ?? false,
             // schaltet den Papierkorb-Knopf im Dialog nach derselben Policy wie das Löschen
             'can_delete' => $this->authManager->user()?->can('delete', $event) ?? false,
             // blendet Zusagen/optional zusagen und den Kommentar der Raumverwaltung für Anfragende aus

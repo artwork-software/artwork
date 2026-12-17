@@ -29,6 +29,8 @@ export function normalizeResidencySettings(props) {
         artist_residency_do_not_save_default: Boolean(props?.artistResidencyDoNotSaveDefault ?? false),
         artist_residency_daily_allowance_default: props?.artistResidencyDailyAllowanceDefault ?? 0,
         artist_residency_name_columns: columns.map((column) => ({key: column.key, enabled: Boolean(column.enabled)})),
+        // Weitere Kontaktarten (Adressbücher), deren Personen sich einem Aufenthalt zuweisen lassen
+        artist_residency_contact_type_ids: (props?.artistResidencyContactTypeIds ?? []).map(Number),
     }
 }
 
@@ -51,6 +53,12 @@ export function residencyPayload(data) {
         breakfast_deduction_per_day: Number(data.breakfast_deduction_per_day),
         artist_residency_daily_allowance_default: Number(data.artist_residency_daily_allowance_default),
     }
+}
+
+/** Nimmt eine Id in die Liste auf oder entfernt sie; die Liste bleibt sortiert und ohne Doppelte */
+export function toggleId(ids, id, enabled) {
+    const without = (ids ?? []).map(Number).filter((candidate) => candidate !== Number(id))
+    return (enabled ? [...without, Number(id)] : without).sort((a, b) => a - b)
 }
 
 /** Verschiebt einen Eintrag um eine Stelle; außerhalb der Liste bleibt die Reihenfolge, wie sie ist */

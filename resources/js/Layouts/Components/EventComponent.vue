@@ -316,6 +316,15 @@
             <!-- EDIT MODE -->
             <div v-if="canEdit">
 
+                <!-- Recht „Name, Termintyp und Uhrzeit von Terminen ändern“: alle übrigen Bereiche sind gesperrt -->
+                <div
+                    v-if="basicsOnly"
+                    class="mb-3 rounded-lg border border-border-subtle bg-surface-sunken px-3 py-2 text-[12.5px] text-text-muted"
+                    role="status"
+                >
+                    {{ $t('You can change the name, the event type and the time of this event. All other details are locked for you.') }}
+                </div>
+
                 <!-- Serie: Tabs (Termin / Serie bzw. Vorschau) + Reichweite der Änderung -->
                 <div v-if="showSeriesHeader" class="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-border-subtle bg-surface-sunken px-3 py-2">
                     <div class="inline-flex gap-[2px] rounded-[8px] bg-border-subtle p-[3px]" role="tablist">
@@ -343,7 +352,7 @@
                         </button>
                     </div>
 
-                    <div v-if="isSeriesEvent" class="flex flex-wrap items-center gap-2">
+                    <div v-if="isSeriesEvent" class="flex flex-wrap items-center gap-2" :inert="basicsOnly" :class="{ 'opacity-60': basicsOnly }">
                         <span class="text-[12px] text-text-muted">{{ $t('Changes apply to') }}:</span>
                         <div class="inline-flex gap-[2px] rounded-[8px] bg-border-subtle p-[3px]" role="radiogroup" :aria-label="$t('Changes apply to')">
                             <button
@@ -396,6 +405,7 @@
                             option-label="name"
                             option-key="id"
                             label="Event Status"
+                            :disabled="basicsOnly"
                             :use-translations="false"
                             :show-color-indicator="true"
                             color-property="color"
@@ -421,6 +431,7 @@
                     <div class="mb-3 flex items-center justify-between gap-2">
                         <h3 class="font-lexend font-semibold text-[11px] uppercase tracking-[0.08em] text-accent-600">{{ $t('Date & Time') }}</h3>
                         <SwitchIconTooltip
+                            v-if="!basicsOnly"
                             v-model="shiftPeriodOnStartDateChange"
                             :tooltip-text="$t('Move the end date along when the start date is changed')"
                             :icon="IconArrowsMoveHorizontal"
@@ -434,6 +445,7 @@
                             type="checkbox"
                             v-model="allDayEvent"
                             class="ui-checkbox"
+                            :disabled="basicsOnly"
                             @change="checkChanges"
                         />
                         <span class="text-[13px] text-text-muted">{{ $t('Full day') }}</span>
@@ -441,7 +453,7 @@
 
                     <div class="ui-grid-2 mt-2">
                         <div class="flex gap-2 items-end">
-                            <BaseInput type="date" id="startDate" v-model="startDate" :label="$t('Start')" @change="() => { shiftEndByStartDelta('date'); checkChanges() }" class="ui-input" />
+                            <BaseInput type="date" id="startDate" v-model="startDate" :disabled="basicsOnly" :label="$t('Start')" @change="() => { shiftEndByStartDelta('date'); checkChanges() }" class="ui-input" />
                             <BaseInput
                                 v-if="!allDayEvent"
                                 type="time"
@@ -453,7 +465,7 @@
                             />
                         </div>
                         <div class="flex gap-2 items-end">
-                            <BaseInput type="date" id="endDate" v-model="endDate" :label="$t('End')" @change="() => { endAutoFilled = false; checkChanges() }" class="ui-input" />
+                            <BaseInput type="date" id="endDate" v-model="endDate" :disabled="basicsOnly" :label="$t('End')" @change="() => { endAutoFilled = false; checkChanges() }" class="ui-input" />
                             <BaseInput
                                 v-if="!allDayEvent"
                                 type="time"
@@ -467,7 +479,7 @@
                     </div>
 
                     <!-- Einlass: optionale Uhrzeit, bezogen auf den Starttag (Instanz-Setting) -->
-                    <div class="ui-grid-2 mt-2" v-if="admissionModule">
+                    <div class="ui-grid-2 mt-2" v-if="admissionModule" :inert="basicsOnly" :class="{ 'opacity-60': basicsOnly }">
                         <div class="flex gap-2 items-end">
                             <BaseInput
                                 type="time"
@@ -520,7 +532,7 @@
                 </section>
 
                 <!-- Repeat: Folgetermine einer Terminkette sind nie Serientermine -->
-                <section v-if="!chain" class="border-t border-border-hairline py-4">
+                <section v-if="!chain" class="border-t border-border-hairline py-4" :inert="basicsOnly" :class="{ 'opacity-60': basicsOnly }">
                     <h3 class="mb-3 font-lexend font-semibold text-[11px] uppercase tracking-[0.08em] text-accent-600">{{ $t('Repeat') }}</h3>
 
                     <div class="flex flex-wrap items-center gap-2">
@@ -625,7 +637,7 @@
                 </section>
 
                 <!-- Room -->
-                <section class="border-t border-border-hairline py-4">
+                <section class="border-t border-border-hairline py-4" :inert="basicsOnly" :class="{ 'opacity-60': basicsOnly }">
                     <h3 class="mb-3 font-lexend font-semibold text-[11px] uppercase tracking-[0.08em] text-accent-600">{{ $t('Room') }}</h3>
 
                     <div v-if="declinedRoomId" class="flex items-center gap-2 text-[12px] text-danger mb-1">
@@ -685,7 +697,7 @@
                 </section>
 
                 <!-- Project -->
-                <section class="border-t border-border-hairline py-4">
+                <section class="border-t border-border-hairline py-4" :inert="basicsOnly" :class="{ 'opacity-60': basicsOnly }">
                     <h3 class="mb-3 font-lexend font-semibold text-[11px] uppercase tracking-[0.08em] text-accent-600">{{ $t('Project') }}</h3>
 
                     <!-- Fehlerhinweis immer oben beim Abschnittstitel anzeigen -->
@@ -788,7 +800,7 @@
 
 
                 <!-- Notes / Booking -->
-                <section class="border-t border-border-hairline py-4">
+                <section class="border-t border-border-hairline py-4" :inert="basicsOnly" :class="{ 'opacity-60': basicsOnly }">
                     <header class="mb-3 flex items-center gap-2">
                         <h3 class="font-lexend font-semibold text-[11px] uppercase tracking-[0.08em] text-accent-600">{{ $t('Description') }}</h3>
                         <ToolTipComponent
@@ -858,7 +870,7 @@
                 </section>
 
                 <!-- Properties -->
-                <section v-if="(event_properties?.length || 0) > 0" class="border-t border-border-hairline py-4">
+                <section v-if="(event_properties?.length || 0) > 0" class="border-t border-border-hairline py-4" :inert="basicsOnly" :class="{ 'opacity-60': basicsOnly }">
                     <h3 class="mb-3 font-lexend font-semibold text-[11px] uppercase tracking-[0.08em] text-accent-600">{{ $t('Properties') }}</h3>
 
                     <div class="flex flex-wrap gap-2">
@@ -1800,7 +1812,9 @@ function loadFullDescription() {
                 description.value = data?.description ?? ''
             }
             if (typeof data?.can_update === 'boolean') {
-                canEdit.value = data.can_update
+                // Ohne volles Bearbeiten-Recht öffnet das kleinere Recht das Formular mit gesperrten Bereichen
+                basicsOnly.value = !data.can_update && data.can_update_basics === true
+                canEdit.value = data.can_update || basicsOnly.value
             }
             if (typeof data?.can_answer_room_request === 'boolean') {
                 canAnswerRoomRequest.value = data.can_answer_room_request
@@ -1825,6 +1839,8 @@ async function ensureDescriptionLoaded() {
     return !descriptionLoadFailed.value
 }
 const canEdit = ref(false)
+// Nur Terminname, Termintyp und Uhrzeit änderbar (EventPolicy::updateBasics ohne EventPolicy::update)
+const basicsOnly = ref(false)
 // Zusagen, optional zusagen und der Kommentar der Raumverwaltung: nur wer die Raumanfrage beantworten darf
 // (EventPolicy::answerRoomRequest), nicht die anfragende Person selbst
 const canAnswerRoomRequest = ref(false)
@@ -1996,7 +2012,7 @@ const canCreateDirect = computed(
     () => !lacksCreateRight.value && ((!!page.props.event_direct_booking_only && !effectiveIsPlanning.value) || hasAdminRole() || selectedRoom.value?.everyone_can_book || roomAdminIds.value.includes(page.props.auth.user.id) || (effectiveIsPlanning.value ? can('can plan fixed in planning calendar') : can('create events without request')))
 )
 // Geplante Termine kennen keine Raumanfrage: ohne Anlegerecht gibt es keinen Anfrage-Button, nur einen Hinweis
-const planningWithoutCreateRight = computed(() => effectiveIsPlanning.value && !canCreateDirect.value && !lacksCreateRight.value)
+const planningWithoutCreateRight = computed(() => effectiveIsPlanning.value && !canCreateDirect.value && !lacksCreateRight.value && !basicsOnly.value)
 
 const isPrimaryDisabled = computed(() => {
     const invalidSeries = series.value && !seriesFieldsLocked.value && !seriesDefinitionValid.value
@@ -2150,6 +2166,9 @@ function openModal() {
     // Ergebnis der EventPolicy (can_update) nach, inkl. Projekt-Schreibrecht.
     canEdit.value = (!props.event?.id) || isCreator.value || isRoomAdmin.value || hasAdminRole() || can('create events without request')
         || (!!props.event?.isPlanning && can('can edit planning calendar'))
+    // Vorläufig wie canEdit: mit dem kleineren Recht startet das Formular gesperrt, bis der Server antwortet
+    basicsOnly.value = !canEdit.value && can('can edit name, type and time of events')
+    canEdit.value = canEdit.value || basicsOnly.value
     // Vorläufig und eng gefasst, damit die Antwortfelder bei Anfragenden nicht kurz aufblitzen; der Server
     // liefert das Ergebnis der Policy nach (can_answer_room_request)
     canAnswerRoomRequest.value = !props.event?.isPlanning
@@ -3119,6 +3138,8 @@ function movesTheDate(data) {
 async function checkProjectAssignmentImpact(data) {
     // Globaler Schalter „Projektzuordnungen“ aus → nichts zu bestätigen
     if (!props.event?.id || assignmentImpactConfirmed || page.props.project_assignments_enabled === false) return true
+    // Nur Name, Typ und Uhrzeit: Tag und Projekt bleiben, also fällt keine Tageszuordnung heraus
+    if (basicsOnly.value) return true
 
     // Zuordnungen fallen nur durch verschobene Zeiten oder einen Projektwechsel
     // heraus. Bleibt beides gleich, gibt es nichts zu bestaetigen.

@@ -128,6 +128,22 @@ return new PermissionModuleDefinition(
                 . 'Also applies when "Events always bookable directly" is enabled.',
         ),
         new PermissionDefinition(
+            name: PermissionEnum::CAN_EDIT_EVENT_BASICS,
+            title: 'Change name, type and time of events',
+            effect: 'Can change the name, the event type and the time of day of all events',
+            unlocks: ['Event dialog of other people\'s events with the fields name, event type and time'],
+            allows: [
+                'Change event name, event type and start and end time',
+                'Not the date, room, project, status, description, properties or series',
+                'No moving, duplicating, declining or deleting',
+            ],
+            requires: [$module],
+            personas: [Persona::DISPOSITION],
+            note: 'Smaller permission below "Plan events directly" for small adjustments to events that are already '
+                . 'planned. A longer time span follows the same rule as for everyone without booking rights in the room: '
+                . 'beyond the confirmed booking it is requested again. Planned events additionally need "View planning calendar".',
+        ),
+        new PermissionDefinition(
             name: PermissionEnum::DAY_REMARKS_VIEW,
             title: 'View day remarks',
             effect: 'Can see the day remarks',

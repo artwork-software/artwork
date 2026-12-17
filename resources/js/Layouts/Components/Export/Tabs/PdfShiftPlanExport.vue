@@ -409,6 +409,17 @@
                         </fieldset>
                     </div>
 
+                    <!-- Große Schrift: nicht für den Wochenplan (eigenes Seitenlayout je Person) -->
+                    <label v-if="pdf.exportMode !== 'weekly_plan'" class="flex cursor-pointer items-start gap-3 lg:col-span-2">
+                        <input type="checkbox" v-model="pdf.largeFont" class="input-checklist mt-0.5" />
+                        <span>
+                            <span class="block text-sm text-text">{{ $t('Large font') }}</span>
+                            <span class="block text-xs text-text-subtle">
+                                {{ $t('For printouts that are put up on a wall: all text is one and a half times as large. The plan can take more pages; A3 keeps more on one page.') }}
+                            </span>
+                        </span>
+                    </label>
+
                     <!-- DPI -->
                     <div>
                         <BaseInput
@@ -541,6 +552,7 @@ const pdf = useForm({
     paperSize: 'a4',
     paperOrientation: 'landscape',
     dpi: 96,
+    largeFont: false,
 })
 
 // --- Crafts filter (personnel export) ------------------------------------

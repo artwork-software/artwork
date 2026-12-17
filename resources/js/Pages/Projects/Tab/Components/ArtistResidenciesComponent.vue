@@ -111,6 +111,7 @@
         :crm-artists="localCrmArtists"
         :crm-accommodations="localCrmAccommodations"
         :artist-contact-type-properties="localArtistContactTypeProperties"
+        :additional-contact-types="localAdditionalContactTypes"
         :default-breakfast-deduction="defaultBreakfastDeduction"
         :default-do-not-save-artist="defaultDoNotSaveArtist"
         :default-daily-allowance="defaultDailyAllowance"
@@ -200,6 +201,7 @@ const localAccommodations = ref([]);
 const localCrmArtists = ref([]);
 const localCrmAccommodations = ref([]);
 const localArtistContactTypeProperties = ref([]);
+const localAdditionalContactTypes = ref([]);
 const defaultBreakfastDeduction = ref(5.60);
 const defaultDoNotSaveArtist = ref(false);
 const defaultDailyAllowance = ref(0.00);
@@ -286,6 +288,7 @@ async function fetchArtistResidencies() {
         localCrmArtists.value = data?.crm_artists ?? [];
         localCrmAccommodations.value = data?.crm_accommodations ?? [];
         localArtistContactTypeProperties.value = data?.artist_contact_type_properties ?? [];
+        localAdditionalContactTypes.value = data?.additional_contact_types ?? [];
         defaultBreakfastDeduction.value = data?.default_breakfast_deduction ?? 5.60;
         defaultDoNotSaveArtist.value = data?.default_do_not_save_artist ?? false;
         defaultDailyAllowance.value = data?.default_daily_allowance ?? 0.00;

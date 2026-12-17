@@ -127,6 +127,8 @@ readonly class CrmContactTypeService
         $hasContacts = $contactCount !== null
             ? $contactCount > 0
             : $type->contacts()->withTrashed()->exists();
+        // Auch Kontakte, die den Typ nur zusätzlich zu ihrem Haupttyp tragen
+        $hasContacts = $hasContacts || $type->additionalContacts()->withTrashed()->exists();
 
         return $hasContacts ? __('Contact types with assigned contacts cannot be deleted.') : null;
     }

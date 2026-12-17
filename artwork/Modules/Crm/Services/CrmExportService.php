@@ -20,10 +20,13 @@ readonly class CrmExportService
         $columns = $filters['columns'] ?? ['display_name'];
 
         $query = CrmContact::query()
-            ->with(['contactType', 'propertyValues']);
+            ->with(['contactType', 'propertyValues'])
+            ->when(in_array('additional_types', $columns, true), fn ($q) => $q->with('additionalTypes'))
+            ->when(in_array('organizations', $columns, true), fn ($q) => $q->with('organizationLinks.organization'));
 
         if (!empty($filters['contact_type_ids'])) {
-            $query->whereIn('crm_contact_type_id', $filters['contact_type_ids']);
+            // Auch Kontakte, die einen der Typen zusätzlich zu ihrem Haupttyp tragen
+            $query->ofType($filters['contact_type_ids']);
         }
 
         // Aktive Listen-Suche/-Filter übernehmen (Export ist CRM-Manager-only,

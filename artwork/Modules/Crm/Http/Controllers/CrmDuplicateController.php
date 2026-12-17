@@ -22,6 +22,7 @@ class CrmDuplicateController extends Controller
     {
         return Inertia::render('CRM/Duplicates', [
             'duplicateGroups' => $this->duplicateService->findDuplicateGroups(),
+            'mergeAllCount' => $this->duplicateService->mergeAllCount(),
         ]);
     }
 
@@ -34,15 +35,23 @@ class CrmDuplicateController extends Controller
         ]);
 
         $primary = CrmContact::with('contactType')->findOrFail($validated['primary_id']);
-        $duplicates = CrmContact::whereIn('id', $validated['duplicate_ids'])->get();
+        $duplicates = CrmContact::with('contactType')->whereIn('id', $validated['duplicate_ids'])->get();
 
         if (CrmSystemContactTypeEnum::isMirrored($primary->contactType?->slug)) {
             abort(422, 'Gespiegelte Kontakte können nicht zusammengeführt werden.');
         }
 
         foreach ($duplicates as $duplicate) {
-            if ($duplicate->crm_contact_type_id !== $primary->crm_contact_type_id) {
-                abort(422, 'Nur Kontakte desselben Typs können zusammengeführt werden.');
+            // Unterschiedliche Typen: der Hauptkontakt bekommt den Typ des Duplikats als weiteren Typ.
+            // Systemtypen (Künstler*in, Unterkunft …) können nur Haupttyp sein.
+            if (
+                $duplicate->crm_contact_type_id !== $primary->crm_contact_type_id
+                && !$duplicate->contactType?->canBeAdditionalType()
+            ) {
+                abort(422, __(
+                    'A contact of the type ":type" must be chosen as the main contact when merging.',
+                    ['type' => $duplicate->contactType?->name]
+                ));
             }
 
             // Entity-gebundene Kontakte (User, Künstler*innen …) dürfen nur Hauptkontakt sein

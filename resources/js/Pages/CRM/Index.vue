@@ -145,6 +145,18 @@
                 </div>
             </div>
 
+            <!-- Import: Hinweise zu Organisationen und weiteren Typen, die sich nicht zuordnen ließen -->
+            <div v-if="importResult?.notes?.length" class="mt-2 rounded-md border border-border-subtle bg-surface-sunken p-3">
+                <p class="text-sm font-medium text-text-muted">
+                    {{ $t('{count} organizations or contact types could not be assigned', { count: importResult.notes.length }) }}
+                </p>
+                <ul class="mt-2 space-y-1">
+                    <li v-for="(note, i) in importResult.notes" :key="i" class="text-xs text-text-muted">
+                        {{ $t('Row') }} {{ note.row }}: {{ note.reason }}
+                    </li>
+                </ul>
+            </div>
+
             <!-- Contact Type Tabs -->
             <div class="mt-4 border-b border-border-subtle">
                 <nav class="-mb-px flex space-x-8 overflow-x-auto" :aria-label="$t('Contact types')">
@@ -220,6 +232,19 @@
                             </div>
                             <div class="ml-3">
                                 <div class="font-medium text-text">{{ row.display_name }}</div>
+                                <!-- Weitere Kontakttypen des Kontakts (sein Haupttyp, wenn er hier als weiterer Typ steht) -->
+                                <div v-if="otherTypesOf(row).length" class="mt-0.5 flex flex-wrap gap-1">
+                                    <span
+                                        v-for="type in otherTypesOf(row)"
+                                        :key="type.id"
+                                        class="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium"
+                                        :style="type.color
+                                            ? { backgroundColor: type.color + '15', color: type.color }
+                                            : { backgroundColor: '#eef2ff', color: '#3730a3' }"
+                                    >
+                                        {{ $t(type.name) }}
+                                    </span>
+                                </div>
                             </div>
                         </Link>
                     </template>
@@ -340,6 +365,10 @@ const props = defineProps({
     importError: { type: String, default: null },
     ticketingSync: { type: Object, default: null },
 })
+
+// Alle Typen des Kontakts außer dem, dessen Liste gerade offen ist
+const otherTypesOf = (contact) => [contact.contact_type, ...(contact.additional_types ?? [])]
+    .filter((type) => type && type.id !== props.activeType?.id)
 
 const $t = useTranslation()
 const { can, hasAdminRole } = usePermission(usePage().props)

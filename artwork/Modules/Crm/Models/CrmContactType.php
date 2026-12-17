@@ -22,12 +22,14 @@ class CrmContactType extends Model
         'icon',
         'color',
         'is_system',
+        'is_organization',
         'is_active',
         'sort_order',
     ];
 
     protected $casts = [
         'is_system' => 'boolean',
+        'is_organization' => 'boolean',
         'is_active' => 'boolean',
     ];
 
@@ -48,6 +50,30 @@ class CrmContactType extends Model
     public function contacts(): HasMany
     {
         return $this->hasMany(CrmContact::class, 'crm_contact_type_id');
+    }
+
+    /**
+     * Kontakte, die diesen Typ zusätzlich zu ihrem Haupttyp tragen.
+     *
+     * @return BelongsToMany<CrmContact, $this>
+     */
+    public function additionalContacts(): BelongsToMany
+    {
+        return $this->belongsToMany(
+            CrmContact::class,
+            'crm_contact_additional_types',
+            'crm_contact_type_id',
+            'crm_contact_id'
+        );
+    }
+
+    /**
+     * Typen, die ein Kontakt zusätzlich zu seinem Haupttyp bekommen kann: keine gespiegelten und keine
+     * Systemtypen (an denen hängen eigene Datensätze wie Unterkunft oder Künstler*in).
+     */
+    public function canBeAdditionalType(): bool
+    {
+        return !$this->is_system && !CrmSystemContactTypeEnum::isMirrored($this->slug);
     }
 
     /**

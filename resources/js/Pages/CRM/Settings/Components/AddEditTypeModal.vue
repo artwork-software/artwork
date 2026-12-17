@@ -21,6 +21,19 @@
                 />
             </div>
 
+            <!-- Organisation: Kontakte dieses Typs lassen sich mit anderen Kontakten verknüpfen -->
+            <BaseCheckbox
+                id="type_is_organization"
+                v-model="form.is_organization"
+                label="Contacts of this type are organizations or groups"
+                description="Other contacts of any type can then be linked to contacts of this type, and every link gets its own designation."
+            />
+            <div v-if="form.is_organization" class="rounded-md border border-accent-200 bg-accent-50 p-3 text-xs text-accent-700 space-y-1">
+                <p class="font-medium">{{ $t('What this switch does') }}</p>
+                <p>{{ $t('Example: the type "Orchestra" is marked like this. On the contact of an artist you link the orchestra and name the link "Conductor". The orchestra then lists all its contacts with their designation, and the artist shows every organization they belong to.') }}</p>
+                <p>{{ $t('A contact can belong to several organizations, and organizations can be linked to each other, e.g. an orchestra to its sponsor. Without this switch, contacts of this type can still be linked to organizations, but nobody can be linked to them.') }}</p>
+            </div>
+
             <!-- Property group assignment -->
             <div>
                 <div class="flex items-baseline justify-between">
@@ -213,6 +226,7 @@ const form = useForm({
     name: props.contactType?.name ?? '',
     icon: props.contactType?.icon ?? '',
     color: props.contactType?.color ?? '#0d6be3',
+    is_organization: Boolean(props.contactType?.is_organization),
     properties: [],
 })
 

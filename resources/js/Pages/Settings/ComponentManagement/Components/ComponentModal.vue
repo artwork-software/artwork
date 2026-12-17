@@ -191,6 +191,34 @@
                         </div>
                     </div>
 
+                    <!-- Zeichenbegrenzung (Textfeld, Textbereich) -->
+                    <div v-if="'max_length' in textData">
+                        <div class="flex items-center gap-x-1.5">
+                            <label for="max_length" class="text-xs text-text-subtle">
+                                {{ $t('Character limit') }}
+                            </label>
+                            <ToolTipComponent
+                                direction="right"
+                                :tooltip-text="$t(fieldTooltips.max_length)"
+                                icon="IconInfoCircle"
+                                icon-size="h-4 w-4"
+                            />
+                        </div>
+                        <BaseInput
+                            id="max_length"
+                            class="mt-2"
+                            type="number"
+                            label="Character limit"
+                            :show-label="false"
+                            :min="1"
+                            :max="65000"
+                            :placeholder="$t('No limit')"
+                            :model-value="textData.max_length"
+                            :error="saveErrors['data.max_length'] ?? saveErrors['data.text'] ?? ''"
+                            @update:model-value="textData.max_length = toNumberOrNull($event)"
+                        />
+                    </div>
+
                     <!-- Placeholder Label -->
                     <div v-if="'placeholder_label' in textData" class="flex items-end gap-x-2">
                         <BaseInput class="grow" :label="$t('Placeholder label')" v-model="textData.placeholder_label" id="placeholder_label" />
@@ -968,6 +996,7 @@ const fieldTooltips = computed(() => {
         placeholder: 'The placeholder is displayed as long as the field is empty, as a hint what to enter (optional).',
         placeholder_label: 'Hint text for the display name field of a link as long as it is empty.',
         placeholder_url: 'Hint text for the URL field of a link as long as it is empty.',
+        max_length: 'Maximum number of characters that can be entered in the project. A counter below the field shows how many are used. Leave empty for no limit.',
         max_items: type === 'PositionTable'
             ? 'Maximum number of positions that can be added in the project.'
             : 'Maximum number of links that can be added in the project.',
@@ -1068,6 +1097,8 @@ const barColorSwatches = ['#EB7A3D', '#27233C', '#FFB6E1', '#BFE3F5', '#C8EBC9',
 /* Felder, die ältere Komponenten eines Typs noch nicht in data haben (Bearbeiten zeigt sie trotzdem an) */
 const FIELD_DEFAULTS_BY_TYPE = {
     Title: { subtitle: '', bar_color: '' },
+    TextField: { max_length: null },
+    TextArea: { max_length: null },
     DropDown: { multiple: false },
     CrmContactListComponent: { roles_enabled: false },
 }
@@ -1100,7 +1131,7 @@ watch(componentName, () => {
 })
 
 /* Felder, deren Fehler direkt am Feld stehen; alle übrigen Meldungen sammelt die Liste über der Fußzeile */
-const ERRORS_SHOWN_AT_FIELD = ['name', 'type', 'data.multiple', 'data.max_items', 'data.max_contacts']
+const ERRORS_SHOWN_AT_FIELD = ['name', 'type', 'data.multiple', 'data.max_items', 'data.max_contacts', 'data.max_length', 'data.text']
 const otherErrors = computed(() => Object.entries(saveErrors.value)
     .filter(([field]) => !ERRORS_SHOWN_AT_FIELD.includes(field))
     .map(([, message]) => (Array.isArray(message) ? message[0] : message))

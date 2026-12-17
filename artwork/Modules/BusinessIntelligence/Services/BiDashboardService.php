@@ -485,27 +485,75 @@ class BiDashboardService
     }
 
     /**
+     * Aufteilung nach Hauptkategorie: Besucher*innen, Einnahmen, Kosten und Plan-Werte je Kategorie.
+     * Kosten, Plan-Werte und Ergebnis bleiben null, solange kein Projekt der Kategorie sie erfasst hat
+     * (das Dashboard zeigt dann "—" statt einer scheinbar echten 0).
+     *
      * @param array<int, array<string, mixed>> $rows
      * @return array<int, array<string, mixed>>
      */
     private function groupByCategory(array $rows): array
     {
         $grouped = [];
+        $nullableSums = ['costs', 'plan_revenue', 'plan_costs', 'plan_visitors'];
 
         foreach ($rows as $row) {
             $key = $row['category'] ?: '—';
 
             if (!isset($grouped[$key])) {
-                $grouped[$key] = ['category' => $key, 'visitors' => 0, 'revenue' => 0.0, 'project_count' => 0];
+                $grouped[$key] = [
+                    'category' => $key,
+                    'visitors' => 0,
+                    'revenue' => 0.0,
+                    'project_count' => 0,
+                    'costs' => null,
+                    'plan_revenue' => null,
+                    'plan_costs' => null,
+                    'plan_visitors' => null,
+                ];
             }
 
             $grouped[$key]['visitors'] += $row['visitors'] ?? 0;
             $grouped[$key]['revenue'] += $row['revenue'] ?? 0.0;
             $grouped[$key]['project_count']++;
+
+            foreach ($nullableSums as $field) {
+                if (($row[$field] ?? null) !== null) {
+                    $grouped[$key][$field] = ($grouped[$key][$field] ?? 0) + $row[$field];
+                }
+            }
         }
 
         return array_values(array_map(
-            fn(array $entry) => [...$entry, 'revenue' => round($entry['revenue'], 2)],
+            static function (array $entry): array {
+                $revenue = round($entry['revenue'], 2);
+                $costs = $entry['costs'] !== null ? round($entry['costs'], 2) : null;
+                $planRevenue = $entry['plan_revenue'] !== null ? round($entry['plan_revenue'], 2) : null;
+                $planCosts = $entry['plan_costs'] !== null ? round($entry['plan_costs'], 2) : null;
+
+                return [
+                    ...$entry,
+                    'revenue' => $revenue,
+                    'costs' => $costs,
+                    'plan_revenue' => $planRevenue,
+                    'plan_costs' => $planCosts,
+                    'result' => $costs !== null ? round($revenue - $costs, 2) : null,
+                    'plan_result' => ($planRevenue !== null && $planCosts !== null)
+                        ? round($planRevenue - $planCosts, 2)
+                        : null,
+                    'costs_attainment' => ($costs !== null && $planCosts !== null && $planCosts > 0)
+                        ? round($costs / $planCosts * 100, 1)
+                        : null,
+                    // Anteil der Kosten, den die Einnahmen decken
+                    'cost_coverage' => ($costs !== null && $costs > 0) ? round($revenue / $costs * 100, 1) : null,
+                    'revenue_per_visitor' => $entry['visitors'] > 0
+                        ? round($revenue / $entry['visitors'], 2)
+                        : null,
+                    'costs_per_visitor' => ($costs !== null && $entry['visitors'] > 0)
+                        ? round($costs / $entry['visitors'], 2)
+                        : null,
+                ];
+            },
             $grouped
         ));
     }

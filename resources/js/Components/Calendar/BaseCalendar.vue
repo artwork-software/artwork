@@ -129,6 +129,8 @@
                     @accept-room-request="acceptSingleRoomRequest"
                     @changed-multi-edit-checkbox="handleMultiEditEventCheckboxChange"
                     @shift-edited="refetchMonthForDay"
+                    :can-create-event-in-room="canCreateEventInRoom"
+                    @open-new-event="openNewEventModalWithBaseData"
                     :verifierForEventTypIds="verifierForEventTypIds"
                     :is-planning="isPlanning"
                 />
@@ -340,8 +342,13 @@
             :event-statuses="eventStatuses"
             :is-planning="isPlanning"
             :wanted-date="wantedDate"
+            :wanted-start-time="wantedTimes?.start ?? null"
+            :wanted-end-time="wantedTimes?.end ?? null"
             :chain-start-event="chainStartEvent"
         />
+
+        <!-- Drag & Drop: Vorschau im Raster und Rückmeldungen -->
+        <EventDragOverlay />
 
         <ConfirmDeleteModal
             v-if="deleteComponentVisible"
@@ -441,6 +448,7 @@ import {IconAlertTriangle} from "@tabler/icons-vue";
 
 import {usePermission} from "@/Composeables/Permission.js";
 import {useEventCreationRights} from "@/Composeables/useEventCreationRights.js";
+import EventDragOverlay from "@/Components/Calendar/Elements/EventDragOverlay.vue";
 import {useTranslation} from "@/Composeables/Translation.js";
 import {useShiftCalendarListener} from "@/Composeables/Listener/useShiftCalendarListener.js";
 import {monthKeyInRange, useOccupancyUpdates} from "@/Composeables/Listener/useOccupancyUpdates.js";
@@ -588,6 +596,7 @@ provide('calendarStartEventChain', (event) => {
     eventToEdit.value = false;
     wantedRoom.value = null;
     wantedDate.value = null;
+    wantedTimes.value = null;
     showEventComponent.value = true;
 });
 const isFullscreen = ref(false);
@@ -622,6 +631,7 @@ const highlightEventConflicts = useEventConflictHighlighting();
 const showMultiDuplicateModal = ref(false);
 const newCalendarData = ref(props.calendarData);
 const wantedDate = ref(null);
+const wantedTimes = ref(null);
 const showRejectEventVerificationRequestModal = ref(false);
 // Instanz-Setting "Termine immer direkt buchbar": keine Raumanfragen, keine Verifizierung
 const directBookingOnly = computed(() => !!usePage().props.event_direct_booking_only);
@@ -1256,6 +1266,9 @@ const acceptLiveEvent = (evt) => {
 // Echo-Handler dieser Instanz — beim Verlassen abmelden, sonst laufen sie mit veralteten Daten weiter
 let shiftCalendarListener: ReturnType<typeof useShiftCalendarListener> | null = null;
 let isCalendarUnmounted = false;
+// Räume kommen teils erst mit späteren Monats-Loads: deren Kanäle nachträglich abonnieren, sonst bleiben
+// Änderungen (Speichern, Drag & Drop, andere Personen) dort bis zum Neuladen unsichtbar
+watch(() => newCalendarData.value?.length, () => shiftCalendarListener?.init());
 
 onMounted(async () => {
     await runInitialLoad();
@@ -1623,11 +1636,13 @@ const openDeleteEventModal = (event, type) => {
     eventToDelete.value = event;
     deleteComponentVisible.value = true;
 };
-const openNewEventModalWithBaseData = (day, roomId) => {
+const openNewEventModalWithBaseData = (day, roomId, times = null) => {
     chainStartEvent.value = null;
     eventToEdit.value = false;
     wantedRoom.value = roomId;
     wantedDate.value = day;
+    // Tagesansicht: aufgezogener Zeitraum { start: "HH:MM", end: "HH:MM" }
+    wantedTimes.value = times;
     showEventComponent.value = true;
 };
 const showEditEventModel = (event) => { chainStartEvent.value = null; eventToEdit.value = event; showEventComponent.value = true; };
@@ -1675,6 +1690,7 @@ const eventComponentClosed = (closedOnPurpose, _rooms = null, _days = null, _old
     eventToEdit.value = null;
     wantedRoom.value = null;
     wantedDate.value = null;
+    wantedTimes.value = null;
     chainStartEvent.value = null;
 };
 const deleteEvent = () => {

@@ -230,6 +230,7 @@
                                 </template>
                                 <template #chips>
                                     <span v-if="type.is_system" class="rounded bg-surface-sunken px-2 py-0.5 text-xs text-text-subtle">{{ $t('System') }}</span>
+                                    <span v-if="type.is_organization" class="rounded bg-accent-50 px-2 py-0.5 text-xs text-accent-700">{{ $t('Organization') }}</span>
                                     <span v-if="type.is_active === false" class="rounded bg-surface-sunken px-2 py-0.5 text-xs text-text-subtle">{{ $t('Inactive') }}</span>
                                 </template>
                                 <template #meta>

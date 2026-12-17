@@ -6,6 +6,7 @@ import { useProjectDataListener } from "@/Composeables/Listener/useProjectDataLi
 import { createComponentTextSave } from "@/Composeables/componentTextSave.js";
 import InfoButtonComponent from "@/Pages/Projects/Tab/Components/InfoButtonComponent.vue";
 import BaseInput from "@/Artwork/Inputs/BaseInput.vue";
+import { componentTextCounter, componentTextLimit } from "@/Helper/componentTextLimit.js";
 
 // Komponentenname (für Devtools)
 defineOptions({ name: "TextField" });
@@ -27,6 +28,10 @@ const text = ref(
         ? props.data.project_value.data.text
         : props.data.data.text
 );
+
+// Zeichenbegrenzung der Komponente (Einstellung je Komponente)
+const maxLength = computed(() => componentTextLimit(props.data.data));
+const counter = computed(() => componentTextCounter(text.value, props.data.data));
 
 // Während getippt wird, überschreiben Live-Updates die ungespeicherte Eingabe nicht
 const isFocused = ref(false);
@@ -90,8 +95,16 @@ watch(
                     @focusout="updateTextData"
                     v-model="text"
                     :placeholder="projectData.data.placeholder"
+                    :maxlength="maxLength ?? undefined"
                     :input-classes="inSidebar ? '!bg-surface-inverse !border-white/10 !text-text-inverse' : ''"
                 />
+                <div
+                    v-if="counter && canEditComponent"
+                    class="mt-1 text-xs text-end"
+                    :class="counter.exceeded ? 'text-danger' : (inSidebar ? 'text-white/70' : 'text-text-muted')"
+                >
+                    {{ counter.label }}
+                </div>
             </div>
         </div>
 

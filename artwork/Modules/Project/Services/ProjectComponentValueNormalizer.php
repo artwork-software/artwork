@@ -5,6 +5,7 @@ namespace Artwork\Modules\Project\Services;
 use Artwork\Modules\Project\Enum\ProjectTabComponentEnum;
 use Artwork\Modules\Project\Models\Component;
 use Artwork\Modules\Project\Support\ComponentSelection;
+use Artwork\Modules\Project\Support\ComponentTextLimit;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -43,7 +44,9 @@ class ProjectComponentValueNormalizer
 
         return match (ProjectTabComponentEnum::tryFrom((string) $component->type)) {
             ProjectTabComponentEnum::TEXT_FIELD,
-            ProjectTabComponentEnum::TEXT_AREA => ['text' => $this->text($data)],
+            ProjectTabComponentEnum::TEXT_AREA => [
+                'text' => $this->text($data, ComponentTextLimit::of($component->type, $component->data)),
+            ],
             ProjectTabComponentEnum::LINK => ['text' => $this->linkTarget($this->text($data), 'data.text')],
             ProjectTabComponentEnum::CHECKBOX => ['checked' => $this->checked($data)],
             ProjectTabComponentEnum::DROPDOWN => [
@@ -66,8 +69,9 @@ class ProjectComponentValueNormalizer
      * Zahlen aus Zahlenfeldern bleiben erlaubt (werden zu Text), Listen/Objekte nicht.
      *
      * @param array<string, mixed> $data
+     * @param int|null $componentLimit an der Komponente eingestellte Zeichenbegrenzung
      */
-    private function text(array $data): string
+    private function text(array $data, ?int $componentLimit = null): string
     {
         $text = $data['text'] ?? '';
 
@@ -76,6 +80,11 @@ class ProjectComponentValueNormalizer
         }
 
         $text = (string) $text;
+        if ($componentLimit !== null && ComponentTextLimit::length($text) > $componentLimit) {
+            throw ValidationException::withMessages([
+                'data.text' => __('The text may have at most :max characters.', ['max' => $componentLimit]),
+            ]);
+        }
         if (mb_strlen($text) > self::MAX_TEXT_LENGTH) {
             throw ValidationException::withMessages([
                 'data.text' => __('validation.max.string', ['attribute' => 'text', 'max' => self::MAX_TEXT_LENGTH]),

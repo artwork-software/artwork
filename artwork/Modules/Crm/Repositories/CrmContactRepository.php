@@ -20,9 +20,11 @@ class CrmContactRepository
         ?string $sort = null,
         string $direction = 'asc'
     ): LengthAwarePaginator {
-        $query = CrmContact::where('crm_contact_type_id', $typeId)
+        // Auch Kontakte, die den Typ zusätzlich zu ihrem Haupttyp tragen
+        $query = CrmContact::query()->ofType($typeId)
             ->with([
                 'contactType',
+                'additionalTypes',
                 // Only expose property values the user is allowed to see
                 // (confidential groups) — mirrors the filtering in show()/getData().
                 'propertyValues' => fn ($q) => $q->whereIn('crm_property_id', $allowedPropertyIds),
@@ -154,12 +156,17 @@ class CrmContactRepository
         ?string $search = null,
         ?int $typeId = null,
         int $limit = 20,
-        ?array $allowedPropertyIds = null
+        ?array $allowedPropertyIds = null,
+        bool $organizationsOnly = false
     ): Collection {
         $query = CrmContact::with(['contactType'])->where('is_active', true);
 
         if ($typeId) {
-            $query->where('crm_contact_type_id', $typeId);
+            $query->ofType($typeId);
+        }
+
+        if ($organizationsOnly) {
+            $query->organizations();
         }
 
         if ($search) {

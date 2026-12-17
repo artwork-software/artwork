@@ -9409,6 +9409,8 @@
     "Remove team from room access": "Team verwijderen uit ruimtetoegang",
     "Members of teams with room admin access can only be changed by people who may edit rooms.": "Leden van teams met ruimtebeheerdersrechten kunnen alleen worden gewijzigd door personen die ruimtes mogen bewerken.",
     "Members of teams that grant permissions can only be changed by people who hold all of these permissions.": "Leden van teams die rechten verlenen, kunnen alleen worden gewijzigd door personen die al deze rechten zelf hebben.",
+    "Permission inherited from {teams}": "Recht geërfd van {teams}",
+    "Ticked = granted to this person individually": "Vinkje = individueel aan deze persoon toegekend",
     "Reset search": "Zoekopdracht wissen",
     "The project has not been saved yet. Do you really want to leave and discard your entries?": "Het project is nog niet opgeslagen. Wil je de invoer echt verlaten en verwerpen?",
     "You have unsaved changes. Close without saving?": "Je hebt niet-opgeslagen wijzigingen. Sluiten zonder op te slaan?",

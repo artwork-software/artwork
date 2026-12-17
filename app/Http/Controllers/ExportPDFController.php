@@ -1486,6 +1486,10 @@ class ExportPDFController extends Controller
         $pdfData = $this->dailyShiftPlanPdfBuilder->buildForProject($project, $user, $privacyMode);
 
         $pdfData['groupedUsersByRole'] = $groupedUsersByRole;
+        $pdfData['exportStamp'] = __('Created by :name on :date', [
+            'name' => trim($user->first_name . ' ' . $user->last_name),
+            'date' => Carbon::now()->format('d.m.Y H:i'),
+        ]);
 
         $pdf = $this->snappyPdf
             ->loadView('pdf.shiftplan_daily_project', $pdfData)

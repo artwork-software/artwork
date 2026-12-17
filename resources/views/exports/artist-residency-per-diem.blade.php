@@ -31,8 +31,6 @@
             <th style="background-color: #cccccc; font-weight: bold;">{{ __('export.daily_allowance', [], $language) }}</th>
             <th style="background-color: #cccccc; font-weight: bold;">{{ __('export.additional_allowance', [], $language) }}</th>
             <th style="background-color: #cccccc; font-weight: bold;">{{ __('export.total_daily_allowance', [], $language) }}</th>
-            <th style="background-color: #cccccc; font-weight: bold;">{{ __('export.breakfast_count', [], $language) }}</th>
-            <th style="background-color: #cccccc; font-weight: bold;">{{ __('export.breakfast_deduction_total', [], $language) }}</th>
             <th style="background-color: #cccccc; font-weight: bold;">{{ __('export.payout_per_diem', [], $language) }}</th>
             <th style="background-color: #cccccc; font-weight: bold;">{{ __('export.cost_per_night', [], $language) }}</th>
             <th style="background-color: #cccccc; font-weight: bold;">{{ __('export.total', [], $language) }}</th>
@@ -60,8 +58,6 @@
             <td data-format="0.00">{{ $artistResidency->daily_allowance }}</td>
             <td style="text-align: center">{{ $artistResidency->additional_daily_allowance }}</td>
             <td data-format="0.00">{{ $dailyAllowanceTotal }}</td>
-            <td style="text-align: center">{{ $breakfastCount }}</td>
-            <td data-format="0.00">{{ $breakfastDeductionTotal }}</td>
             <td data-format="0.00">{{ $payoutPerDiem }}</td>
             <td data-format="0.00">{{ $artistResidency->cost_per_night }}</td>
             <td data-format="0.00">{{ $totalCost }}</td>
@@ -69,8 +65,6 @@
         </tr>
     @endforeach
     <tr>
-        <td></td>
-        <td></td>
         <td></td>
         <td></td>
         <td></td>
@@ -114,8 +108,6 @@
         <td></td>
         <td></td>
         <td style="text-decoration-line: underline; background-color: #cccccc" data-format="0.00">{{ $grandTotalDailyAllowance }}</td>
-        <td></td>
-        <td style="text-decoration-line: underline; background-color: #cccccc" data-format="0.00">{{ $grandTotalBreakfastDeduction }}</td>
         <td style="text-decoration-line: underline; background-color: #cccccc" data-format="0.00">{{ $grandTotalPayoutPerDiem }}</td>
         <td></td>
         <td style="text-decoration-line: underline; background-color: #cccccc" data-format="0.00">{{ $grandTotal }}</td>

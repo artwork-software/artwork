@@ -158,6 +158,15 @@ readonly class SageNotAssignedDataService
      */
     public function moveSageData(SageNotAssignedData $sageNotAssignedData, ColumnCell $columnCell)
     {
+        // Altbestand: eine noch nicht aufgelöste Sammelbuchung ("Mutter") würde neben ihren
+        // Einzelbuchungen doppelt zählen und lässt sich deshalb nicht zuordnen
+        if ($sageNotAssignedData->is_collective_booking) {
+            return Redirect::back()->with(
+                'error',
+                __('flash-messages.budget-drag-and-drop.error.drop')
+            );
+        }
+
         $rowCells = $columnCell->subPositionRow->cells()->get()->keyBy('column_id');
         $keyColumnIds = Column::query()
             ->where('table_id', $columnCell->column?->table_id)

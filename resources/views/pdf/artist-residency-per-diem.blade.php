@@ -71,8 +71,6 @@
                 <th>{{ __('export.daily_allowance', [], $language) }}</th>
                 <th>{{ __('export.additional_allowance', [], $language) }}</th>
                 <th>{{ __('export.total_daily_allowance', [], $language) }}</th>
-                <th>{{ __('export.breakfast_count', [], $language) }}</th>
-                <th>{{ __('export.breakfast_deduction_total', [], $language) }}</th>
                 <th>{{ __('export.payout_per_diem', [], $language) }}</th>
                 <th>{{ __('export.cost_per_night', [], $language) }}</th>
                 <th>{{ __('export.total', [], $language) }}</th>
@@ -100,8 +98,6 @@
                     <td>{{ $formatter->currency($artistResidency->daily_allowance) }}</td>
                     <td style="text-align: center">{{ $artistResidency->additional_daily_allowance }}</td>
                     <td>{{ $formatter->currency($dailyAllowanceTotal) }}</td>
-                    <td style="text-align: center">{{ $breakfastCount }}</td>
-                    <td>{{ $formatter->currency($breakfastDeductionTotal) }}</td>
                     <td>{{ $formatter->currency($payoutPerDiem) }}</td>
                     <td>{{ $formatter->currency($artistResidency->cost_per_night) }}</td>
                     <td>{{ $formatter->currency($totalCost) }}</td>
@@ -136,8 +132,6 @@
                 <td></td>
                 <td></td>
                 <td style="text-decoration-line: underline">{{ $formatter->currency($grandTotalDailyAllowance) }}</td>
-                <td></td>
-                <td style="text-decoration-line: underline">{{ $formatter->currency($grandTotalBreakfastDeduction) }}</td>
                 <td style="text-decoration-line: underline">{{ $formatter->currency($grandTotalPayoutPerDiem) }}</td>
                 <td></td>
                 <td style="text-decoration-line: underline; font-weight: bold">{{ $formatter->currency($grandTotal) }}</td>

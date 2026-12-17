@@ -71,7 +71,7 @@ final class BudgetDeadlineExportTemplateTest extends FeatureTestCase
         $this->actingAsUserWith(self::PERMISSION);
         BudgetDeadlineExportTemplate::factory()->create(['name' => 'Quartalsbericht']);
 
-        // Buchungstext gibt es nur im aufgeschlüsselten Export, Varianz nur im aggregierten
+        // Buchungstext gibt es nur im aufgeschlüsselten Export, unbekannte Spalten in keinem
         $this->postJson(route('projects.export.budget-templates.store'), $this->payload([
             'name' => 'Neu',
             'columns' => ['booking_text'],
@@ -79,7 +79,7 @@ final class BudgetDeadlineExportTemplateTest extends FeatureTestCase
         $this->postJson(route('projects.export.budget-templates.store'), $this->payload([
             'name' => 'Neu',
             'is_detailed' => true,
-            'columns' => ['variance_costs'],
+            'columns' => ['unknown_column'],
         ]))->assertJsonValidationErrors('columns.0');
         $this->postJson(route('projects.export.budget-templates.store'), $this->payload([
             'name' => 'Neu',

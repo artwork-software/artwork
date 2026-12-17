@@ -771,5 +771,9 @@
     </div>
 @endforeach
 
+@if(!empty($exportStamp))
+    <div style="margin-top: 6px; font-size: 8px; color: #6b7280; text-align: right;">{{ $exportStamp }}</div>
+@endif
+
 </body>
 </html>

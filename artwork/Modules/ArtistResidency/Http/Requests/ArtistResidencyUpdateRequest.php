@@ -75,7 +75,7 @@ class ArtistResidencyUpdateRequest extends FormRequest
             'type_of_room' => 'nullable|integer|exists:accommodation_room_types,id',
             'cost_per_night' => 'required|numeric|min:0',
             'daily_allowance' => 'required|numeric|min:0',
-            'additional_daily_allowance' => 'nullable|numeric|min:0',
+            'additional_daily_allowance' => 'nullable|numeric|min:0|multiple_of:0.5',
             'description' => 'nullable|string|max:65535',
             'breakfast_count' => 'nullable|integer|min:0',
             'breakfast_deduction_per_day' => 'nullable|numeric|min:0',

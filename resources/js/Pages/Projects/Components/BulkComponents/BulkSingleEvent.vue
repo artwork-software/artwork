@@ -501,7 +501,7 @@ import BaseInput from "@/Artwork/Inputs/BaseInput.vue";
 import BaseCombobox from "@/Artwork/Inputs/BaseCombobox.vue";
 import axios from "axios";
 import {ticketingMoveHeaders} from "@/Composeables/useTicketingMove.js";
-import {comparableEvent, runRowSave} from "@/Pages/Projects/Components/BulkComponents/bulkRowSync.js";
+import {comparableEvent, rememberRejectedSave, runRowSave, wasJustRejected} from "@/Pages/Projects/Components/BulkComponents/bulkRowSync.js";
 import ArtworkBaseListbox from "@/Artwork/Listbox/ArtworkBaseListbox.vue";
 import ConfirmDeleteModal from "@/Layouts/Components/ConfirmDeleteModal.vue";
 import EditSeriesEventsModal from "@/Components/Calendar/Elements/Events/EditSeriesEventsModal.vue";
@@ -851,10 +851,41 @@ const onRowFocusIn = () => {
     rowEdit?.begin(props.event);
 };
 
+// Auswahllisten (Status, Typ, Raum) hängen ihre Optionen an <body> und holen den Fokus dorthin. Für die
+// Zeile ist das kein Verlassen: sie bleibt eingefroren, bis der Fokus wirklich woanders landet.
+const isDetachedOverlay = (el) => !!el?.closest?.('#headlessui-portal-root, [role="listbox"], [role="menu"]');
+let stopOverlayWatch = null;
+const watchOverlayUntilRowIsLeft = (event) => {
+    stopOverlayWatch?.();
+    const onFocusIn = (focusEvent) => {
+        const target = focusEvent.target;
+        if (isDetachedOverlay(target)) return;
+        stopOverlayWatch?.();
+        if (rowRootEl.value?.contains(target) && props.event === event) return;
+        leaveRow(event);
+    };
+    document.addEventListener('focusin', onFocusIn, true);
+    stopOverlayWatch = () => {
+        document.removeEventListener('focusin', onFocusIn, true);
+        stopOverlayWatch = null;
+    };
+};
+
+const leaveRow = (event) => {
+    if (event.id && props.event === event) {
+        updateEventInDatabase();
+    }
+    rowEdit?.end(event);
+};
+
 const onRowFocusOut = (e) => {
     const rt = e?.relatedTarget;
     if (rt && rowRootEl.value && rowRootEl.value.contains(rt)) return;
     const event = props.event;
+    if (rt && isDetachedOverlay(rt)) {
+        watchOverlayUntilRowIsLeft(event);
+        return;
+    }
     // Feld-zu-Feld-Wechsel haben das Speichern aufgeschoben (focusStaysInRow). Verlässt der Fokus die
     // Zeile über ein Feld ohne eigenes Speichern (z. B. eine Auswahlliste), ginge die Eingabe sonst verloren.
     if (event.id) {
@@ -865,7 +896,16 @@ const onRowFocusOut = (e) => {
 
 // Recycelt die virtuelle Liste diese Komponente oder baut sie ab, während der Fokus noch in der Zeile
 // lag, kommt kein focusout mehr: die alte Zeile trotzdem freigeben.
-onBeforeUnmount(() => rowEdit?.end(props.event));
+watch(() => props.event, (next, previous) => {
+    // Derselbe Termin als neues Objekt (Neuladen der Liste) ist kein Wechsel
+    if (!previous || (previous.id != null && previous.id === next?.id)) return;
+    stopOverlayWatch?.();
+    rowEdit?.end(previous);
+}, {flush: 'sync'});
+onBeforeUnmount(() => {
+    stopOverlayWatch?.();
+    rowEdit?.end(props.event);
+});
 
 const parseISODateToUTCMidnight = (iso) => {
     if (!iso) return null;
@@ -990,6 +1030,11 @@ const patchEventIfChanged = async (event) => {
     if (lastComparable && isEqual(currentComparable, lastComparable)) {
         return;
     }
+    // Feld und Zeile melden dasselbe Verlassen: einen eben gescheiterten Stand nicht gleich noch einmal
+    // senden (sonst erscheint die Fehlermeldung doppelt). Eine spätere Eingabe speichert wieder normal.
+    if (wasJustRejected(event.id, currentComparable)) {
+        return;
+    }
 
     try {
         const headers = movesTheDate(currentComparable, lastComparable)
@@ -1013,6 +1058,7 @@ const patchEventIfChanged = async (event) => {
         window.__bulkEventSnapshots[snapshotKey] = getComparableEvent(event);
     } catch (err) {
         console.error('bulk:patch-failed', event.id, err);
+        rememberRejectedSave(event.id, currentComparable);
         // 403 beim Raumwechsel (kein Buchungsrecht im Zielraum): Zeile auf den zuletzt gespeicherten Raum
         // zurücksetzen – sonst zeigt sie den neuen Raum und jede weitere Änderung scheitert erneut daran.
         // Nur wenn der fehlgeschlagene Request den Raum wechseln sollte (403 = kein Buchungsrecht im Zielraum)
@@ -1094,7 +1140,7 @@ const onStartDateFocusOut = async () => {
 
         // Send API request before reactive update
         const previousEndDay = event.end_day;
-        axios.patch(route('event.update.single.bulk', { event: event.id }), { data: payload }, { headers })
+        runRowSave(event.id, () => axios.patch(route('event.update.single.bulk', { event: event.id }), { data: payload }, { headers })
             .then(({data}) => {
                 applySavedEvent(event, data?.event);
                 // Update snapshot after successful patch
@@ -1111,7 +1157,7 @@ const onStartDateFocusOut = async () => {
                 if (props.event === event) {
                     draftStartDate.value = oldStart;
                 }
-            });
+            }));
     }
 
     // Now apply reactive changes (may trigger re-sort and component re-render)
@@ -1170,7 +1216,7 @@ const onRoomChange = async (newRoom) => {
         if (payload.type && typeof payload.type === 'object' && payload.type.id) payload.type = { id: payload.type.id };
         if (payload.status && typeof payload.status === 'object' && payload.status.id) payload.status = { id: payload.status.id };
 
-        axios.patch(route('event.update.single.bulk', { event: event.id }), { data: payload }, { headers })
+        runRowSave(event.id, () => axios.patch(route('event.update.single.bulk', { event: event.id }), { data: payload }, { headers })
             .then(({data}) => {
                 applySavedEvent(event, data?.event);
                 if (!window.__bulkEventSnapshots) window.__bulkEventSnapshots = {};
@@ -1186,7 +1232,7 @@ const onRoomChange = async (newRoom) => {
                 } else if (event.room?.id === newRoom?.id) {
                     event.room = previousRoom;
                 }
-            });
+            }));
     }
     // Reactive change already applied by v-model
 };
@@ -1203,7 +1249,7 @@ const onTypeChange = (newType) => {
         if (payload.room && typeof payload.room === 'object' && payload.room.id) payload.room = { id: payload.room.id };
         if (payload.status && typeof payload.status === 'object' && payload.status.id) payload.status = { id: payload.status.id };
 
-        axios.patch(route('event.update.single.bulk', { event: event.id }), { data: payload })
+        runRowSave(event.id, () => axios.patch(route('event.update.single.bulk', { event: event.id }), { data: payload })
             .then(({data}) => {
                 applySavedEvent(event, data?.event);
                 if (!window.__bulkEventSnapshots) window.__bulkEventSnapshots = {};
@@ -1213,7 +1259,7 @@ const onTypeChange = (newType) => {
             .catch(err => {
                 console.error('bulk:patch-failed', event.id, err);
                 event.type = previousType;
-            });
+            }));
     }
     // Reactive change already applied by v-model
 };

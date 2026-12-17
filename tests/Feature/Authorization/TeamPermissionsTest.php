@@ -2,7 +2,10 @@
 
 namespace Tests\Feature\Authorization;
 
+use Artwork\Core\Mail\MailService;
 use Artwork\Modules\Department\Models\Department;
+use Artwork\Modules\Department\Policies\DepartmentPolicy;
+use Artwork\Modules\Invitation\Models\Invitation;
 use Artwork\Modules\Permission\Enums\PermissionEnum;
 use Artwork\Modules\Permission\Models\Permission;
 use Artwork\Modules\Permission\Services\PermissionCatalogPresenter;
@@ -12,6 +15,7 @@ use Artwork\Modules\Project\Models\ProjectTab;
 use Artwork\Modules\Project\Enum\ProjectTabComponentPermissionEnum;
 use Artwork\Modules\Project\Models\Component;
 use Artwork\Modules\User\Models\User;
+use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia;
 use PHPUnit\Framework\Attributes\Test;
 use Spatie\Activitylog\Models\Activity;
@@ -386,5 +390,85 @@ final class TeamPermissionsTest extends FeatureTestCase
 
         $this->assertFalse($member->fresh()->can(PermissionEnum::VIEW_SHIFT_PLAN->value));
         $this->assertDatabaseMissing("department_permission", ["department_id" => $team->id]);
+    }
+
+    #[Test]
+    public function teamManagersCannotAddPeopleToATeamWhosePermissionsTheyLack(): void
+    {
+        $manager = $this->actingAsUserWith(PermissionEnum::TEAM_UPDATE->value);
+        $colleague = User::factory()->create();
+        $team = $this->team('Verwaltung', [PermissionEnum::WRITE_PROJECTS]);
+
+        $this->from(route('departments.show', $team))
+            ->patch(route('departments.edit', $team), [
+                'name' => $team->name,
+                'svg_name' => $team->svg_name ?? 'icon',
+                'users' => [['id' => $colleague->id]],
+            ])
+            ->assertSessionHas('error', __(DepartmentPolicy::PERMISSION_TEAM_LOCKED_MESSAGE));
+
+        $this->assertFalse($team->users()->whereKey($colleague->id)->exists());
+        app(TeamPermissionResolver::class)->flush();
+        $this->assertFalse($colleague->fresh()->can(PermissionEnum::WRITE_PROJECTS->value));
+        $this->assertNotNull($manager);
+    }
+
+    #[Test]
+    public function teamManagersWhoHoldAllTeamPermissionsMayChangeItsMembers(): void
+    {
+        $this->actingAsUserWith([PermissionEnum::TEAM_UPDATE->value, PermissionEnum::WRITE_PROJECTS->value]);
+        $colleague = User::factory()->create();
+        $team = $this->team('Verwaltung', [PermissionEnum::WRITE_PROJECTS]);
+
+        $this->patch(route('departments.edit', $team), [
+            'name' => $team->name,
+            'svg_name' => $team->svg_name ?? 'icon',
+            'users' => [['id' => $colleague->id]],
+        ])->assertSessionMissing('error');
+
+        $this->assertTrue($team->users()->whereKey($colleague->id)->exists());
+    }
+
+    #[Test]
+    public function invitationsDropTeamsWhosePermissionsTheInviterLacks(): void
+    {
+        // Mail::fake() (FeatureTestCase) liefert einen MailFake, an dem der typisierte MailService-Konstruktor scheitert.
+        $this->spy(MailService::class);
+        $this->actingAsUserWith([PermissionEnum::MA_MANAGER->value]);
+        $plain = $this->team('Ton');
+        $privileged = $this->team('Verwaltung', [PermissionEnum::WRITE_PROJECTS]);
+
+        $this->postJson(route('invitations.store'), [
+            'user_emails' => ['zweitadresse@example.test'],
+            'roles' => [],
+            'permissions' => [],
+            'departments' => [['id' => $plain->id], ['id' => $privileged->id]],
+        ])->assertRedirect(route('users'));
+
+        $invitation = Invitation::query()->where('email', 'zweitadresse@example.test')->firstOrFail();
+        $this->assertSame([$plain->id], $invitation->departments()->pluck('departments.id')->all());
+    }
+
+    #[Test]
+    public function inheritedPermissionsOfManyPeopleAreLoadedInOneQuery(): void
+    {
+        $first = User::factory()->create();
+        $second = User::factory()->create();
+        $outsider = User::factory()->create();
+        $this->team('Technik', [PermissionEnum::VIEW_SHIFT_PLAN], $first, $second);
+
+        $resolver = app(TeamPermissionResolver::class);
+        $resolver->flush();
+        DB::enableQueryLog();
+        $resolver->preloadFor([$first->id, $second->id, $outsider->id]);
+        $preloadQueries = count(DB::getQueryLog());
+        DB::flushQueryLog();
+
+        $this->assertSame([PermissionEnum::VIEW_SHIFT_PLAN->value], $resolver->permissionNamesFor($first));
+        $this->assertSame([PermissionEnum::VIEW_SHIFT_PLAN->value], $resolver->permissionNamesFor($second));
+        $this->assertSame([], $resolver->permissionNamesFor($outsider));
+        $this->assertCount(0, DB::getQueryLog());
+        $this->assertSame(2, $preloadQueries);
+        DB::disableQueryLog();
     }
 }

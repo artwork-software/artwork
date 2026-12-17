@@ -21,7 +21,6 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Redirect;
 use Illuminate\Validation\ValidationException;
 use Inertia\Response;
@@ -156,8 +155,11 @@ class DepartmentController extends Controller
         $currentUserIds = $department->users()->pluck('users.id')->map(fn ($id) => (int) $id);
         $membersChange = $requestedUserIds->diff($currentUserIds)->isNotEmpty()
             || $currentUserIds->diff($requestedUserIds)->isNotEmpty();
-        if ($membersChange && Gate::denies('changeRoomAdminMembers', $department)) {
-            return Redirect::back()->with('error', __(DepartmentPolicy::ROOM_ADMIN_TEAM_LOCKED_MESSAGE));
+        $lockedMessage = $membersChange
+            ? app(DepartmentPolicy::class)->membersLockedMessage($updateDepartmentRequest->user(), $department)
+            : null;
+        if ($lockedMessage !== null) {
+            return Redirect::back()->with('error', __($lockedMessage));
         }
 
         // Teams tragen Rechte: die eigene Zugehörigkeit ändert nur eine andere Person, Admins ausgenommen.
@@ -179,8 +181,9 @@ class DepartmentController extends Controller
     public function removeAllMembers(Department $department)
     {
         $this->authorize('update', $department);
-        if (Gate::denies('changeRoomAdminMembers', $department)) {
-            return Redirect::back()->with('error', __(DepartmentPolicy::ROOM_ADMIN_TEAM_LOCKED_MESSAGE));
+        $lockedMessage = app(DepartmentPolicy::class)->membersLockedMessage(request()->user(), $department);
+        if ($lockedMessage !== null) {
+            return Redirect::back()->with('error', __($lockedMessage));
         }
 
         $this->departmentService->removeAllMembers($department);

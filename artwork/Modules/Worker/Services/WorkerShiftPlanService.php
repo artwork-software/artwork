@@ -2,6 +2,7 @@
 
 namespace Artwork\Modules\Worker\Services;
 
+use Artwork\Modules\Permission\Services\TeamPermissionResolver;
 use Artwork\Modules\Availability\Models\Availability;
 use Artwork\Modules\Freelancer\Models\Freelancer;
 use Artwork\Modules\ServiceProvider\Models\ServiceProvider;
@@ -75,6 +76,8 @@ readonly class WorkerShiftPlanService
             };
             // Vertrag inkl. Vertragsvorlage für compensation_period ohne Query pro User
             $eagerLoads[] = 'contract.userContract';
+            // Über Teams geerbte Rechte in einer Abfrage statt je Person (User::hasPermissionTo)
+            app(TeamPermissionResolver::class)->preloadFor($workers->modelKeys());
         }
 
         return $workers->load($eagerLoads);

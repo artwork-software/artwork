@@ -105,6 +105,34 @@
                     <p v-if="nameColumnsError" class="mt-1 text-[11.5px] text-danger" role="alert">{{ nameColumnsError }}</p>
                 </div>
 
+                <div>
+                    <span class="block font-lexend text-xs font-medium text-text">
+                        {{ $t('Address books for residencies') }}
+                    </span>
+                    <p class="mt-0.5 text-xs text-text-subtle">
+                        {{ $t('Artists can always be assigned to a residency. Enable further address books here, for example for technicians. Their contact details are only shown at the residency and are maintained in the address book.') }}
+                    </p>
+                    <p v-if="artistResidencyContactTypes.length === 0" class="mt-2 text-xs text-text-subtle">
+                        {{ $t('There are no further address books yet.') }}
+                    </p>
+                    <ul v-else class="mt-2 divide-y divide-border-subtle border-y border-border-subtle">
+                        <li
+                            v-for="contactType in artistResidencyContactTypes"
+                            :key="contactType.id"
+                            class="px-2 py-2"
+                        >
+                            <BaseCheckbox
+                                :id="'artist-residency-contact-type-' + contactType.id"
+                                :model-value="form.artist_residency_contact_type_ids.includes(contactType.id)"
+                                :label="contactType.name"
+                                :disabled="!canEdit"
+                                @update:model-value="(checked) => toggleContactType(contactType.id, checked)"
+                            />
+                        </li>
+                    </ul>
+                    <p v-if="contactTypesError" class="mt-1 text-[11.5px] text-danger" role="alert">{{ contactTypesError }}</p>
+                </div>
+
                 <div v-if="canEdit" class="flex flex-wrap items-center justify-end gap-3 border-t border-border-subtle pt-4">
                     <span v-if="form.isDirty" class="mr-auto text-xs text-text-subtle" role="status">
                         {{ $t('Unsaved changes') }}
@@ -153,6 +181,7 @@ import {
     moveItem,
     normalizeResidencySettings,
     residencyPayload,
+    toggleId,
 } from '@/Pages/Settings/ProjectSettingComponents/artistResidencySettings.js'
 
 /**
@@ -166,6 +195,9 @@ const props = defineProps({
     artistResidencyDoNotSaveDefault: {type: Boolean, default: false},
     artistResidencyDailyAllowanceDefault: {type: Number, default: 0.00},
     artistResidencyNameColumns: {type: Array, default: () => []},
+    /** Freischaltbare Kontaktarten: [{id, name, mirrored}] */
+    artistResidencyContactTypes: {type: Array, default: () => []},
+    artistResidencyContactTypeIds: {type: Array, default: () => []},
 })
 
 const {t} = useI18n()
@@ -178,6 +210,12 @@ const form = useForm(normalizeResidencySettings(props))
 useUnsavedChangesGuard(() => form.isDirty)
 
 const nameColumnsError = computed(() => firstErrorFor(form.errors, 'artist_residency_name_columns'))
+
+const contactTypesError = computed(() => firstErrorFor(form.errors, 'artist_residency_contact_type_ids'))
+
+function toggleContactType(id, checked) {
+    form.artist_residency_contact_type_ids = toggleId(form.artist_residency_contact_type_ids, id, checked === true)
+}
 
 function moveNameColumn(index, direction) {
     form.artist_residency_name_columns = moveItem(form.artist_residency_name_columns, index, direction)

@@ -2,10 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use Artwork\Modules\ArtistResidency\Services\ArtistResidencyContactTypeService;
 use Artwork\Modules\Category\Models\Category;
 use Artwork\Modules\CompanyType\Models\CompanyType;
 use Artwork\Modules\Contract\Models\ContractStatus;
 use Artwork\Modules\Contract\Models\ContractType;
+use Artwork\Modules\Crm\Enums\CrmSystemContactTypeEnum;
 use Artwork\Modules\Currency\Models\Currency;
 use Artwork\Modules\Genre\Models\Genre;
 use Artwork\Modules\Project\Models\ProjectCreateSettings;
@@ -141,8 +143,9 @@ class CategoryController extends Controller
         );
     }
 
-    public function artistResidencySettings(): Response|ResponseFactory
-    {
+    public function artistResidencySettings(
+        ArtistResidencyContactTypeService $contactTypeService
+    ): Response|ResponseFactory {
         $this->authorize('viewAny', Category::class);
 
         $generalSettings = app(\Artwork\Modules\GeneralSettings\Models\GeneralSettings::class);
@@ -152,6 +155,15 @@ class CategoryController extends Controller
             'artistResidencyDoNotSaveDefault' => $generalSettings->artist_residency_do_not_save_default,
             'artistResidencyDailyAllowanceDefault' => $generalSettings->artist_residency_daily_allowance_default,
             'artistResidencyNameColumns' => $generalSettings->artist_residency_name_columns,
+            // Weitere Kontaktarten (Adressbücher) für Aufenthalte: Auswahl und aktueller Stand
+            'artistResidencyContactTypes' => $contactTypeService->selectableTypes()
+                ->map(static fn ($type): array => [
+                    'id' => $type->id,
+                    'name' => $type->name,
+                    'mirrored' => CrmSystemContactTypeEnum::isMirrored($type->slug),
+                ])
+                ->values(),
+            'artistResidencyContactTypeIds' => $contactTypeService->additionalTypeIds(),
         ]);
     }
 

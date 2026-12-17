@@ -41,3 +41,20 @@ test('bestehender Termin: Hinweis nur, wenn wirklich neu angefragt wurde', () =>
     assert.equal(requestSubmittedKind({isNewEvent: false, serverState: 'created', predictedRequest: false}), 'change')
     assert.equal(requestSubmittedKind({isNewEvent: false, serverState: null, predictedRequest: true}), 'change')
 })
+
+test('mit dem Uhrzeit-Recht gilt eine längere Uhrzeit am selben Tag direkt', () => {
+    const booking = {room_id: 3, start: '2026-11-20T10:00:00', end: '2026-11-20T14:00:00'}
+    const input = {approvedBooking: booking, roomId: 3, canBookDirectly: false, start: '2026-11-20T08:00:00', end: '2026-11-20T18:00:00'}
+
+    assert.equal(changeNeedsApproval(input), true)
+    assert.equal(changeNeedsApproval({...input, canChangeTimeDirectly: true}), false)
+})
+
+test('mit dem Uhrzeit-Recht wird ein anderer Tag oder Raum weiterhin angefragt', () => {
+    const booking = {room_id: 3, start: '2026-11-20T10:00:00', end: '2026-11-20T14:00:00'}
+    const input = {approvedBooking: booking, roomId: 3, canBookDirectly: false, canChangeTimeDirectly: true}
+
+    assert.equal(changeNeedsApproval({...input, start: '2026-11-21T10:00:00', end: '2026-11-21T14:00:00'}), true)
+    assert.equal(changeNeedsApproval({...input, start: '2026-11-20T10:00:00', end: '2026-11-21T02:00:00'}), true)
+    assert.equal(changeNeedsApproval({...input, roomId: 4, start: booking.start, end: booking.end}), true)
+})

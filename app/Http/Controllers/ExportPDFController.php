@@ -47,6 +47,11 @@ use Artwork\Modules\WorkTime\Support\WorkTimeAccounting;
 
 class ExportPDFController extends Controller
 {
+    /**
+     * Faktor für die Schriftgrößen im Modus „große Schrift“ der Dienstplan-PDFs.
+     */
+    public const LARGE_FONT_SCALE = 1.5;
+
     public function __construct(
         private readonly CalendarDataService $calendarDataService,
         protected ProjectService $projectService,
@@ -662,6 +667,8 @@ class ExportPDFController extends Controller
                 'highlightProjectId' => $highlightProjectId,
                 'highlightProjectName' => $highlightProjectName,
                 'hideEmptyRooms' => $hideEmptyRooms,
+                // Modus „große Schrift“: für Ausdrucke, die ausgehängt werden
+                'fontScale' => $request->boolean('largeFont') ? self::LARGE_FONT_SCALE : 1.0,
             ]
         )
             ->setPaper(

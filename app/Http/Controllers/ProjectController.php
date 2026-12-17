@@ -6,6 +6,7 @@ use Artwork\Core\FileHandling\Upload\SafeUploadFile;
 use App\Settings\EventSettings;
 use Artwork\Core\FileHandling\Naming\StoredFileName;
 use Artwork\Core\Http\Requests\SearchRequest;
+use Artwork\Modules\ArtistResidency\Services\ArtistResidencyContactTypeService;
 use Artwork\Modules\Area\Services\AreaService;
 use Artwork\Modules\Budget\Enums\BudgetTypeEnum;
 use Artwork\Modules\Budget\Exports\BudgetExport;
@@ -748,8 +749,10 @@ class ProjectController extends Controller
         return Redirect::back();
     }
 
-    public function updateArtistResidencySettings(Request $request): RedirectResponse
-    {
+    public function updateArtistResidencySettings(
+        Request $request,
+        ArtistResidencyContactTypeService $contactTypeService
+    ): RedirectResponse {
         $validated = $request->validate([
             'breakfast_deduction_per_day' => 'required|numeric|min:0',
             'artist_residency_do_not_save_default' => 'required|boolean',
@@ -757,6 +760,11 @@ class ProjectController extends Controller
             'artist_residency_name_columns' => 'required|array',
             'artist_residency_name_columns.*.key' => 'required|string|in:name,first_name,last_name',
             'artist_residency_name_columns.*.enabled' => 'required|boolean',
+            'artist_residency_contact_type_ids' => 'sometimes|array',
+            'artist_residency_contact_type_ids.*' => [
+                'integer',
+                Rule::in($contactTypeService->selectableTypes()->pluck('id')->all()),
+            ],
         ]);
 
         $settings = app(\Artwork\Modules\GeneralSettings\Models\GeneralSettings::class);
@@ -771,6 +779,11 @@ class ProjectController extends Controller
             ],
             $validated['artist_residency_name_columns']
         );
+        if (array_key_exists('artist_residency_contact_type_ids', $validated)) {
+            $settings->artist_residency_contact_type_ids = array_values(array_unique(
+                array_map('intval', $validated['artist_residency_contact_type_ids'])
+            ));
+        }
         $settings->save();
 
         return Redirect::back()->with('success', __('Default values saved'));

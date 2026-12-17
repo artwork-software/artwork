@@ -62,6 +62,7 @@ class WorkerShiftPlanPdfExportController extends Controller
                 'endDate' => $endDate->format('d.m.Y'),
                 'kwRange' => $kwRange,
                 'craftFilterNames' => $craftFilterNames,
+                'fontScale' => ($validated['largeFont'] ?? false) ? ExportPDFController::LARGE_FONT_SCALE : 1.0,
             ])
             ->setPaper($validated['paperSize'], $validated['paperOrientation'])
             ->setOption('dpi', $validated['dpi']);

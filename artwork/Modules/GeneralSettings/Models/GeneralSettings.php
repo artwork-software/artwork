@@ -77,6 +77,14 @@ class GeneralSettings extends Settings
         ['key' => 'last_name', 'enabled' => false],
     ];
 
+    /**
+     * Kontaktarten (Adressbücher), aus denen sich neben Künstler*innen Personen einem Aufenthalt zuweisen
+     * lassen. Leer = nur Künstler*innen.
+     *
+     * @var list<int>
+     */
+    public array $artist_residency_contact_type_ids = [];
+
     public string $letterhead_name = '';
     public string $letterhead_street = '';
     public string $letterhead_zip_code = '';

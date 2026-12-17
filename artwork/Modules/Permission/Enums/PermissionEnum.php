@@ -53,6 +53,8 @@ enum PermissionEnum : string
 
     case CAN_PLAN_FIXED_IN_PLANNING_CALENDAR = 'can plan fixed in planning calendar';
 
+    case CAN_EDIT_EVENT_BASICS = 'can edit name, type and time of events';
+
     case SET_CREATE_EDIT = 'set.create_edit';
     case SET_DELETE = 'set.delete';
     case INVENTORY_VIEW = 'inventory.view';

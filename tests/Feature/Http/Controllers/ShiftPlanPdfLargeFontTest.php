@@ -127,6 +127,17 @@ final class ShiftPlanPdfLargeFontTest extends FeatureTestCase
         $this->assertGreaterThan(12, count($normal['pages'][0]['workers']));
         $this->assertCount(12, $large['pages'][0]['workers']);
         $this->assertGreaterThan(count($normal['pages']), count($large['pages']));
+
+        $largePortrait = $builder->build(
+            $start,
+            $end,
+            [...$options, 'largeFont' => true, 'paperOrientation' => 'portrait']
+        );
+        $this->assertSame(
+            count($normal['pages'][0]['workers']),
+            count($largePortrait['pages'][0]['workers']),
+            'Im Hochformat bleibt die Anzahl der Personen je Seite auch in großer Schrift.'
+        );
     }
 
     #[Test]

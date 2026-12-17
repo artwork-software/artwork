@@ -140,8 +140,9 @@ return new PermissionModuleDefinition(
             requires: [$module],
             personas: [Persona::DISPOSITION],
             note: 'Smaller permission below "Plan events directly" for small adjustments to events that are already '
-                . 'planned. A longer time span follows the same rule as for everyone without booking rights in the room: '
-                . 'beyond the confirmed booking it is requested again. Planned events additionally need "View planning calendar".',
+                . 'planned. Name, event type and time of day apply directly, without a room request, also for events '
+                . 'you may edit anyway. Another day or another room is still requested. Planned events additionally '
+                . 'need "View planning calendar".',
         ),
         new PermissionDefinition(
             name: PermissionEnum::DAY_REMARKS_VIEW,

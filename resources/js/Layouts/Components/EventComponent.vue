@@ -322,7 +322,21 @@
                     class="mb-3 rounded-lg border border-border-subtle bg-surface-sunken px-3 py-2 text-[12.5px] text-text-muted"
                     role="status"
                 >
-                    {{ $t('You can change the name, the event type and the time of this event. All other details are locked for you.') }}
+                    {{ $t('You can change the name, the event type and the time of this event directly, without a room request. All other details are locked for you because you are not allowed to edit this event.') }}
+                </div>
+
+                <!-- Voll bearbeitbar, aber ohne Direktbuchrecht im Raum: was gilt direkt, was wird zur Raumanfrage -->
+                <div
+                    v-else-if="showRequestRuleHint"
+                    class="mb-3 rounded-lg border border-border-subtle bg-surface-sunken px-3 py-2 text-[12.5px] text-text-muted"
+                    role="status"
+                >
+                    <template v-if="canChangeBasicsDirectly">
+                        {{ $t('Name, event type and time apply directly, without a room request. If you change the day or the room, the event becomes a room request and is only firmly booked again once it has been confirmed. All other details never trigger a request.') }}
+                    </template>
+                    <template v-else>
+                        {{ $t('This event is firmly booked. If you extend the time or change the day or the room, the event becomes a room request and is only firmly booked again once it has been confirmed. All other details never trigger a request.') }}
+                    </template>
                 </div>
 
                 <!-- Serie: Tabs (Termin / Serie bzw. Vorschau) + Reichweite der Änderung -->
@@ -2046,6 +2060,7 @@ const requestDisabled = computed(() => {
 })
 
 // Fest gebuchter Termin, bearbeitet ohne Direktbuchrecht: über die bestätigte Belegung hinaus wird neu angefragt
+const canChangeBasicsDirectly = computed(() => can('can edit name, type and time of events'))
 const editNeedsApproval = computed(() => {
     if (!props.event?.id || props.event?.occupancy_option || effectiveIsPlanning.value) return false
     return changeNeedsApproval({
@@ -2054,8 +2069,13 @@ const editNeedsApproval = computed(() => {
         start: formatDate(startDate.value, allDayEvent.value ? '00:00' : startTime.value),
         end: formatDate(endDate.value, allDayEvent.value ? '23:59' : endTime.value),
         canBookDirectly: canCreateDirect.value,
+        canChangeTimeDirectly: canChangeBasicsDirectly.value,
     })
 })
+// Fest gebuchter Termin, voll bearbeitbar, aber ohne Direktbuchrecht im Raum: der Hinweis oben erklärt, welche
+// Änderung direkt gilt und welche den Termin zur Raumanfrage macht
+const showRequestRuleHint = computed(() => !!props.event?.id && !basicsOnly.value && !props.event?.occupancy_option
+    && !effectiveIsPlanning.value && !!approvedBooking.value && !canCreateDirect.value)
 const requestButtonText = computed(() => {
     if (!props.event?.id) return $t('Request occupancy')
     return editNeedsApproval.value ? $t('Request change') : $t('Save')

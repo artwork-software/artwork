@@ -186,18 +186,61 @@ final class EventBasicsPermissionTest extends FeatureTestCase
     }
 
     #[Test]
-    public function longerTimeSpanWithoutBookingRightBecomesARoomRequest(): void
+    public function longerTimeOfDayAppliesDirectlyWithoutARoomRequest(): void
     {
         $event = $this->foreignEvent();
         $this->actingAsUserWith([PermissionEnum::CAN_EDIT_EVENT_BASICS]);
 
         $this->putJson(route('events.update', $event), $this->payload($event, [
+            'start' => '2027-03-10 08:00',
             'end' => '2027-03-10 18:00',
-        ]))->assertSuccessful();
+        ]))->assertSuccessful()->assertJsonPath('room_request', 'none');
 
         $fresh = $event->fresh();
+        $this->assertSame('2027-03-10 08:00:00', Carbon::parse($fresh->start_time)->format('Y-m-d H:i:s'));
         $this->assertSame('2027-03-10 18:00:00', Carbon::parse($fresh->end_time)->format('Y-m-d H:i:s'));
-        $this->assertTrue((bool) $fresh->occupancy_option);
+        $this->assertFalse((bool) $fresh->occupancy_option);
+        $this->assertNull($fresh->approved_start_time);
+    }
+
+    #[Test]
+    public function ownEventWithThePermissionChangesTheTimeOfDayDirectly(): void
+    {
+        $user = $this->actingAsUserWith([PermissionEnum::CAN_EDIT_EVENT_BASICS]);
+        $event = $this->foreignEvent(['user_id' => $user->id]);
+
+        $this->putJson(route('events.update', $event), $this->payload($event, [
+            'end' => '2027-03-10 18:00',
+        ]))->assertSuccessful()->assertJsonPath('room_request', 'none');
+
+        $this->assertFalse((bool) $event->fresh()->occupancy_option);
+    }
+
+    #[Test]
+    public function ownEventWithoutThePermissionStillRequestsALongerTime(): void
+    {
+        $user = $this->actingAsUserWith([]);
+        $event = $this->foreignEvent(['user_id' => $user->id]);
+
+        $this->putJson(route('events.update', $event), $this->payload($event, [
+            'end' => '2027-03-10 18:00',
+        ]))->assertSuccessful()->assertJsonPath('room_request', 'created');
+
+        $this->assertTrue((bool) $event->fresh()->occupancy_option);
+    }
+
+    #[Test]
+    public function ownEventWithThePermissionStillRequestsAnotherDay(): void
+    {
+        $user = $this->actingAsUserWith([PermissionEnum::CAN_EDIT_EVENT_BASICS]);
+        $event = $this->foreignEvent(['user_id' => $user->id]);
+
+        $this->putJson(route('events.update', $event), $this->payload($event, [
+            'start' => '2027-03-11 10:00',
+            'end' => '2027-03-11 14:00',
+        ]))->assertSuccessful()->assertJsonPath('room_request', 'created');
+
+        $this->assertTrue((bool) $event->fresh()->occupancy_option);
     }
 
     #[Test]

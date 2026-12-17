@@ -1677,7 +1677,7 @@ class UserController extends Controller
             ]);
         }
 
-        $roomAdminTeamLocked = false;
+        $teamLockedMessage = null;
         $ownTeamsLocked = false;
         if (Auth::user()->canAny([PermissionEnum::TEAM_UPDATE->value, PermissionEnum::MA_MANAGER->value])) {
             $requestedIds = collect($request->departments)->map(fn ($department) => (int) $department['id']);
@@ -1691,15 +1691,19 @@ class UserController extends Controller
                 $requestedIds = $currentIds;
             }
 
-            // Teams mit Raumadmin-Zugriff nur mit dem Recht, Räume zu bearbeiten (DepartmentPolicy) –
-            // ohne bleibt die Mitgliedschaft in diesen Teams unverändert
+            // Teams mit Raumadmin-Zugriff nur mit dem Recht, Räume zu bearbeiten, Teams mit eigenen Rechten
+            // nur, wer diese Rechte selbst hat (DepartmentPolicy). Sonst bleibt die Mitgliedschaft dort unverändert.
             $lockedIds = Department::query()
                 ->whereIn('id', $requestedIds->diff($currentIds)->merge($currentIds->diff($requestedIds))->all())
                 ->get()
-                ->filter(fn (Department $department) => Gate::denies('changeRoomAdminMembers', $department))
+                ->filter(function (Department $department) use (&$teamLockedMessage): bool {
+                    $message = app(DepartmentPolicy::class)->membersLockedMessage(Auth::user(), $department);
+                    $teamLockedMessage ??= $message;
+
+                    return $message !== null;
+                })
                 ->modelKeys();
             if ($lockedIds !== []) {
-                $roomAdminTeamLocked = true;
                 $requestedIds = $requestedIds->reject(fn (int $id) => in_array($id, $lockedIds, true))
                     ->merge($currentIds->intersect($lockedIds));
             }
@@ -1715,8 +1719,8 @@ class UserController extends Controller
             return Redirect::back()->with('error', __(DepartmentPolicy::OWN_TEAMS_LOCKED_MESSAGE));
         }
 
-        if ($roomAdminTeamLocked) {
-            return Redirect::back()->with('error', __(DepartmentPolicy::ROOM_ADMIN_TEAM_LOCKED_MESSAGE));
+        if ($teamLockedMessage !== null) {
+            return Redirect::back()->with('error', __($teamLockedMessage));
         }
 
         return Redirect::back();

@@ -8,8 +8,10 @@ import {
     hasRowMoved,
     isRowSaving,
     locallyDirtyKeys,
+    rememberRejectedSave,
     runRowSave,
     sortSnapshot,
+    wasJustRejected,
 } from '../../resources/js/Pages/Projects/Components/BulkComponents/bulkRowSync.js';
 
 const row = (overrides = {}) => ({
@@ -127,4 +129,17 @@ test('saves of different events do not wait for each other', async () => {
 test('a failing save frees the event for the next save', async () => {
     await assert.rejects(runRowSave(9, async () => { throw new Error('boom'); }));
     assert.equal(isRowSaving(9), false);
+});
+
+test('a state the server just rejected is not sent again right away', () => {
+    const state = comparableEvent(row({start_time: '10:00'}));
+    assert.equal(wasJustRejected(7, state, 1000), false);
+
+    rememberRejectedSave(7, state, 1000);
+    assert.equal(wasJustRejected(7, comparableEvent(row({start_time: '10:00'})), 1500), true);
+    // eine andere Eingabe und ein anderer Termin speichern normal
+    assert.equal(wasJustRejected(7, comparableEvent(row({start_time: '11:00'})), 1500), false);
+    assert.equal(wasJustRejected(8, state, 1500), false);
+    // später darf derselbe Stand erneut versucht werden
+    assert.equal(wasJustRejected(7, state, 4000), false);
 });

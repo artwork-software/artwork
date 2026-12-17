@@ -449,9 +449,8 @@ export default {
             this.user_query = '';
         },
         removeUser() {
-            if (this.selectedUserIsSuggestion) {
-                this.suggestionRemoved = true;
-            }
+            // Wer das Feld leert, will niemanden zuweisen: auch der Vorschlag des Projekts greift dann nicht mehr
+            this.suggestionRemoved = true;
             this.selectedUser = null;
         },
         selectProject(project) {

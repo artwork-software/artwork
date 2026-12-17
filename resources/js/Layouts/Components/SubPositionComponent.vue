@@ -1125,7 +1125,7 @@ export default {
                     if (!cell.clicked) {
                         cell.value = fresh.value;
                         cell.display_value = fresh.display_value ?? cell.display_value;
-                        cell.account_title = fresh.account_title ?? cell.account_title;
+                        cell.account_title = 'account_title' in fresh ? fresh.account_title : cell.account_title;
                     }
                     cell.verified_value = fresh.verified_value;
                     cell.commented = fresh.commented;

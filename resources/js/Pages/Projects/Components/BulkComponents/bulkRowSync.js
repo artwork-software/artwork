@@ -160,3 +160,27 @@ export async function runRowSave(key, task) {
 }
 
 export const isRowSaving = (key) => runningSaves.has(key);
+
+const rejectedSaves = new Map();
+const REJECTED_SAVE_WINDOW_MS = 2000;
+
+/** Merkt sich den Stand, den der Server eben abgelehnt hat. */
+export function rememberRejectedSave(key, comparable, now = Date.now()) {
+    rejectedSaves.set(key, {state: JSON.stringify(comparable), at: now});
+}
+
+/**
+ * True, wenn genau dieser Stand gerade eben schon abgelehnt wurde. Feld und Zeile melden dasselbe
+ * Verlassen; ohne diese Prüfung ginge die gescheiterte Anfrage zweimal hinaus.
+ */
+export function wasJustRejected(key, comparable, now = Date.now()) {
+    const rejected = rejectedSaves.get(key);
+    if (!rejected) {
+        return false;
+    }
+    if (now - rejected.at > REJECTED_SAVE_WINDOW_MS) {
+        rejectedSaves.delete(key);
+        return false;
+    }
+    return rejected.state === JSON.stringify(comparable);
+}

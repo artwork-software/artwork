@@ -5,6 +5,7 @@ namespace Artwork\Modules\Invitation\Services;
 use Artwork\Core\Mail\MailService;
 use Artwork\Core\Str\StrService;
 use Artwork\Modules\Department\Models\Department;
+use Artwork\Modules\Department\Policies\DepartmentPolicy;
 use Artwork\Modules\Invitation\Models\Invitation;
 use Artwork\Modules\Invitation\Repositories\InvitationRepository;
 use Artwork\Modules\Role\Enums\RoleEnum;
@@ -13,7 +14,6 @@ use Artwork\Modules\User\Services\UserService;
 use Illuminate\Hashing\HashManager;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection as SupportCollection;
-use Illuminate\Support\Facades\Gate;
 use Psr\Log\LoggerInterface;
 
 class InvitationService
@@ -142,8 +142,9 @@ class InvitationService
 
     /**
      * Teams mit Raumadmin-Zugriff vergeben Raumadmin-Rechte. Wie beim Bearbeiten von Nutzer*innen und Teams
-     * (DepartmentPolicy::changeRoomAdminMembers) braucht es dafür das Recht, Räume zu bearbeiten – sonst
-     * ließe sich die Sperre über eine Einladung an eine eigene Zweitadresse umgehen.
+     * (DepartmentPolicy::membersLockedMessage) braucht es dafür das Recht, Räume zu bearbeiten. Teams mit
+     * eigenen Rechten vergibt nur, wer diese Rechte selbst hat. Sonst ließe sich die Sperre über eine
+     * Einladung an eine eigene Zweitadresse umgehen.
      */
     public function filterGrantableDepartmentIds(SupportCollection $departmentIds, ?User $inviter): SupportCollection
     {
@@ -155,10 +156,8 @@ class InvitationService
             Department::query()
                 ->whereIn('id', $departmentIds->filter()->all())
                 ->get()
-                ->filter(fn (Department $department) => Gate::forUser($inviter)->allows(
-                    'changeRoomAdminMembers',
-                    $department
-                ))
+                ->filter(fn (Department $department) => app(DepartmentPolicy::class)
+                    ->membersLockedMessage($inviter, $department) === null)
                 ->modelKeys()
         );
     }

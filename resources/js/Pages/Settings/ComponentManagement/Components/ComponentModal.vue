@@ -562,10 +562,11 @@
 
                     <SettingsGuideBanner
                         variant="static"
-                        title="Component permissions can only restrict"
+                        title="How component permissions work"
                         class="mb-4"
                         :paragraphs="[
-                            'Seeing a component always requires access to the project, editing always requires write permission in the project (project team or global write permission). The settings here can narrow this circle further, but never extend it.',
+                            'Seeing a component always requires access to the project, editing requires write permission in the project (project team or global write permission). The settings here narrow this circle further.',
+                            'Two exceptions extend editing beyond the project team: the edit right on a tab (tab settings) and the option below for the people and teams named here.',
                             'Admins always see every component. “Write permissions for all projects” only lifts the editing restriction of components a person can see – it does not override “Only the following may see”.'
                         ]"
                     />
@@ -761,6 +762,21 @@
                             </div>
                         </div>
                     </div>
+
+                    <!-- Genannte Bearbeiter:innen brauchen kein Schreibrecht im einzelnen Projekt -->
+                    <div
+                        v-if="modulePermissions.permission_type !== 'allSeeAndEdit'"
+                        class="mt-4 rounded-lg border border-border-subtle bg-surface-sunken px-3 py-2"
+                    >
+                        <BaseCheckbox
+                            id="component-edit_without_project_write"
+                            v-model="modulePermissions.edit_without_project_write"
+                            :label="$t('The people and teams named for editing may edit this component in every project they can see, even without write permission in the project')"
+                        />
+                        <p class="mt-1 text-xs text-text-subtle">
+                            {{ $t('Without this option, they additionally need write permission in the project (project team or global write permission).') }}
+                        </p>
+                    </div>
                 </div>
 
                 <!-- Hinweis, wenn keine Permissions konfigurierbar -->
@@ -866,6 +882,7 @@ const textData = reactive({})
 /* Permissions */
 const modulePermissions = reactive({
     permission_type: 'allSeeAndEdit',
+    edit_without_project_write: false,
     users: [],
     departments: []
 })
@@ -903,6 +920,7 @@ onMounted(async () => {
             initialName.value = componentName.value
             textDataResetTo({ ...(FIELD_DEFAULTS_BY_TYPE[data.type] ?? {}), ...(data.data ?? {}) })
             modulePermissions.permission_type = data.permission_type ?? 'allSeeAndEdit'
+            modulePermissions.edit_without_project_write = Boolean(data.edit_without_project_write)
             modulePermissions.users = deepClone(data.users ?? [])
             modulePermissions.departments = deepClone(data.departments ?? [])
         } catch (error) {
@@ -916,6 +934,7 @@ onMounted(async () => {
         initialName.value = componentName.value
         textDataResetTo({ ...(FIELD_DEFAULTS_BY_TYPE[props.componentToEdit.type] ?? {}), ...(props.componentToEdit.data ?? {}) })
         modulePermissions.permission_type = props.componentToEdit.permission_type ?? 'allSeeAndEdit'
+        modulePermissions.edit_without_project_write = Boolean(props.componentToEdit.edit_without_project_write)
         modulePermissions.users = deepClone(props.componentToEdit.users ?? [])
         modulePermissions.departments = deepClone(props.componentToEdit.departments ?? [])
     }
@@ -1153,6 +1172,9 @@ function updateOrSaveComponent() {
         name: componentName.value.trim(),
         data: deepClone(textData),
         permission_type: qualified ? modulePermissions.permission_type : null,
+        edit_without_project_write: qualified
+            && modulePermissions.permission_type !== 'allSeeAndEdit'
+            && Boolean(modulePermissions.edit_without_project_write),
         users: [],
         departments: []
     }

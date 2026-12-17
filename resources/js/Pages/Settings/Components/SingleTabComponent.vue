@@ -24,6 +24,7 @@ import {
     IconUsers,
     IconBuildingCommunity,
     IconLock,
+    IconPencil,
     IconWorld,
 } from "@tabler/icons-vue";
 
@@ -47,6 +48,13 @@ const visibleUsers = computed(() => props.tab?.visible_users ?? []);
 const visibleDepartments = computed(() => props.tab?.visible_departments ?? []);
 
 const isRestricted = computed(() => !props.tab?.visible_for_all);
+const editingUsers = computed(() => props.tab?.editing_users ?? []);
+const editingDepartments = computed(() => props.tab?.editing_departments ?? []);
+const editorCount = computed(() => editingUsers.value.length + editingDepartments.value.length);
+const editorNames = computed(() => [
+    ...editingDepartments.value.map((d) => d.name),
+    ...editingUsers.value.map((u) => userLabel(u)),
+].join(", "));
 const accessUserCount = computed(() => visibleUsers.value.length);
 const accessDeptCount = computed(() => visibleDepartments.value.length);
 
@@ -235,6 +243,16 @@ const otherTabNames = computed(() => namesExcept(props.allTabs ?? [], props.tab.
                                 >
                                     <IconLock class="h-3.5 w-3.5" />
                                     {{ $t("Restricted") }}
+                                </span>
+
+                                <!-- Bearbeiten-Recht am Reiter -->
+                                <span
+                                    v-if="editorCount"
+                                    class="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] leading-4 border-accent-200 bg-accent-50 text-accent-700"
+                                    :title="editorNames"
+                                >
+                                    <IconPencil class="h-3.5 w-3.5" />
+                                    {{ $t("{count} may edit the whole tab", { count: editorCount }, editorCount) }}
                                 </span>
 
                                 <!-- Access summary -->

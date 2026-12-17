@@ -28,6 +28,8 @@ class StoreComponentRequest extends FormRequest
             'type' => ['required', Rule::enum(ProjectTabComponentEnum::class)],
             'data' => ['nullable', 'array'],
             'permission_type' => ['nullable', 'string', Rule::in(self::PERMISSION_TYPES)],
+            // Genannte Bearbeiter:innen dürfen auch ohne Schreibrecht im Projekt schreiben
+            'edit_without_project_write' => ['sometimes', 'boolean'],
             'users' => ['nullable', 'array'],
             'users.*.user_id' => ['required', 'integer', 'exists:users,id'],
             'users.*.can_write' => ['nullable', 'boolean'],

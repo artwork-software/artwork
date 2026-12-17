@@ -50,3 +50,22 @@ test('write projects does not reveal components restricted to listed viewers', (
     assert.equal(writeAll.canEditComponent(listed), true)
     assert.equal(usePermission(props({rolesArray: ['artwork admin']})).canSeeComponent(restricted), true)
 })
+
+test('components granted by tab edit right or component option are editable without project write right', () => {
+    const restricted = {id: 12, permission_type: 'allSeeSomeEdit', users: [], departments: []}
+    const other = {id: 13, permission_type: 'allSeeAndEdit', users: [], departments: []}
+    const hidden = {id: 14, permission_type: 'someSeeSomeEdit', users: [], departments: []}
+    const granted = usePermission(props({headerObject: {canWriteProject: false, directEditComponentIds: ['12', 14]}}))
+
+    assert.equal(granted.canEditComponent(restricted), true)
+    assert.equal(granted.canEditComponent(other), false)
+    // was die Person nicht sehen darf, bleibt gesperrt
+    assert.equal(granted.canEditComponent(hidden), false)
+})
+
+test('tab edit right lifts the editing restriction of a component for project writers too', () => {
+    const restricted = {id: 12, permission_type: 'allSeeSomeEdit', users: [], departments: []}
+
+    assert.equal(usePermission(props()).canEditComponent(restricted), false)
+    assert.equal(usePermission(props({headerObject: {canWriteProject: true, directEditComponentIds: [12]}})).canEditComponent(restricted), true)
+})

@@ -89,12 +89,33 @@
                         </template>
                     </BaseTable>
                 </div>
+                <!-- Berechtigungs-Gruppe: Rechte des Teams und besondere Zugriffe -->
+                <TeamPermissionsSection
+                    v-if="catalog"
+                    :department-id="department.id"
+                    :team-permissions="team_permissions"
+                    :catalog="catalog"
+                    :can-edit="can_edit_team_permissions"
+                    :history="permission_history"
+                    :presets="permission_presets"
+                    :access="team_access"
+                />
                 <div class="flex mt-12">
                     <span @click="openDeleteTeamModal()" class="text-sm/5 font-bold text-text-subtle cursor-pointer">{{ $t('Delete team permanently')}}</span>
                 </div>
             </div>
 
         </div>
+        <!-- Rückfrage: was die Person mit dem Team verliert -->
+        <TeamRemovalImpactModal
+            v-if="removalImpact"
+            :user-name="`${removalImpact.user.first_name ?? ''} ${removalImpact.user.last_name ?? ''}`.trim()"
+            :team-name="department.name"
+            :impact="removalImpact.impact"
+            :titles="permissionTitles"
+            @close="removalImpact = null"
+            @confirm="confirmRemoveUserFromTeam"
+        />
         <!-- Team löschen Modal -->
         <ArtworkBaseModal
             v-if="deletingTeam"
@@ -228,6 +249,8 @@
 </template>
 
 <script>
+import TeamPermissionsSection from '@/Pages/Departments/Components/TeamPermissionsSection.vue'
+import TeamRemovalImpactModal from '@/Pages/Departments/Components/TeamRemovalImpactModal.vue'
 import {IconCheck, IconChevronDown, IconCircleX, IconDotsVertical, IconEdit, IconTrash, IconX} from "@tabler/icons-vue";
 
 
@@ -282,8 +305,18 @@ const iconMenuItems = [
 export default {
     mixins: [Permissions],
     name: "Show",
-    props: ['department'],
+    props: {
+        department: { type: Object, required: true },
+        team_permissions: { type: Array, default: () => [] },
+        team_access: { type: Object, default: () => ({}) },
+        catalog: { type: Object, default: null },
+        can_edit_team_permissions: { type: Boolean, default: false },
+        permission_history: { type: Array, default: () => [] },
+        permission_presets: { type: Array, default: () => [] },
+    },
     components: {
+        TeamPermissionsSection,
+        TeamRemovalImpactModal,
         ArtworkBaseModal,
         BaseInput,
         BaseMenu,
@@ -315,6 +348,8 @@ export default {
             deletingTeam: false,
             showSuccess: false,
             deletingAllTeamMembers: false,
+            // { user, impact } solange die Rückfrage zum Entfernen offen ist
+            removalImpact: null,
             user_query: "",
             user_search_results: [],
             teamForm: this.$inertia.form({
@@ -355,7 +390,34 @@ export default {
         deleteUserFromTeam(user) {
             this.teamForm.users.splice(this.teamForm.users.indexOf(user), 1);
         },
-        removeUserFromTeam(user) {
+        // Vor dem Entfernen nennen, welche Rechte und Zugriffe die Person nur über dieses Team hat
+        async removeUserFromTeam(user) {
+            let impact = null;
+            try {
+                const response = await axios.get(route('departments.members.removal-impact', {
+                    department: this.department.id,
+                    user: user.id,
+                }));
+                impact = response.data;
+            } catch (e) {
+                // Der Hinweis darf das Entfernen nie blockieren
+            }
+            const losesSomething = impact
+                && ((impact.permissions ?? []).length || (impact.components ?? []).length || (impact.rooms ?? []).length);
+            if (losesSomething) {
+                this.removalImpact = { user, impact };
+                return;
+            }
+            this.removeUserFromTeamNow(user);
+        },
+        confirmRemoveUserFromTeam() {
+            const user = this.removalImpact?.user;
+            this.removalImpact = null;
+            if (user) {
+                this.removeUserFromTeamNow(user);
+            }
+        },
+        removeUserFromTeamNow(user) {
             this.teamForm.users.splice(this.teamForm.users.indexOf(user), 1);
             this.teamForm.patch(route('departments.edit', {department: this.department.id}));
         },
@@ -404,6 +466,17 @@ export default {
             },
             deep: true
         }
+    },
+    computed: {
+        permissionTitles() {
+            const map = {};
+            for (const module of this.catalog?.modules ?? []) {
+                for (const list of ['tiers', 'extras', 'advanced']) {
+                    for (const def of module[list] ?? []) map[def.name] = def.title;
+                }
+            }
+            return map;
+        },
     },
     setup() {
         return {

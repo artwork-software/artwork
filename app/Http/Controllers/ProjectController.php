@@ -103,6 +103,7 @@ use Artwork\Modules\Project\Models\ProjectRole;
 use Artwork\Modules\Project\Models\ProjectComponentValue;
 use Artwork\Modules\Project\Models\ProjectState;
 use Artwork\Modules\Project\Services\ProjectComponentContentCopyService;
+use Artwork\Modules\Project\Services\ProjectComponentEditGrantService;
 use Artwork\Modules\Project\Services\ProjectComponentVisibilityService;
 use Artwork\Modules\Project\Services\CommentService;
 use Artwork\Modules\Project\Services\ProjectFileService;
@@ -3181,6 +3182,11 @@ class ProjectController extends Controller
         // Eine Quelle für "darf in diesem Projekt schreiben" (ProjectPolicy::update); die
         // Komponenten-Einstellungen im Frontend können das nur weiter einschränken.
         $headerObject->canWriteProject = $authUser->can('update', $project);
+        $headerObject->canDuplicateProject = $authUser->can('duplicate', $project);
+        // Komponenten, die die Person auch ohne Schreibrecht im Projekt bearbeiten darf (Bearbeiten-Recht am
+        // Reiter, Option an der Komponente): hält canEditComponent() im Frontend deckungsgleich zur Policy.
+        $headerObject->directEditComponentIds = app(ProjectComponentEditGrantService::class)
+            ->directlyEditableComponentIds($authUser);
 
         $headerObject->projectCategoryIds = $project->categories()->pluck('category_id');
         $headerObject->projectGenreIds    = $project->genres()->pluck('genre_id');
@@ -4316,13 +4322,7 @@ class ProjectController extends Controller
         Project $project,
         Request $request
     ): JsonResponse|RedirectResponse {
-        // Duplizieren = Quelle sehen dürfen + Projekte anlegen dürfen oder im Projekt Leitung/Budgetzugriff
-        // haben (vorher reichte "eigene Projekte anlegen" für jedes fremde Projekt, auch ohne Sichtrecht)
-        $mayDuplicate = Gate::allows('create', Project::class)
-            || Auth::user()->can(PermissionEnum::WRITE_PROJECTS->value)
-            || $project->access_budget->contains(Auth::id())
-            || $project->managerUsers->contains(Auth::id());
-        if (Gate::denies('view', $project) || !$mayDuplicate) {
+        if (Gate::denies('duplicate', $project)) {
             return response()->json(['error' => 'Not authorized to duplicate this project.'], 403);
         }
 

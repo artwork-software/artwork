@@ -324,12 +324,12 @@ const getAssignedCountForQualification = (id) => {
     return workers.filter((w) => w.pivot?.shift_qualification_id === id).length;
 };
 
-// Nur Funktionen mit Bedarfsplatz (regulär oder Überbuchung) oder tatsächlicher Besetzung:
-// ungenutzte Funktionen des Gewerks füllen die Kachel sonst mit „0/0“
+// Nur Funktionen mit Bedarf oder tatsächlicher Besetzung: ungenutzte Funktionen des
+// Gewerks füllen die Kachel sonst mit „0/0“. Ein offener Überbuchungsplatz allein zählt
+// nicht (wie im Dienstplan), weil die Anzeige nur den regulären Bedarf nennt.
 const visibleShiftQualifications = computed(() =>
     (props.shift.shifts_qualifications ?? []).filter((sq) =>
         (Number(sq?.value) || 0) > 0
-        || (Number(sq?.overbooked_value) || 0) > 0
         || getAssignedCountForQualification(sq.shift_qualification_id) > 0
     )
 );

@@ -176,6 +176,9 @@
                 </table>
             </div>
 
+            <!-- Organisationen und weitere Kontakttypen aus Spalten der Datei -->
+            <ImportRelationColumns v-model="relationColumns" :headers="headers" />
+
             <!-- Duplicate detection -->
             <div class="mt-6 rounded-lg border border-border-subtle bg-surface-sunken p-4 max-w-2xl">
                 <ArtworkBaseToggle
@@ -244,6 +247,7 @@ import BaseUIButton from '@/Artwork/Buttons/BaseUIButton.vue'
 import ToolbarHeader from '@/Artwork/Toolbar/ToolbarHeader.vue'
 import ImportStepper from '@/Pages/CRM/Import/Components/ImportStepper.vue'
 import ArtworkBaseToggle from '@/Artwork/Toggles/ArtworkBaseToggle.vue'
+import ImportRelationColumns from '@/Pages/CRM/Import/Components/ImportRelationColumns.vue'
 import ArtworkBaseListbox from '@/Artwork/Listbox/ArtworkBaseListbox.vue'
 import {
     Listbox,
@@ -271,7 +275,10 @@ const columnMapping = ref({})
 const form = useForm({
     mapping: {},
     duplicates: null,
+    relations: null,
 })
+
+const relationColumns = ref({ organization: null, organization_label: null, additional_types: null })
 
 // -- Duplicate detection --
 const dupeEnabled = ref(false)
@@ -412,6 +419,7 @@ const submit = () => {
         properties,
     }
 
+    form.relations = relationColumns.value
     form.duplicates = dupeEnabled.value
         ? {
             enabled: true,

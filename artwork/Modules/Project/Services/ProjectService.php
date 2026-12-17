@@ -76,6 +76,7 @@ class ProjectService
         ?ProjectSortEnum $sortEnum = null,
         ?IlluminateCollection $projectStateIds = null,
         ?IlluminateCollection $projectFilters = null,
+        array $classificationFilters = [],
     ): \Laravel\Scout\Builder|Builder {
         $useSort = !is_null($sortEnum);
 
@@ -88,7 +89,8 @@ class ProjectService
             $useSort,
             $sortEnum,
             $projectFilters,
-            $projectStateIds
+            $projectStateIds,
+            $classificationFilters
         ): Builder {
             return $builder->with([
                 'access_budget' => function ($query): void {
@@ -171,6 +173,7 @@ class ProjectService
                         $builder->whereIn('state', $projectStateIds);
                     }
                 )
+                ->tap(fn (Builder $builder) => $this->applyClassificationFilters($builder, $classificationFilters))
                 // Apply "Show only my projects" filter separately with AND logic
                 ->when(
                     $projectFilters?->contains('showOnlyMyProjects'),
@@ -306,12 +309,33 @@ class ProjectService
         return $builderCallback($builder);
     }
 
+    /**
+     * Filter der Projektübersicht nach Kategorie, Genre und Bereich. Jeder Filter steht für sich:
+     * innerhalb eines Filters genügt einer der gewählten Werte, mehrere Filter müssen alle zutreffen.
+     *
+     * @param array{category_ids?: array<int, int>, genre_ids?: array<int, int>, sector_ids?: array<int, int>} $filters
+     */
+    private function applyClassificationFilters(Builder $builder, array $filters): void
+    {
+        $relations = ['category_ids' => 'categories', 'genre_ids' => 'genres', 'sector_ids' => 'sectors'];
+
+        foreach ($relations as $key => $relation) {
+            $ids = array_values(array_filter(array_map('intval', $filters[$key] ?? [])));
+            if ($ids === []) {
+                continue;
+            }
+
+            $builder->whereHas($relation, fn (Builder $query) => $query->whereKey($ids));
+        }
+    }
+
     public function paginateProjects(
         string $search = '',
         int $perPage = 10,
         ?ProjectSortEnum $sortEnum = null,
         ?IlluminateCollection $projectStateIds = null,
         ?IlluminateCollection $projectFilters = null,
+        array $classificationFilters = [],
     ): LengthAwarePaginator {
         $projectQuery = $this->getProjects(
             $search,
@@ -320,7 +344,8 @@ class ProjectService
             // Collection::filter liefert (Wert, Schlüssel): nur aktivierte Filter (true) durchlassen.
             // Vorher wurde auf den Schlüssel geprüft, dadurch griff auch ein gespeichertes
             // `showOnlyWithBiData => false` (Standardwerte beim ersten Aufruf) als aktiver Filter.
-            $projectFilters->filter(fn ($enabled) => (bool) $enabled)->keys()
+            $projectFilters->filter(fn ($enabled) => (bool) $enabled)->keys(),
+            $classificationFilters
         );
         return $projectQuery->paginate($perPage);
     }
@@ -333,6 +358,7 @@ class ProjectService
      *
      * @param IlluminateCollection<int, int>|null $projectStateIds
      * @param IlluminateCollection<string, bool>|null $projectFilters
+     * @param array{category_ids?: array<int, int>, genre_ids?: array<int, int>, sector_ids?: array<int, int>} $classificationFilters
      * @return array{previous: int|null, next: int|null}
      */
     public function getNeighborProjectIds(
@@ -341,12 +367,14 @@ class ProjectService
         ?ProjectSortEnum $sortEnum = null,
         ?IlluminateCollection $projectStateIds = null,
         ?IlluminateCollection $projectFilters = null,
+        array $classificationFilters = [],
     ): array {
         $listQuery = $this->getProjects(
             '',
             $sortEnum,
             $projectStateIds,
-            ($projectFilters ?? new IlluminateCollection())->filter(fn ($enabled) => (bool) $enabled)->keys()
+            ($projectFilters ?? new IlluminateCollection())->filter(fn ($enabled) => (bool) $enabled)->keys(),
+            $classificationFilters
         );
 
         $orderedIds = $this->projectRepository->pinnedProjectIds($user->id)

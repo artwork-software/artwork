@@ -10,6 +10,7 @@ use Artwork\Modules\Contacts\Models\Traits\HasContacts;
 use Artwork\Modules\Crm\Contracts\CrmEntity;
 use Artwork\Modules\Crm\Services\CrmPropertyFileService;
 use Artwork\Modules\Project\Services\ProjectArtistService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -18,6 +19,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Exists;
@@ -160,6 +162,89 @@ class CrmContact extends Model
     public function contactType(): BelongsTo
     {
         return $this->belongsTo(CrmContactType::class, 'crm_contact_type_id');
+    }
+
+    /**
+     * Weitere Kontakttypen neben dem Haupttyp (contactType).
+     *
+     * @return BelongsToMany<CrmContactType, $this>
+     */
+    public function additionalTypes(): BelongsToMany
+    {
+        return $this->belongsToMany(
+            CrmContactType::class,
+            'crm_contact_additional_types',
+            'crm_contact_id',
+            'crm_contact_type_id'
+        )->withTimestamps()->orderBy('crm_contact_types.sort_order')->orderBy('crm_contact_types.name');
+    }
+
+    /**
+     * Haupttyp und weitere Typen des Kontakts, Haupttyp zuerst.
+     *
+     * @return Collection<int, CrmContactType>
+     */
+    public function allTypes(): Collection
+    {
+        return collect([$this->contactType])
+            ->concat($this->additionalTypes)
+            ->filter()
+            ->unique('id')
+            ->values();
+    }
+
+    /**
+     * Kontakte, die einen der Typen als Haupttyp oder als weiteren Typ tragen.
+     *
+     * @param Builder<CrmContact> $query
+     * @param int|array<int, int> $typeIds
+     */
+    public function scopeOfType(Builder $query, int|array $typeIds): void
+    {
+        $typeIds = (array) $typeIds;
+
+        $query->where(function (Builder $query) use ($typeIds): void {
+            $query->whereIn('crm_contacts.crm_contact_type_id', $typeIds)
+                ->orWhereHas(
+                    'additionalTypes',
+                    fn (Builder $types) => $types->whereIn('crm_contact_types.id', $typeIds)
+                );
+        });
+    }
+
+    /**
+     * Organisationen: Kontakte, deren Haupttyp oder ein weiterer Typ als Organisation markiert ist.
+     *
+     * @param Builder<CrmContact> $query
+     */
+    public function scopeOrganizations(Builder $query): void
+    {
+        $query->ofType(CrmContactType::query()->where('is_organization', true)->pluck('id')->all());
+    }
+
+    public function isOrganization(): bool
+    {
+        return $this->allTypes()->contains(fn (CrmContactType $type) => (bool) $type->is_organization);
+    }
+
+    /**
+     * Verknüpfungen, in denen dieser Kontakt einer Organisation angehört.
+     *
+     * @return HasMany<CrmContactLink, $this>
+     */
+    public function organizationLinks(): HasMany
+    {
+        return $this->hasMany(CrmContactLink::class, 'crm_contact_id');
+    }
+
+    /**
+     * Verknüpfungen, in denen dieser Kontakt die Organisation ist.
+     *
+     * @return HasMany<CrmContactLink, $this>
+     */
+    public function memberLinks(): HasMany
+    {
+        return $this->hasMany(CrmContactLink::class, 'organization_crm_contact_id');
     }
 
     /**

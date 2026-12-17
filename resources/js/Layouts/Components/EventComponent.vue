@@ -1386,6 +1386,9 @@ const props = defineProps({
     eventStatuses: { type: Array, default: () => [] },
     isPlanning: { type: Boolean, default: false },
     wantedDate: { type: String, default: null },
+    // Im Kalender aufgezogener Zeitraum ("HH:MM") für einen neuen Termin am wantedDate
+    wantedStartTime: { type: String, default: null },
+    wantedEndTime: { type: String, default: null },
     declinedRoomId: { type: [Number, String], default: null },
     // Terminkette nachträglich starten: gespeicherter Ausgangstermin { id, eventTypeId, roomId }
     chainStartEvent: { type: Object, default: null },
@@ -2147,6 +2150,7 @@ onMounted(() => {
         startTime.value = page.props.event_start_time || '09:00'
         setEndFromDuration()
     }
+    applyWantedTimes()
     if (props.wantedRoomId) {
         const rid = Number(props.wantedRoomId)
         selectedRoom.value = findRoomById(rid)
@@ -2157,6 +2161,15 @@ onMounted(() => {
 })
 
 // --- Methods
+// Im Kalender aufgezogener Zeitraum schlägt die Standard-Uhrzeit und den Ganztags-Standard
+function applyWantedTimes() {
+    if (!props.wantedDate || !props.wantedStartTime || !props.wantedEndTime) return
+    allDayEvent.value = false
+    startDate.value = props.wantedDate
+    endDate.value = props.wantedDate
+    startTime.value = props.wantedStartTime
+    endTime.value = props.wantedEndTime
+}
 // Anzeige im Read-only-Modus: ISO (Input-Format) → DD.MM.YYYY
 function formatDateGerman(isoDate) {
     const parts = (isoDate ?? '').split('-')
@@ -2202,6 +2215,7 @@ function openModal() {
             startTime.value = page.props.event_start_time || '09:00'
             setEndFromDuration()
         }
+        applyWantedTimes()
         if (props.wantedRoomId && !selectedRoom.value) {
             const rid = Number(props.wantedRoomId)
             selectedRoom.value = findRoomById(rid)

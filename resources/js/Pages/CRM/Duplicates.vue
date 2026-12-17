@@ -75,6 +75,9 @@
                             <PropertyIcon v-if="cluster.contact_type.icon" :name="cluster.contact_type.icon" class="h-3.5 w-3.5" />
                             {{ $t(cluster.contact_type.name) }}
                         </span>
+                        <span v-else class="inline-flex items-center rounded-full bg-warning-surface px-2.5 py-0.5 text-xs font-medium text-warning">
+                            {{ $t('Different contact types') }}
+                        </span>
                         <span class="text-sm text-text-muted">
                             {{ cluster.match === 'email' ? $t('Same email address') : $t('Same name') }}:
                             <span class="font-medium text-text">{{ cluster.value }}</span>
@@ -100,6 +103,15 @@
                                     <Link :href="route('crm.contacts.show', contact.id)" class="hover:text-accent-600" target="_blank">
                                         {{ contact.display_name }}
                                     </Link>
+                                    <span
+                                        v-if="!cluster.contact_type && contact.contact_type"
+                                        class="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium"
+                                        :style="contact.contact_type.color
+                                            ? { backgroundColor: contact.contact_type.color + '15', color: contact.contact_type.color }
+                                            : { backgroundColor: '#eef2ff', color: '#3730a3' }"
+                                    >
+                                        {{ $t(contact.contact_type.name) }}
+                                    </span>
                                     <span v-if="contact.has_entity" class="inline-flex items-center rounded-full bg-accent-50 px-2 py-0.5 text-[10px] font-medium text-accent-700">
                                         {{ $t('Linked to profile') }}
                                     </span>
@@ -111,16 +123,18 @@
                             <label
                                 v-if="selection[index]?.primaryId !== contact.id"
                                 class="ml-auto flex items-center gap-2 text-xs cursor-pointer shrink-0"
-                                :class="contact.has_entity ? 'text-text-subtle cursor-not-allowed' : 'text-text-muted'"
+                                :class="!canMergeInto(index, contact) ? 'text-text-subtle cursor-not-allowed' : 'text-text-muted'"
                             >
                                 <input
                                     type="checkbox"
                                     class="rounded border-border text-accent-600"
-                                    :disabled="contact.has_entity"
+                                    :disabled="!canMergeInto(index, contact)"
                                     :checked="selection[index]?.mergeIds.has(contact.id)"
                                     @change="toggleMerge(index, contact.id)"
                                 />
-                                {{ contact.has_entity ? $t('Cannot be merged (linked)') : $t('Merge into main contact') }}
+                                {{ contact.has_entity
+                                    ? $t('Cannot be merged (linked)')
+                                    : (canMergeInto(index, contact) ? $t('Merge into main contact') : $t('Only as main contact (system type)')) }}
                             </label>
                             <span v-else class="ml-auto text-xs font-medium text-accent-600 shrink-0">{{ $t('Main contact') }}</span>
                         </div>
@@ -144,7 +158,7 @@
         <ConfirmDeleteModal
             v-if="confirmCluster !== null"
             :title="$t('Merge contacts')"
-            :description="$t('The selected duplicates are merged into the main contact and moved to the recycle bin. Values already present on the main contact are kept.')"
+            :description="$t('The selected duplicates are merged into the main contact and moved to the recycle bin. Values already present on the main contact are kept.') + ' ' + $t('If the contacts have different types, the main contact additionally gets the types of the duplicates.')"
             @close="confirmCluster = null"
             @delete="mergeCluster(confirmCluster)"
         />
@@ -175,7 +189,19 @@ const $t = useTranslation()
 
 const props = defineProps({
     duplicateGroups: { type: Array, required: true },
+    /** Anzahl Kontakte, die "Alle zusammenführen" einschmilzt (nur innerhalb eines Typs) */
+    mergeAllCount: { type: Number, default: 0 },
 })
+
+// Ein Duplikat mit anderem Typ gibt seinen Typ als weiteren Typ an den Hauptkontakt ab. Das geht nur mit
+// freien Typen: Kontakte mit Systemtyp (oder verknüpftem Profil) können nur Hauptkontakt sein.
+const mergeable = (primary, contact) => !contact.has_entity
+    && (contact.contact_type?.id === primary?.contact_type?.id || contact.can_be_additional_type)
+const primaryOf = (index) => props.duplicateGroups[index]?.contacts.find(c => c.id === selection[index]?.primaryId)
+const canMergeInto = (index, contact) => mergeable(primaryOf(index), contact)
+const defaultPrimary = (cluster) => cluster.contacts.find(c => c.has_entity)
+    ?? cluster.contacts.find(c => !c.can_be_additional_type)
+    ?? cluster.contacts[0]
 
 const flashSuccess = ref(usePage().props.flash?.success ?? '')
 
@@ -188,14 +214,13 @@ const selection = reactive({})
 const initSelection = () => {
     Object.keys(selection).forEach(k => delete selection[k])
     props.duplicateGroups.forEach((cluster, index) => {
-        // Default-Hauptkontakt: entity-gebundener Kontakt, sonst der älteste (erste)
-        const entityContact = cluster.contacts.find(c => c.has_entity)
-        const primaryId = (entityContact ?? cluster.contacts[0]).id
+        // Default-Hauptkontakt: entity-gebundener Kontakt, dann Systemtyp, sonst der älteste (erste)
+        const primary = defaultPrimary(cluster)
         selection[index] = {
-            primaryId,
+            primaryId: primary.id,
             mergeIds: new Set(
                 cluster.contacts
-                    .filter(c => c.id !== primaryId && !c.has_entity)
+                    .filter(c => c.id !== primary.id && mergeable(primary, c))
                     .map(c => c.id)
             ),
         }
@@ -207,11 +232,12 @@ watch(() => props.duplicateGroups, initSelection)
 
 const setPrimary = (index, contactId) => {
     const cluster = props.duplicateGroups[index]
+    const primary = cluster.contacts.find(c => c.id === contactId)
     selection[index] = {
         primaryId: contactId,
         mergeIds: new Set(
             cluster.contacts
-                .filter(c => c.id !== contactId && !c.has_entity)
+                .filter(c => c.id !== contactId && mergeable(primary, c))
                 .map(c => c.id)
         ),
     }
@@ -230,16 +256,6 @@ const toggleMerge = (index, contactId) => {
 const merging = ref(false)
 const confirmCluster = ref(null)
 const confirmMergeAll = ref(false)
-
-// Wie viele Kontakte würde "Alle zusammenführen" einschmelzen? Gleiche Vorauswahl wie
-// pro Gruppe: profilverknüpfter (sonst ältester) Kontakt bleibt, alle anderen gehen.
-const mergeAllCount = computed(() =>
-    props.duplicateGroups.reduce((sum, cluster) => {
-        const entityContact = cluster.contacts.find(c => c.has_entity)
-        const primaryId = (entityContact ?? cluster.contacts[0]).id
-        return sum + cluster.contacts.filter(c => c.id !== primaryId && !c.has_entity).length
-    }, 0)
-)
 
 const mergeAll = () => {
     merging.value = true

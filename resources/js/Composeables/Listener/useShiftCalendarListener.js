@@ -463,6 +463,9 @@ export function useShiftCalendarListener(newShiftPlanData, { onWorkersNeedReload
     // mit veralteter Closure an. Bewusst kein Echo.leave(): das träfe andere Abonnenten desselben Kanals.
     const registeredHandlers = [];
     let disposed = false;
+    // init() darf mehrfach laufen: Räume, die erst ein späterer Monats-Load bringt, bekommen ihre Kanäle nach
+    const subscribedRoomIds = new Set();
+    let globalChannelsSubscribed = false;
 
     function listen(channelName, eventName, handler) {
         Echo.private(channelName).listen(eventName, handler);
@@ -569,6 +572,8 @@ export function useShiftCalendarListener(newShiftPlanData, { onWorkersNeedReload
 
         // Set up listeners for each room
         for (const room of newShiftPlanData.value) {
+            if (room?.roomId == null || subscribedRoomIds.has(room.roomId)) continue;
+            subscribedRoomIds.add(room.roomId);
             if (subscribeShiftChannels) {
                 // Shift plan room events
                 const shiftChannel = 'shift-plan.room.' + room.roomId;
@@ -594,6 +599,9 @@ export function useShiftCalendarListener(newShiftPlanData, { onWorkersNeedReload
             }
         }
 
+        if (globalChannelsSubscribed) return;
+        globalChannelsSubscribed = true;
+
         // Multi-shifts channel
         if (subscribeShiftChannels) {
             listen('shift-plan.multi-shifts', '.multi-shifts-created', onMultiShiftsCreated);
@@ -610,6 +618,7 @@ export function useShiftCalendarListener(newShiftPlanData, { onWorkersNeedReload
     /** Alle von dieser Instanz registrierten Handler abmelden (onBeforeUnmount der Ansicht). */
     function dispose() {
         disposed = true;
+        subscribedRoomIds.clear();
         for (const { channelName, eventName, handler } of registeredHandlers.splice(0)) {
             Echo.private(channelName).stopListening(eventName, handler);
         }

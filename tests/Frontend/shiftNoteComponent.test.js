@@ -65,7 +65,11 @@ test('textarea limits only where the backend has one, with a visible counter', (
     const baseTextarea = read('resources/js/Artwork/Inputs/BaseTextarea.vue');
     assert.match(baseTextarea, /v-if="showCounter && maxlength"/);
 
-    assert.doesNotMatch(read('resources/js/Pages/Projects/Tab/Components/TextArea.vue'), /maxlength/);
+    // Projekt-Textfeld: keine feste Grenze, nur die je Komponente eingestellte (prüft auch der Server)
+    const projectTextArea = read('resources/js/Pages/Projects/Tab/Components/TextArea.vue');
+    assert.match(projectTextArea, /:maxlength="maxLength \?\? undefined"/);
+    assert.match(projectTextArea, /const maxLength = computed\(\(\) => componentTextLimit\(props\.data\.data\)\)/);
+    assert.doesNotMatch(projectTextArea, /maxlength="\d+"/);
     for (const file of [
         'resources/js/Pages/TimelinePreset/Components/AddEditTimelinePresetModal.vue',
         'resources/js/Pages/Projects/Components/TimelineComponents/AddEditTimelineModal.vue',

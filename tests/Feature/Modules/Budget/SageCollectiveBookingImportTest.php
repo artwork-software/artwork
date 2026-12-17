@@ -13,6 +13,7 @@ use Artwork\Modules\Budget\Models\SubPositionRow;
 use Artwork\Modules\Budget\Models\Table;
 use Artwork\Modules\Budget\Services\SageAssignedDataService;
 use Artwork\Modules\Budget\Services\SageCollectiveBookingRepairService;
+use Artwork\Modules\Budget\Services\SageNotAssignedDataService;
 use Artwork\Modules\CostCenter\Models\CostCenter;
 use Artwork\Modules\Permission\Enums\PermissionEnum;
 use Artwork\Modules\Project\Models\Project;
@@ -287,6 +288,65 @@ final class SageCollectiveBookingImportTest extends FeatureTestCase
         $this->assertSame('credit', SageNotAssignedData::query()->sole()->booking_type);
     }
 
+    /**
+     * Kundenmeldung 12/2026: dasselbe Konto als Ausgabenzeile und als Einnahmenzeile (Erstattungen).
+     * Soll-Buchungen blieben unzugeordnet, weil zwei Zeilen passten.
+     */
+    #[Test]
+    public function a_debit_booking_goes_to_the_cost_row_when_an_earnings_row_has_the_same_account(): void
+    {
+        BudgetManagementAccount::factory()->create(['account_number' => '4000']);
+        $costCell = $this->createBudgetRow('4000', '100');
+        $earningsCell = $this->createBudgetRow('4000', '100', $this->earningsSubPosition);
+
+        $this->import([
+            $this->item(['ID' => 811, 'Buchungsbetrag' => 90.00]),
+            $this->item(['ID' => 812, 'KtoSoll' => '10001', 'KtoHaben' => '4000', 'Buchungsbetrag' => 30.00]),
+        ]);
+
+        $this->assertSame(0, SageNotAssignedData::query()->count());
+        $debit = SageAssignedData::query()->where('sage_id', 811)->sole();
+        $this->assertSame('debit', $debit->booking_type);
+        $this->assertSame($costCell->id, $debit->column_cell_id);
+        $credit = SageAssignedData::query()->where('sage_id', 812)->sole();
+        $this->assertSame('credit', $credit->booking_type);
+        $this->assertSame($earningsCell->id, $credit->column_cell_id);
+    }
+
+    #[Test]
+    public function a_debit_booking_without_recognized_account_also_prefers_the_cost_row(): void
+    {
+        $costCell = $this->createBudgetRow('4000', '100');
+        $this->createBudgetRow('4000', '100', $this->earningsSubPosition);
+
+        $this->import([$this->item()]);
+
+        $this->assertSame($costCell->id, SageAssignedData::query()->sole()->column_cell_id);
+    }
+
+    #[Test]
+    public function a_debit_booking_with_two_matching_cost_rows_stays_unassigned(): void
+    {
+        $this->createBudgetRow('4000', '100');
+        $this->createBudgetRow('4000', '100');
+        $this->createBudgetRow('4000', '100', $this->earningsSubPosition);
+
+        $this->import([$this->item()]);
+
+        $this->assertSame(0, SageAssignedData::query()->count());
+        $this->assertSame(1, SageNotAssignedData::query()->count());
+    }
+
+    #[Test]
+    public function a_debit_booking_without_cost_row_is_still_assigned_to_a_single_earnings_row(): void
+    {
+        $earningsCell = $this->createBudgetRow('4000', '100', $this->earningsSubPosition);
+
+        $this->import([$this->item()]);
+
+        $this->assertSame($earningsCell->id, SageAssignedData::query()->sole()->column_cell_id);
+    }
+
     #[Test]
     public function a_booking_whose_debit_account_is_in_the_account_management_uses_it_as_booking_account(): void
     {
@@ -375,6 +435,21 @@ final class SageCollectiveBookingImportTest extends FeatureTestCase
         $this->assertSame([$firstCell->id, $secondCell->id], $bookings->pluck('column_cell_id')->all());
         $this->assertTrue($bookings->every(fn (SageAssignedData $booking): bool =>
             $booking->parent_booking_id === null && $booking->part_of_collective_booking));
+    }
+
+    #[Test]
+    public function an_undissolved_parent_cannot_be_assigned_to_a_budget_row(): void
+    {
+        $sageCell = $this->createBudgetRow('4000', '100');
+        $parent = SageNotAssignedData::query()->create($this->bookingAttributes([
+            'project_id' => $this->project->id,
+            'is_collective_booking' => true,
+        ]));
+
+        $this->app->make(SageNotAssignedDataService::class)->moveSageData($parent, $sageCell);
+
+        $this->assertSame(0, SageAssignedData::query()->count());
+        $this->assertNotNull($parent->fresh());
     }
 
     /**

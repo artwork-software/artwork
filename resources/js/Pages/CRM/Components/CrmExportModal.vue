@@ -33,6 +33,14 @@
                         {{ $t('Contact type') }}
                     </label>
                     <label class="flex items-center gap-1.5 text-sm cursor-pointer">
+                        <input type="checkbox" value="additional_types" v-model="selectedColumns" class="rounded border-border text-accent-600 h-4 w-4" />
+                        {{ $t('Further contact types') }}
+                    </label>
+                    <label class="flex items-center gap-1.5 text-sm cursor-pointer">
+                        <input type="checkbox" value="organizations" v-model="selectedColumns" class="rounded border-border text-accent-600 h-4 w-4" />
+                        {{ $t('Organizations with designation') }}
+                    </label>
+                    <label class="flex items-center gap-1.5 text-sm cursor-pointer">
                         <input type="checkbox" value="created_at" v-model="selectedColumns" class="rounded border-border text-accent-600 h-4 w-4" />
                         {{ $t('Created at') }}
                     </label>
@@ -229,6 +237,8 @@ const selectAllColumns = () => {
     selectedColumns.value = [
         'display_name',
         'contact_type',
+        'additional_types',
+        'organizations',
         'created_at',
         ...allProperties.value.map(p => 'prop_' + p.id),
     ]

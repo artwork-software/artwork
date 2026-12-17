@@ -454,7 +454,8 @@ class Sage100Service
         /** @var SageNotAssignedData|null $sageNotAssignedData */
         $sageNotAssignedData = SageNotAssignedData::find($request->sage_data_id);
 
-        if (!$sageNotAssignedData) {
+        // Nicht aufgelöste Sammelbuchungen (Altbestand) zählen neben ihren Einzelbuchungen doppelt
+        if (!$sageNotAssignedData || $sageNotAssignedData->is_collective_booking) {
             return;
         }
 

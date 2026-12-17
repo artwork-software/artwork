@@ -145,6 +145,24 @@ test('dispose removes every handler registered by the instance', async () => {
     assert.equal(ctx.echo.handlerCount(), 0);
 });
 
+// Der Kalender lädt Monate nach: Räume, die erst später dazukommen, brauchen ihre Kanäle, sonst bleiben
+// verschobene Termine dort bis zum Neuladen am alten Platz stehen
+test('init can run again and subscribes only rooms that were added since', async () => {
+    const ctx = await setup();
+    const before = ctx.echo.handlerCount();
+
+    ctx.listener.init();
+    assert.equal(ctx.echo.handlerCount(), before);
+
+    ctx.data.value.push(room(3, days));
+    ctx.listener.init();
+    assert.ok(ctx.echo.handlerCount() > before);
+
+    const moved = { id: 50, roomId: 3, start: '2026-06-08 10:00', end: '2026-06-08 12:00', daysOfEvent: ['08.06.2026'] };
+    ctx.echo.emit('event.room.3', '.event.created', { event: moved });
+    assert.deepEqual(ctx.data.value[2].content['08.06.2026'].eventIds, [50]);
+});
+
 // Planungskalender ohne „Feste Termine anzeigen“ bzw. Kalender ohne „Geplante Termine anzeigen“: ein live
 // gesendeter Termin, der nicht in die Ansicht gehört, wird nicht eingefügt und eine vorhandene Kachel entfernt
 test('acceptEvent keeps events out of views they do not belong to', async () => {

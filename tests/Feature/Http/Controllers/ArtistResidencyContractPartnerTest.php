@@ -224,6 +224,66 @@ final class ArtistResidencyContractPartnerTest extends FeatureTestCase
     }
 
     #[Test]
+    public function additional_days_are_only_accepted_in_half_day_steps(): void
+    {
+        $this->actingAsAdmin();
+        $project = Project::factory()->create();
+
+        $this->post(route('artist-residencies.store', $project), [
+            'project_id' => $project->id,
+            'do_not_save_artist' => true,
+            'name' => 'Mira Tanz',
+            'cost_per_night' => 0,
+            'daily_allowance' => 28,
+            'additional_daily_allowance' => 0.3,
+        ])->assertSessionHasErrors('additional_daily_allowance');
+
+        $this->assertSame(0, ArtistResidency::query()->where('project_id', $project->id)->count());
+    }
+
+    /**
+     * Auch der allgemeine PDF- und der Excel-Export zeigen die beiden Frühstücks-Spalten nicht mehr; der
+     * Abzug mindert die Auszahlung weiterhin.
+     */
+    #[Test]
+    public function general_pdf_and_excel_export_hide_the_breakfast_columns(): void
+    {
+        $user = $this->actingAsAdmin();
+        $project = Project::factory()->create(['name' => 'Sommerfestival']);
+        // 2 Nächte à 28 = 56, abzüglich 1 Frühstück à 5 = 51
+        $this->residency($project, ['breakfast_count' => 1, 'breakfast_deduction_per_day' => 5]);
+        $residencies = app(ArtistResidencyService::class)->getArtistResidenciesByProjectId($project->id);
+
+        foreach (['pdf.artist-residency-per-diem', 'exports.artist-residency-per-diem'] as $view) {
+            $html = view($view, [
+                'artistResidencies' => $residencies,
+                'project' => $project->load(['costCenter']),
+                'user' => $user,
+                'language' => 'de',
+            ])->render();
+
+            $this->assertStringNotContainsString('Anzahl Frühstück', $html, $view);
+            $this->assertStringContainsString('51', $html, $view);
+            // Kopf-, Daten- und Summenzeile haben gleich viele Spalten
+            preg_match_all('/<tr\b.*?<\/tr>/s', $html, $rows);
+            $widths = array_map(
+                static function (string $row): int {
+                    preg_match_all('/<t[dh]\b[^>]*>/', $row, $cells);
+
+                    return array_sum(array_map(
+                        static fn (string $cell): int => preg_match('/colspan="(\d+)"/', $cell, $span)
+                            ? (int) $span[1]
+                            : 1,
+                        $cells[0]
+                    ));
+                },
+                array_filter($rows[0], static fn (string $row): bool => substr_count($row, '<t') > 8)
+            );
+            $this->assertCount(1, array_unique($widths), $view . ': ' . implode(',', $widths));
+        }
+    }
+
+    #[Test]
     public function per_diem_page_shows_the_partner_counts_half_days_and_hides_the_breakfast_columns(): void
     {
         $project = Project::factory()->create(['name' => 'Sommerfestival']);

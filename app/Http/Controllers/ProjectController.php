@@ -252,9 +252,27 @@ class ProjectController extends Controller
             [
                 'sort_by' => $sortEnum?->name,
                 'project_state_ids' => $projectStateIds->toArray(),
-                'project_filters' => $projectFilters->toArray()
+                'project_filters' => $projectFilters->toArray(),
+                'project_category_ids' => $request->collect('project_category_ids')->map(fn ($id) => (int) $id)->all(),
+                'project_genre_ids' => $request->collect('project_genre_ids')->map(fn ($id) => (int) $id)->all(),
+                'project_sector_ids' => $request->collect('project_sector_ids')->map(fn ($id) => (int) $id)->all(),
             ]
         );
+    }
+
+    /**
+     * Gespeicherte Filter nach Kategorie, Genre und Bereich in der Form, die ProjectService erwartet.
+     *
+     * @param array<string, mixed> $settings
+     * @return array{category_ids: array<int, int>, genre_ids: array<int, int>, sector_ids: array<int, int>}
+     */
+    private function classificationFiltersOf(array $settings): array
+    {
+        return [
+            'category_ids' => $settings['project_category_ids'] ?? [],
+            'genre_ids' => $settings['project_genre_ids'] ?? [],
+            'sector_ids' => $settings['project_sector_ids'] ?? [],
+        ];
     }
 
     /**
@@ -309,6 +327,7 @@ class ProjectController extends Controller
             ($settings['sort_by'] ?? null) ? ProjectSortEnum::from($settings['sort_by']) : null,
             Collection::make($settings['project_state_ids'] ?? []),
             Collection::make($settings['project_filters'] ?? []),
+            $this->classificationFiltersOf($settings),
         ));
     }
 
@@ -329,7 +348,8 @@ class ProjectController extends Controller
                  ? ProjectSortEnum::from($userProjectManagementSetting['sort_by'])
                  : null,
             Collection::make($userProjectManagementSetting['project_state_ids']),
-            Collection::make($userProjectManagementSetting['project_filters'])
+            Collection::make($userProjectManagementSetting['project_filters']),
+            $this->classificationFiltersOf($userProjectManagementSetting)
         );
 
         $components = $this->projectManagementBuilderService

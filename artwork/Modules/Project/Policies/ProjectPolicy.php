@@ -64,19 +64,13 @@ class ProjectPolicy
     }
 
     /**
-     * Duplizieren = Quelle sehen dürfen und Projekte anlegen dürfen, oder im Projekt Leitung bzw.
-     * Budgetzugriff haben. "Schreibrechte für alle Projekte" reicht bewusst nicht: die Kopie ist ein neues
-     * Projekt, und wer keine Projekte anlegen darf, käme über diesen Umweg doch dazu.
+     * Duplizieren = Quelle sehen dürfen und Projekte anlegen dürfen. Weder "Schreibrechte für alle
+     * Projekte" noch Leitung oder Budgetzugriff im Projekt reichen: die Kopie ist ein neues Projekt, und
+     * wer keine Projekte anlegen darf, käme über diesen Umweg doch dazu.
      */
     public function duplicate(User $user, Project $project): bool
     {
-        if (!$this->view($user, $project)) {
-            return false;
-        }
-
-        return $this->create($user)
-            || $project->access_budget->contains($user->id)
-            || $project->managerUsers->contains($user->id);
+        return $this->view($user, $project) && $this->create($user);
     }
 
     /**

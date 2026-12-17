@@ -355,6 +355,54 @@
                 </div>
             </div>
 
+            <!-- Budget nach Hauptkategorie: Einnahmen, Kosten und Plan je Kategorie; Klick auf eine Zeile filtert -->
+            <div v-if="showOverview && hasCategoryBudget" class="rounded-2xl border border-border-subtle bg-white p-5 shadow-sm">
+                <h4 class="text-sm font-medium text-text-muted mb-1">{{ $t('Budget by main category') }}</h4>
+                <p class="text-xs text-text-subtle mb-3">{{ $t('Click a category to filter the whole dashboard.') }}</p>
+                <div class="overflow-x-auto">
+                    <table class="min-w-full text-sm">
+                        <thead>
+                            <tr class="text-left text-xs text-text-subtle">
+                                <th class="px-3 py-2 font-medium">{{ $t('Main category') }}</th>
+                                <th class="px-3 py-2 font-medium text-right">{{ $t('Projects') }}</th>
+                                <th class="px-3 py-2 font-medium text-right">{{ $t('Visitors') }}</th>
+                                <th class="px-3 py-2 font-medium text-right">{{ $t('Plan visitors') }}</th>
+                                <th class="px-3 py-2 font-medium text-right">{{ $t('Revenue') }}</th>
+                                <th class="px-3 py-2 font-medium text-right">{{ $t('Plan revenue') }}</th>
+                                <th class="px-3 py-2 font-medium text-right">{{ $t('Costs') }}</th>
+                                <th class="px-3 py-2 font-medium text-right">{{ $t('Plan costs') }}</th>
+                                <th class="px-3 py-2 font-medium text-right">{{ $t('Result') }}</th>
+                                <th class="px-3 py-2 font-medium text-right">{{ $t('Cost coverage') }}</th>
+                                <th class="px-3 py-2 font-medium text-right">{{ $t('Costs per visitor') }}</th>
+                                <th class="px-3 py-2 font-medium text-right">{{ $t('Share of costs') }}</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr
+                                v-for="entry in byCategory"
+                                :key="entry.category"
+                                class="border-t border-border-subtle cursor-pointer hover:bg-surface-sunken"
+                                :class="categoryFilter === entry.category ? 'bg-surface-sunken' : ''"
+                                @click="applyCategory(categoryFilter === entry.category ? null : entry.category)"
+                            >
+                                <td class="px-3 py-2 text-text-muted">{{ categoryLabel(entry.category) }}</td>
+                                <td class="px-3 py-2 text-right">{{ formatInt(entry.project_count) }}</td>
+                                <td class="px-3 py-2 text-right">{{ formatInt(entry.visitors) }}</td>
+                                <td class="px-3 py-2 text-right text-text-muted">{{ formatInt(entry.plan_visitors) }}</td>
+                                <td class="px-3 py-2 text-right">{{ formatCurrency(entry.revenue) }}</td>
+                                <td class="px-3 py-2 text-right text-text-muted">{{ formatCurrency(entry.plan_revenue) }}</td>
+                                <td class="px-3 py-2 text-right">{{ formatCurrency(entry.costs) }}</td>
+                                <td class="px-3 py-2 text-right text-text-muted">{{ formatCurrency(entry.plan_costs) }}</td>
+                                <td class="px-3 py-2 text-right" :class="entry.result !== null && entry.result < 0 ? 'text-danger' : ''">{{ formatCurrency(entry.result) }}</td>
+                                <td class="px-3 py-2 text-right text-text-muted">{{ formatPercent(entry.cost_coverage) }}</td>
+                                <td class="px-3 py-2 text-right text-text-muted">{{ formatCurrency(entry.costs_per_visitor) }}</td>
+                                <td class="px-3 py-2 text-right text-text-muted">{{ formatPercent(categoryCostShare(entry)) }}</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
             <!-- Aufwand vs. Ertrag -->
             <div v-if="showSteering && scatterChart" class="rounded-2xl border border-border-subtle bg-white p-5 shadow-sm">
                 <div class="flex items-center justify-between gap-3 mb-1">
@@ -1124,6 +1172,15 @@ const categoryChartOptions = computed(() => ({
         applyCategory(categoryFilter.value === key ? null : key);
     },
 }));
+
+// Budget nach Hauptkategorie: Tabelle nur, wenn mindestens eine Kategorie Kosten oder Plan-Werte hat
+const hasCategoryBudget = computed(() => byCategory.value.some(
+    (c) => c.costs != null || c.plan_costs != null || c.plan_revenue != null
+));
+const categoryCostTotal = computed(() => byCategory.value.reduce((sum, c) => sum + (c.costs ?? 0), 0));
+const categoryCostShare = (entry) => (entry.costs == null || categoryCostTotal.value <= 0)
+    ? null
+    : entry.costs / categoryCostTotal.value * 100;
 
 const revenueChart = computed(() => ({
     labels: byCategory.value.map(c => categoryLabel(c.category)),

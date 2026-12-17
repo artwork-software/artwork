@@ -5382,6 +5382,86 @@ class EventController extends Controller
     }
 
     /**
+     * Tagesansicht: ein Termin wird per Drag & Drop auf eine andere Uhrzeit, einen anderen Tag oder in einen
+     * anderen Raum gezogen. Die Dauer bleibt erhalten. Es gelten dieselben Regeln wie im Terminfenster: die
+     * Uhrzeit am selben Tag ändert, wer die Eckdaten bearbeiten darf; Tag oder Raum nur, wer den Termin
+     * bearbeiten darf, ein Raumwechsel braucht dazu das Buchungs- oder Anfragerecht im Zielraum. Ohne
+     * Direktbuchrecht wird der verschobene Termin zur Raumanfrage. Schichten sind eigenständig und bleiben stehen.
+     */
+    public function moveInDailyView(Request $request, Event $event): JsonResponse
+    {
+        // Mindestens die Eckdaten ändern dürfen; Tag oder Raum verlangen unten das volle Bearbeiten-Recht
+        $this->authorize('updateBasics', $event);
+        $validated = $request->validate([
+            'start' => ['required', 'date_format:Y-m-d H:i'],
+            'room_id' => ['nullable', 'integer', Rule::exists('rooms', 'id')->whereNull('deleted_at')],
+        ]);
+
+        $oldStart = Carbon::parse($event->getAttribute('start_time'));
+        $oldEnd = Carbon::parse($event->getAttribute('end_time'));
+        $newStart = Carbon::createFromFormat('Y-m-d H:i', $validated['start'])->startOfMinute();
+        $targetRoomId = (int) ($validated['room_id'] ?? $event->getAttribute('room_id'));
+        $changesRoom = $targetRoomId !== (int) $event->getAttribute('room_id');
+        $changesDay = !$oldStart->isSameDay($newStart);
+
+        $this->authorize($changesRoom || $changesDay ? 'update' : 'updateBasics', $event);
+
+        // Ganztägige und mehrtägige Termine wandern nur um ganze Tage oder in einen anderen Raum (Kalender-Raster)
+        $spansDays = $event->getAttribute('allDay') || !$oldStart->isSameDay($oldEnd);
+        if ($spansDays && $newStart->format('H:i') !== $oldStart->format('H:i')) {
+            throw ValidationException::withMessages([
+                'start' => __('All-day events and events over several days can only be moved by whole days.'),
+            ]);
+        }
+
+        if ($changesRoom) {
+            /** @var User $user */
+            $user = $this->authManager->user();
+            abort_unless(
+                app(EventRoomBookingService::class)->mayMoveInto(
+                    $user,
+                    (bool) $event->getAttribute('is_planning'),
+                    Room::query()->findOrFail($targetRoomId)
+                ),
+                403
+            );
+        }
+
+        if ($newStart->equalTo($oldStart) && !$changesRoom) {
+            return response()->json(['moved' => false, 'became_room_request' => false]);
+        }
+
+        $wasRoomRequest = (bool) $event->getAttribute('occupancy_option');
+        DB::transaction(function () use ($event, $oldStart, $oldEnd, $newStart, $targetRoomId): void {
+            $approvalBefore = $this->changeApprovalService->snapshot($event);
+            $event->setAttribute('room_id', $targetRoomId);
+            $event->setAttribute('start_time', $newStart);
+            $event->setAttribute('end_time', $newStart->copy()->addSeconds($oldStart->diffInSeconds($oldEnd)));
+            if ($event->getAttribute('is_series')) {
+                // Einzeln verschobener Serientermin: beim Neu-Ausrollen der Serie schützen
+                $event->setAttribute('is_series_exception', true);
+            }
+            $event->save();
+            $this->changeApprovalService->applyAfterChange($this->authManager->user(), $event, $approvalBefore);
+        }, attempts: 3);
+
+        if ($event->getAttribute('occupancy_option') && !$event->getAttribute('is_planning')) {
+            try {
+                $event->unsetRelation('room');
+                $this->roomRequestNotificationService->notifyRoomAdmins($event);
+            } catch (Throwable $exception) {
+                report($exception);
+            }
+        }
+        $this->broadcastCreatedEventsAfterResponse([$event]);
+
+        return response()->json([
+            'moved' => true,
+            'became_room_request' => !$wasRoomRequest && (bool) $event->getAttribute('occupancy_option'),
+        ]);
+    }
+
+    /**
      * Reverb failures must not turn a successfully committed bulk write into an HTTP 500.
      *
      * @param array<int, Event> $events

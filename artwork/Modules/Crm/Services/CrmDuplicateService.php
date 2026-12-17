@@ -20,12 +20,15 @@ readonly class CrmDuplicateService
     }
 
     /**
-     * Findet Duplikat-Cluster: Kontakte desselben Typs mit gleichem Namen oder
-     * gleicher E-Mail (Eigenschaft "Email"), case-insensitiv.
+     * Findet Duplikat-Cluster: Kontakte mit gleichem Namen oder gleicher E-Mail (Eigenschaft "Email"),
+     * case-insensitiv. Mit $acrossTypes auch über Typgrenzen hinweg: dieselbe Person, einmal als
+     * Künstler*in und einmal als Dozent*in angelegt, lässt sich so zu einem Kontakt mit beiden Typen
+     * zusammenführen. Jeder Kontakt steht dabei nur in den Clustern seines Haupttyps bzw. im
+     * typübergreifenden Cluster.
      *
      * @return array<int, array<string, mixed>>
      */
-    public function findDuplicateGroups(): array
+    public function findDuplicateGroups(bool $acrossTypes = true): array
     {
         $types = CrmContactType::query()
             ->whereNotIn('slug', CrmSystemContactTypeEnum::mirroredSlugs())
@@ -40,7 +43,10 @@ readonly class CrmDuplicateService
 
         $contacts = CrmContact::query()
             ->whereIn('crm_contact_type_id', $types->keys())
-            ->with(['propertyValues' => fn ($q) => $q->whereIn('crm_property_id', $emailPropertyIds ?: [0])])
+            ->with([
+                'contactType',
+                'propertyValues' => fn ($q) => $q->whereIn('crm_property_id', $emailPropertyIds ?: [0]),
+            ])
             ->orderBy('id')
             ->get();
 
@@ -49,13 +55,14 @@ readonly class CrmDuplicateService
 
         foreach ($contacts as $contact) {
             $nameKey = mb_strtolower(trim((string) $contact->display_name));
+            $typeKey = $acrossTypes ? '*' : $contact->crm_contact_type_id;
             if ($nameKey !== '') {
-                $byName[$contact->crm_contact_type_id . '|' . $nameKey][] = $contact;
+                $byName[$typeKey . '|' . $nameKey][] = $contact;
             }
 
             $email = trim((string) $contact->propertyValues->first()?->value);
             if ($email !== '') {
-                $byEmail[$contact->crm_contact_type_id . '|' . mb_strtolower($email)][] = $contact;
+                $byEmail[$typeKey . '|' . mb_strtolower($email)][] = $contact;
             }
         }
 
@@ -81,8 +88,10 @@ readonly class CrmDuplicateService
             }
             $seenIdSets[$idSet] = true;
 
-            [$typeId, $value] = explode('|', $key, 2);
-            $type = $types->get((int) $typeId);
+            [, $value] = explode('|', $key, 2);
+            // Gemeinsamer Typ des Clusters; bei gemischten Typen null (die Typen stehen je Kontakt)
+            $typeIds = collect($group)->pluck('crm_contact_type_id')->unique();
+            $type = $typeIds->count() === 1 ? $types->get((int) $typeIds->first()) : null;
 
             $clusters[] = [
                 'match' => $match,
@@ -98,6 +107,14 @@ readonly class CrmDuplicateService
                     'id' => $contact->id,
                     'display_name' => $contact->display_name,
                     'email' => $contact->propertyValues->first()?->value,
+                    'contact_type' => $contact->contactType ? [
+                        'id' => $contact->contactType->id,
+                        'name' => $contact->contactType->name,
+                        'color' => $contact->contactType->color,
+                    ] : null,
+                    // Systemtypen können nur Haupttyp sein: so ein Kontakt lässt sich nicht in einen
+                    // Kontakt anderen Typs einschmelzen
+                    'can_be_additional_type' => (bool) $contact->contactType?->canBeAdditionalType(),
                     'created_at' => $contact->created_at?->format('d.m.Y'),
                     'profile_photo_url' => $contact->profile_photo_url,
                     // Entity-gebundene Kontakte dürfen nur Hauptkontakt sein
@@ -114,6 +131,19 @@ readonly class CrmDuplicateService
         }
 
         return $clusters;
+    }
+
+    /**
+     * Wie viele Kontakte "Alle zusammenführen" einschmelzen würde (gleiche Auswahl wie mergeAll()).
+     */
+    public function mergeAllCount(): int
+    {
+        return collect($this->findDuplicateGroups(acrossTypes: false))->sum(function (array $cluster): int {
+            $contacts = collect($cluster['contacts']);
+            $primary = $contacts->firstWhere('has_entity', true) ?? $contacts->first();
+
+            return $contacts->filter(fn (array $c) => $c['id'] !== $primary['id'] && !$c['has_entity'])->count();
+        });
     }
 
     /**
@@ -136,7 +166,8 @@ readonly class CrmDuplicateService
             $consumed = [];
             $mergedThisPass = 0;
 
-            foreach ($this->findDuplicateGroups() as $cluster) {
+            // Automatisch nur innerhalb eines Typs: typübergreifende Treffer prüft ein Mensch
+            foreach ($this->findDuplicateGroups(acrossTypes: false) as $cluster) {
                 $ids = array_column($cluster['contacts'], 'id');
 
                 // Kontakt in diesem Pass schon angefasst → Cluster im nächsten Pass erneut prüfen
@@ -228,6 +259,9 @@ readonly class CrmDuplicateService
                     $duplicate->saveQuietly();
                 }
 
+                $this->adoptTypes($primary, $duplicate);
+                app(CrmContactLinkService::class)->reassign($primary, $duplicate);
+
                 $this->reassignProjectPivot('crm_contact_project', $primary, $duplicate);
                 $this->reassignProjectPivot('crm_contact_project_team', $primary, $duplicate, mergeRoles: true);
                 $this->reassignComponentContacts($primary, $duplicate);
@@ -253,6 +287,24 @@ readonly class CrmDuplicateService
 
         // Projektkünstler*innen hängen jetzt am Hauptkontakt (Pivot und Kontaktlisten per Query umgehängt)
         app(ProjectArtistService::class)->refreshForContact((int) $primary->id);
+    }
+
+    /**
+     * Haupttyp und weitere Typen des Duplikats werden weitere Typen des Hauptkontakts. So bleiben beim
+     * Zusammenführen über Typgrenzen die Eigenschaften beider Typen am Kontakt sichtbar.
+     */
+    private function adoptTypes(CrmContact $primary, CrmContact $duplicate): void
+    {
+        $typeIds = $duplicate->additionalTypes()->pluck('crm_contact_types.id')
+            ->push($duplicate->crm_contact_type_id)
+            ->filter(fn ($typeId) => $typeId !== null && (int) $typeId !== (int) $primary->crm_contact_type_id)
+            ->unique();
+
+        foreach (CrmContactType::query()->whereIn('id', $typeIds)->get() as $type) {
+            if ($type->canBeAdditionalType()) {
+                $this->contactService->addAdditionalType($primary, $type);
+            }
+        }
     }
 
     /**

@@ -214,6 +214,9 @@
                 </div>
             </template>
 
+            <!-- Organisationen und weitere Kontakttypen aus Spalten der Datei -->
+            <ImportRelationColumns v-model="relationColumns" :headers="headers" />
+
             <!-- Duplicate detection -->
             <div class="mt-6 rounded-lg border border-border-subtle bg-surface-sunken p-4 max-w-2xl">
                 <ArtworkBaseToggle
@@ -277,6 +280,7 @@ import ToolbarHeader from '@/Artwork/Toolbar/ToolbarHeader.vue'
 import PropertyIcon from '@/Artwork/Icon/PropertyIcon.vue'
 import ImportStepper from '@/Pages/CRM/Import/Components/ImportStepper.vue'
 import ArtworkBaseToggle from '@/Artwork/Toggles/ArtworkBaseToggle.vue'
+import ImportRelationColumns from '@/Pages/CRM/Import/Components/ImportRelationColumns.vue'
 import BaseUIButton from '@/Artwork/Buttons/BaseUIButton.vue'
 import {
     Listbox,
@@ -308,7 +312,10 @@ const typeMappings = reactive({})
 const form = useForm({
     type_mappings: [],
     duplicates: null,
+    relations: null,
 })
+
+const relationColumns = ref({ organization: null, organization_label: null, additional_types: null })
 
 const dupeEnabled = ref(false)
 const dupeAction = ref('skip')
@@ -509,6 +516,7 @@ const submit = () => {
     })
 
     form.type_mappings = mappings
+    form.relations = relationColumns.value
     form.duplicates = dupeEnabled.value
         ? { enabled: true, match_by: 'display_name', action: dupeAction.value }
         : null

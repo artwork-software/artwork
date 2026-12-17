@@ -58,6 +58,9 @@ class DetailedBudgetsByBudgetDeadlineExport implements FromView, ShouldAutoSize,
             'sage',
             'sage_revenue',
             'sage_result',
+            'variance_costs',
+            'variance_earnings',
+            'variance_outcome',
             'source',
             'booking_text',
         ];
@@ -111,6 +114,9 @@ class DetailedBudgetsByBudgetDeadlineExport implements FromView, ShouldAutoSize,
             'sage' => 'Ist Kosten',
             'sage_revenue' => 'Ist Erlöse',
             'sage_result' => 'Ist Ergebnis',
+            'variance_costs' => 'Varianz Kosten',
+            'variance_earnings' => 'Varianz Erlöse',
+            'variance_outcome' => 'Varianz Ergebnis',
             'source' => 'Quelle (Name der Spalte im Budget)',
             'booking_text' => 'Buchungstext',
         ];
@@ -190,6 +196,9 @@ class DetailedBudgetsByBudgetDeadlineExport implements FromView, ShouldAutoSize,
                     $row['sage'] = $noDataAvailable;
                     $row['sage_revenue'] = $noDataAvailable;
                     $row['sage_result'] = $noDataAvailable;
+                    $row['variance_costs'] = $noDataAvailable;
+                    $row['variance_earnings'] = $noDataAvailable;
+                    $row['variance_outcome'] = $noDataAvailable;
                 }
 
                 $rows[] = $row;
@@ -300,20 +309,35 @@ class DetailedBudgetsByBudgetDeadlineExport implements FromView, ShouldAutoSize,
                     'booking_text' => '',
                 ];
 
-                $rows[] = $row;
-
                 if (!$sageColumn) {
+                    // Ohne Sage-Spalte gibt es kein Ist und damit keine Varianz (wie im aggregierten Export)
+                    $rows[] = $row;
                     continue;
                 }
 
-                foreach (
-                    $subPositionRow
-                        ->getAttribute('cells')
-                        ->first(
-                            fn(ColumnCell $columnCell) =>
-                                $columnCell->getAttribute('column_id') === $sageColumn->getAttribute('id')
-                        )?->getAttribute('sageAssignedData') ?? [] as $sageAssignedData
-                ) {
+                $sageBookings = $subPositionRow
+                    ->getAttribute('cells')
+                    ->first(
+                        fn(ColumnCell $columnCell) =>
+                            $columnCell->getAttribute('column_id') === $sageColumn->getAttribute('id')
+                    )?->getAttribute('sageAssignedData') ?? [];
+
+                // Varianz = Ist − Vorschau je Budgetzeile. Sie steht nur auf der Budgetzeile, die
+                // Buchungszeilen darunter bleiben leer: so stimmt die Spaltensumme mit dem
+                // aggregierten Export überein.
+                $sageSumOfRow = 0.0;
+                foreach ($sageBookings as $sageAssignedData) {
+                    $sageSumOfRow += (float) $sageAssignedData->getAttribute('buchungsbetrag');
+                }
+                $row['variance_costs'] = $isCostsMainPosition ? $sageSumOfRow - $forecastCellValue : 0;
+                $row['variance_earnings'] = !$isCostsMainPosition ? $sageSumOfRow - $forecastCellValue : 0;
+                $row['variance_outcome'] = $isCostsMainPosition
+                    ? $forecastCellValue - $sageSumOfRow
+                    : $sageSumOfRow - $forecastCellValue;
+
+                $rows[] = $row;
+
+                foreach ($sageBookings as $sageAssignedData) {
                     $sageValue = (float) $sageAssignedData->getAttribute('buchungsbetrag');
 
                     //sage row

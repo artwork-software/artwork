@@ -90,6 +90,28 @@
                                     </div>
                                 </div>
 
+                                <!-- Kategorie, Genre, Bereich: jeder Filter für sich, kombinierbar -->
+                                <div v-for="group in classificationFilterGroups" :key="group.key" class="border-t border-border-subtle pt-2">
+                                    <button
+                                        type="button"
+                                        class="w-full flex items-center justify-between text-sm text-text-muted "
+                                        @click="group.open = !group.open"
+                                    >
+                                        <span>
+                                            {{ $t(group.label) }}
+                                            <span v-if="group.selected.length" class="text-xs text-text-subtle">({{ group.selected.length }})</span>
+                                        </span>
+                                        <IconChevronDown v-if="!group.open" class="h-5 w-5 text-text-subtle" />
+                                        <IconChevronUp v-else class="h-5 w-5 text-text-subtle" />
+                                    </button>
+                                    <div v-if="group.open" class="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                        <label v-for="option in group.options" :key="option.id" class="flex items-center gap-3 rounded-xl border border-border-subtle px-3 py-2">
+                                            <input v-model="group.selected" :value="option.id" type="checkbox" class="size-4 accent-success" />
+                                            <span class="text-sm text-text-muted truncate">{{ option.name }}</span>
+                                        </label>
+                                    </div>
+                                </div>
+
                                 <div class="flex items-center justify-end">
                                     <button
                                         class="text-xs font-semibold text-accent-600 hover:text-accent-700 cursor-pointer transition"
@@ -400,7 +422,7 @@ import ArtworkBaseModal from "@/Artwork/Modals/ArtworkBaseModal.vue";
 import ToolTipComponent from "@/Components/ToolTips/ToolTipComponent.vue";
 import { usePermission } from "@/Composeables/Permission.js";
 import { MenuItem, Switch, SwitchGroup } from "@headlessui/vue";
-import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { useSortEnumTranslation } from "@/Composeables/SortEnumTranslation.js";
 import BasePaginator from "@/Components/Paginate/BasePaginator.vue";
 import ProjectHistoryComponent from "@/Layouts/Components/ProjectHistoryComponent.vue";
@@ -547,6 +569,20 @@ const sortBy = ref(userProjectManagementSetting?.sort_by === null ? undefined : 
 
 const showProjectStateFilter = ref(true);
 
+// Filter nach Kategorie, Genre und Bereich: Auswahl je Gruppe, am Konto gespeichert
+const classificationFilterGroups = reactive(
+    [
+        {key: 'project_category_ids', label: 'Categories', options: props.categories},
+        {key: 'project_genre_ids', label: 'Genres', options: props.genres},
+        {key: 'project_sector_ids', label: 'Sectors', options: props.sectors},
+    ].map((group) => {
+        const selected = [...(userProjectManagementSetting?.[group.key] ?? [])];
+        return {...group, options: Object.values(group.options ?? {}), selected, open: selected.length > 0};
+    })
+);
+const classificationFilterPayload = () =>
+    Object.fromEntries(classificationFilterGroups.map((group) => [group.key, group.selected]));
+
 // Leerzustand der Liste: mit Suche/Filter "nichts gefunden" samt Zurücksetzen, sonst Erklärung und Anlegen
 const canCreateProject = computed(() => can('create and edit own project') || role('artwork admin'));
 const isNarrowed = computed(() => hasActiveFilters.value || Boolean(project_search.value));
@@ -585,7 +621,8 @@ const hasActiveFilters = computed(() => {
         || !!hideProjectsWithoutEvents.value
         || !!showOnlyProjectsWithoutGroup.value
         || !!showOnlyWithBiData.value
-        || props.states.some((s) => s.clicked);
+        || props.states.some((s) => s.clicked)
+        || classificationFilterGroups.some((group) => group.selected.length > 0);
 });
 
 // Grid wird 1x berechnet und an Zeilen weitergegeben → weniger Recalcs
@@ -651,6 +688,7 @@ const saveFilterAndReload = async (payload, resetPage) => {
 const applyFiltersAndSort = (resetPage = true) => {
     saveFilterAndReload({
         project_state_ids: props.states.filter((s) => s.clicked).map((s) => s.id),
+        ...classificationFilterPayload(),
         project_filters: {
             showOnlyMyProjects: getTruthyOrUndefined(showOnlyMyProjects.value),
             showProjectGroups: getTruthyOrUndefined(showProjectGroups.value),
@@ -676,6 +714,7 @@ const resetFilter = () => {
     showOnlyWithBiData.value = false;
 
     props.states.forEach((s) => (s.clicked = false));
+    classificationFilterGroups.forEach((group) => (group.selected = []));
 
     saveFilterAndReload({sort: sortBy.value}, true);
 };

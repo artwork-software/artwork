@@ -3,6 +3,7 @@
 namespace Artwork\Modules\Project\Http\Requests;
 
 use Artwork\Modules\Project\Enum\ProjectTabComponentEnum;
+use Artwork\Modules\Project\Support\ComponentTextLimit;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -27,6 +28,7 @@ class StoreComponentRequest extends FormRequest
             'name' => ['required', 'string', 'max:255'],
             'type' => ['required', Rule::enum(ProjectTabComponentEnum::class)],
             'data' => ['nullable', 'array'],
+            ...ComponentTextLimit::settingRules(),
             'permission_type' => ['nullable', 'string', Rule::in(self::PERMISSION_TYPES)],
             // Genannte Bearbeiter:innen dürfen auch ohne Schreibrecht im Projekt schreiben
             'edit_without_project_write' => ['sometimes', 'boolean'],

@@ -140,9 +140,14 @@ class CrmImportController extends Controller
         }
 
         $duplicates = $request->validated('duplicates') ?? [];
+        $relations = $request->validated('relations') ?? [];
 
         if ($request->has('type_mappings')) {
-            $result = $this->importService->runMultiTypeImport($request->validated('type_mappings'), $duplicates);
+            $result = $this->importService->runMultiTypeImport(
+                $request->validated('type_mappings'),
+                $duplicates,
+                $relations
+            );
 
             return redirect()
                 ->route('crm.index')
@@ -150,7 +155,7 @@ class CrmImportController extends Controller
         }
 
         $slug = $this->importService->getSessionContactTypeSlug();
-        $result = $this->importService->runImport($request->validated('mapping'), $duplicates);
+        $result = $this->importService->runImport($request->validated('mapping'), $duplicates, $relations);
 
         return redirect()
             ->route('crm.index', ['type' => $slug])

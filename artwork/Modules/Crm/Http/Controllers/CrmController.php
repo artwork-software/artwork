@@ -7,6 +7,7 @@ use Artwork\Modules\Accommodation\Models\Accommodation;
 use Artwork\Modules\ArtistResidency\Models\ArtistResidency;
 use Artwork\Modules\Crm\Enums\CrmSystemContactTypeEnum;
 use Artwork\Modules\Crm\Models\CrmContact;
+use Artwork\Modules\Crm\Services\CrmContactLinkService;
 use Artwork\Modules\Crm\Services\CrmContactService;
 use Artwork\Modules\Crm\Services\CrmContactTypeService;
 use Artwork\Modules\Crm\Services\CrmPropertyGroupService;
@@ -94,7 +95,12 @@ class CrmController extends Controller
 
     public function show(CrmContact $crmContact, ProjectTabService $projectTabService): Response
     {
-        $crmContact->load(['contactType.properties', 'propertyValues.property.group', 'roomTypes']);
+        $crmContact->load([
+            'contactType.properties',
+            'additionalTypes.properties',
+            'propertyValues.property.group',
+            'roomTypes',
+        ]);
 
         $user = auth()->user();
         $isCrmManager = $user->can(PermissionEnum::CRM_MANAGER->value);
@@ -127,6 +133,14 @@ class CrmController extends Controller
             // Für den Typ-Wechsel: alle aktiven Typen inkl. zugewiesener Property-IDs
             'contactTypes' => $canChangeType ? $this->contactTypeService->getAllWithProperties() : [],
             'canChangeType' => $canChangeType,
+            // Weitere Kontakttypen: nur freie Typen (keine System- oder gespiegelten Typen)
+            'canManageTypes' => $isCrmManager && !$crmContact->isMirrored(),
+            'additionalTypeOptions' => $isCrmManager && !$crmContact->isMirrored()
+                ? $this->contactTypeService->getAllWithProperties()
+                    ->filter(fn ($type) => $type->canBeAdditionalType())
+                    ->values()
+                : [],
+            'contactLinks' => app(CrmContactLinkService::class)->overviewFor($crmContact),
         ]);
     }
 

@@ -353,10 +353,12 @@ class ProjectComponentCrmContactService
         ?array $roles = null,
         ?bool $isArtist = null,
     ): ProjectComponentCrmContact {
-        $contact->loadMissing('contactType');
+        // Zulässig, sobald der Haupttyp oder ein weiterer Typ des Kontakts in dieser Liste erlaubt ist
+        $contact->loadMissing(['contactType', 'additionalTypes']);
+        $linkableTypeIds = $this->linkableContactTypes($component)->pluck('id');
         if (
             $contact->contactType === null
-            || !$this->linkableContactTypes($component)->contains('id', $contact->contactType->id)
+            || $contact->allTypes()->pluck('id')->intersect($linkableTypeIds)->isEmpty()
         ) {
             throw ValidationException::withMessages(['crm_contact_id' => __('This contact type is not allowed here.')]);
         }
@@ -578,7 +580,7 @@ class ProjectComponentCrmContactService
 
         return CrmContact::query()
             ->with('contactType')
-            ->whereIn('crm_contact_type_id', $typeIds)
+            ->ofType(collect($typeIds)->all())
             ->whereNotIn('id', $excludedIds)
             ->when($onlyLinked, fn (Builder $q) => $q->whereIn('id', $entries->keys()->all()))
             ->when(

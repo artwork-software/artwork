@@ -297,12 +297,16 @@
                                                 class="h-4 w-4 cursor-pointer text-accent-600"
                                             />
 
-                                            <PropertyIcon
+                                            <button
                                                 v-if="cell.sage_assigned_data?.some((booking) => booking.part_of_collective_booking)"
+                                                type="button"
+                                                class="inline-flex cursor-pointer items-center text-text-muted hover:text-text"
+                                                :aria-label="$t('Part of a collective booking')"
                                                 v-tooltip.top="{ value: $t('Part of a collective booking'), class: 'aw-tooltip' }"
-                                                name="IconAbacus"
-                                                class="h-4 w-4 text-text-muted"
-                                            />
+                                                @click.stop="openCollectiveBookingOfCell(cell)"
+                                            >
+                                                <PropertyIcon name="IconAbacus" class="h-4 w-4" />
+                                            </button>
 
                                             <PropertyIcon
                                                 v-if="cell.sage_assigned_data?.length >= 1"
@@ -494,6 +498,15 @@
         :description="this.confirmationDescription"
         @closed="afterConfirm"
     />
+
+    <!-- Die ganze Sammelbuchung zur ersten Einzelbuchung der Zelle, die Teil einer Sammelbuchung ist -->
+    <SageCollectiveBookingModal
+        v-if="collectiveBookingOfCell"
+        :sage-id="collectiveBookingOfCell.sage_id"
+        :project-id="project?.id"
+        :highlight-key="`assigned-${collectiveBookingOfCell.id}`"
+        @close="collectiveBookingOfCell = null"
+    />
 </template>
 <script>
 import {useForm, usePage} from "@inertiajs/vue3";
@@ -508,6 +521,7 @@ import BaseMenu from "@/Components/Menu/BaseMenu.vue";
 import RelevantBudgetDataSumModal from "@/Pages/Projects/Components/Budget/RelevantBudgetDataSumModal.vue";
 import {IconList} from "@tabler/icons-vue";
 import PropertyIcon from "@/Artwork/Icon/PropertyIcon.vue";
+import SageCollectiveBookingModal from "@/Pages/Projects/Components/CollectiveBooking/SageCollectiveBookingModal.vue";
 import draggable from 'vuedraggable';
 import BaseMenuItem from "@/Components/Menu/BaseMenuItem.vue";
 import {budgetCellFocus} from "@/Layouts/Components/Budget/budgetCellFocus.js";
@@ -549,6 +563,7 @@ export default {
         SageDropCellElement,
         SageDataDropElement,
         ConfirmationComponent,
+        SageCollectiveBookingModal,
     },
     props: ['subPosition', 'mainPosition', 'allMainPositions', 'columns', 'project', 'table', 'projectManagers', 'hasBudgetAccess'],
     inject: {
@@ -567,6 +582,8 @@ export default {
     ],
     data() {
         return {
+            // Einzelbuchung, deren Sammelbuchung gerade im Fenster gezeigt wird
+            collectiveBookingOfCell: null,
             // Debounce-Timer der Kontensuche je Zelle (250 ms); Limit = serverseitiges Trefferlimit
             budgetManagementSearchTimeouts: {},
             budgetManagementSearchLimit: 50,
@@ -1310,6 +1327,13 @@ export default {
         },
         checkIfRowHasSageData(row) {
             return row.cells?.some(cell => cell.column.type === 'sage' && cell.sage_assigned_data?.length > 0) ?? false;
+        },
+        openCollectiveBookingOfCell(cell) {
+            if (!this.$canAny(['can view project sage data', 'can view global sage data'])) {
+                return;
+            }
+            this.collectiveBookingOfCell = cell.sage_assigned_data
+                ?.find((booking) => booking.part_of_collective_booking) ?? null;
         },
         async handleCellClick(cell, type = '', index = null, row = null) {
             const isSageInteraction = type === 'sageAssignedData' || cell.column.type === 'sage';

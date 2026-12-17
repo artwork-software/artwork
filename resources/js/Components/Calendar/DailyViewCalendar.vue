@@ -81,11 +81,17 @@
                                     position: 'relative',
                                     }"
                                      class="group/container"
+                                     data-dnd-cell
+                                     @pointerdown="startCreateDrag(room, day, hour, $event)"
+                                     :data-dnd-room="room.roomId ?? room.id"
+                                     :data-dnd-day="day.withoutFormat"
+                                     :data-dnd-hour="hourNumberOf(hour)"
                                      :id="'scroll_container-' + day.withoutFormat">
                                     <!-- Container für die Events + eigenständigen Schichten -->
                                     <div>
                                         <div v-for="(event, index) in itemsForCell(room, day)" :key="event.id">
                                             <div v-if="event && event.isShift && shouldRenderEvent(event, day, hour)"
+                                                 data-dnd-item
                                                  class="rounded-lg z-10"
                                                  :style="getEventStyle(event, day, hour, zoom_factor, itemsForCell(room, day))">
                                                 <ShiftInCalendarCell
@@ -96,9 +102,15 @@
                                                 />
                                             </div>
                                             <div v-else-if="event && shouldRenderEvent(event, day, hour)"
+                                                 data-dnd-item
                                                  class="rounded-lg z-10"
                                                  :id="'event_scroll-' + index + '-day-' + day.withoutFormat"
+                                                 :class="{
+                                                     'cursor-grab touch-none': canDragEvent(event),
+                                                     'opacity-40!': eventDrag?.active && eventDrag.event.id === event.id,
+                                                 }"
                                                  :style="getEventStyle(event, day, hour, zoom_factor, itemsForCell(room, day))"
+                                                 @pointerdown="startEventDrag(event, $event)"
                                                  @click="onEventClick(event, $event)">
                                                 <SingleEventInCalendar
                                                     :event="event"
@@ -139,6 +151,29 @@
             </template>
         </div>
 
+        <!-- Drag & Drop: Vorschau des gezogenen Termins mit der neuen Uhrzeit -->
+        <div
+            v-if="eventDrag?.active"
+            class="pointer-events-none fixed z-50 rounded-lg border-2 border-dashed px-2 py-1 text-xs font-semibold shadow-lg"
+            :class="eventDrag.target ? 'border-accent-600 bg-accent-50/90 text-accent-700' : 'border-border bg-surface-sunken/90 text-text-subtle'"
+            :style="eventDragGhostStyle"
+        >
+            <template v-if="eventDrag.target">
+                {{ formatClock(eventDrag.target.minutes) }} – {{ formatClock(eventDrag.target.minutes + eventDrag.duration) }}
+                <span v-if="eventDrag.target.roomName" class="block truncate font-normal">{{ eventDrag.target.roomName }}</span>
+            </template>
+            <template v-else>{{ $t('Cannot be dropped here') }}</template>
+        </div>
+
+        <!-- Aufziehen eines neuen Termins: markierter Zeitraum im Raum -->
+        <div
+            v-if="createDrag?.active"
+            class="pointer-events-none fixed z-50 rounded-lg border-2 border-dashed border-accent-600 bg-accent-600/10 px-2 py-1 text-xs font-semibold text-accent-700"
+            :style="createDragGhostStyle"
+        >
+            {{ formatClock(createDrag.range.start) }} – {{ formatClock(createDrag.range.end) }}
+        </div>
+
         <DayRemarkEditModal
             v-if="dayRemarkModalDay"
             :date="dayRemarkModalDay.withoutFormat"
@@ -158,7 +193,17 @@
 </template>
 
 <script setup>
-import {computed, ref} from "vue";
+import {computed, onBeforeUnmount, ref} from "vue";
+import {
+    DRAG_THRESHOLD_PX,
+    drawnRange,
+    droppedStartMinutes,
+    durationMinutes,
+    formatClock,
+    formatStart,
+    isDraggableEvent,
+    isSamePlace,
+} from "@/Helper/dailyViewDrag.js";
 import {Link, usePage} from "@inertiajs/vue3";
 import SingleDayInCalendar from "@/Components/Calendar/Elements/SingleDayInCalendar.vue";
 import SingleEventInCalendar from "@/Components/Calendar/Elements/SingleEventInCalendar.vue";
@@ -168,6 +213,7 @@ import HolidayToolTip from "@/Components/ToolTips/HolidayToolTip.vue";
 import {usePermission} from "@/Composeables/Permission.js";
 import { getEventDaysInRange, computeEventFormattedDates } from "@/Composeables/calendarDateUtils.js";
 import { useCalendarZoom } from "@/Composeables/useCalendarZoom.js";
+import { INTERACTIVE_SELECTOR, swallowNextClick, useEventDragMove } from "@/Composeables/useEventDragMove.js";
 import { useDayRemarks } from "@/Composeables/useDayRemarks.js";
 import { conflictGroups, eventIntervalOnDay } from "@/Components/Calendar/calendarConflicts.js";
 import { useEventConflictHighlighting } from "@/Composeables/useEventConflictHighlighting.js";
@@ -237,6 +283,12 @@ const props = defineProps({
         required: false,
         default: null
     },
+    // Darf die Person in diesem Raum Termine anlegen? (Aufziehen neuer Termine)
+    canCreateEventInRoom: {
+        type: Function,
+        required: false,
+        default: null
+    },
 });
 
 const emits = defineEmits([
@@ -246,7 +298,8 @@ const emits = defineEmits([
     'openConfirmModal',
     'showDeclineEventModal',
     'changedMultiEditCheckbox',
-    'shiftEdited'
+    'shiftEdited',
+    'openNewEvent'
 ]);
 
 // Zeit "HH:MM" aus "HH:MM", "HH:MM:SS" oder ISO-Datetime extrahieren
@@ -961,6 +1014,246 @@ const openDeclineEventModal = (event) => {
 const handleMultiEditEventCheckboxChange = (eventId, considerOnMultiEdit, eventRoomId, eventStart, eventEnd) => {
     emits('changedMultiEditCheckbox', eventId, considerOnMultiEdit, eventRoomId, eventStart, eventEnd)
 };
+
+// ----- Termine per Drag & Drop verschieben (Uhrzeit, Raum, Tag) -----
+// Ziel ist die Stundenzeile unter der Oberkante des gezogenen Termins. Gespeichert wird beim Loslassen;
+// der Kalender aktualisiert sich danach über den Live-Kanal. Der Server prüft die Rechte abschließend.
+const eventDrag = ref(null);
+
+const hourNumberOf = (hour) => {
+    if (typeof hour === 'number') return hour;
+    const text = String(hour);
+    return parseInt(text.includes(':') ? text.split(':')[0] : text, 10) || 0;
+};
+
+const { mayMoveEvent, moveEvent } = useEventDragMove(() => props.rooms);
+const canDragEvent = (event) => !props.multiEdit && isDraggableEvent(event) && mayMoveEvent(event);
+
+const eventDragGhostStyle = computed(() => {
+    const drag = eventDrag.value;
+    if (!drag) return {};
+
+    return {
+        left: `${drag.target ? drag.target.left : drag.x - drag.grabX}px`,
+        top: `${drag.target ? drag.target.top : drag.y - drag.grabY}px`,
+        width: `${drag.target ? drag.target.width : drag.width}px`,
+        height: `${drag.height}px`,
+    };
+});
+
+// Zelle (Raum, Tag, Stunde) unter der Oberkante des gezogenen Termins; ausgeblendete Stunden haben keine Zelle
+const eventDropTargetAt = (drag) => {
+    const top = drag.y - drag.grabY;
+    const cell = document.elementsFromPoint(drag.x, Math.max(top, 0) + 1)
+        .map((element) => element.closest?.('[data-dnd-cell]'))
+        .find(Boolean);
+    if (!cell) return null;
+
+    const rect = cell.getBoundingClientRect();
+    const minutes = droppedStartMinutes({
+        hour: Number(cell.dataset.dndHour),
+        offsetY: top - rect.top,
+        rowHeight: rect.height,
+        duration: drag.duration,
+    });
+    const roomId = Number(cell.dataset.dndRoom);
+
+    return {
+        roomId,
+        roomName: roomId !== Number(drag.event.roomId ?? drag.event.room_id)
+            ? (Object.values(props.calendarData ?? {}).find((room) => Number(room.roomId ?? room.id) === roomId)?.roomName ?? null)
+            : null,
+        day: cell.dataset.dndDay,
+        minutes,
+        left: rect.left,
+        width: rect.width,
+        // Vorschau an der eingerasteten Uhrzeit ausrichten
+        top: rect.top + ((minutes - Number(cell.dataset.dndHour) * 60) / 60) * rect.height,
+    };
+};
+
+const onEventDragMove = (pointerEvent) => {
+    const drag = eventDrag.value;
+    if (!drag) return;
+    drag.x = pointerEvent.clientX;
+    drag.y = pointerEvent.clientY;
+    if (!drag.active) {
+        if (Math.hypot(drag.x - drag.startX, drag.y - drag.startY) < DRAG_THRESHOLD_PX) return;
+        drag.active = true;
+        document.body.style.userSelect = 'none';
+    }
+    pointerEvent.preventDefault();
+    drag.target = eventDropTargetAt(drag);
+};
+
+const stopEventDrag = () => {
+    window.removeEventListener('pointermove', onEventDragMove);
+    window.removeEventListener('pointerup', onEventDragEnd);
+    window.removeEventListener('pointercancel', stopEventDrag);
+    window.removeEventListener('keydown', onEventDragKey);
+    document.body.style.userSelect = '';
+    eventDrag.value = null;
+};
+
+const onEventDragKey = (keyEvent) => {
+    if (keyEvent.key === 'Escape') stopEventDrag();
+};
+
+const onEventDragEnd = async () => {
+    const drag = eventDrag.value;
+    stopEventDrag();
+    if (!drag?.active) return;
+
+    swallowNextClick();
+
+    if (!drag.target || isSamePlace(drag.event, drag.target)) return;
+
+    await moveEvent(drag.event, {
+        start: formatStart(drag.target.day, drag.target.minutes),
+        roomId: drag.target.roomId,
+    });
+};
+
+const startEventDrag = (event, pointerEvent) => {
+    if (pointerEvent.button !== 0 || !canDragEvent(event)) return;
+    // Bedienelemente im Termin (Menü, Checkbox, Links) bleiben klickbar
+    if (pointerEvent.target.closest?.(INTERACTIVE_SELECTOR)) return;
+
+    const rect = pointerEvent.currentTarget.getBoundingClientRect();
+    eventDrag.value = {
+        event,
+        duration: durationMinutes(event),
+        active: false,
+        startX: pointerEvent.clientX,
+        startY: pointerEvent.clientY,
+        x: pointerEvent.clientX,
+        y: pointerEvent.clientY,
+        grabX: pointerEvent.clientX - rect.left,
+        grabY: pointerEvent.clientY - rect.top,
+        width: rect.width,
+        height: rect.height,
+        target: null,
+    };
+    window.addEventListener('pointermove', onEventDragMove, { passive: false });
+    window.addEventListener('pointerup', onEventDragEnd);
+    window.addEventListener('pointercancel', stopEventDrag);
+    window.addEventListener('keydown', onEventDragKey);
+};
+
+// ----- Neuen Termin aufziehen: auf freier Fläche eines Raums drücken und über den Zeitraum ziehen -----
+// Beim Loslassen öffnet sich das Terminfenster mit Raum, Tag und dem aufgezogenen Zeitraum.
+const createDrag = ref(null);
+
+// Minute des Tages an einer Bildschirmposition in der Spalte des Raums (ausgeblendete Stunden haben keine Zeile)
+const createMinuteAt = (drag, y) => {
+    const cell = document.elementsFromPoint(drag.x, y)
+        .map((element) => element.closest?.('[data-dnd-cell]'))
+        .find((element) => element
+            && element.dataset.dndDay === drag.day
+            && Number(element.dataset.dndRoom) === drag.roomId);
+    if (!cell) return null;
+
+    const rect = cell.getBoundingClientRect();
+    const fraction = Math.min(Math.max((y - rect.top) / rect.height, 0), 1);
+
+    return { minutes: Number(cell.dataset.dndHour) * 60 + fraction * 60, rect };
+};
+
+// Bildschirmhöhe einer eingerasteten Minute, ausgehend von der Zeile, in der sie gemessen wurde
+const createPixelOf = (point, minutes) => point.rect.top
+    + ((minutes - Math.floor(point.minutes / 60) * 60) / 60) * point.rect.height;
+
+const createDragGhostStyle = computed(() => {
+    const drag = createDrag.value;
+    if (!drag) return {};
+
+    return {
+        left: `${drag.left}px`,
+        width: `${drag.width}px`,
+        top: `${drag.top}px`,
+        height: `${Math.max(drag.bottom - drag.top, 18)}px`,
+    };
+});
+
+const onCreateDragMove = (pointerEvent) => {
+    const drag = createDrag.value;
+    if (!drag) return;
+    if (!drag.active) {
+        if (Math.abs(pointerEvent.clientY - drag.startY) < DRAG_THRESHOLD_PX) return;
+        drag.active = true;
+        document.body.style.userSelect = 'none';
+    }
+    pointerEvent.preventDefault();
+
+    const point = createMinuteAt(drag, pointerEvent.clientY);
+    if (!point) return;
+    drag.range = drawnRange(drag.origin.minutes, point.minutes);
+    const upwards = point.minutes < drag.origin.minutes;
+    const startPoint = upwards ? point : drag.origin;
+    const endPoint = upwards ? drag.origin : point;
+    drag.top = createPixelOf(startPoint, drag.range.start);
+    drag.bottom = createPixelOf(endPoint, drag.range.end);
+};
+
+const stopCreateDrag = () => {
+    window.removeEventListener('pointermove', onCreateDragMove);
+    window.removeEventListener('pointerup', onCreateDragEnd);
+    window.removeEventListener('pointercancel', stopCreateDrag);
+    window.removeEventListener('keydown', onCreateDragKey);
+    document.body.style.userSelect = '';
+    createDrag.value = null;
+};
+
+const onCreateDragKey = (keyEvent) => {
+    if (keyEvent.key === 'Escape') stopCreateDrag();
+};
+
+const onCreateDragEnd = () => {
+    const drag = createDrag.value;
+    stopCreateDrag();
+    if (!drag?.active || !drag.range) return;
+    swallowNextClick();
+
+    emits('openNewEvent', drag.day, drag.roomId, {
+        start: formatClock(drag.range.start),
+        // 24:00 kennt das Terminfenster nicht: ein bis Mitternacht aufgezogener Termin endet um 23:59
+        end: drag.range.end >= 24 * 60 ? '23:59' : formatClock(drag.range.end),
+    });
+};
+
+const startCreateDrag = (room, day, hour, pointerEvent) => {
+    if (pointerEvent.button !== 0 || props.multiEdit) return;
+    // Nur freie Fläche: Termine, Schichten und Bedienelemente haben ihr eigenes Verhalten
+    if (pointerEvent.target.closest?.(`[data-dnd-item], .event-conflict-frame, ${INTERACTIVE_SELECTOR}`)) return;
+
+    const roomId = Number(room.roomId ?? room.id);
+    if (props.canCreateEventInRoom && !props.canCreateEventInRoom(roomId)) return;
+
+    const rect = pointerEvent.currentTarget.getBoundingClientRect();
+    const fraction = Math.min(Math.max((pointerEvent.clientY - rect.top) / rect.height, 0), 1);
+    createDrag.value = {
+        roomId,
+        day: day.withoutFormat,
+        x: pointerEvent.clientX,
+        startY: pointerEvent.clientY,
+        origin: { minutes: hourNumberOf(hour) * 60 + fraction * 60, rect },
+        left: rect.left,
+        width: rect.width,
+        top: pointerEvent.clientY,
+        bottom: pointerEvent.clientY,
+        range: null,
+        active: false,
+    };
+    window.addEventListener('pointermove', onCreateDragMove, { passive: false });
+    window.addEventListener('pointerup', onCreateDragEnd);
+    window.addEventListener('pointercancel', stopCreateDrag);
+    window.addEventListener('keydown', onCreateDragKey);
+};
+
+onBeforeUnmount(() => {
+    stopEventDrag();
+    stopCreateDrag();
+});
 
 const onEventClick = (evt, e) => {
     if (!props.multiEdit) return;

@@ -13,9 +13,9 @@ test('KTR is the first column of both variants', () => {
     assert.equal(Object.keys(detailedColumns)[0], 'cost_center');
 });
 
-test('variance columns exist only in the aggregated export, booking text only in the itemised one', () => {
+test('variance columns exist in both exports, booking text only in the itemised one', () => {
     assert.ok('variance_costs' in aggregatedColumns);
-    assert.ok(!('variance_costs' in detailedColumns));
+    assert.ok('variance_costs' in detailedColumns);
     assert.ok('booking_text' in detailedColumns);
     assert.ok(!('booking_text' in aggregatedColumns));
 });

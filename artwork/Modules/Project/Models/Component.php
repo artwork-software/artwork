@@ -31,6 +31,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  * @property bool $special
  * @property bool $sidebar_enabled
  * @property string $permission_type
+ * @property bool $edit_without_project_write
  * @property bool $is_bi_field
  * @property int|null $bi_order
  * @property \Illuminate\Support\Carbon|null $created_at
@@ -58,6 +59,7 @@ class Component extends Model
         'special',
         'sidebar_enabled',
         'permission_type',
+        'edit_without_project_write',
         'is_bi_field',
         'bi_order',
     ];
@@ -67,6 +69,7 @@ class Component extends Model
         'data' => 'array',
         'special' => 'boolean',
         'sidebar_enabled' => 'boolean',
+        'edit_without_project_write' => 'boolean',
         'is_bi_field' => 'boolean',
     ];
 

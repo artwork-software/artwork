@@ -202,31 +202,37 @@ final class BudgetSettingsUxTest extends FeatureTestCase
     }
 
     #[Test]
-    public function account_display_mode_is_saved_instance_wide_and_shared_with_the_frontend(): void
+    public function account_display_mode_is_a_personal_setting(): void
     {
-        $this->actingAsUserWith([PermissionEnum::BUDGET_SETTINGS_UPDATE->value]);
-        $this->assertSame('both', app(GeneralSettings::class)->refresh()->budget_account_display);
+        $user = $this->actingAsUserWith([]);
+        $colleague = User::factory()->create();
+        $this->assertSame('both', $user->refresh()->budget_account_display);
 
-        $this->patch(route('budget-settings.account-management.updateDisplay'), ['mode' => 'name'])
-            ->assertSessionHasNoErrors()
-            ->assertSessionHas('success');
-        $this->assertSame('name', app(GeneralSettings::class)->refresh()->budget_account_display);
+        $this->patchJson(
+            route('user.update.budget_account_display', $user),
+            ['budget_account_display' => 'name']
+        )->assertSuccessful();
+        $this->assertSame('name', $user->refresh()->budget_account_display);
+        $this->assertSame('both', $colleague->refresh()->budget_account_display);
 
-        $this->get(route('budget-settings.account-management'))
-            ->assertInertia(fn (AssertableInertia $page) => $page->where('budgetAccountDisplay', 'name'));
-
-        $this->patch(route('budget-settings.account-management.updateDisplay'), ['mode' => 'bogus'])
-            ->assertSessionHasErrors('mode');
-        $this->assertSame('name', app(GeneralSettings::class)->refresh()->budget_account_display);
+        $this->patchJson(
+            route('user.update.budget_account_display', $user),
+            ['budget_account_display' => 'bogus']
+        )->assertJsonValidationErrors('budget_account_display');
+        $this->assertSame('name', $user->refresh()->budget_account_display);
     }
 
     #[Test]
-    public function account_display_mode_requires_the_budget_settings_permission(): void
+    public function account_display_mode_of_another_person_cannot_be_changed(): void
     {
         $this->actingAs(User::factory()->create());
+        $colleague = User::factory()->create();
 
-        $this->patch(route('budget-settings.account-management.updateDisplay'), ['mode' => 'name'])
-            ->assertForbidden();
+        $this->patchJson(
+            route('user.update.budget_account_display', $colleague),
+            ['budget_account_display' => 'name']
+        )->assertForbidden();
+        $this->assertSame('both', $colleague->refresh()->budget_account_display);
     }
 
     #[Test]
@@ -237,11 +243,19 @@ final class BudgetSettingsUxTest extends FeatureTestCase
         // null = das Frontend zeigt die Rohnummer
         $this->assertNull(BudgetService::formatAccountDisplayValue('5400', 'Bühnenbild', 'number'));
         $this->assertNull(BudgetService::formatAccountDisplayValue('5400', null, 'name'));
+    }
 
-        $settings = app(GeneralSettings::class);
-        $settings->budget_account_display = 'name';
-        $settings->save();
+    #[Test]
+    public function account_display_value_uses_the_setting_of_the_signed_in_person(): void
+    {
+        // ohne Anmeldung (z. B. Konsole): Nummer und Name
+        $this->assertSame('5400 – Bühnenbild', BudgetService::formatAccountDisplayValue('5400', 'Bühnenbild'));
+
+        $this->actingAs(User::factory()->create(['budget_account_display' => 'name']));
         $this->assertSame('Bühnenbild', BudgetService::formatAccountDisplayValue('5400', 'Bühnenbild'));
+
+        $this->actingAs(User::factory()->create(['budget_account_display' => 'number']));
+        $this->assertNull(BudgetService::formatAccountDisplayValue('5400', 'Bühnenbild'));
     }
 
     #[Test]

@@ -3,6 +3,7 @@
 namespace Artwork\Modules\Event\Services;
 
 use Artwork\Modules\Event\Models\Event;
+use Artwork\Modules\Permission\Enums\PermissionEnum;
 use Artwork\Modules\Room\Models\Room;
 use Artwork\Modules\User\Models\User;
 use Carbon\Carbon;
@@ -11,7 +12,9 @@ use Carbon\Carbon;
  * Zeit- und Raumänderungen an fest gebuchten Terminen durch Personen ohne Direktbuchrecht im Raum
  * (Kundenfeedback 18.11.2026):
  * - bleibt der Termin im selben Raum und innerhalb der bestätigten Belegung (z. B. verkürzt), bleibt er fest;
- * - geht er darüber hinaus (länger, anderer Tag, anderer Raum), wird er zur Raumanfrage.
+ * - geht er darüber hinaus (länger, anderer Tag, anderer Raum), wird er zur Raumanfrage;
+ * - mit dem Recht „Name, Termintyp und Uhrzeit von Terminen ändern“ gilt auch eine längere Uhrzeit direkt,
+ *   solange Raum und Tage gleich bleiben.
  *
  * Verglichen wird mit der ursprünglich bestätigten Belegung, nicht mit dem letzten Stand: wer erst verkürzt und
  * dann wieder auf den alten Zeitraum verlängert, braucht keine neue Anfrage. Die Belegung steht in
@@ -104,6 +107,13 @@ class EventChangeApprovalService
             return false;
         }
 
+        if ($approval !== null && $this->mayChangeTimeOfDayDirectly($user, $after, $approval)) {
+            // Recht „Name, Termintyp und Uhrzeit von Terminen ändern“: die neue Uhrzeit gilt ohne Anfrage
+            $this->setApproval($event, null);
+
+            return false;
+        }
+
         $event->forceFill([
             'occupancy_option' => true,
             'declined_room_id' => null,
@@ -155,6 +165,23 @@ class EventChangeApprovalService
             'declined_room_id' => null,
         ]);
         $this->setApproval($event, $this->isSameSlot($after, $approval) ? null : $approval);
+    }
+
+    /**
+     * Mit dem Recht „Name, Termintyp und Uhrzeit von Terminen ändern“ gilt eine andere Uhrzeit direkt, solange
+     * Raum und Tage der bestätigten Belegung bleiben. Ein anderer Tag oder Raum wird weiterhin angefragt.
+     *
+     * @param array<string, mixed> $after
+     * @param array{room_id: int, start_time: Carbon, end_time: Carbon} $approval
+     */
+    private function mayChangeTimeOfDayDirectly(User $user, array $after, array $approval): bool
+    {
+        return $user->can(PermissionEnum::CAN_EDIT_EVENT_BASICS->value)
+            && $after['room_id'] === $approval['room_id']
+            && $after['start_time'] !== null
+            && $after['end_time'] !== null
+            && $after['start_time']->isSameDay($approval['start_time'])
+            && $after['end_time']->isSameDay($approval['end_time']);
     }
 
     private function mayBookDirectly(User $user, int $roomId): bool

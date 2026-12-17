@@ -40,7 +40,7 @@
                     <button
                         type="button"
                         class="text-left text-sm font-medium underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-300 rounded"
-                        :class="checked || implied ? 'text-text' : 'text-text-muted'"
+                        :class="checked || implied || teams.length ? 'text-text' : 'text-text-muted'"
                         @click="$emit('open')"
                     >
                         {{ $t(definition.title) }}
@@ -51,6 +51,21 @@
                 <p class="mt-0.5 text-xs text-text-subtle">
                     <template v-if="tierIndex">{{ $t('Includes level {level}', { level: tierIndex }) }} · </template>{{ $t(definition.effect) }}
                 </p>
+                <!-- Berechtigungs-Gruppen: woher die Person das Recht hat -->
+                <div v-if="showSources && (teams.length || checked)" class="mt-1 flex flex-wrap items-center gap-1.5">
+                    <span v-if="checked" class="inline-flex items-center gap-1 rounded-md bg-surface-sunken px-2 py-0.5 text-[11px] font-medium text-text-muted ring-1 ring-border-subtle">
+                        <PropertyIcon name="IconUser" class="size-3.5" />
+                        {{ $t('Individual') }}
+                    </span>
+                    <span
+                        v-for="team in teams"
+                        :key="team.id"
+                        class="inline-flex items-center gap-1 rounded-md bg-accent-50 px-2 py-0.5 text-[11px] font-medium text-accent-700"
+                    >
+                        <PropertyIcon name="IconUsersGroup" class="size-3.5" />
+                        {{ $t('Team {name}', { name: team.name }) }}
+                    </span>
+                </div>
                 <div v-if="implied && supersets.length" class="mt-1 inline-flex items-center gap-1.5 rounded-md bg-accent-50 px-2 py-0.5 text-[11px] font-medium text-accent-700">
                     <PropertyIcon name="IconArrowMerge" class="size-3.5" />
                     {{ $t('Included in {permission}', { permission: supersets.map((n) => $t(titles[n] ?? n)).join(', ') }) }}
@@ -101,6 +116,10 @@ defineProps({
     titles: { type: Object, default: () => ({}) },
     readonly: { type: Boolean, default: false },
     highlighted: { type: Boolean, default: false },
+    /** Teams, über die die Person das Recht erbt ({ id, name }) */
+    teams: { type: Array, default: () => [] },
+    /** Herkunft je Recht anzeigen (Rechteseite einer Person) */
+    showSources: { type: Boolean, default: false },
     /** Verbindungslinie zur vorherigen Stufe zeichnen */
     showConnector: { type: Boolean, default: true },
 })

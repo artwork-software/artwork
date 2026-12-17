@@ -3,12 +3,14 @@
 namespace Artwork\Modules\Permission\Services;
 
 use Artwork\Modules\User\Models\User;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Spatie\Activitylog\Models\Activity;
 
 /**
  * Änderungsverlauf der Nutzerrechte: wer hat wann welche Rechte/Rollen vergeben oder entzogen.
- * Schreibt ins Spatie-Activity-Log (log_name "permissions", subject = betroffene Person).
+ * Schreibt ins Spatie-Activity-Log (log_name "permissions", subject = betroffene Person oder, bei
+ * Berechtigungs-Gruppen, das Team).
  */
 class PermissionChangeLogService
 {
@@ -22,7 +24,7 @@ class PermissionChangeLogService
      * @param string[] $rolesAfter
      */
     public function log(
-        User $subject,
+        Model $subject,
         ?User $causer,
         array $permissionsBefore,
         array $permissionsAfter,
@@ -59,11 +61,11 @@ class PermissionChangeLogService
     }
 
     /**
-     * Verlauf einer Person, neueste zuerst.
+     * Verlauf einer Person oder eines Teams (Berechtigungs-Gruppe), neueste zuerst.
      *
      * @return Collection<int, array<string, mixed>>
      */
-    public function historyFor(User $subject, int $limit = 30): Collection
+    public function historyFor(Model $subject, int $limit = 30): Collection
     {
         return Activity::query()
             ->where('log_name', self::LOG_NAME)

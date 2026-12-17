@@ -2,9 +2,11 @@
 
 namespace Artwork\Modules\Permission\Services;
 
+use Artwork\Modules\Department\Models\Department;
 use Artwork\Modules\Permission\Enums\PermissionEnum;
 use Artwork\Modules\Permission\Models\Permission;
 use Artwork\Modules\Permission\Models\PermissionPreset;
+use Artwork\Modules\User\Models\User;
 
 class ShiftSettingsPermissionService
 {
@@ -166,6 +168,15 @@ class ShiftSettingsPermissionService
         foreach ($masterPermission->users as $user) {
             $user->givePermissionTo($childPermissions);
             $user->forgetCachedShareData();
+        }
+
+        // Berechtigungs-Gruppen: Teams mit dem Sammelrecht bekommen die Einzelrechte ebenso
+        $teams = Department::query()
+            ->whereHas('permissions', static fn ($query) => $query->whereKey($masterPermission->getKey()))
+            ->get();
+        foreach ($teams as $team) {
+            $team->permissions()->syncWithoutDetaching($childPermissions->pluck('id')->all());
+            User::forgetCachedShareDataForIds($team->users()->pluck('users.id')->all());
         }
 
         $childPermissionNames = $childPermissions->pluck('name')->all();

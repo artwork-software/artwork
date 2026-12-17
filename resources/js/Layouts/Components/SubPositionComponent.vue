@@ -1125,6 +1125,7 @@ export default {
                     if (!cell.clicked) {
                         cell.value = fresh.value;
                         cell.display_value = fresh.display_value ?? cell.display_value;
+                        cell.account_title = fresh.account_title ?? cell.account_title;
                     }
                     cell.verified_value = fresh.verified_value;
                     cell.commented = fresh.commented;
@@ -1597,8 +1598,11 @@ export default {
             cell.searchHighlightIndex = -1;
 
             cell.value = value;
-            // Gleiches Format wie BudgetService::formatAccountDisplayValue (instanzweite Anzeige-Einstellung)
-            cell.display_value = formatAccountDisplay(value, displayValue, this.$page.props.budgetAccountDisplay);
+            // Gleiches Format wie BudgetService::formatAccountDisplayValue (persönliche Anzeige-Einstellung)
+            cell.account_title = displayValue ?? null;
+            cell.display_value = formatAccountDisplay(
+                value, displayValue, this.$page.props.auth.user.budget_account_display
+            );
 
             this.updateCellValue(cell, mainPositionIsVerified, subPositionIsVerified);
         },

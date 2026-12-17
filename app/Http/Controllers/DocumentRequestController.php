@@ -149,13 +149,18 @@ class DocumentRequestController extends Controller
             'contract_state' => 'nullable|string|max:255',
             'contract_state_comment' => 'nullable|string',
             'crm_contact_id' => 'nullable|exists:crm_contacts,id',
+            'skip_auto_assign' => 'sometimes|boolean',
         ]);
 
         $this->authorizeProjectReference($validated['project_id'] ?? null);
 
-        // Niemand gewählt: die einzige Person mit der hinterlegten Projektrolle erhält die Anfrage
-        $requestedId = $validated['requested_id']
-            ?? app(DocumentRequestAutoAssignService::class)->resolveAssigneeId($validated['project_id'] ?? null);
+        // Niemand gewählt: die einzige Person mit der hinterlegten Projektrolle erhält die Anfrage.
+        // Ausnahme: der Vorschlag wurde im Fenster bewusst entfernt (skip_auto_assign)
+        $requestedId = $validated['requested_id'] ?? null;
+        if ($requestedId === null && !($validated['skip_auto_assign'] ?? false)) {
+            $requestedId = app(DocumentRequestAutoAssignService::class)
+                ->resolveAssigneeId($validated['project_id'] ?? null);
+        }
 
         $documentRequest = DocumentRequest::create([
             'requester_id' => Auth::id(),

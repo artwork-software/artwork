@@ -183,8 +183,12 @@ class BudgetCacheService
         Cache::forget('budget:static:currencies');
     }
 
+    /**
+     * v2: Payload trägt `account_title` statt einer fertigen KTO-/KST-Anzeige (die ist seit 12/2026
+     * persönlich). Die neue Version lässt alte Einträge nach einem Update unbeachtet auslaufen.
+     */
     private function budgetKey(int $projectId): string
     {
-        return 'budget:project:' . $projectId;
+        return 'budget:project:v2:' . $projectId;
     }
 }

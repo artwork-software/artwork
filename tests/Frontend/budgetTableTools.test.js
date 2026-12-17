@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+    applyAccountDisplayMode,
     budgetCellAmount,
     budgetCellRange,
     formatAccountDisplay,
@@ -88,7 +89,7 @@ test('selection summary adds up the selected cells', () => {
     assert.deepEqual(summarizeBudgetSelection(mainPositions, {}), {count: 0, sum: 0, average: 0});
 });
 
-test('account display follows the instance-wide setting', () => {
+test('account display follows the chosen mode', () => {
     assert.equal(formatAccountDisplay('5400', 'Bühnenbild'), '5400 – Bühnenbild');
     assert.equal(formatAccountDisplay('5400', 'Bühnenbild', 'both'), '5400 – Bühnenbild');
     assert.equal(formatAccountDisplay('5400', 'Bühnenbild', 'name'), 'Bühnenbild');
@@ -96,4 +97,35 @@ test('account display follows the instance-wide setting', () => {
     assert.equal(formatAccountDisplay('5400', 'Bühnenbild', 'number'), null);
     assert.equal(formatAccountDisplay('5400', '', 'name'), null);
     assert.equal(formatAccountDisplay('5400', null, 'both'), null);
+});
+
+test('switching the account display mode only touches account and cost unit cells', () => {
+    const table = {
+        main_positions: [{
+            sub_positions: [{
+                sub_position_rows: [{
+                    cells: [
+                        {id: 1, value: '5400', account_title: 'Bühnenbild', display_value: '5400 – Bühnenbild'},
+                        // Konto ohne hinterlegten Namen: bleibt bei der Rohnummer
+                        {id: 2, value: '9999', account_title: null, display_value: null},
+                        {id: 3, value: 'Holz', display_value: undefined},
+                    ],
+                }],
+            }],
+        }],
+    };
+
+    applyAccountDisplayMode(table, 'name');
+    const cells = table.main_positions[0].sub_positions[0].sub_position_rows[0].cells;
+    assert.equal(cells[0].display_value, 'Bühnenbild');
+    assert.equal(cells[1].display_value, null);
+    assert.equal(cells[2].display_value, undefined);
+
+    applyAccountDisplayMode(table, 'number');
+    assert.equal(cells[0].display_value, null);
+
+    applyAccountDisplayMode(table, 'both');
+    assert.equal(cells[0].display_value, '5400 – Bühnenbild');
+
+    assert.doesNotThrow(() => applyAccountDisplayMode(null, 'name'));
 });

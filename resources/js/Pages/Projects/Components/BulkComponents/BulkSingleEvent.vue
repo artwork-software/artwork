@@ -3,9 +3,19 @@
         ref="rowRootEl"
         class="print:w-full group w-full rounded-lg"
         :data-chain-id="event.process_chain_id || null"
+        :data-bulk-row-key="eventKey"
         @mouseenter="highlightChain(true)"
         @mouseleave="highlightChain(false)"
+        @focusin="onRowFocusIn"
+        @focusout="onRowFocusOut"
     >
+        <!-- Zeile ist nach einer Änderung an eine andere Stelle gerutscht: kurz kenntlich machen -->
+        <div v-if="isMovedRow" class="relative h-0 print:hidden" aria-hidden="true">
+            <span class="absolute -top-2 left-3 z-10 inline-flex items-center gap-1 rounded-full bg-warning px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white shadow-sm">
+                <IconArrowsSort class="size-3" stroke-width="2" />
+                {{ $t('Re-sorted') }}
+            </span>
+        </div>
         <!-- Row-Wrapper mit modernem Card-Look + kontextabhängiger Markierung.
              Markierung liegt komplett INNERHALB der Karte (Tönung + Innenkontur via
              negativem outline-offset): die Kartenkanten aller Zeilen bleiben auf der
@@ -31,15 +41,14 @@
                 <div class="flex gap-3">
                     <div class="flex h-6 shrink-0 items-center">
                         <div class="group grid size-4 grid-cols-1" :class="event.isSelectedForMultiEdit ? '' : ''" >
-                            <input id="comments"  v-model="event.isSelectedForMultiEdit"
-                                   aria-describedby="candidates-description"
-                                   name="candidates"
+                            <input v-model="event.isSelectedForMultiEdit"
                                    type="checkbox"
-                                   :id="event.id"
-                                   :disabled="!hasPermission" class="col-start-1 row-start-1 appearance-none rounded-sm border border-border bg-white checked:border-accent-600 checked:bg-accent-600 indeterminate:border-accent-600 indeterminate:bg-accent-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-600 disabled:border-border disabled:bg-surface-sunken disabled:checked:bg-surface-sunken dark:border-white/10 dark:bg-white/5 dark:checked:border-accent-600 dark:checked:bg-accent-600 dark:indeterminate:border-accent-600 dark:indeterminate:bg-accent-600 dark:focus-visible:outline-accent-600 dark:disabled:border-white/5 dark:disabled:bg-white/10 dark:disabled:checked:bg-white/10 forced-colors:appearance-auto" />
-                            <svg class="pointer-events-none col-start-1 row-start-1 size-3.5 self-center justify-self-center stroke-white group-has-disabled:stroke-text-subtle dark:group-has-disabled:stroke-white/25" viewBox="0 0 14 14" fill="none">
+                                   :id="'bulk-select-' + eventKey"
+                                   :aria-label="$t('Select event')"
+                                   :disabled="!hasPermission"
+                                   class="aw-checklist-input" />
+                            <svg class="pointer-events-none col-start-1 row-start-1 size-3.5 self-center justify-self-center stroke-white group-has-disabled:stroke-text-subtle" viewBox="0 0 14 14" fill="none">
                                 <path class="opacity-0 group-has-checked:opacity-100" d="M3 8L6 11L11 3.5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-                                <path class="opacity-0 group-has-indeterminate:opacity-100" d="M3 7H11" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
                             </svg>
                         </div>
                     </div>
@@ -467,6 +476,7 @@ import {
     IconChevronDown,
     IconCircleCheckFilled, IconCopy, IconEdit, IconNote,
     IconCirclePlus, IconHourglassEmpty, IconRepeat, IconRoute, IconTrash, IconX,
+    IconArrowsSort,
 } from "@tabler/icons-vue";
 import {
     Listbox,
@@ -478,7 +488,7 @@ import {router, usePage} from "@inertiajs/vue3";
 import {mayAnswerRoomRequestIn} from "@/Helper/roomAdminRights.js";
 import ToolTipDefault from "@/Components/ToolTips/ToolTipDefault.vue";
 import ConfirmationComponent from "@/Layouts/Components/ConfirmationComponent.vue";
-import {computed, defineAsyncComponent, inject, nextTick, onMounted, ref, watch} from "vue";
+import {computed, defineAsyncComponent, inject, nextTick, onBeforeUnmount, onMounted, ref, watch} from "vue";
 import ToolTipComponent from "@/Components/ToolTips/ToolTipComponent.vue";
 import AddEditEventNoteModal from "@/Pages/Projects/Components/BulkComponents/AddEditEventNoteModal.vue";
 import {getBulkColumnSize as getColumnSize} from "@/Pages/Projects/Components/BulkComponents/bulkColumnSizing.js";
@@ -491,6 +501,7 @@ import BaseInput from "@/Artwork/Inputs/BaseInput.vue";
 import BaseCombobox from "@/Artwork/Inputs/BaseCombobox.vue";
 import axios from "axios";
 import {ticketingMoveHeaders} from "@/Composeables/useTicketingMove.js";
+import {comparableEvent, runRowSave} from "@/Pages/Projects/Components/BulkComponents/bulkRowSync.js";
 import ArtworkBaseListbox from "@/Artwork/Listbox/ArtworkBaseListbox.vue";
 import ConfirmDeleteModal from "@/Layouts/Components/ConfirmDeleteModal.vue";
 import EditSeriesEventsModal from "@/Components/Calendar/Elements/Events/EditSeriesEventsModal.vue";
@@ -559,6 +570,10 @@ const canEditRow = computed(() => props.canEditComponent !== false && props.hasP
 // Genau EINE bg-Utility pro Zustand (statt bedingter Klassen zusätzlich zu bg-white/70,
 // deren Gewinner von der CSS-Reihenfolge abhinge). "Neu" gewinnt vor "zuletzt bearbeitet".
 const rowMarkerClass = computed(() => {
+    if (isMovedRow.value) {
+        // drei Pulse, danach bleibt die Markierung ruhig stehen, bis der Hinweis ausläuft
+        return 'bg-warning-surface outline-2 -outline-offset-2 outline-warning-border animate-[pulse_0.9s_ease-in-out_3]';
+    }
     if (props.event?.isNew) {
         return 'bg-special-pink-surface/60 outline-2 -outline-offset-2 outline-special-pink-border';
     }
@@ -826,6 +841,32 @@ const focusStaysInRow = (e) => {
     return rt.tagName === 'INPUT' || rt.tagName === 'SELECT' || rt.tagName === 'TEXTAREA';
 };
 
+// Solange der Fokus in der Zeile liegt, behält sie ihren Platz in der Liste (BulkBody friert die
+// Sortierwerte ein). Erst beim Verlassen wird neu einsortiert – und der Sprung sichtbar gemacht.
+const rowEdit = inject('bulkRowEdit', null);
+const movedRowKey = inject('bulkMovedRowKey', null);
+const isMovedRow = computed(() => movedRowKey?.value != null && movedRowKey.value === eventKey.value);
+
+const onRowFocusIn = () => {
+    rowEdit?.begin(props.event);
+};
+
+const onRowFocusOut = (e) => {
+    const rt = e?.relatedTarget;
+    if (rt && rowRootEl.value && rowRootEl.value.contains(rt)) return;
+    const event = props.event;
+    // Feld-zu-Feld-Wechsel haben das Speichern aufgeschoben (focusStaysInRow). Verlässt der Fokus die
+    // Zeile über ein Feld ohne eigenes Speichern (z. B. eine Auswahlliste), ginge die Eingabe sonst verloren.
+    if (event.id) {
+        updateEventInDatabase();
+    }
+    rowEdit?.end(event);
+};
+
+// Recycelt die virtuelle Liste diese Komponente oder baut sie ab, während der Fokus noch in der Zeile
+// lag, kommt kein focusout mehr: die alte Zeile trotzdem freigeben.
+onBeforeUnmount(() => rowEdit?.end(props.event));
+
 const parseISODateToUTCMidnight = (iso) => {
     if (!iso) return null;
     const s = String(iso).slice(0, 10);
@@ -872,22 +913,8 @@ const confirmDeleteSeriesEvents = () => {
         });
 };
 
-// helpers for snapshot comparison
-const getComparableEvent = (ev) => ({
-    id: ev.id,
-    name: ev.name ?? null,
-    typeId: ev.type?.id ?? null,
-    roomId: ev.room?.id ?? null,
-    // Name mitführen: der 403-Reset braucht ihn für Räume, die nicht (mehr) in der Auswahl stehen
-    roomName: ev.room?.name ?? null,
-    day: ev.day ?? null,
-    end_day: ev.end_day ?? null,
-    start_time: ev.start_time ?? null,
-    end_time: ev.end_time ?? null,
-    admission_time: ev.admission_time ?? null,
-    is_planning: ev.is_planning ?? false,
-    statusId: ev.status?.id ?? null,
-});
+// helpers for snapshot comparison (Vergleichsstand: bulkRowSync.js, geteilt mit der Live-Aktualisierung)
+const getComparableEvent = comparableEvent;
 const isEqual = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 // Felder, deren Änderung einen Termin im Verkauf verschiebt
@@ -904,7 +931,6 @@ const restoreTimes = (snapshot) => {
     draftAdmissionTime.value = snapshot.admission_time?.slice(0, 5) || '';
 };
 
-const isUpdating = ref(false);
 
 // Raum der Zeile auf den zuletzt gespeicherten Stand zurücksetzen – aus dem AKTUELLEN Snapshot (ein parallel
 // erfolgreicher Wechsel kann ihn inzwischen aktualisiert haben) und nur, wenn er vom angezeigten Raum abweicht.
@@ -946,7 +972,15 @@ const updateEventInDatabase = async () => {
     }
     event.nameError = false;
 
-    // Snapshot-Vergleich auf Basis der aktuellen Props
+    if (!event.id) return;
+    // Je Termin nacheinander speichern: eine Änderung während eines laufenden Speicherns wird direkt
+    // danach gespeichert. Vorher wurde sie stillschweigend verworfen (auch die eines ANDEREN Termins,
+    // wenn die recycelte Komponente gerade für diesen speicherte).
+    await runRowSave(event.id, () => patchEventIfChanged(event));
+};
+
+const patchEventIfChanged = async (event) => {
+    // Snapshot-Vergleich auf Basis des aktuellen Stands
     if (!window.__bulkEventSnapshots) window.__bulkEventSnapshots = {};
     const snapshotKey = `event-snapshot-${event.id}`;
     const currentComparable = getComparableEvent(event);
@@ -956,9 +990,6 @@ const updateEventInDatabase = async () => {
     if (lastComparable && isEqual(currentComparable, lastComparable)) {
         return;
     }
-
-    if (!event.id || isUpdating.value) return;
-    isUpdating.value = true;
 
     try {
         const headers = movesTheDate(currentComparable, lastComparable)
@@ -997,8 +1028,6 @@ const updateEventInDatabase = async () => {
                 if (field) type === 'listbox' ? field.click() : field.focus();
             }
         }, 300);
-    } finally {
-        isUpdating.value = false;
     }
 };
 
@@ -1086,6 +1115,7 @@ const onStartDateFocusOut = async () => {
     }
 
     // Now apply reactive changes (may trigger re-sort and component re-render)
+    rowEdit?.touch(event);
     event.day = newStart;
     event.end_day = newEndDay;
     dayString.value = getDayOfWeek(newStart).replace('.', '');
@@ -1126,6 +1156,7 @@ const onRoomChange = async (newRoom) => {
     const previousRoom = roomBeforeChange;
     // Termin festhalten: Umsortieren kann diese Komponente für einen anderen Termin recyceln
     const event = props.event;
+    rowEdit?.touch(event);
     // Send API request BEFORE reactive change to avoid component unmount during sort by room
     if (event.id) {
         const headers = await ticketingMoveHeaders([event.id]);
@@ -1164,6 +1195,7 @@ const onTypeChange = (newType) => {
     const previousType = typeBeforeChange;
     // Termin festhalten: Umsortieren kann diese Komponente für einen anderen Termin recyceln
     const event = props.event;
+    rowEdit?.touch(event);
     // Send API request BEFORE reactive change to avoid component unmount during sort by type
     if (event.id) {
         const payload = JSON.parse(JSON.stringify(event));

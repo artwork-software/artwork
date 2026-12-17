@@ -93,6 +93,7 @@ class ComponentController extends Controller
             'type' => $request->type,
             'data' => $request->input('data') ?? [],
             'permission_type' => $request->input('permission_type'),
+            'edit_without_project_write' => $request->boolean('edit_without_project_write'),
             'special' => false,
             'sidebar_enabled' => true
         ]);
@@ -136,7 +137,7 @@ class ComponentController extends Controller
             );
         }
 
-        $component->update($request->only('name', 'data', 'permission_type'));
+        $component->update($request->only('name', 'data', 'permission_type', 'edit_without_project_write'));
 
         // Cache invalidieren, damit Änderungen unmittelbar sichtbar werden (Einstellungen + Tab-Palette)
         Cache::forget('settings_components_not_special_component_settings');

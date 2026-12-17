@@ -32,11 +32,6 @@ class GeneralSettings extends Settings
 
     public bool $budget_account_management_global;
 
-    /** Anzeige von Sachkonto und Kostenstelle im Budget: both (Nummer – Name), number oder name. */
-    public string $budget_account_display = 'both';
-
-    public const BUDGET_ACCOUNT_DISPLAY_MODES = ['both', 'number', 'name'];
-
     public array $allowed_project_file_mimetypes;
     public array $allowed_room_file_mimetypes;
     public array $allowed_branding_file_mimetypes;
@@ -76,6 +71,14 @@ class GeneralSettings extends Settings
         ['key' => 'first_name', 'enabled' => false],
         ['key' => 'last_name', 'enabled' => false],
     ];
+
+    /**
+     * Kontaktarten (Adressbücher), aus denen sich neben Künstler*innen Personen einem Aufenthalt zuweisen
+     * lassen. Leer = nur Künstler*innen.
+     *
+     * @var list<int>
+     */
+    public array $artist_residency_contact_type_ids = [];
 
     public string $letterhead_name = '';
     public string $letterhead_street = '';

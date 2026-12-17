@@ -16,7 +16,8 @@ const bulkSingleEvent = read('Pages/Projects/Components/BulkComponents/BulkSingl
 // 403 beim Raumwechsel (kein Buchungsrecht im Zielraum): die Zeile muss auf den gespeicherten Raum
 // zurückspringen, sonst scheitert jede weitere Änderung erneut am mitgeschickten Raum.
 test('bulk row resets the room after a forbidden room change only', () => {
-    const body = bodyOf(bulkSingleEvent, 'const updateEventInDatabase');
+    // das eigentliche Speichern liegt in patchEventIfChanged (updateEventInDatabase reiht es je Termin ein)
+    const body = bodyOf(bulkSingleEvent, 'const patchEventIfChanged');
     const catchBlock = body.slice(body.indexOf('catch (err)'));
 
     assert.match(body, /const requestChangedRoom = lastComparable && lastComparable\.roomId !== currentComparable\.roomId/);
@@ -49,8 +50,9 @@ test('snapshot is created for every displayed event, also for recycled rows', ()
 });
 
 test('bulk snapshot keeps the room name for the reset placeholder', () => {
-    const body = bodyOf(bulkSingleEvent, 'const getComparableEvent');
-    assert.match(body, /roomName: ev\.room\?\.name \?\? null/);
+    // der Vergleichsstand liegt in bulkRowSync.js (geteilt mit der Live-Aktualisierung)
+    assert.match(bulkSingleEvent, /const getComparableEvent = comparableEvent;/);
+    assert.match(read('Pages/Projects/Components/BulkComponents/bulkRowSync.js'), /roomName: ev\.room\?\.name \?\? null/);
 });
 
 const atGlance = read('Layouts/Components/IndividualCalendarAtGlanceComponent.vue');

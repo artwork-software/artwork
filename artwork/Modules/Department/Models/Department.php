@@ -7,6 +7,7 @@ use Artwork\Modules\Checklist\Models\Checklist;
 use Artwork\Modules\Checklist\Models\ChecklistTemplate;
 use Artwork\Modules\Inventory\Models\InventoryTag;
 use Artwork\Modules\Invitation\Models\Invitation;
+use Artwork\Modules\Permission\Models\Permission;
 use Artwork\Modules\Project\Models\Project;
 use Artwork\Modules\Room\Models\Room;
 use Artwork\Modules\User\Models\User;
@@ -43,6 +44,16 @@ class Department extends Model
         return $this->belongsToMany(User::class);
     }
 
+
+    /**
+     * Berechtigungs-Gruppe: Rechte, die alle Mitglieder des Teams zusätzlich zu ihren eigenen erben.
+     *
+     * @return BelongsToMany<Permission, $this>
+     */
+    public function permissions(): BelongsToMany
+    {
+        return $this->belongsToMany(Permission::class, 'department_permission');
+    }
 
     /**
      * Räume, die das Team verwaltet (department_room.is_admin) – Mitglieder gelten dort als Raumadmins.

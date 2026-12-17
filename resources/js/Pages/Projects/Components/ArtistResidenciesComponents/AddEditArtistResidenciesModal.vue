@@ -37,6 +37,9 @@
                                             </div>
                                             <div class="flex flex-col">
                                                 <span class="text-sm font-medium text-text">{{ selectedArtist.name }}</span>
+                                                <span v-if="selectedArtist.display_only && selectedArtist.contact_type_name" class="text-xs text-text-subtle">
+                                                    {{ selectedArtist.contact_type_name }}
+                                                </span>
                                             </div>
                                         </div>
 
@@ -51,13 +54,17 @@
                                     </div>
 
                                     <!-- CRM-Felder bei CRM-Artist -->
+                                    <!-- Kontakt aus einem anderen Adressbuch: Daten nur anzeigen, gepflegt werden sie dort -->
+                                    <p v-if="selectedArtist.display_only" class="mt-3 text-xs text-text-subtle" role="note">
+                                        {{ $t('This person comes from the address book "{type}". The contact details are shown here and maintained there.', { type: selectedArtist.contact_type_name ?? '' }) }}
+                                    </p>
                                     <div v-if="selectedArtist.is_crm" class="mt-4 grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
-                                        <template v-for="prop in orderedArtistProperties" :key="prop.id">
+                                        <template v-for="prop in selectedContactProperties" :key="prop.id">
                                             <CrmPropertyValueInput
                                                 :property="prop"
                                                 :value="crmPropertyValues[prop.id] ?? ''"
-                                                :required="prop.is_required"
-                                                :disabled="!canManageCrm"
+                                                :required="prop.is_required && !selectedArtist.display_only"
+                                                :disabled="!canManageCrm || selectedArtist.display_only === true"
                                                 uniform-label
                                                 @update:value="crmPropertyValues[prop.id] = $event"
                                             />
@@ -129,6 +136,7 @@
                                                 <!-- Name -->
                                                 <div class="flex flex-col overflow-hidden">
                                                     <span class="truncate font-medium text-sm text-text">{{ artist.name }}</span>
+                                                    <span v-if="artist.display_only" class="truncate text-xs text-text-subtle">{{ artist.contact_type_name }}</span>
                                                 </div>
 
                                                 <!-- Check -->
@@ -497,7 +505,7 @@
                                 {{ $t('Values update automatically when dates or rates change.') }}
                             </p>
 
-                            <div v-if="crmValuesModified && canManageCrm && selectedArtist?.is_crm"
+                            <div v-if="crmValuesModified && canManageCrm && selectedArtist?.is_crm && !selectedArtist?.display_only"
                                  class="flex items-center gap-2 mt-4">
                                 <input
                                     type="checkbox"
@@ -613,6 +621,12 @@ const props = defineProps({
         required: false,
         default: () => []
     },
+    /** Weitere Kontaktarten laut Einstellung: [{id, name, properties, contacts}], am Aufenthalt nur angezeigt */
+    additionalContactTypes: {
+        type: Array,
+        required: false,
+        default: () => []
+    },
     defaultBreakfastDeduction: {
         type: Number,
         required: false,
@@ -656,6 +670,17 @@ const orderedArtistProperties = computed(() => {
         return index === -1 ? priority.length : index
     }
     return [...(props.artistContactTypeProperties ?? [])].sort((a, b) => rank(a.name) - rank(b.name))
+})
+
+// Kontakt aus einem anderen Adressbuch als Künstler*innen (siehe props.additionalContactTypes)
+const displayOnlyContact = (contact, type) => ({
+    id: contact.id,
+    name: contact.display_name,
+    property_values: contact.property_values ?? [],
+    is_crm: true,
+    display_only: true,
+    contact_type_id: type?.id ?? null,
+    contact_type_name: type?.name ?? '',
 })
 
 const formatDate = (date) => {
@@ -718,13 +743,25 @@ if (props.artist_residency?.crm_property_overrides) {
 
 // Mark selected artist as CRM if it comes from artist_contact
 if (props.artist_residency?.artist_contact && selectedArtist.value) {
-    selectedArtist.value = {
-        id: props.artist_residency.artist_contact.id,
-        name: props.artist_residency.artist_contact.display_name,
-        property_values: props.artist_residency.artist_contact.property_values ?? [],
-        is_crm: true,
-    }
+    const linkedContact = props.artist_residency.artist_contact
+    const linkedType = linkedContact.contact_type ?? null
+    selectedArtist.value = linkedType && linkedType.slug !== 'artist'
+        ? displayOnlyContact(linkedContact, linkedType)
+        : {
+            id: linkedContact.id,
+            name: linkedContact.display_name,
+            property_values: linkedContact.property_values ?? [],
+            is_crm: true,
+        }
 }
+
+// Eigenschaften der ausgewählten Person: bei anderen Adressbüchern die der dortigen Kontaktart
+const selectedContactProperties = computed(() => {
+    if (!selectedArtist.value?.display_only) return orderedArtistProperties.value
+    const type = (props.additionalContactTypes ?? [])
+        .find(candidate => Number(candidate.id) === Number(selectedArtist.value.contact_type_id))
+    return type?.properties ?? []
+})
 
 const artistResidency = useForm({
     id: props.artist_residency ? props.artist_residency.id : null,
@@ -843,12 +880,22 @@ const createOrUpdateArtistResidency = () => {
     artistResidency.sync_crm_changes = syncCrmChanges.value
 
     // Derive name/first_name/last_name/phone_number/position from CRM properties
-    const kuenstlerNameProp = props.artistContactTypeProperties.find(p => p.name === 'Künstler*innen Name')
-    const vornameProp = props.artistContactTypeProperties.find(p => p.name === 'Vorname')
-    const nachnameProp = props.artistContactTypeProperties.find(p => p.name === 'Nachname')
-    const telefonProp = props.artistContactTypeProperties.find(p => p.name === 'Telefon')
-    const positionProp = props.artistContactTypeProperties.find(p => p.name === 'Position')
-    artistResidency.name = kuenstlerNameProp ? (crmPropertyValues.value[kuenstlerNameProp.id] ?? '') : ''
+    const displayOnly = selectedArtist.value?.display_only === true
+    const nameSourceProperties = displayOnly ? selectedContactProperties.value : props.artistContactTypeProperties
+    const kuenstlerNameProp = nameSourceProperties.find(p => p.name === 'Künstler*innen Name')
+    const vornameProp = nameSourceProperties.find(p => p.name === 'Vorname')
+    const nachnameProp = nameSourceProperties.find(p => p.name === 'Nachname')
+    const telefonProp = nameSourceProperties.find(p => p.name === 'Telefon')
+    const positionProp = nameSourceProperties.find(p => p.name === 'Position')
+    if (displayOnly) {
+        // Anderes Adressbuch: nichts zurückschreiben, der Anzeigename kommt aus dem Kontakt
+        artistResidency.crm_property_values = {}
+        artistResidency.sync_crm_changes = false
+        artistResidency.do_not_save_artist = false
+    }
+    artistResidency.name = displayOnly
+        ? (selectedArtist.value.name ?? '')
+        : (kuenstlerNameProp ? (crmPropertyValues.value[kuenstlerNameProp.id] ?? '') : '')
     artistResidency.first_name = vornameProp ? (crmPropertyValues.value[vornameProp.id] ?? '') : ''
     artistResidency.last_name = nachnameProp ? (crmPropertyValues.value[nachnameProp.id] ?? '') : ''
     artistResidency.phone_number = telefonProp ? (crmPropertyValues.value[telefonProp.id] ?? '') : ''
@@ -892,8 +939,13 @@ const allArtists = computed(() => {
         is_crm: true,
     }))
 
-    if (crmArtists.length > 0) {
-        return crmArtists
+    // Personen aus weiteren, in den Einstellungen freigeschalteten Adressbüchern
+    const additionalContacts = (props.additionalContactTypes ?? []).flatMap(type =>
+        (type.contacts ?? []).map(contact => displayOnlyContact(contact, type))
+    )
+
+    if (crmArtists.length > 0 || additionalContacts.length > 0) {
+        return [...crmArtists, ...additionalContacts]
     }
 
     return props.artists

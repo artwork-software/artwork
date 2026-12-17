@@ -8,7 +8,9 @@ import { canViewPlanning } from '@/Helper/planningRights.js';
 // eventsRef: Vue ref auf die Events-Liste (eventsRef.value = array)
 // projectId: ref oder getter für die Projekt-ID – nur Events dieses Projekts werden verarbeitet.
 //            Wenn null/undefined, werden alle Broadcasts ignoriert (z.B. bei Neuerstellung).
-// options: optionales Objekt { onEvent, onError }
+// options: optionales Objekt { onEvent, onError, locallyDirtyKeys, onMerged }
+//   locallyDirtyKeys(row) → Set der Felder mit ungespeicherten Eingaben; sie werden nicht überschrieben
+//   onMerged(row, keptKeys) → nach dem Übernehmen einer Änderung in eine vorhandene Zeile
 // payload: { event, action: 'created'|'updated'|'deleted' }
 export function useBulkEventsBroadcastUpdater(eventsRef, projectId, options = {}) {
     let channel = null;
@@ -93,10 +95,17 @@ export function useBulkEventsBroadcastUpdater(eventsRef, projectId, options = {}
 
         if (action === 'created' || action === 'updated') {
             if (idx !== -1) {
-                // merge existing with incoming fields but do NOT overwrite start/end with empty/undefined
+                // merge existing with incoming fields but do NOT overwrite start/end with empty/undefined.
+                // Die Zeile wird an Ort und Stelle aktualisiert (kein neues Objekt): laufende Speichervorgänge
+                // und Eingabefelder halten eine Referenz auf sie und arbeiteten sonst auf einer toten Kopie.
                 const existing = eventsRef.value[idx];
-                const merged = { ...existing };
+                // Ungespeicherte Eingaben in einer Zeile, in der gerade gearbeitet wird, bleiben stehen –
+                // sonst setzt der (auch an die eigene Sitzung gesendete) Broadcast sie mitten im Tippen zurück.
+                const keptKeys = options.locallyDirtyKeys ? options.locallyDirtyKeys(existing) : new Set();
                 Object.keys(event).forEach((k) => {
+                    if (keptKeys.has(k)) {
+                        return;
+                    }
                     // preserve existing times when incoming value is empty string or undefined
                     if ((k === 'start_time' || k === 'end_time') && (event[k] === '' || typeof event[k] === 'undefined')) {
                         return;
@@ -110,9 +119,9 @@ export function useBulkEventsBroadcastUpdater(eventsRef, projectId, options = {}
                     if (k === 'room' && event[k] === null && !requestWasDeclined) {
                         return;
                     }
-                    merged[k] = event[k];
+                    existing[k] = event[k];
                 });
-                eventsRef.value[idx] = merged;
+                if (options.onMerged) options.onMerged(existing, keptKeys);
             } else {
                 // push new event
                 eventsRef.value.push(event);

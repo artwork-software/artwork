@@ -93,6 +93,17 @@
                         white-menu-background
                         @click="userExcludeCommentedBudgetItems = !userExcludeCommentedBudgetItems"
                     />
+                    <!-- Persönliche Anzeige von Sachkonto und Kostenstelle (nur bei aktiver Kontenverknüpfung) -->
+                    <template v-if="!table.is_template && $page.props.budgetAccountManagementGlobal">
+                        <BaseMenuItem
+                            v-for="mode in accountDisplayModes"
+                            :key="mode.id"
+                            :title="mode.label"
+                            :icon="accountDisplayMode === mode.id ? 'IconCircleCheck' : 'IconCircle'"
+                            white-menu-background
+                            @click="setAccountDisplayMode(mode.id)"
+                        />
+                    </template>
                     <BaseMenuItem
                         v-if="!table.is_template"
                         :title="hideProjectHeader ? $t('Show project header') : $t('Hide project header')"
@@ -769,7 +780,11 @@ import draggable from 'vuedraggable';
 import NotificationToast from "@/Artwork/Feedback/NotificationToast.vue";
 import {computed, nextTick} from "vue";
 import BaseInput from "@/Artwork/Inputs/BaseInput.vue";
-import {findBudgetSearchMatches, summarizeBudgetSelection} from "@/Layouts/Components/Budget/budgetTableTools.js";
+import {
+    applyAccountDisplayMode,
+    findBudgetSearchMatches,
+    summarizeBudgetSelection
+} from "@/Layouts/Components/Budget/budgetTableTools.js";
 import {
     budgetCellSelection,
     budgetNewEntry,
@@ -904,6 +919,12 @@ export default {
             cellDetailBudgetType: null,
             sumDetailOpenTab: 'comment',
             sumDetailBudgetType: null,
+            accountDisplayModes: [
+                {id: 'both', label: 'Account and cost unit: number and name'},
+                {id: 'number', label: 'Account and cost unit: number only'},
+                {id: 'name', label: 'Account and cost unit: name only'},
+            ],
+            accountDisplayMode: this.$page.props.auth.user.budget_account_display ?? 'both',
             userExcludeCommentedBudgetItems: this.$page.props.auth.user.commented_budget_items_setting ?
                 this.$page.props.auth.user.commented_budget_items_setting.exclude === 1 :
                 false,
@@ -1259,6 +1280,27 @@ export default {
         resetBudgetSearchState();
     },
     methods: {
+        /**
+         * Persönliche Anzeige von Sachkonto und Kostenstelle: stellt die Tabelle sofort um und
+         * merkt sich die Wahl am eigenen Profil (gilt auch für den Excel-Export).
+         */
+        setAccountDisplayMode(mode) {
+            if (mode === this.accountDisplayMode) {
+                return;
+            }
+            const previous = this.accountDisplayMode;
+            const user = this.$page.props.auth.user;
+            const apply = (value) => {
+                this.accountDisplayMode = value;
+                user.budget_account_display = value;
+                applyAccountDisplayMode(this.table, value);
+            };
+            apply(mode);
+            axios.patch(
+                route('user.update.budget_account_display', {user: user.id}),
+                {budget_account_display: mode}
+            ).catch(() => apply(previous));
+        },
         clearSelection() {
             clearBudgetCellSelection();
         },

@@ -13,7 +13,7 @@ import { computed, unref } from 'vue'
  *  - missing_requirement: harte Voraussetzung fehlt (anderes Recht, Setting, Feature)
  *  - inactive:            nicht gesetzt
  */
-export function usePermissionCatalog(catalogRef, selectedRef) {
+export function usePermissionCatalog(catalogRef, selectedRef, inheritedRef = null) {
     const catalog = computed(() => unref(catalogRef) ?? { modules: [], instance: { modules: {}, settings: {}, features: {} }, user: null })
     const instance = computed(() => catalog.value.instance ?? { modules: {}, settings: {}, features: {} })
     const modules = computed(() => catalog.value.modules ?? [])
@@ -59,6 +59,12 @@ export function usePermissionCatalog(catalogRef, selectedRef) {
         return result
     })
 
+    /**
+     * Berechtigungs-Gruppen: was die Person tatsächlich hat, also die eigene Auswahl plus die über Teams
+     * geerbten Rechte (inheritedRef = Liste der geerbten Rechtenamen). Voraussetzungen und Zähler rechnen damit.
+     */
+    const heldSet = computed(() => new Set([...effectiveSet.value, ...(unref(inheritedRef) ?? [])]))
+
     const isAdmin = computed(() => !!catalog.value.user?.is_admin)
 
     function moduleEnabled(module) {
@@ -72,7 +78,7 @@ export function usePermissionCatalog(catalogRef, selectedRef) {
             case 'module':
                 return instance.value.modules?.[requirement.value] === false ? 'missing' : 'ok'
             case 'permission':
-                return effectiveSet.value.has(requirement.value) || isAdmin.value ? 'ok' : 'missing'
+                return heldSet.value.has(requirement.value) || isAdmin.value ? 'ok' : 'missing'
             case 'setting':
                 return instance.value.settings?.[requirement.value] ? 'ok' : 'missing'
             case 'feature':
@@ -171,7 +177,7 @@ export function usePermissionCatalog(catalogRef, selectedRef) {
 
     function moduleSummary(module) {
         const all = visibleDefinitions(module, true).filter((d) => !d.hidden)
-        const granted = all.filter((d) => effectiveSet.value.has(d.name)).length
+        const granted = all.filter((d) => heldSet.value.has(d.name)).length
         return { total: all.length, granted, enabled: moduleEnabled(module) }
     }
 
@@ -183,6 +189,7 @@ export function usePermissionCatalog(catalogRef, selectedRef) {
         isAdmin,
         selectedSet,
         effectiveSet,
+        heldSet,
         moduleEnabled,
         requirementsFor,
         hardMissing,

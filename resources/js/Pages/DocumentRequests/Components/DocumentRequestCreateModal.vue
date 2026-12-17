@@ -10,10 +10,14 @@
                         <span class="ml-3 text-sm font-medium text-text">
                             {{ selectedUser.first_name }} {{ selectedUser.last_name }}
                         </span>
-                        <button type="button" @click="selectedUser = null" class="ml-2">
+                        <button type="button" @click="removeUser" class="ml-2" :aria-label="$t('Remove')">
                             <PropertyIcon name="IconX" stroke-width="1.5" class="h-4 w-4 text-text-subtle hover:text-danger" />
                         </button>
                     </div>
+                    <!-- Vorschlag aus der Projektrollen-Einstellung: sagen, warum die Person hier steht -->
+                    <p v-if="selectedUserIsSuggestion" class="mt-1 text-xs text-text-muted" data-testid="document-request-assignee-hint">
+                        {{ $t('Suggested automatically: the only person with the project role "{role}" in this project. You can choose someone else or remove the person.', {role: suggestedAssignee.role_name ?? ''}) }}
+                    </p>
                 </div>
 
                 <!-- Project -->
@@ -24,7 +28,7 @@
                     <div v-if="selectedProject" class="flex items-center gap-2 rounded-md border border-border-subtle bg-surface-sunken px-3 py-3 mb-2">
                         <span class="text-sm text-text-muted">{{ $t('Connected project:') }}</span>
                         <span class="font-medium text-text">{{ selectedProject.name }}</span>
-                        <button type="button" class="ml-auto text-text-subtle hover:text-danger transition" @click="selectedProject = null">
+                        <button type="button" class="ml-auto text-text-subtle hover:text-danger transition" @click="removeProject">
                             <PropertyIcon name="IconCircleX" stroke-width="1.5" class="h-5 w-5" aria-hidden="true"/>
                         </button>
                     </div>
@@ -371,6 +375,10 @@ export default {
     data() {
         return {
             selectedUser: null,
+            // Vorschlag für „Person zuweisen“ aus dem gewählten Projekt (Projektrollen-Einstellung)
+            suggestedAssignee: null,
+            // true, sobald der Vorschlag bewusst entfernt wurde: dann weist auch der Server niemanden zu
+            suggestionRemoved: false,
             user_query: '',
             selectedProject: this.preselectedProject,
             selectedLegalForm: null,
@@ -383,6 +391,7 @@ export default {
             crmContactData: null,
             form: useForm({
                 requested_id: null,
+                skip_auto_assign: false,
                 project_id: null,
                 contract_partner: '',
                 contract_value: null,
@@ -405,7 +414,16 @@ export default {
             }),
         }
     },
+    created() {
+        // Im Projekt-Tab ist das Projekt vorgegeben: Stichtag und Vorschlag wie bei der Projektwahl laden
+        if (this.preselectedProject?.id) {
+            this.loadProjectDefaults(this.preselectedProject);
+        }
+    },
     computed: {
+        selectedUserIsSuggestion() {
+            return !!this.suggestedAssignee && this.selectedUser?.id === this.suggestedAssignee.id;
+        },
         crmVisibleGroups() {
             if (!this.crmContactData) return [];
             const typePropertyIds = new Set(
@@ -430,20 +448,52 @@ export default {
             this.selectedUser = user;
             this.user_query = '';
         },
+        removeUser() {
+            if (this.selectedUserIsSuggestion) {
+                this.suggestionRemoved = true;
+            }
+            this.selectedUser = null;
+        },
         selectProject(project) {
             this.selectedProject = project;
-
-            // Fetch project details to get budget_deadline
-            if (project?.id) {
-                axios.get(`/projects/${project.id}/basic`)
-                    .then(response => {
-                        if (response.data?.budget_deadline) {
-                            this.form.deadline_date = response.data.budget_deadline;
-                        }
-                    })
-                    .catch(() => {
-                        // Ignore errors, deadline can be set manually
-                    });
+            this.loadProjectDefaults(project);
+        },
+        removeProject() {
+            // Der Vorschlag gehört zum Projekt: mit dem Projekt verschwindet er, eine eigene Wahl bleibt
+            if (this.selectedUserIsSuggestion) {
+                this.selectedUser = null;
+            }
+            this.suggestedAssignee = null;
+            this.suggestionRemoved = false;
+            this.selectedProject = null;
+        },
+        loadProjectDefaults(project) {
+            // Fetch project details to get budget_deadline and the suggested assignee
+            if (!project?.id) {
+                return;
+            }
+            axios.get(`/projects/${project.id}/basic`)
+                .then(response => {
+                    // Antwort eines inzwischen abgewählten Projekts nicht mehr anwenden
+                    if (this.selectedProject?.id !== project.id) {
+                        return;
+                    }
+                    if (response.data?.budget_deadline) {
+                        this.form.deadline_date = response.data.budget_deadline;
+                    }
+                    this.applySuggestedAssignee(response.data?.document_request_default_assignee ?? null);
+                })
+                .catch(() => {
+                    // Ignore errors, deadline and assignee can be set manually
+                });
+        },
+        applySuggestedAssignee(suggestion) {
+            const replacesOldSuggestion = this.selectedUserIsSuggestion;
+            this.suggestedAssignee = suggestion;
+            this.suggestionRemoved = false;
+            // Nur als Vorgabe: eine bereits selbst gewählte Person bleibt stehen
+            if (!this.selectedUser || replacesOldSuggestion) {
+                this.selectedUser = suggestion ? {...suggestion} : null;
             }
         },
         onCrmContactSelected(contact) {
@@ -482,6 +532,7 @@ export default {
         },
         storeRequest() {
             this.form.requested_id = this.selectedUser?.id;
+            this.form.skip_auto_assign = !this.selectedUser && this.suggestionRemoved;
             this.form.project_id = this.selectedProject?.id;
             this.form.company_type_id = this.selectedLegalForm?.id;
             this.form.contract_type_id = this.selectedContractType?.id;

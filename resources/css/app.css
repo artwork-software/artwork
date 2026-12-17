@@ -1,5 +1,10 @@
 @import "tailwindcss";
 
+/* artwork hat kein dunkles Design. Ohne diese Zeile schaltet Tailwind `dark:`-Klassen über den
+   Dunkelmodus des Betriebssystems: einzelne Felder (z. B. Auswahlkästchen) wurden dann weiß auf
+   weiß gezeichnet. `dark:` greift nur noch unter einer ausdrücklich gesetzten Klasse `.dark`. */
+@custom-variant dark (&:where(.dark, .dark *));
+
 /* ============================================================
    Design-Basis v2 »Bühnenlicht« — semantische Token-Ebene (design-basis.md §0/§1)
    ============================================================ */

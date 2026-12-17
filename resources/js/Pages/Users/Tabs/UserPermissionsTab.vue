@@ -74,12 +74,32 @@
             {{ $t('This person is an artwork admin. Individual permissions below are stored but not needed – they take effect again if the admin role is removed.') }}
         </div>
 
+        <!-- Berechtigungs-Gruppen: Rechte aus Teams kommen zu den eigenen hinzu -->
+        <div v-if="inheritingTeams.length" class="mb-6 rounded-2xl border border-accent-200 bg-accent-50 px-4 py-3 text-sm text-text-muted">
+            <p>
+                {{ $t('This person also inherits permissions from these teams. They are marked at each permission and can only be changed in the team.') }}
+            </p>
+            <div class="mt-2 flex flex-wrap gap-1.5">
+                <Link
+                    v-for="team in inheritingTeams"
+                    :key="team.id"
+                    :href="route('departments.show', { department: team.id })"
+                    class="inline-flex items-center gap-1 rounded-md bg-white px-2 py-0.5 text-xs font-medium text-accent-700 ring-1 ring-accent-200 hover:bg-accent-50"
+                >
+                    <PropertyIcon name="IconUsersGroup" class="size-3.5" />
+                    {{ team.name }}
+                </Link>
+            </div>
+        </div>
+
         <PermissionCatalogEditor
             v-model="permissions"
             :catalog="catalog"
             :presets="permission_presets"
             :people="colleagues"
             :module-settings-url="moduleSettingsUrl"
+            :inherited="inheritedPermissions"
+            show-sources
             @change="savePermissions"
         />
 
@@ -156,7 +176,7 @@
 
 <script setup>
 import { computed, ref, watch } from 'vue'
-import { router, usePage } from '@inertiajs/vue3'
+import { Link, router, usePage } from '@inertiajs/vue3'
 import ArtworkBaseModal from '@/Artwork/Modals/ArtworkBaseModal.vue'
 import BaseUIButton from '@/Artwork/Buttons/BaseUIButton.vue'
 import PropertyIcon from '@/Artwork/Icon/PropertyIcon.vue'
@@ -172,7 +192,17 @@ const props = defineProps({
     available_roles: { type: Array, default: () => [] },
 })
 
-const permissions = ref([...(props.user_to_edit.permissions || [])])
+// Gesetzt und gespeichert werden nur die eigenen Rechte; über Teams geerbte zeigt der Editor als Herkunft
+const ownPermissionsOf = (user) => [...(user.own_permissions ?? user.permissions ?? [])]
+const permissions = ref(ownPermissionsOf(props.user_to_edit))
+const inheritedPermissions = computed(() => props.user_to_edit.inherited_permissions ?? {})
+const inheritingTeams = computed(() => {
+    const teams = new Map()
+    for (const list of Object.values(inheritedPermissions.value)) {
+        for (const team of list) teams.set(team.id, team.name)
+    }
+    return [...teams.entries()].map(([id, name]) => ({ id, name }))
+})
 const isAdmin = ref((props.user_to_edit.roles || []).includes('artwork admin'))
 const deletingUser = ref(false)
 const deletingUserProcessing = ref(false)
@@ -207,7 +237,7 @@ const formatDate = (iso) => {
 }
 
 watch(() => props.user_to_edit, (user) => {
-    permissions.value = [...(user.permissions || [])]
+    permissions.value = ownPermissionsOf(user)
     isAdmin.value = (user.roles || []).includes('artwork admin')
 })
 

@@ -164,7 +164,7 @@
                                     />
                                 </template>
 
-                                <BaseMenuItem v-if="canWriteProject" white-menu-background @click="showDuplicateProjectModal = true" :icon="IconCopy" title="Duplicate" />
+                                <BaseMenuItem v-if="canDuplicateProject" white-menu-background @click="showDuplicateProjectModal = true" :icon="IconCopy" title="Duplicate" />
 
                                 <BaseMenuItem
                                     white-menu-background

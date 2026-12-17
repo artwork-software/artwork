@@ -52,6 +52,26 @@
                     <dt class="text-[11px] font-semibold uppercase tracking-wide text-text-subtle pt-0.5">{{ $t('Note') }}</dt>
                     <dd class="text-sm text-text-muted">{{ $t(definition.note) }}</dd>
                 </template>
+                <template v-if="sources">
+                    <dt class="text-[11px] font-semibold uppercase tracking-wide text-text-subtle pt-0.5">{{ $t('Source') }}</dt>
+                    <dd class="text-sm text-text-muted">
+                        <ul class="space-y-0.5">
+                            <li v-if="sources.individual">{{ $t('Individual: granted directly to this person') }}</li>
+                            <li v-for="name in sources.supersets" :key="name">
+                                {{ $t('Individual: included in {permission}', { permission: $t(titles[name] ?? name) }) }}
+                            </li>
+                            <li v-for="team in sources.teams" :key="team.id">
+                                {{ $t('Inherited from team {name}', { name: team.name }) }}
+                            </li>
+                            <li v-if="!sources.individual && !sources.supersets.length && !sources.teams.length">
+                                {{ $t('This person does not have this permission.') }}
+                            </li>
+                        </ul>
+                        <p v-if="sources.teams.length" class="mt-1 text-xs text-text-subtle">
+                            {{ $t('Inherited permissions cannot be removed here. Remove the person from the team or change the permissions of the team.') }}
+                        </p>
+                    </dd>
+                </template>
                 <template v-if="usageCount !== null">
                     <dt class="text-[11px] font-semibold uppercase tracking-wide text-text-subtle pt-0.5">{{ $t('In use') }}</dt>
                     <dd class="text-sm text-text-muted">{{ $t('Currently granted to {count} people', { count: usageCount }) }}</dd>
@@ -89,6 +109,8 @@ defineProps({
     titles: { type: Object, default: () => ({}) },
     granted: { type: Boolean, default: false },
     editable: { type: Boolean, default: true },
+    /** Herkunft des Rechts bei einer Person ({ individual, supersets, teams }) oder null */
+    sources: { type: Object, default: null },
     /** Anzahl Personen mit diesem Recht (null = unbekannt) */
     usageCount: { type: Number, default: null },
 })

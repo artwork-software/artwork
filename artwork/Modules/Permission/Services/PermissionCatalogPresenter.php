@@ -64,11 +64,20 @@ readonly class PermissionCatalogPresenter
      */
     public function usageCounts(): array
     {
-        return DB::table('model_has_permissions')
+        $direct = DB::table('model_has_permissions')
             ->join('permissions', 'permissions.id', '=', 'model_has_permissions.permission_id')
             ->where('model_has_permissions.model_type', (new User())->getMorphClass())
-            ->groupBy('permissions.name')
-            ->selectRaw('permissions.name, COUNT(*) as count')
+            ->selectRaw('permissions.name as name, model_has_permissions.model_id as user_id');
+        // Berechtigungs-Gruppen: wer das Recht über ein Team erbt, zählt mit (UNION entfernt Doppelte)
+        $viaTeam = DB::table('department_permission')
+            ->join('permissions', 'permissions.id', '=', 'department_permission.permission_id')
+            ->join('department_user', 'department_user.department_id', '=', 'department_permission.department_id')
+            ->selectRaw('permissions.name as name, department_user.user_id as user_id');
+
+        return DB::query()
+            ->fromSub($direct->union($viaTeam), 'holders')
+            ->groupBy('name')
+            ->selectRaw('name, COUNT(*) as count')
             ->pluck('count', 'name')
             ->map(static fn ($count): int => (int) $count)
             ->all();

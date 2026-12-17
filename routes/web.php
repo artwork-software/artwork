@@ -925,6 +925,12 @@ Route::group(['middleware' => ['auth']], function (): void {
     Route::patch('/departments/{department}', [DepartmentController::class, 'update'])->name('departments.edit');
     Route::patch('/departments/{department}/remove/members', [DepartmentController::class, 'removeAllMembers'])
         ->name('departments.remove.members');
+    // Berechtigungs-Gruppen: Rechte des Teams (nur Admins) und Hinweis, was ein Mitglied beim Entfernen verliert
+    Route::patch('/departments/{department}/permissions', [DepartmentController::class, 'updatePermissions'])
+        ->middleware('role:artwork admin')
+        ->name('departments.permissions.update');
+    Route::get('/departments/{department}/members/{user}/removal-impact', [DepartmentController::class, 'removalImpact'])
+        ->name('departments.members.removal-impact');
     Route::delete('/departments/{department}', [DepartmentController::class, 'destroy'])->name('departments.destroy');
 
     //Projects

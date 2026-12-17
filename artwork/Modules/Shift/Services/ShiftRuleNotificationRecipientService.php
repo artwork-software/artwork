@@ -52,7 +52,7 @@ class ShiftRuleNotificationRecipientService
     }
 
     /**
-     * Query über alle berechtigten Personen (direkte Rechte, Rechte über Rollen, Admin-Rolle).
+     * Query über alle berechtigten Personen (direkte Rechte, Rechte über Rollen oder Teams, Admin-Rolle).
      * Bewusst über Relationen statt Spatie-Scope permission(), der bei unbekanntem Rechtenamen wirft.
      *
      * @return Builder<User>
@@ -65,7 +65,11 @@ class ShiftRuleNotificationRecipientService
             $query
                 ->whereHas('roles', static fn ($roles) => $roles->where('name', RoleEnum::ARTWORK_ADMIN->value))
                 ->orWhereHas('permissions', static fn ($direct) => $direct->whereIn('name', $permissions))
-                ->orWhereHas('roles.permissions', static fn ($viaRole) => $viaRole->whereIn('name', $permissions));
+                ->orWhereHas('roles.permissions', static fn ($viaRole) => $viaRole->whereIn('name', $permissions))
+                ->orWhereHas(
+                    'departments.permissions',
+                    static fn ($viaTeam) => $viaTeam->whereIn('name', $permissions)
+                );
         });
     }
 }

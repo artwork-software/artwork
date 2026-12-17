@@ -2,6 +2,7 @@
 
 namespace Artwork\Modules\Permission\Services;
 
+use Artwork\Modules\Department\Models\Department;
 use Artwork\Modules\Permission\Catalog\PermissionCatalog;
 use Artwork\Modules\Permission\Models\Permission;
 use Artwork\Modules\User\Models\User;
@@ -71,6 +72,20 @@ readonly class PermissionImplicationService
             }
             $role->givePermissionTo($missing);
             $touchedRoles++;
+        }
+
+        // Berechtigungs-Gruppen: Teams bekommen die eingeschlossenen Stufen wie Rollen
+        foreach (Department::query()->with('permissions')->get() as $team) {
+            $current = $team->permissions->pluck('name')->all();
+            $missing = array_values(array_diff($this->expand($current), $current));
+            if ($missing === []) {
+                continue;
+            }
+            $team->permissions()->syncWithoutDetaching(
+                Permission::query()->whereIn('name', $missing)->pluck('id')->all()
+            );
+            User::forgetCachedShareDataForIds($team->users()->pluck('users.id')->all());
+            $this->changeLog->log($team, null, $current, [...$current, ...$missing], [], [], 'implication');
         }
 
         $touchedPresets = app(PermissionPresetService::class)->applyImplicationsToAll();

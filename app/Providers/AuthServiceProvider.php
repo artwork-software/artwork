@@ -230,6 +230,12 @@ class AuthServiceProvider extends ServiceProvider
             \Illuminate\Foundation\Http\Events\RequestHandled::class,
             static fn () => app(\Artwork\Modules\Permission\Denial\DeniedAbilityRecorder::class)->reset()
         );
+        // Berechtigungs-Gruppen: über Teams geerbte Rechte je Anfrage merken, danach verwerfen
+        $this->app->scoped(\Artwork\Modules\Permission\Services\TeamPermissionResolver::class);
+        \Illuminate\Support\Facades\Event::listen(
+            \Illuminate\Foundation\Http\Events\RequestHandled::class,
+            static fn () => app(\Artwork\Modules\Permission\Services\TeamPermissionResolver::class)->flush()
+        );
         Gate::after(function ($user, string $ability, mixed $result, mixed $arguments): void {
             $allowed = $result instanceof \Illuminate\Auth\Access\Response ? $result->allowed() : $result === true;
             if (!$allowed) {

@@ -36,12 +36,20 @@ export default {
             selectedVisibleUsers: [...(this.tabToEdit?.visible_users ?? [])],
             selectedVisibleDepartments: [...(this.tabToEdit?.visible_departments ?? [])],
             _searchTimer: null,
+            // Bearbeiten-Recht am Reiter
+            editorsQuery: "",
+            editorsSearchResult: { users: [], departments: [] },
+            selectedEditingUsers: [...(this.tabToEdit?.editing_users ?? [])],
+            selectedEditingDepartments: [...(this.tabToEdit?.editing_departments ?? [])],
+            _editorsSearchTimer: null,
 
             tabForm: useForm({
                 name: this.tabToEdit ? this.tabToEdit.name : "",
                 visible_for_all: this.tabToEdit ? !!this.tabToEdit.visible_for_all : true,
                 visible_user_ids: (this.tabToEdit?.visible_users ?? []).map((u) => u.id),
                 visible_department_ids: (this.tabToEdit?.visible_departments ?? []).map((d) => d.id),
+                editing_user_ids: (this.tabToEdit?.editing_users ?? []).map((u) => u.id),
+                editing_department_ids: (this.tabToEdit?.editing_departments ?? []).map((d) => d.id),
             }),
         }
     },
@@ -74,6 +82,10 @@ export default {
             if (this._searchTimer) clearTimeout(this._searchTimer)
             this._searchTimer = setTimeout(() => this.searchUsersAndTeams(), 250)
         },
+        editorsQuery() {
+            if (this._editorsSearchTimer) clearTimeout(this._editorsSearchTimer)
+            this._editorsSearchTimer = setTimeout(() => this.searchEditors(), 250)
+        },
     },
 
     methods: {
@@ -105,6 +117,43 @@ export default {
                 this.userAndTeamsSearchResult.users = []
                 this.userAndTeamsSearchResult.departments = []
             }
+        },
+
+        async searchEditors() {
+            const q = this.editorsQuery?.trim()
+            if (!q) {
+                this.editorsSearchResult = { users: [], departments: [] }
+                return
+            }
+
+            try {
+                const { data } = await axios.get(route("users_departments.search"), { params: { query: q } })
+                this.editorsSearchResult = { users: data.users ?? [], departments: data.departments ?? [] }
+            } catch (e) {
+                this.editorsSearchResult = { users: [], departments: [] }
+            }
+        },
+
+        addEditingUser(u) {
+            if (!u?.id || this.selectedEditingUsers.some((x) => x.id === u.id)) return
+            this.selectedEditingUsers.push(u)
+            this.syncIdsToForm()
+        },
+
+        removeEditingUser(id) {
+            this.selectedEditingUsers = this.selectedEditingUsers.filter((x) => x.id !== id)
+            this.syncIdsToForm()
+        },
+
+        addEditingDepartment(d) {
+            if (!d?.id || this.selectedEditingDepartments.some((x) => x.id === d.id)) return
+            this.selectedEditingDepartments.push(d)
+            this.syncIdsToForm()
+        },
+
+        removeEditingDepartment(id) {
+            this.selectedEditingDepartments = this.selectedEditingDepartments.filter((x) => x.id !== id)
+            this.syncIdsToForm()
         },
 
         // provider_name gibt es nicht
@@ -140,6 +189,9 @@ export default {
         },
 
         syncIdsToForm() {
+            this.tabForm.editing_user_ids = this.selectedEditingUsers.map((u) => u.id)
+            this.tabForm.editing_department_ids = this.selectedEditingDepartments.map((d) => d.id)
+
             if (this.tabForm.visible_for_all) {
                 this.tabForm.visible_user_ids = []
                 this.tabForm.visible_department_ids = []
@@ -383,6 +435,101 @@ export default {
                 <!-- Visible for all helper -->
                 <div v-else class="mt-4 rounded-xl border border-success-border bg-success-surface/50 px-3 py-2 text-xs text-success">
                     {{ $t('Everyone with access to the project can see this tab.') }}
+                </div>
+            </div>
+
+            <!-- Editing -->
+            <div class="rounded-2xl border border-border-subtle/80 bg-white/70 backdrop-blur p-4 shadow-sm">
+                <div class="min-w-0">
+                    <div class="text-sm font-medium text-text">{{ $t('Editing') }}</div>
+                    <div class="mt-0.5 text-xs text-text-subtle">
+                        {{ $t('The people and teams selected here may edit everything in this tab, in every project they can see. They need no write permission in the project, and editing restrictions of single components do not apply to them.') }}
+                    </div>
+                </div>
+
+                <div class="mt-4 space-y-4">
+                    <div class="rounded-xl border border-border-subtle bg-white/70 p-3">
+                        <BaseInput
+                            type="text"
+                            v-model="editorsQuery"
+                            :label="$t('May edit the whole tab')"
+                            id="tab_editable_for"
+                            :placeholder="$t('Search users or teams…')"
+                            @keydown.enter.prevent
+                        />
+                    </div>
+
+                    <div v-if="editorsQuery.trim()" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div class="rounded-xl border border-border-subtle bg-white/70 overflow-hidden">
+                            <div class="px-3 py-2 border-b border-border-subtle bg-surface-sunken">
+                                <div class="text-xs font-medium text-text-muted uppercase tracking-wide">{{ $t('Users') }}</div>
+                            </div>
+                            <div class="max-h-56 overflow-auto">
+                                <button
+                                    v-for="u in editorsSearchResult.users"
+                                    :key="'eu-' + u.id"
+                                    type="button"
+                                    class="w-full text-left px-3 py-2 hover:bg-black/5 flex items-center justify-between"
+                                    @click="addEditingUser(u)"
+                                >
+                                    <span class="text-sm text-text truncate">{{ displayUserName(u) }}</span>
+                                    <span class="text-xs text-text-subtle">+</span>
+                                </button>
+                                <div v-if="!editorsSearchResult.users.length" class="px-3 py-3 text-sm text-text-subtle">
+                                    {{ $t('No users found.') }}
+                                </div>
+                            </div>
+                        </div>
+                        <div class="rounded-xl border border-border-subtle bg-white/70 overflow-hidden">
+                            <div class="px-3 py-2 border-b border-border-subtle bg-surface-sunken">
+                                <div class="text-xs font-medium text-text-muted uppercase tracking-wide">{{ $t('Teams') }}</div>
+                            </div>
+                            <div class="max-h-56 overflow-auto">
+                                <button
+                                    v-for="d in editorsSearchResult.departments"
+                                    :key="'ed-' + d.id"
+                                    type="button"
+                                    class="w-full text-left px-3 py-2 hover:bg-black/5 flex items-center justify-between"
+                                    @click="addEditingDepartment(d)"
+                                >
+                                    <span class="text-sm text-text truncate">{{ d.name }}</span>
+                                    <span class="text-xs text-text-subtle">+</span>
+                                </button>
+                                <div v-if="!editorsSearchResult.departments.length" class="px-3 py-3 text-sm text-text-subtle">
+                                    {{ $t('No teams found.') }}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="flex flex-wrap gap-2">
+                        <span
+                            v-for="u in selectedEditingUsers"
+                            :key="'seu-' + u.id"
+                            class="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-border-subtle bg-white/70 text-sm text-text"
+                        >
+                            <span class="truncate max-w-[16rem]">{{ displayUserName(u) }}</span>
+                            <button type="button" class="opacity-60 hover:opacity-100" :aria-label="$t('Remove')" @click="removeEditingUser(u.id)">✕</button>
+                        </span>
+                        <span
+                            v-for="d in selectedEditingDepartments"
+                            :key="'sed-' + d.id"
+                            class="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-border-subtle bg-white/70 text-sm text-text"
+                        >
+                            <span class="truncate max-w-[16rem]">{{ d.name }}</span>
+                            <button type="button" class="opacity-60 hover:opacity-100" :aria-label="$t('Remove')" @click="removeEditingDepartment(d.id)">✕</button>
+                        </span>
+                        <span v-if="!selectedEditingUsers.length && !selectedEditingDepartments.length" class="text-sm text-text-subtle">
+                            {{ $t('Nobody selected: editing follows the write permission in the project and the component settings.') }}
+                        </span>
+                    </div>
+
+                    <div
+                        v-if="!tabForm.visible_for_all && (selectedEditingUsers.length || selectedEditingDepartments.length)"
+                        class="rounded-lg border border-border-subtle bg-surface-sunken px-3 py-2 text-xs text-text-muted"
+                    >
+                        {{ $t('Whoever may edit this tab can also see it: on saving, they are added to the visibility list.') }}
+                    </div>
                 </div>
             </div>
 

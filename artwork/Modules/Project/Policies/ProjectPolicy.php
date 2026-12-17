@@ -6,6 +6,7 @@ use Artwork\Modules\Permission\Enums\PermissionEnum;
 use Artwork\Modules\Project\Enum\ProjectTabComponentEnum;
 use Artwork\Modules\Project\Models\Component;
 use Artwork\Modules\Project\Models\Project;
+use Artwork\Modules\Project\Services\ProjectComponentEditGrantService;
 use Artwork\Modules\Project\Services\ProjectComponentVisibilityService;
 use Artwork\Modules\User\Models\User;
 use Illuminate\Auth\Access\HandlesAuthorization;
@@ -16,6 +17,7 @@ class ProjectPolicy
 
     public function __construct(
         private readonly ProjectComponentVisibilityService $projectComponentVisibilityService,
+        private readonly ProjectComponentEditGrantService $projectComponentEditGrantService,
     ) {
     }
 
@@ -59,6 +61,22 @@ class ProjectPolicy
     public function create(User $user): bool
     {
         return $user->can(PermissionEnum::ADD_EDIT_OWN_PROJECT->value);
+    }
+
+    /**
+     * Duplizieren = Quelle sehen dürfen und Projekte anlegen dürfen, oder im Projekt Leitung bzw.
+     * Budgetzugriff haben. "Schreibrechte für alle Projekte" reicht bewusst nicht: die Kopie ist ein neues
+     * Projekt, und wer keine Projekte anlegen darf, käme über diesen Umweg doch dazu.
+     */
+    public function duplicate(User $user, Project $project): bool
+    {
+        if (!$this->view($user, $project)) {
+            return false;
+        }
+
+        return $this->create($user)
+            || $project->access_budget->contains($user->id)
+            || $project->managerUsers->contains($user->id);
     }
 
     /**
@@ -118,8 +136,9 @@ class ProjectPolicy
     }
 
     /**
-     * Schreiben in eine Tab-Komponente: Schreibrecht im Projekt (update) ist Grundvoraussetzung,
-     * die Komponenten-Einstellung kann es nur weiter einschränken, nie erweitern. Globales
+     * Schreiben in eine Tab-Komponente: mit Schreibrecht im Projekt (update) alles, was die Komponenten-
+     * Einstellung nicht einschränkt. Ohne Schreibrecht im Projekt nur über das Bearbeiten-Recht am Reiter
+     * oder die Option an der Komponente (ProjectComponentEditGrantService). Globales
      * "write projects" übersteuert die Bearbeiten-Einstellung, aber nicht die Sicht-Einschränkung
      * ("Sehen dürfen nur die Folgenden"): was die Person nicht sehen darf, darf sie auch nicht
      * schreiben. Admins passieren via Gate::before.
@@ -130,7 +149,14 @@ class ProjectPolicy
             return $this->projectComponentVisibilityService->canSeeComponent($user, $component);
         }
 
-        return $this->update($user, $project) && $component->isEditableBy($user);
+        if ($this->update($user, $project) && $component->isEditableBy($user)) {
+            return true;
+        }
+
+        // Bearbeiten-Recht am Reiter oder Nennung an der Komponente mit der Option "auch ohne Schreibrecht
+        // im Projekt": gilt in jedem Projekt, das die Person sehen darf.
+        return $this->view($user, $project)
+            && $this->projectComponentEditGrantService->grantsEdit($user, $component);
     }
 
     /**

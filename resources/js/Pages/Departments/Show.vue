@@ -403,7 +403,8 @@ export default {
                 // Der Hinweis darf das Entfernen nie blockieren
             }
             const losesSomething = impact
-                && ((impact.permissions ?? []).length || (impact.components ?? []).length || (impact.rooms ?? []).length);
+                && ((impact.permissions ?? []).length || (impact.components ?? []).length
+                    || (impact.project_tabs ?? []).length || (impact.rooms ?? []).length);
             if (losesSomething) {
                 this.removalImpact = { user, impact };
                 return;

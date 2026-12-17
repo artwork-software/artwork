@@ -198,6 +198,7 @@
                         "at_a_glance": ".",
                         "auth_provider": ".",
                         "auth_provider_issuer": ".",
+                        "budget_account_display": ".",
                         "bulk_column_size": {
                             "[]": "."
                         },

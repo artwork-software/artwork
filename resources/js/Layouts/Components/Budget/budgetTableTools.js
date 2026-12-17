@@ -123,7 +123,7 @@ export function summarizeBudgetSelection(mainPositions, selectedIds) {
 }
 
 /**
- * Anzeige von Sachkonto und Kostenstelle gemäß instanzweiter Einstellung, Gegenstück zu
+ * Anzeige von Sachkonto und Kostenstelle gemäß persönlicher Einstellung, Gegenstück zu
  * BudgetService::formatAccountDisplayValue: „Nummer – Name“ (both), nur Name (name) oder nur Nummer
  * (number). null bedeutet: Rohnummer anzeigen.
  */
@@ -133,6 +133,25 @@ export function formatAccountDisplay(number, title, mode = 'both') {
     }
 
     return mode === 'name' ? String(title) : `${number} – ${title}`;
+}
+
+/**
+ * Stellt alle Sachkonto-/Kostenstellen-Zellen der geladenen Tabelle auf einen Anzeigemodus um.
+ * Betrifft nur Zellen, denen der Server einen Kontonamen (`account_title`) mitgegeben hat.
+ */
+export function applyAccountDisplayMode(table, mode) {
+    for (const mainPosition of table?.main_positions ?? []) {
+        for (const subPosition of mainPosition.sub_positions ?? []) {
+            for (const row of subPosition.sub_position_rows ?? []) {
+                for (const cell of row.cells ?? []) {
+                    if (cell.account_title === undefined) {
+                        continue;
+                    }
+                    cell.display_value = formatAccountDisplay(cell.value, cell.account_title, mode);
+                }
+            }
+        }
+    }
 }
 
 /**

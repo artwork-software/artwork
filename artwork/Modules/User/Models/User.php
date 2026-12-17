@@ -310,6 +310,7 @@ class User extends Model implements
         'show_description_in_bulk',
         'group_event_chains_in_bulk',
         'shift_period_on_start_date_change',
+        'budget_account_display',
         'show_project_team_names',
         'use_chat',
         'work_time_balance',

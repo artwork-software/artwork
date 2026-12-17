@@ -31,6 +31,19 @@ class CanViewProject
             abort(403, 'You do not have permission to access this project.');
         }
 
+        // Zurück zur vorherigen Seite. Ausnahme: sie ist die gesperrte Seite selbst (Zugriff inzwischen
+        // entzogen, Seite neu geladen). Das wäre eine Endlos-Weiterleitung, deshalb dann die Fehlerseite.
+        if ($this->previousUrlIsCurrentUrl($request)) {
+            abort(403, 'You do not have permission to access this project.');
+        }
+
         return redirect()->back();
+    }
+
+    private function previousUrlIsCurrentUrl(Request $request): bool
+    {
+        $previousPath = parse_url(url()->previous(), PHP_URL_PATH) ?: '/';
+
+        return rtrim($previousPath, '/') === rtrim('/' . ltrim($request->path(), '/'), '/');
     }
 }

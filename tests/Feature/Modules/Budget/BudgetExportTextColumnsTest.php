@@ -11,7 +11,9 @@ use Artwork\Modules\Budget\Models\MainPosition;
 use Artwork\Modules\Budget\Models\SubPosition;
 use Artwork\Modules\Budget\Models\SubPositionRow;
 use Artwork\Modules\Budget\Models\Table;
+use Artwork\Modules\Budget\Services\BudgetService;
 use Artwork\Modules\GeneralSettings\Models\GeneralSettings;
+use Artwork\Modules\User\Models\User;
 use Maatwebsite\Excel\Facades\Excel;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\IOFactory;
@@ -123,6 +125,62 @@ final class BudgetExportTextColumnsTest extends FeatureTestCase
         $this->assertMatchesRegularExpression('/<td\s+data-type="s"\s*>\s*0815 – Bühne\s*<\/td>/', $html);
         // Nummern ohne hinterlegtes Konto bleiben als Nummer stehen (8000 hat kein Konto)
         $this->assertMatchesRegularExpression('/<td\s+data-type="s"\s*>\s*8000\s*<\/td>/', $html);
+    }
+
+    #[Test]
+    public function export_follows_the_personal_display_setting_of_the_exporting_person(): void
+    {
+        $this->setAccountManagement(true);
+        BudgetManagementAccount::factory()->create(['account_number' => '04000', 'title' => 'Personalkosten']);
+        [$table] = $this->createBudget();
+
+        $this->actingAs(User::factory()->create(['budget_account_display' => 'name']));
+        $this->assertContains('Personalkosten', (new BudgetExport($table->project))->getData()['cellDisplayValues']);
+
+        // nur Nummer: kein Anzeigewert, die Zelle behält die Rohnummer
+        $this->actingAs(User::factory()->create(['budget_account_display' => 'number']));
+        $this->assertSame([], (new BudgetExport($table->project))->getData()['cellDisplayValues']);
+    }
+
+    #[Test]
+    public function budget_table_shows_accounts_per_person_although_the_payload_is_cached_for_everyone(): void
+    {
+        $this->setAccountManagement(true);
+        BudgetManagementAccount::factory()->create(['account_number' => '04000', 'title' => 'Personalkosten']);
+        [$table, , $row] = $this->createBudget();
+        $project = $table->project;
+        $service = app(BudgetService::class);
+
+        $displayValueOfAccountCell = function () use ($service, $project, $row): array {
+            $budgetTable = $service->getBudgetForProjectTab($project, [])['BudgetTab']['budget']['table'];
+            $cell = collect(data_get(
+                is_array($budgetTable) ? $budgetTable : $budgetTable->toArray(),
+                'main_positions.*.sub_positions.*.sub_position_rows.*.cells.*'
+            ))->first(fn (array $cell): bool => (int) $cell['sub_position_row_id'] === $row->id
+                && $cell['value'] === '04000');
+
+            return [$cell['display_value'] ?? null, $cell['account_title'] ?? null];
+        };
+
+        // erste Person füllt den Cache mit ihrer Ansicht
+        $this->actingAs($this->adminUser());
+        $this->assertSame(['04000 – Personalkosten', 'Personalkosten'], $displayValueOfAccountCell());
+
+        $nameOnly = $this->adminUser();
+        $nameOnly->update(['budget_account_display' => 'name']);
+        $this->actingAs($nameOnly);
+        $this->assertSame(['Personalkosten', 'Personalkosten'], $displayValueOfAccountCell());
+
+        $numberOnly = $this->adminUser();
+        $numberOnly->update(['budget_account_display' => 'number']);
+        $this->actingAs($numberOnly);
+        $this->assertSame([null, 'Personalkosten'], $displayValueOfAccountCell());
+
+        // der Zeilen-Patch nach einer Zelländerung folgt ebenfalls der eigenen Einstellung
+        $patchCell = collect($service->buildCellUpdatePatchForRow($project, $row->id)['rowCells'])
+            ->firstWhere('value', '04000');
+        $this->assertNull($patchCell['display_value']);
+        $this->assertSame('Personalkosten', $patchCell['account_title']);
     }
 
     #[Test]

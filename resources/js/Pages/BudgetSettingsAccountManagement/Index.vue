@@ -23,33 +23,6 @@
                 />
             </SettingsCard>
 
-            <SettingsCard v-if="linkingEnabled" :title="$t('Display of account and cost unit')">
-                <p class="mb-3 text-sm text-text-muted">
-                    {{ $t('Applies to everyone: how accounts and cost units appear in columns 1 and 2 of the project budgets and in the budget export.') }}
-                </p>
-                <fieldset class="flex flex-col gap-2 sm:flex-row" :disabled="savingDisplayMode">
-                    <div v-for="mode in displayModes" :key="mode.id" class="relative flex-1">
-                        <input
-                            :id="`budget-account-display-${mode.id}`"
-                            name="budget-account-display"
-                            type="radio"
-                            :value="mode.id"
-                            :checked="displayMode === mode.id"
-                            class="peer absolute inset-0 h-0 w-0 opacity-0"
-                            @change="saveDisplayMode(mode.id)"
-                        />
-                        <label
-                            :for="`budget-account-display-${mode.id}`"
-                            class="block cursor-pointer rounded-xl border px-4 py-3 text-sm transition
-                            peer-checked:border-surface-inverse peer-checked:bg-surface-inverse peer-checked:text-text-inverse
-                            border-border-subtle bg-white text-text hover:bg-surface-sunken hover:text-text"
-                        >
-                            {{ $t(mode.label) }}
-                        </label>
-                    </div>
-                </fieldset>
-            </SettingsCard>
-
             <EntryListCard
                 kind="account"
                 :rows="accountRows"
@@ -99,7 +72,7 @@
 
 <script setup>
 import {computed, ref} from 'vue'
-import {router, usePage} from '@inertiajs/vue3'
+import {router} from '@inertiajs/vue3'
 import {useI18n} from 'vue-i18n'
 import BudgetSettingsHeader from '@/Pages/BudgetSettings/BudgetSettingsHeader.vue'
 import SettingsGuideBanner from '@/Artwork/Guide/SettingsGuideBanner.vue'
@@ -168,30 +141,6 @@ function saveLinking(enabled) {
                 savingLinking.value = false
                 confirmingLinkingOff.value = false
             },
-        }
-    )
-}
-
-// --- Anzeige von Konto und Kostenstelle (instanzweit): speichert sofort ----------------
-const displayModes = [
-    {id: 'both', label: 'Number and name'},
-    {id: 'number', label: 'Number only'},
-    {id: 'name', label: 'Name only'},
-]
-const displayMode = ref(usePage().props.budgetAccountDisplay ?? 'both')
-const savingDisplayMode = ref(false)
-
-function saveDisplayMode(mode) {
-    const previous = displayMode.value
-    displayMode.value = mode
-    savingDisplayMode.value = true
-    router.patch(
-        route('budget-settings.account-management.updateDisplay'),
-        {mode},
-        {
-            preserveScroll: true,
-            onError: () => { displayMode.value = previous },
-            onFinish: () => { savingDisplayMode.value = false },
         }
     )
 }

@@ -20,6 +20,14 @@
                     </li>
                 </ul>
             </div>
+            <div v-if="impact.project_tabs?.length">
+                <h4 class="text-[11px] font-semibold uppercase tracking-wide text-text-subtle">{{ $t('Project tabs') }}</h4>
+                <ul class="mt-1 flex flex-wrap gap-1.5">
+                    <li v-for="tab in impact.project_tabs" :key="tab.id" class="rounded-md bg-danger-surface px-2 py-0.5 text-xs text-danger">
+                        − {{ tab.name }} ({{ tab.access === 'edit' ? $t('May edit the whole tab') : $t('View only') }})
+                    </li>
+                </ul>
+            </div>
             <div v-if="impact.rooms?.length">
                 <h4 class="text-[11px] font-semibold uppercase tracking-wide text-text-subtle">{{ $t('Rooms') }}</h4>
                 <ul class="mt-1 flex flex-wrap gap-1.5">
@@ -47,7 +55,7 @@ import BaseUIButton from '@/Artwork/Buttons/BaseUIButton.vue'
 defineProps({
     userName: { type: String, required: true },
     teamName: { type: String, required: true },
-    /** { permissions: string[], components: [], rooms: [] } */
+    /** { permissions: string[], components: [], project_tabs: [], rooms: [] } */
     impact: { type: Object, required: true },
     /** Rechtename => Titel aus dem Rechtekatalog */
     titles: { type: Object, default: () => ({}) },

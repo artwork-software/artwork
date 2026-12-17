@@ -241,6 +241,7 @@
                         zusammengeführt, damit der DynamicScroller sie einheitlich virtualisieren kann.
                     -->
                     <DynamicScroller
+                        ref="bulkScroller"
                         v-if="flatRows.length > 0 && showEvents"
                         :items="flatRows"
                         :min-item-size="64"
@@ -373,6 +374,50 @@
                 </div>
             </div>
         </div>
+
+        <!-- Termin ist nach einer Änderung an eine andere Stelle gerutscht: sagen, wohin, und hinführen -->
+        <Transition
+            enter-active-class="transition duration-200 ease-out"
+            enter-from-class="translate-y-2 opacity-0"
+            leave-active-class="transition duration-150 ease-in"
+            leave-to-class="translate-y-2 opacity-0"
+        >
+            <div
+                v-if="movedRowNotice"
+                class="fixed left-1/2 z-50 -translate-x-1/2 print:hidden"
+                :class="multiEdit ? 'bottom-28' : 'bottom-6'"
+                role="status"
+                aria-live="polite"
+                data-testid="bulk-moved-row-notice"
+            >
+                <div class="flex max-w-[min(90vw,44rem)] items-center gap-3 rounded-xl border border-warning-border bg-white px-4 py-3 text-sm text-text shadow-raised">
+                    <span class="flex size-7 shrink-0 items-center justify-center rounded-full bg-warning text-white">
+                        <IconArrowsSort class="size-4" stroke-width="2" />
+                    </span>
+                    <span class="min-w-0">
+                        <span class="block font-semibold">
+                            {{ movedRowNotice.remote
+                                ? $t('"{name}" was changed by someone else and re-sorted.', {name: movedRowNotice.name})
+                                : $t('"{name}" was re-sorted.', {name: movedRowNotice.name}) }}
+                        </span>
+                        <span v-if="movedRowNotice.position" class="block truncate text-text-muted">
+                            {{ $t('Now at: {position}', {position: movedRowNotice.position}) }}
+                        </span>
+                    </span>
+                    <button
+                        type="button"
+                        class="shrink-0 rounded-md border border-border px-2.5 py-1.5 text-xs font-medium text-text hover:bg-surface-sunken"
+                        @click="scrollToMovedRow"
+                    >{{ $t('Go to event') }}</button>
+                    <button
+                        type="button"
+                        class="shrink-0 rounded p-1 text-text-muted hover:bg-surface-sunken"
+                        :aria-label="$t('Close')"
+                        @click="dismissMovedRowNotice"
+                    ><IconX class="size-4" /></button>
+                </div>
+            </div>
+        </Transition>
 
         <!-- Sticky horizontal scrollbar proxy -->
         <div
@@ -530,10 +575,12 @@ import {
     IconFileExport,
     IconHourglassEmpty,
     IconNote,
-    IconRoute
+    IconRoute,
+    IconArrowsSort,
+    IconX
 } from "@tabler/icons-vue";
 import BulkHeader from "@/Pages/Projects/Components/BulkComponents/BulkHeader.vue";
-import {onBeforeUnmount, onMounted, ref, watch, provide, computed} from "vue";
+import {onBeforeUnmount, onMounted, ref, watch, provide, computed, reactive, nextTick} from "vue";
 import {router, usePage} from "@inertiajs/vue3";
 import BaseMenu from "@/Components/Menu/BaseMenu.vue";
 import {MenuItem} from "@headlessui/vue";
@@ -564,6 +611,14 @@ import {chainFrameClass, chainSortAnchors, compareKeepingChainsTogether, markCha
 import 'vue-virtual-scroller/dist/vue-virtual-scroller.css';
 import axios from 'axios';
 import {rekeyDescriptionEdit, resetDescriptionEdits} from '@/Pages/Projects/Components/BulkComponents/bulkDescriptionEdits.js';
+import {
+    comparableAfterRemoteUpdate,
+    describeRowPosition,
+    hasRowMoved,
+    isRowSaving,
+    locallyDirtyKeys,
+    sortSnapshot,
+} from '@/Pages/Projects/Components/BulkComponents/bulkRowSync.js';
 
 // Bibliotheks-Bug (vue-virtual-scroller 2.0.1): DynamicScroller betreibt intern eine
 // zweite Scroller-Engine, reicht `page-mode` aber nur an die sichtbare weiter. Die interne
@@ -738,10 +793,117 @@ const onBroadcastRowCreated = (event) => {
     lastCreateStampMs = Math.max(lastCreateStampMs, ts);
 };
 
+// --- Zeile in Bearbeitung: Platz halten, Sprung sichtbar machen
+// Solange der Fokus in einer Zeile liegt, sortiert und gruppiert die Liste sie nach den Werten, die sie
+// beim Betreten hatte. Vorher sprang die Zeile schon beim Wechsel von der Start- zur Endzeit an ihren
+// neuen Platz; lag der außerhalb des gerenderten Bereichs, baute die virtuelle Liste das Feld ab –
+// Cursor und weitere Eingaben waren weg.
+const rowKeyOf = (event) => event?.id ?? event?.localUid ?? null;
+const frozenSortViews = reactive(new Map());
+const frozenViewOf = (event) => (event?.id != null && frozenSortViews.get(event.id))
+    || (event?.localUid != null && frozenSortViews.get(event.localUid))
+    || null;
+const sortViewOf = (event) => frozenViewOf(event) ?? event;
+
+// Zuletzt geänderte Zeile: rutscht sie kurz darauf an eine andere Stelle, wird das angezeigt
+const MOVE_WATCH_MS = 5000;
+const MOVE_NOTICE_MS = 10000;
+let lastTouched = {key: null, at: 0, remote: false};
+const touchRow = (event, remote = false) => {
+    const key = rowKeyOf(event);
+    if (key != null) lastTouched = {key, at: Date.now(), remote};
+};
+const beginRowEdit = (event) => {
+    const key = rowKeyOf(event);
+    if (key == null || frozenViewOf(event)) return;
+    frozenSortViews.set(key, sortSnapshot(event));
+};
+const endRowEdit = (event) => {
+    if (!frozenViewOf(event)) return;
+    touchRow(event);
+    if (event.id != null) frozenSortViews.delete(event.id);
+    if (event.localUid != null) frozenSortViews.delete(event.localUid);
+};
+provide('bulkRowEdit', {begin: beginRowEdit, end: endRowEdit, touch: touchRow});
+
+const movedRowKey = ref(null);
+const movedRowNotice = ref(null);
+provide('bulkMovedRowKey', movedRowKey);
+let movedRowTimer = null;
+const dismissMovedRowNotice = () => {
+    if (movedRowTimer) clearTimeout(movedRowTimer);
+    movedRowTimer = null;
+    movedRowNotice.value = null;
+    movedRowKey.value = null;
+};
+const announceMovedRow = (key, remote) => {
+    const event = events.value.find((e) => rowKeyOf(e) === key);
+    if (!event) return;
+    if (movedRowTimer) clearTimeout(movedRowTimer);
+    movedRowKey.value = key;
+    movedRowNotice.value = {
+        key,
+        remote,
+        name: event.name || event.type?.name || $t('Event'),
+        position: describeRowPosition(event, usePage().props.auth.user?.bulk_sort_id),
+    };
+    movedRowTimer = setTimeout(dismissMovedRowNotice, MOVE_NOTICE_MS);
+};
+
+const bulkScroller = ref(null);
+const BULK_ROW_HEIGHT_ESTIMATE = 64;
+const nextFrames = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+// Die Liste ist virtualisiert: eine weit entfernte Zeile existiert im DOM noch nicht. Deshalb schrittweise
+// in ihre Richtung scrollen (Abstand aus den gerade gerenderten Zeilen geschätzt), bis sie gerendert ist,
+// und dann genau ausrichten. Abgelegte (recycelte) Zeilen der Bibliothek liegen weit außerhalb und zählen nicht.
+const scrollToMovedRow = async () => {
+    const key = movedRowNotice.value?.key;
+    if (key == null) return;
+    const scrollEl = props.isInModal ? bulkScroller.value?.$el : bulkScrollContainer.value;
+    if (!scrollEl) return;
+    const liveRows = () => [...scrollEl.querySelectorAll('[data-bulk-row-key]')]
+        .filter((el) => el.getBoundingClientRect().top > -5000);
+    const findRow = () => liveRows().find((el) => el.dataset.bulkRowKey === String(key)) ?? null;
+
+    for (let attempt = 0; attempt < 12 && !findRow(); attempt++) {
+        const order = eventRowOrder.value.map(String);
+        const target = order.indexOf(String(key));
+        if (target === -1) return;
+        const renderedIndexes = liveRows().map((el) => order.indexOf(el.dataset.bulkRowKey)).filter((i) => i !== -1);
+        if (renderedIndexes.length === 0) {
+            scrollEl.scrollTop = (target / Math.max(order.length, 1)) * scrollEl.scrollHeight;
+        } else {
+            const first = Math.min(...renderedIndexes);
+            const last = Math.max(...renderedIndexes);
+            const rowsAway = target < first ? target - first : target - last;
+            scrollEl.scrollTop += rowsAway * BULK_ROW_HEIGHT_ESTIMATE;
+        }
+        await nextTick();
+        await nextFrames();
+    }
+    findRow()?.scrollIntoView({block: 'center', behavior: 'smooth'});
+};
+
+// Vergleichsstände der Zeilen (zuletzt gespeicherte Werte), geteilt mit BulkSingleEvent
+const savedComparableOf = (row) => window.__bulkEventSnapshots?.[`event-snapshot-${row.id}`] ?? null;
+
 // --- BulkEventsBroadcastUpdater Integration
 useBulkEventsBroadcastUpdater(events, computed(() => props.project?.id), {
+    // Zeile in Bearbeitung oder mit laufendem Speichern: ungespeicherte Eingaben nicht überschreiben
+    locallyDirtyKeys: (row) => (frozenViewOf(row) || isRowSaving(row.id)
+        ? locallyDirtyKeys(row, savedComparableOf(row))
+        : new Set()),
+    onMerged: (row, keptKeys) => {
+        if (!window.__bulkEventSnapshots) window.__bulkEventSnapshots = {};
+        window.__bulkEventSnapshots[`event-snapshot-${row.id}`] =
+            comparableAfterRemoteUpdate(row, savedComparableOf(row), keptKeys);
+    },
     onEvent: (event, action) => {
         if (action === 'updated') {
+            // Eigene Änderungen kündigt die Zeile selbst an; hier nur fremde, die die Zeile verschieben
+            if (lastTouched.key !== event.id || Date.now() - lastTouched.at > MOVE_WATCH_MS) {
+                touchRow(event, true);
+            }
             markRowEdited(event.id, event.updated_at);
         } else if (action === 'created') {
             onBroadcastRowCreated(event);
@@ -987,7 +1149,7 @@ const onToggleGroupEventChains = () => {
 // Anker je Kette (Raum/Typ des Ausgangstermins, Tag/Uhrzeit des frühesten Termins): bestimmt, in welcher
 // Gruppe und an welcher Stelle der Kettenblock steht. Ohne Gruppierung leer, dann zählt jede Zeile für sich.
 const chainAnchors = computed(() => (groupEventChains.value ? chainSortAnchors(events.value, $t) : new Map()));
-const groupAnchorOf = (event) => chainAnchors.value.get(event.process_chain_id) ?? event;
+const groupAnchorOf = (event) => chainAnchors.value.get(event.process_chain_id) ?? sortViewOf(event);
 
 // Flache Zeilenliste für die Virtualisierung (DynamicScroller).
 // Jede Zeile ist entweder ein Gruppen-Divider, ein Event oder ein "Event hinzufügen"-Button.
@@ -1036,10 +1198,24 @@ const sortComparators = {
 };
 const sortedEvents = computed(() => {
     const list = [...events.value];
-    const compare = sortComparators[usePage().props.auth.user?.bulk_sort_id] ?? byDayAndTime;
+    const baseCompare = sortComparators[usePage().props.auth.user?.bulk_sort_id] ?? byDayAndTime;
+    // Zeilen in Bearbeitung zählen mit den Werten, die sie beim Betreten hatten (siehe frozenSortViews)
+    const compare = (a, b) => baseCompare(sortViewOf(a), sortViewOf(b));
     // Mit gruppierten Terminketten wird je Kette nur ihr Anker einsortiert, die Kette bleibt ein Block
     list.sort(groupEventChains.value ? compareKeepingChainsTogether(compare, chainAnchors.value) : compare);
     return list;
+});
+
+// Reihenfolge der Terminzeilen: wechselt die zuletzt geänderte Zeile ihren Platz, Hinweis zeigen
+const eventRowOrder = computed(() => flatRows.value
+    .filter((row) => row.kind === 'event')
+    .map((row) => rowKeyOf(row.event)));
+watch(eventRowOrder, (orderNow, orderBefore) => {
+    const {key, at, remote} = lastTouched;
+    if (key == null || Date.now() - at > MOVE_WATCH_MS) return;
+    if (!hasRowMoved(orderBefore ?? [], orderNow, key)) return;
+    lastTouched = {key: null, at: 0, remote: false};
+    announceMovedRow(key, remote);
 });
 
 const selectedMultiEditIds = computed(() =>
@@ -1728,6 +1904,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
     resetDescriptionEdits();
+    if (movedRowTimer) clearTimeout(movedRowTimer);
     window.removeEventListener('resize', updateBulkFunctionBarHeight);
     window.removeEventListener('scroll', onScrollOrResize);
     window.removeEventListener('resize', onScrollOrResize);

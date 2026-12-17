@@ -105,7 +105,7 @@
         <SettingsCard
             class="mt-4"
             :title="$t('Assign document requests automatically')"
-            :description="$t('If nobody is chosen in a new document request and exactly one person in the project team holds this role, the request is assigned to that person. With no or several such persons it stays unassigned.')"
+            :description="$t('If exactly one person in the project team holds this role, a new document request for the project suggests that person under &quot;Assign to user&quot;. The suggestion can be changed or removed there. With no or several such persons the field stays empty.')"
         >
             <div class="max-w-md">
                 <BaseCombobox

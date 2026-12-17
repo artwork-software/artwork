@@ -64,6 +64,7 @@ use Artwork\Modules\Inventory\Services\InventoryUserFilterShareService;
 use Artwork\Modules\BusinessIntelligence\Services\BiProjectMetricsService;
 use Artwork\Modules\Notification\Services\DatabaseNotificationService;
 use Artwork\Modules\Department\Models\Department;
+use Artwork\Modules\DocumentRequest\Services\DocumentRequestAutoAssignService;
 use Artwork\Modules\Event\Models\Event;
 use Artwork\Modules\Event\Models\EventStatus;
 use Artwork\Modules\Event\Services\EventService;
@@ -858,6 +859,9 @@ class ProjectController extends Controller
             'budget_deadline' => $budgetDeadline,
             // Ein Termin eines Stichtag-Termintyps gibt den Stichtag vor: Feld gesperrt
             'budget_deadline_locked' => app(ProjectBudgetDeadlineService::class)->isDeterminedByEvents($project),
+            // Vorschlag für „Person zuweisen“ einer neuen Dokumentenanfrage (Projektrollen-Einstellung)
+            'document_request_default_assignee' => app(DocumentRequestAutoAssignService::class)
+                ->suggestionFor($project),
         ]);
     }
 

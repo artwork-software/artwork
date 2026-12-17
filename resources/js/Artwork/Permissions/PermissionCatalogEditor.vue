@@ -82,7 +82,7 @@
                 'artwork admins can do everything. For everyone else, a permission only takes effect when its module is enabled in the system settings.',
                 'Permissions are grouped by module in the order of the main menu. Levels build on each other: a higher level always includes the lower ones.',
                 'Some permissions need another permission, a setting or an interface to take effect – the page shows this next to the permission.',
-                'Access to a single project is granted in the project team; component settings can only restrict that further, never extend it.'
+                'Access to a single project is granted in the project team. Component settings restrict this further. Editing beyond the project team is only possible through the edit right on a tab or a component that names its editors for all projects (project settings).'
             ]"
         />
 

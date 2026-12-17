@@ -20,13 +20,6 @@ class GeneralSettingsService
         $this->generalSettings->save();
     }
 
-    public function updateBudgetAccountDisplay(string $mode): void
-    {
-        $this->generalSettings->budget_account_display = $mode;
-
-        $this->generalSettings->save();
-    }
-
     public function updateAllowedFileMimeTypesFromRequest(
         Request $request
     ): void {

@@ -165,13 +165,14 @@ readonly class DepartmentPermissionService
      * @return array{
      *     permissions: list<string>,
      *     components: list<array{id: int, name: string, access: string}>,
+     *     project_tabs: list<array{id: int, name: string, access: string}>,
      *     rooms: list<array{id: int, name: string, is_admin: bool, can_request: bool}>
      * }
      */
     public function removalImpact(Department $department, User $user): array
     {
         if ($user->hasRole(RoleEnum::ARTWORK_ADMIN->value)) {
-            return ['permissions' => [], 'components' => [], 'rooms' => []];
+            return ['permissions' => [], 'components' => [], 'project_tabs' => [], 'rooms' => []];
         }
 
         $own = $user->permissions()->pluck('name')
@@ -223,7 +224,51 @@ readonly class DepartmentPermissionService
             static fn (array $room): bool => !in_array($room['id'], $keptRoomIds, true)
         ));
 
-        return ['permissions' => $lostPermissions, 'components' => $lostComponents, 'rooms' => $lostRooms];
+        return [
+            'permissions' => $lostPermissions,
+            'components' => $lostComponents,
+            'project_tabs' => $this->lostProjectTabs($overview['project_tabs'], $user, $otherTeamIds),
+            'rooms' => $lostRooms,
+        ];
+    }
+
+    /**
+     * Projekt-Tabs, die die Person nur über dieses Team bearbeiten ("edit") oder sehen ("view") darf. Geht nur
+     * das Bearbeiten-Recht verloren, bleibt der Tab mit "edit" in der Liste; sieht die Person einen
+     * eingeschränkten Tab danach gar nicht mehr, ebenfalls.
+     *
+     * @param list<array{id: int, name: string, access: string}> $teamTabs
+     * @param array<int, int|string> $otherTeamIds
+     * @return list<array{id: int, name: string, access: string}>
+     */
+    private function lostProjectTabs(array $teamTabs, User $user, array $otherTeamIds): array
+    {
+        $tabIds = array_column($teamTabs, 'id');
+        if ($tabIds === []) {
+            return [];
+        }
+
+        $keptIds = static function (string $userTable, string $teamTable) use ($tabIds, $user, $otherTeamIds): array {
+            $direct = DB::table($userTable)
+                ->where('user_id', $user->getKey())
+                ->whereIn('project_tab_id', $tabIds)
+                ->pluck('project_tab_id');
+            $viaOtherTeams = $otherTeamIds === [] ? collect() : DB::table($teamTable)
+                ->whereIn('department_id', $otherTeamIds)
+                ->whereIn('project_tab_id', $tabIds)
+                ->pluck('project_tab_id');
+
+            return $direct->merge($viaOtherTeams)->map(static fn ($id): int => (int) $id)->unique()->all();
+        };
+        $stillEditable = $keptIds('project_tab_editing_users', 'project_tab_editing_departments');
+        $stillVisible = $keptIds('project_tab_visible_users', 'project_tab_visible_departments');
+
+        return array_values(array_filter(
+            $teamTabs,
+            static fn (array $tab): bool => $tab['access'] === 'edit'
+                ? !in_array($tab['id'], $stillEditable, true)
+                : !in_array($tab['id'], $stillVisible, true)
+        ));
     }
 
     private static function componentAccess(string $permissionType, bool $canWrite): string

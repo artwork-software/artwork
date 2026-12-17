@@ -8,6 +8,7 @@ use Artwork\Modules\Permission\Models\Permission;
 use Artwork\Modules\Permission\Services\PermissionCatalogPresenter;
 use Artwork\Modules\Permission\Services\PermissionChangeLogService;
 use Artwork\Modules\Permission\Services\TeamPermissionResolver;
+use Artwork\Modules\Project\Models\ProjectTab;
 use Artwork\Modules\Project\Enum\ProjectTabComponentPermissionEnum;
 use Artwork\Modules\Project\Models\Component;
 use Artwork\Modules\User\Models\User;
@@ -271,7 +272,41 @@ final class TeamPermissionsTest extends FeatureTestCase
             ->assertExactJson([
                 'permissions' => [PermissionEnum::VIEW_SHIFT_PLAN->value],
                 'components' => [['id' => $onlyViaTeam->id, 'name' => 'Technik-Notizen', 'access' => 'view']],
+                'project_tabs' => [],
                 'rooms' => [],
+            ]);
+    }
+
+    #[Test]
+    public function removalImpactListsProjectTabsThePersonOnlyHasThroughTheTeam(): void
+    {
+        $this->actingAsUserWith(PermissionEnum::TEAM_UPDATE->value);
+        $member = User::factory()->create();
+        $team = $this->team('Technik', [], $member);
+        $otherTeam = $this->team('Dispo', [], $member);
+
+        $editOnlyViaTeam = ProjectTab::query()->create(['name' => 'Technik', 'order' => 90]);
+        $editOnlyViaTeam->editingDepartments()->attach($team->id);
+        $editAlsoDirect = ProjectTab::query()->create(['name' => 'Ablauf', 'order' => 91]);
+        $editAlsoDirect->editingDepartments()->attach($team->id);
+        $editAlsoDirect->editingUsers()->attach($member->id);
+        $editAlsoOtherTeam = ProjectTab::query()->create(['name' => 'Dispo', 'order' => 92]);
+        $editAlsoOtherTeam->editingDepartments()->attach([$team->id, $otherTeam->id]);
+        $seenOnlyViaTeam = ProjectTab::query()->create(
+            ['name' => 'Intern', 'order' => 93, 'visible_for_all' => false]
+        );
+        $seenOnlyViaTeam->visibleDepartments()->attach($team->id);
+        $seenAlsoDirect = ProjectTab::query()->create(
+            ['name' => 'Leitung', 'order' => 94, 'visible_for_all' => false]
+        );
+        $seenAlsoDirect->visibleDepartments()->attach($team->id);
+        $seenAlsoDirect->visibleUsers()->attach($member->id);
+
+        $this->getJson(route('departments.members.removal-impact', [$team, $member]))
+            ->assertOk()
+            ->assertJsonPath('project_tabs', [
+                ['id' => $seenOnlyViaTeam->id, 'name' => 'Intern', 'access' => 'view'],
+                ['id' => $editOnlyViaTeam->id, 'name' => 'Technik', 'access' => 'edit'],
             ]);
     }
 

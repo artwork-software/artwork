@@ -32,11 +32,6 @@ class GeneralSettings extends Settings
 
     public bool $budget_account_management_global;
 
-    /** Anzeige von Sachkonto und Kostenstelle im Budget: both (Nummer – Name), number oder name. */
-    public string $budget_account_display = 'both';
-
-    public const BUDGET_ACCOUNT_DISPLAY_MODES = ['both', 'number', 'name'];
-
     public array $allowed_project_file_mimetypes;
     public array $allowed_room_file_mimetypes;
     public array $allowed_branding_file_mimetypes;

@@ -96,6 +96,71 @@ final class DocumentRequestAutoAssignTest extends FeatureTestCase
     }
 
     #[Test]
+    public function a_deliberately_removed_suggestion_leaves_the_request_unassigned(): void
+    {
+        $this->actingAsAdmin();
+        $role = ProjectRole::create(['name' => 'Verwaltung']);
+        $project = Project::factory()->create();
+        $this->addToTeam($project, User::factory()->create(), [$role->id]);
+        $this->useRole($role);
+
+        $this->post(route('document-requests.store'), [
+            'project_id' => $project->id,
+            'contract_partner' => 'Ohne Zuweisung',
+            'skip_auto_assign' => true,
+        ])->assertSessionHasNoErrors();
+
+        $this->assertNull(DocumentRequest::query()->latest('id')->firstOrFail()->requested_id);
+    }
+
+    #[Test]
+    public function the_create_window_receives_the_role_holder_as_default_assignee(): void
+    {
+        $this->actingAsAdmin();
+        $role = ProjectRole::create(['name' => 'Verwaltung']);
+        $project = Project::factory()->create();
+        $holder = User::factory()->create(['first_name' => 'Vera', 'last_name' => 'Waltung']);
+        $this->addToTeam($project, $holder, [$role->id]);
+
+        // ohne Einstellung kein Vorschlag
+        $this->useRole(null);
+        $this->getJson(route('projects.show.basic', $project))
+            ->assertOk()
+            ->assertJsonPath('document_request_default_assignee', null);
+
+        $this->useRole($role);
+        $this->getJson(route('projects.show.basic', $project))
+            ->assertOk()
+            ->assertJsonPath('document_request_default_assignee.id', $holder->id)
+            ->assertJsonPath('document_request_default_assignee.first_name', 'Vera')
+            ->assertJsonPath('document_request_default_assignee.last_name', 'Waltung')
+            ->assertJsonPath('document_request_default_assignee.role_name', 'Verwaltung');
+
+        // zweite Person mit der Rolle: kein eindeutiger Vorschlag mehr
+        $this->addToTeam($project, User::factory()->create(), [$role->id]);
+        $this->getJson(route('projects.show.basic', $project))
+            ->assertOk()
+            ->assertJsonPath('document_request_default_assignee', null);
+    }
+
+    #[Test]
+    public function a_deactivated_role_holder_is_not_suggested(): void
+    {
+        $this->actingAsAdmin();
+        $role = ProjectRole::create(['name' => 'Verwaltung']);
+        $project = Project::factory()->create();
+        $holder = User::factory()->create();
+        $holder->forceFill(['deactivated_at' => now()])->save();
+        $this->addToTeam($project, $holder, [$role->id]);
+        $this->useRole($role);
+
+        $this->getJson(route('projects.show.basic', $project))
+            ->assertOk()
+            ->assertJsonPath('document_request_default_assignee', null);
+        $this->assertNull($this->storeRequestFor($project)->requested_id);
+    }
+
+    #[Test]
     public function the_role_is_chosen_in_the_project_role_settings_and_cleared_with_the_role(): void
     {
         $this->actingAsUserWith(PermissionEnum::PROJECT_SETTINGS_UPDATE->value);

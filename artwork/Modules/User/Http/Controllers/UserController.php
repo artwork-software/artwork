@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use Spatie\Activitylog\Models\Activity;
 use Artwork\Core\Http\Requests\SearchRequest;
 use Artwork\Core\Localization\SupportedLocales;
+use Artwork\Modules\Budget\Services\BudgetService;
 use Artwork\Modules\Calendar\Services\CalendarService;
 use Artwork\Modules\Craft\Models\Craft;
 use Artwork\Modules\Craft\Services\CraftService;
@@ -2481,6 +2482,18 @@ class UserController extends Controller
         $this->authorize('updateOwnPreferences', $user);
 
         $user->update($request->only('shift_period_on_start_date_change'));
+    }
+
+    /**
+     * Persönliche Anzeige von Sachkonto und Kostenstelle in der Budgettabelle und im Budget-Export.
+     */
+    public function updateBudgetAccountDisplay(User $user, Request $request): void
+    {
+        $this->authorize('updateOwnPreferences', $user);
+
+        $user->update($request->validate([
+            'budget_account_display' => ['required', 'string', Rule::in(BudgetService::ACCOUNT_DISPLAY_MODES)],
+        ]));
     }
 
     /**

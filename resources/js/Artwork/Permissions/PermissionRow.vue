@@ -17,7 +17,9 @@
                 readonly
                     ? (tierIndex !== null ? 'grid-cols-[22px_1fr]' : 'grid-cols-[1fr]')
                     : (tierIndex !== null ? 'grid-cols-[18px_22px_1fr]' : 'grid-cols-[18px_1fr]'),
-                highlighted ? 'ring-2 ring-accent-300 bg-accent-50/60' : 'hover:bg-surface-sunken',
+                highlighted
+                    ? 'ring-2 ring-accent-300 bg-accent-50/60'
+                    : (held ? 'bg-accent-50/70 ring-1 ring-accent-100' : 'hover:bg-surface-sunken'),
             ]"
         >
             <div v-if="!readonly" class="pt-[3px]">
@@ -27,13 +29,16 @@
                     :checked="checked || implied"
                     :disabled="readonly || implied"
                     :aria-label="$t(definition.title)"
+                    :title="showSources ? $t('Ticked = granted to this person individually') : undefined"
                     @change="$emit('toggle')"
                 />
             </div>
             <span
                 v-if="tierIndex !== null"
                 class="mt-0.5 inline-flex size-5 items-center justify-center rounded-full text-[11px] font-semibold"
-                :class="checked || implied ? 'bg-accent-600 text-white' : 'bg-surface-sunken text-text-muted ring-1 ring-border-subtle'"
+                :class="checked || implied
+                    ? 'bg-accent-600 text-white'
+                    : (held ? 'bg-accent-100 text-accent-700 ring-1 ring-accent-300' : 'bg-surface-sunken text-text-muted ring-1 ring-border-subtle')"
             >{{ tierIndex + 1 }}</span>
             <div class="min-w-0">
                 <div class="flex items-center gap-1.5">
@@ -58,12 +63,12 @@
                         {{ $t('Individual') }}
                     </span>
                     <span
-                        v-for="team in teams"
-                        :key="team.id"
-                        class="inline-flex items-center gap-1 rounded-md bg-accent-50 px-2 py-0.5 text-[11px] font-medium text-accent-700"
+                        v-if="teams.length"
+                        data-testid="permission-inherited-tag"
+                        class="inline-flex items-center gap-1 rounded-md bg-accent-100 px-2 py-0.5 text-[11px] font-medium text-accent-700"
                     >
-                        <PropertyIcon name="IconUsersGroup" class="size-3.5" />
-                        {{ $t('Team {name}', { name: team.name }) }}
+                        <PropertyIcon name="IconUsersGroup" class="size-3.5 shrink-0" />
+                        {{ $t('Permission inherited from {teams}', { teams: teams.map((team) => team.name).join(', ') }) }}
                     </span>
                 </div>
                 <div v-if="implied && supersets.length" class="mt-1 inline-flex items-center gap-1.5 rounded-md bg-accent-50 px-2 py-0.5 text-[11px] font-medium text-accent-700">
@@ -97,10 +102,11 @@
 </template>
 
 <script setup>
+import { computed } from 'vue'
 import PropertyIcon from '@/Artwork/Icon/PropertyIcon.vue'
 import ToolTipDefault from '@/Components/ToolTips/ToolTipDefault.vue'
 
-defineProps({
+const props = defineProps({
     definition: { type: Object, required: true },
     /** 0-basierter Index in der Stufenleiter, null für Zusatz-/Feinrechte */
     tierIndex: { type: Number, default: null },
@@ -124,4 +130,7 @@ defineProps({
     showConnector: { type: Boolean, default: true },
 })
 defineEmits(['toggle', 'open', 'jump'])
+
+/** Auf der Rechteseite einer Person: das Recht wirkt, egal ob individuell, enthalten oder über ein Team */
+const held = computed(() => props.showSources && (props.checked || props.implied || props.teams.length > 0))
 </script>

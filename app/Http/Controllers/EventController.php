@@ -5400,8 +5400,10 @@ class EventController extends Controller
         $oldStart = Carbon::parse($event->getAttribute('start_time'));
         $oldEnd = Carbon::parse($event->getAttribute('end_time'));
         $newStart = Carbon::createFromFormat('Y-m-d H:i', $validated['start'])->startOfMinute();
-        $targetRoomId = (int) ($validated['room_id'] ?? $event->getAttribute('room_id'));
-        $changesRoom = $targetRoomId !== (int) $event->getAttribute('room_id');
+        // Termine ohne Raum bleiben ohne Raum, solange kein Zielraum mitkommt
+        $currentRoomId = $event->getAttribute('room_id') !== null ? (int) $event->getAttribute('room_id') : null;
+        $targetRoomId = isset($validated['room_id']) ? (int) $validated['room_id'] : $currentRoomId;
+        $changesRoom = $targetRoomId !== $currentRoomId;
         $changesDay = !$oldStart->isSameDay($newStart);
 
         $this->authorize($changesRoom || $changesDay ? 'update' : 'updateBasics', $event);

@@ -340,8 +340,9 @@ final class AiConfirmActionsTest extends TestCase
         $this->assertNotNull($turn->pending_action['executed_at']);
         $this->assertSame(AiConversation::STATUS_ACTIVE, $turn->conversation->status);
 
-        // Single-Use: das Token ist revoziert, der naechste Aufruf kommt nicht mehr durch die Auth.
-        $this->assertTrue((bool) Passport::token()->newQuery()->find($turn->pending_action['jti'])->revoked);
+        // Single-Use: eine zweite Ausfuehrung scheitert an der Aktion selbst (executed). Revoziert
+        // wird das Token erst mit dem Transkript des Bestaetigungs-Turns, siehe naechster Test.
+        $this->assertFalse((bool) Passport::token()->newQuery()->find($turn->pending_action['jti'])->revoked);
 
         // Ohne forgetGuards() haelt der RequestGuard den aufgeloesten Benutzer des ersten Aufrufs
         // fest und das Token wuerde gar nicht erneut geprueft.
@@ -350,7 +351,46 @@ final class AiConfirmActionsTest extends TestCase
         $this->postJson(
             '/api/v1/ai/events/batch',
             array_merge($args, ['dry_run' => false, 'action_id' => $turn->id])
-        )->assertUnauthorized();
+        )->assertConflict();
+        $this->assertSame(3, Event::query()->where('project_id', $this->project->id)->count());
+    }
+
+    /**
+     * Prod 16.12.2026: das Token war schon mit der Ausfuehrung revoziert, artwork-ai bekam beim
+     * Speichern des Bestaetigungs-Turns 401 — jede Bestaetigung endete in der Bar mit „Unerwarteter
+     * Fehler", und ein Plan lief nie weiter. Das Write-Token traegt ai:transcript genau dafuer.
+     */
+    #[Test]
+    public function the_write_token_stores_the_confirm_turn_and_is_burnt_by_it(): void
+    {
+        $user = $this->planner();
+        $args = $this->createArgs();
+        $turn = $this->pendingAction($user, $args);
+        [, $turn] = $this->writeTokenFor($user, $turn);
+
+        $this->postJson(
+            '/api/v1/ai/events/batch',
+            array_merge($args, ['dry_run' => false, 'action_id' => $turn->id])
+        )->assertOk();
+
+        $this->app['auth']->forgetGuards();
+
+        $this->postJson('/api/v1/ai/conversations/' . $turn->conversation_id . '/turns', [
+            'client_turn_id' => (string) Str::uuid(),
+            'user_message' => 'Bestätigt.',
+            'assistant_message' => '3 Termine angelegt.',
+            'status' => AiConversationTurn::STATUS_COMPLETED,
+        ])->assertCreated();
+
+        $this->assertTrue((bool) Passport::token()->newQuery()->find($turn->pending_action['jti'])->revoked);
+
+        $this->app['auth']->forgetGuards();
+
+        $this->postJson('/api/v1/ai/conversations/' . $turn->conversation_id . '/turns', [
+            'client_turn_id' => (string) Str::uuid(),
+            'user_message' => 'Noch einer?',
+            'status' => AiConversationTurn::STATUS_COMPLETED,
+        ])->assertUnauthorized();
     }
 
     #[Test]

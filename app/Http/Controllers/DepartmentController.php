@@ -7,13 +7,20 @@ use Artwork\Modules\Department\Http\Requests\StoreDepartmentRequest;
 use Artwork\Modules\Department\Http\Requests\UpdateDepartmentRequest;
 use Artwork\Modules\Department\Models\Department;
 use Artwork\Modules\Department\Policies\DepartmentPolicy;
+use Artwork\Modules\Department\Services\DepartmentPermissionService;
 use Artwork\Modules\Department\Services\DepartmentService;
 use Artwork\Modules\Notification\Services\NotificationService;
+use Artwork\Modules\Permission\Services\PermissionCatalogPresenter;
+use Artwork\Modules\Permission\Services\PermissionChangeLogService;
+use Artwork\Modules\Permission\Services\PermissionPresetService;
 use Artwork\Modules\Role\Enums\RoleEnum;
+use Artwork\Modules\User\Models\User;
 use Artwork\Modules\User\Services\UserService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Redirect;
 use Illuminate\Validation\ValidationException;
 use Inertia\Response;
@@ -59,14 +66,73 @@ class DepartmentController extends Controller
         return Redirect::route('departments');
     }
 
-    public function show(Department $department): Response|ResponseFactory
-    {
+    public function show(
+        Department $department,
+        DepartmentPermissionService $departmentPermissionService,
+        PermissionCatalogPresenter $catalogPresenter,
+        PermissionChangeLogService $changeLogService,
+        PermissionPresetService $permissionPresetService,
+    ): Response|ResponseFactory {
+        $isAdmin = Auth::user()?->hasRole(RoleEnum::ARTWORK_ADMIN->value) ?? false;
+
         return inertia(
             'Departments/Show',
             [
-                'department' => $this->departmentService->createDepartmentShowResource($department)
+                'department' => $this->departmentService->createDepartmentShowResource($department),
+                // Berechtigungs-Gruppe: Rechte, die die Mitglieder erben, und besondere Zugriffe des Teams
+                'team_permissions' => $departmentPermissionService->permissionNames($department),
+                'team_access' => $departmentPermissionService->accessOverview($department),
+                'catalog' => $catalogPresenter->present(),
+                'can_edit_team_permissions' => $isAdmin,
+                'permission_history' => $isAdmin ? $changeLogService->historyFor($department) : [],
+                // Rollenbilder als Vorlage für die Team-Rechte
+                'permission_presets' => $isAdmin
+                    ? $permissionPresetService->getPermissionPresets()
+                        ->map(static fn ($preset): array => [
+                            'id' => $preset->id,
+                            'name' => $preset->name,
+                            'permissions' => $preset->permissionNames(),
+                        ])->values()
+                    : [],
             ]
         );
+    }
+
+    /**
+     * Rechte der Berechtigungs-Gruppe setzen: wie die Rechte einer Person nur für Admins.
+     */
+    public function updatePermissions(
+        Request $request,
+        Department $department,
+        DepartmentPermissionService $departmentPermissionService,
+    ): RedirectResponse {
+        $validated = $request->validate([
+            'permissions' => ['present', 'array'],
+            'permissions.*' => ['string'],
+            'source' => ['nullable', 'string', 'max:30'],
+        ]);
+
+        $departmentPermissionService->sync(
+            $department,
+            $validated['permissions'],
+            $request->user(),
+            $validated['source'] ?? null
+        );
+
+        return Redirect::back();
+    }
+
+    /**
+     * Was eine Person verliert, wenn sie aus dem Team entfernt wird (Hinweis vor dem Entfernen).
+     */
+    public function removalImpact(
+        Department $department,
+        User $user,
+        DepartmentPermissionService $departmentPermissionService,
+    ): JsonResponse {
+        $this->authorize('update', $department);
+
+        return new JsonResponse($departmentPermissionService->removalImpact($department, $user));
     }
 
     public function edit(Department $department): Response|ResponseFactory
@@ -89,8 +155,11 @@ class DepartmentController extends Controller
         $currentUserIds = $department->users()->pluck('users.id')->map(fn ($id) => (int) $id);
         $membersChange = $requestedUserIds->diff($currentUserIds)->isNotEmpty()
             || $currentUserIds->diff($requestedUserIds)->isNotEmpty();
-        if ($membersChange && Gate::denies('changeRoomAdminMembers', $department)) {
-            return Redirect::back()->with('error', __(DepartmentPolicy::ROOM_ADMIN_TEAM_LOCKED_MESSAGE));
+        $lockedMessage = $membersChange
+            ? app(DepartmentPolicy::class)->membersLockedMessage($updateDepartmentRequest->user(), $department)
+            : null;
+        if ($lockedMessage !== null) {
+            return Redirect::back()->with('error', __($lockedMessage));
         }
 
         // Teams tragen Rechte: die eigene Zugehörigkeit ändert nur eine andere Person, Admins ausgenommen.
@@ -112,8 +181,9 @@ class DepartmentController extends Controller
     public function removeAllMembers(Department $department)
     {
         $this->authorize('update', $department);
-        if (Gate::denies('changeRoomAdminMembers', $department)) {
-            return Redirect::back()->with('error', __(DepartmentPolicy::ROOM_ADMIN_TEAM_LOCKED_MESSAGE));
+        $lockedMessage = app(DepartmentPolicy::class)->membersLockedMessage(request()->user(), $department);
+        if ($lockedMessage !== null) {
+            return Redirect::back()->with('error', __($lockedMessage));
         }
 
         $this->departmentService->removeAllMembers($department);

@@ -404,6 +404,8 @@ enum ProjectTabComponentEnum: string
                     'label' => '',
                     'text' => '',
                     'placeholder' => '',
+                    // Zeichenbegrenzung im Projekt; leer = keine
+                    'max_length' => null,
                 ]
             ],
             self::LINK->value => [
@@ -447,6 +449,8 @@ enum ProjectTabComponentEnum: string
                     'label' => '',
                     'text' => '',
                     'placeholder' => '',
+                    // Zeichenbegrenzung im Projekt; leer = keine
+                    'max_length' => null,
                 ]
             ],
             self::TITLE->value => [

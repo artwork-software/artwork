@@ -65,7 +65,8 @@ class CrmContactController extends Controller
             $request->get('search'),
             $typeId,
             20,
-            $visiblePropertyIds
+            $visiblePropertyIds,
+            $request->boolean('organizations')
         );
 
         return response()->json($contacts->map(fn ($c) => [
@@ -248,6 +249,40 @@ class CrmContactController extends Controller
         }
 
         $this->contactService->changeType($crmContact, $newType);
+
+        return redirect()->back();
+    }
+
+    /**
+     * Gibt dem Kontakt einen weiteren Kontakttyp neben seinem Haupttyp.
+     */
+    public function addType(Request $request, CrmContact $crmContact): RedirectResponse
+    {
+        $this->abortIfMirrored($crmContact);
+
+        $validated = $request->validate([
+            'crm_contact_type_id' => ['required', 'integer', CrmContactType::writableExistsRule()],
+        ]);
+
+        $type = CrmContactType::findOrFail($validated['crm_contact_type_id']);
+
+        if (!$type->canBeAdditionalType()) {
+            abort(422, __('System contact types can only be the main type of a contact.'));
+        }
+
+        $this->contactService->addAdditionalType($crmContact, $type);
+
+        return redirect()->back();
+    }
+
+    /**
+     * Nimmt dem Kontakt einen weiteren Kontakttyp; Werte, die nur zu diesem Typ gehören, entfallen.
+     */
+    public function removeType(CrmContact $crmContact, CrmContactType $crmContactType): RedirectResponse
+    {
+        $this->abortIfMirrored($crmContact);
+
+        $this->contactService->removeAdditionalType($crmContact, $crmContactType);
 
         return redirect()->back();
     }

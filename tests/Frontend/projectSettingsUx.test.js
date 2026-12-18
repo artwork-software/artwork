@@ -27,6 +27,7 @@ import {
     moveItem,
     normalizeResidencySettings,
     residencyPayload,
+    toggleId,
 } from '../../resources/js/Pages/Settings/ProjectSettingComponents/artistResidencySettings.js'
 
 const buildTabs = (currentRoute, permissions) => buildProjectSettingTabs(
@@ -185,4 +186,17 @@ test('Künstler*innenaufenthalte: Formularstand, Prüfung, Nutzlast und Verschie
     assert.deepEqual(moveItem(columns, 2, -1), ['a', 'c', 'b'])
     assert.equal(moveItem(columns, 0, -1), columns)
     assert.equal(moveItem(columns, 2, 1), columns)
+})
+
+test('Adressbücher für Aufenthalte: Auswahl als Zahlen, sortiert und ohne Doppelte', () => {
+    assert.deepEqual(normalizeResidencySettings({}).artist_residency_contact_type_ids, [])
+    assert.deepEqual(
+        normalizeResidencySettings({artistResidencyContactTypeIds: ['7', 3]}).artist_residency_contact_type_ids,
+        [7, 3],
+    )
+
+    assert.deepEqual(toggleId([7, 3], 5, true), [3, 5, 7])
+    assert.deepEqual(toggleId([3, 5, 7], '5', true), [3, 5, 7])
+    assert.deepEqual(toggleId([3, 5, 7], 5, false), [3, 7])
+    assert.deepEqual(toggleId(undefined, 4, false), [])
 })

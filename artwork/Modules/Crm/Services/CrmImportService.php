@@ -5,6 +5,7 @@ namespace Artwork\Modules\Crm\Services;
 use Artwork\Core\FileHandling\Naming\StoredFileName;
 use Artwork\Modules\Crm\Enums\CrmPropertyTypeEnum;
 use Artwork\Modules\Crm\Enums\CrmSystemContactTypeEnum;
+use Artwork\Modules\Crm\Models\CrmContact;
 use Artwork\Modules\Crm\Models\CrmContactType;
 use Artwork\Modules\Project\Services\ProjectComponentValueNormalizer;
 use Artwork\Modules\Crm\Support\CrmImportDateParser;
@@ -13,6 +14,7 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 use Maatwebsite\Excel\Facades\Excel;
 
 readonly class CrmImportService
@@ -20,6 +22,7 @@ readonly class CrmImportService
     public function __construct(
         private CrmContactService $contactService,
         private CrmContactTypeService $contactTypeService,
+        private CrmContactLinkService $contactLinkService,
     ) {
     }
 
@@ -116,7 +119,7 @@ readonly class CrmImportService
         ];
     }
 
-    public function runImport(array $mapping, array $duplicates = []): array
+    public function runImport(array $mapping, array $duplicates = [], array $relations = []): array
     {
         $sessionData = $this->getSession();
         if (!$sessionData || !isset($sessionData['typeId'])) {
@@ -131,6 +134,7 @@ readonly class CrmImportService
             $mapping,
             $contactType->properties,
             $duplicates,
+            $relations,
         );
 
         $this->cleanup();
@@ -248,8 +252,11 @@ readonly class CrmImportService
             });
     }
 
-    public function runMultiTypeImport(array $typeMappings, array $duplicates = []): array
-    {
+    public function runMultiTypeImport(
+        array $typeMappings,
+        array $duplicates = [],
+        array $relations = []
+    ): array {
         $sessionData = $this->getSession();
         if (!$sessionData || !($sessionData['multiType'] ?? false)) {
             return ['created' => 0, 'updated' => 0, 'duplicates' => 0, 'skipped' => []];
@@ -302,6 +309,7 @@ readonly class CrmImportService
         $updated = 0;
         $duplicateCount = 0;
         $skipped = [];
+        $notes = [];
 
         foreach ($dataRows as $rowIndex => $row) {
             $rowNumber = $rowIndex + 2;
@@ -396,6 +404,7 @@ readonly class CrmImportService
                                     ['display_name' => $displayName],
                                     $propertyValues,
                                 );
+                                $this->applyRelations($existing, $row, $relations, $rowNumber, $notes);
                                 $updated++;
                                 continue;
                             }
@@ -414,6 +423,7 @@ readonly class CrmImportService
                     $propertyValues,
                 );
                 $created++;
+                $this->applyRelations($contact, $row, $relations, $rowNumber, $notes);
 
                 if ($duplicatesEnabled && $duplicateKey !== '') {
                     $duplicateLookups[$contactTypeId][$duplicateKey] ??= $contact->id;
@@ -429,7 +439,13 @@ readonly class CrmImportService
 
         $this->cleanup();
 
-        return ['created' => $created, 'updated' => $updated, 'duplicates' => $duplicateCount, 'skipped' => $skipped];
+        return [
+            'created' => $created,
+            'updated' => $updated,
+            'duplicates' => $duplicateCount,
+            'skipped' => $skipped,
+            'notes' => $notes,
+        ];
     }
 
     public function cleanup(): void
@@ -490,6 +506,7 @@ readonly class CrmImportService
         array $mapping,
         Collection $properties,
         array $duplicates = [],
+        array $relations = [],
     ): array {
         $sheets = Excel::toArray(new class {
         }, $filePath);
@@ -507,6 +524,7 @@ readonly class CrmImportService
         $updated = 0;
         $duplicateCount = 0;
         $skipped = [];
+        $notes = [];
 
         $duplicatesEnabled = (bool) ($duplicates['enabled'] ?? false);
         $matchBy = (string) ($duplicates['match_by'] ?? 'display_name');
@@ -580,6 +598,7 @@ readonly class CrmImportService
                                 ['display_name' => $displayName],
                                 $propertyValues,
                             );
+                            $this->applyRelations($existing, $row, $relations, $rowNumber, $notes);
                             $updated++;
                             continue;
                         }
@@ -597,6 +616,7 @@ readonly class CrmImportService
                     $propertyValues,
                 );
                 $created++;
+                $this->applyRelations($contact, $row, $relations, $rowNumber, $notes);
 
                 // Zeilen mit gleichem Schlüssel innerhalb derselben Datei greifen ab jetzt
                 if ($duplicatesEnabled && $duplicateKey !== '') {
@@ -611,7 +631,110 @@ readonly class CrmImportService
             }
         }
 
-        return ['created' => $created, 'updated' => $updated, 'duplicates' => $duplicateCount, 'skipped' => $skipped];
+        return [
+            'created' => $created,
+            'updated' => $updated,
+            'duplicates' => $duplicateCount,
+            'skipped' => $skipped,
+            'notes' => $notes,
+        ];
+    }
+
+    /**
+     * Verknüpft den importierten Kontakt mit Organisationen und gibt ihm weitere Kontakttypen, wenn die Datei
+     * dafür Spalten hat. Mehrere Einträge je Zelle sind mit Semikolon getrennt; die Bezeichnungen gehören der
+     * Reihe nach zu den Organisationen. Was sich nicht zuordnen lässt, landet als Hinweis im Ergebnis: der
+     * Kontakt selbst ist dann trotzdem importiert.
+     *
+     * @param array<int, mixed> $row
+     * @param array{organization?: int|null, organization_label?: int|null, additional_types?: int|null} $relations
+     * @param array<int, array{row: int, reason: string}> $notes
+     */
+    private function applyRelations(
+        CrmContact $contact,
+        array $row,
+        array $relations,
+        int $rowNumber,
+        array &$notes
+    ): void {
+        $cell = static fn (string $key): array => isset($relations[$key])
+            ? array_map('trim', explode(';', (string) ($row[(int) $relations[$key]] ?? '')))
+            : [];
+
+        $labels = $cell('organization_label');
+        foreach ($cell('organization') as $position => $name) {
+            if ($name === '') {
+                continue;
+            }
+
+            $organizations = $this->organizationsByName()[mb_strtolower($name)] ?? [];
+            if (count($organizations) !== 1) {
+                $notes[] = [
+                    'row' => $rowNumber,
+                    'reason' => $organizations === []
+                        ? __('Organization ":name" not found, contact imported without this link.', ['name' => $name])
+                        : __('Several organizations are named ":name", contact imported without this link.', [
+                            'name' => $name,
+                        ]),
+                ];
+                continue;
+            }
+
+            try {
+                $this->contactLinkService->link(
+                    $contact,
+                    CrmContact::query()->findOrFail($organizations[0]),
+                    $labels[$position] ?? null
+                );
+            } catch (ValidationException) {
+                // Verknüpfung besteht schon (erneuter Import derselben Datei) oder zeigt auf den Kontakt selbst
+            }
+        }
+
+        foreach ($cell('additional_types') as $name) {
+            if ($name === '') {
+                continue;
+            }
+
+            $type = $this->additionalTypesByName()[mb_strtolower($name)] ?? null;
+            if ($type === null) {
+                $notes[] = [
+                    'row' => $rowNumber,
+                    'reason' => __('Contact type ":name" is unknown or cannot be a further type.', ['name' => $name]),
+                ];
+                continue;
+            }
+
+            $this->contactService->addAdditionalType($contact, $type);
+        }
+    }
+
+    /**
+     * Je Import einmal geladen (die Organisationen ändern sich während des Laufs nicht).
+     *
+     * @return array<string, list<int>> kleingeschriebener Name → IDs der Organisationen mit diesem Namen
+     */
+    private function organizationsByName(): array
+    {
+        return once(static function (): array {
+            $byName = [];
+            foreach (CrmContact::query()->organizations()->get(['id', 'display_name']) as $organization) {
+                $byName[mb_strtolower(trim((string) $organization->display_name))][] = $organization->id;
+            }
+
+            return $byName;
+        });
+    }
+
+    /**
+     * @return array<string, CrmContactType> kleingeschriebener Name → Typ, der weiterer Typ sein kann
+     */
+    private function additionalTypesByName(): array
+    {
+        return once(static fn (): array => CrmContactType::query()->get()
+            ->filter(fn (CrmContactType $type): bool => $type->canBeAdditionalType())
+            ->keyBy(fn (CrmContactType $type): string => mb_strtolower(trim((string) $type->name)))
+            ->all());
     }
 
     private const NAME_FALLBACK_ALIASES = [

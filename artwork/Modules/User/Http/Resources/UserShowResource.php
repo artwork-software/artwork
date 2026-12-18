@@ -2,6 +2,7 @@
 
 namespace Artwork\Modules\User\Http\Resources;
 
+use Artwork\Modules\Permission\Services\TeamPermissionResolver;
 use Artwork\Modules\Permission\Enums\PermissionEnum;
 use Artwork\Modules\Role\Enums\RoleEnum;
 use Artwork\Modules\User\Models\User;
@@ -48,6 +49,11 @@ class UserShowResource extends JsonResource
                 ? $roleNames
                 : $roleNames->intersect([RoleEnum::ARTWORK_ADMIN->value])->values(),
             'permissions' => $canViewRolesAndPermissions ? $this->getAllPermissions()->pluck('name') : [],
+            // Berechtigungs-Gruppen: eigene Rechte getrennt von den über Teams geerbten (Rechtename => Teams)
+            'own_permissions' => $canViewRolesAndPermissions ? $this->ownPermissionNames() : [],
+            'inherited_permissions' => (object) ($canViewRolesAndPermissions
+                ? app(TeamPermissionResolver::class)->sourcesFor($this->resource)
+                : []),
             'temporary' => $canViewTerms ? $this->temporary : null,
             'employStart' => $canViewTerms ? $this->employStart : null,
             'employEnd' => $canViewTerms ? $this->employEnd : null,

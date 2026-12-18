@@ -51,9 +51,16 @@ readonly class CrmContactService
         ?string $search = null,
         ?int $typeId = null,
         int $limit = 20,
-        ?array $allowedPropertyIds = null
+        ?array $allowedPropertyIds = null,
+        bool $organizationsOnly = false
     ): Collection {
-        return $this->contactRepository->searchForLinking($search, $typeId, $limit, $allowedPropertyIds);
+        return $this->contactRepository->searchForLinking(
+            $search,
+            $typeId,
+            $limit,
+            $allowedPropertyIds,
+            $organizationsOnly
+        );
     }
 
     public function findById(int $id): ?CrmContact
@@ -115,7 +122,11 @@ readonly class CrmContactService
     public function changeType(CrmContact $contact, \Artwork\Modules\Crm\Models\CrmContactType $newType): void
     {
         \Illuminate\Support\Facades\DB::transaction(function () use ($contact, $newType): void {
-            $keptPropertyIds = $newType->properties()->pluck('crm_properties.id')->toArray();
+            // Der neue Haupttyp ist danach kein weiterer Typ mehr; Werte der übrigen weiteren Typen bleiben
+            $contact->additionalTypes()->detach($newType->id);
+            $keptPropertyIds = $this->propertyIdsOfTypes(
+                $contact->additionalTypes()->pluck('crm_contact_types.id')->push($newType->id)->all()
+            );
 
             $droppedPropertyIds = $contact->propertyValues()
                 ->whereNotIn('crm_property_id', $keptPropertyIds)
@@ -135,6 +146,63 @@ readonly class CrmContactService
 
             $this->ensureAccommodationEntity($contact);
         });
+    }
+
+    /**
+     * Gibt dem Kontakt einen weiteren Typ neben dem Haupttyp. Die Eigenschaften des Typs stehen danach
+     * zusätzlich im Kontakt, und der Kontakt erscheint auch in der Liste dieses Typs.
+     */
+    public function addAdditionalType(CrmContact $contact, \Artwork\Modules\Crm\Models\CrmContactType $type): void
+    {
+        if ((int) $contact->crm_contact_type_id === (int) $type->id) {
+            return;
+        }
+
+        $contact->additionalTypes()->syncWithoutDetaching([$type->id]);
+        $contact->unsetRelation('additionalTypes');
+    }
+
+    /**
+     * Nimmt dem Kontakt einen weiteren Typ. Werte von Eigenschaften, die danach zu keinem seiner Typen
+     * mehr gehören, werden gelöscht (wie beim Typwechsel) — das Frontend weist vorher darauf hin.
+     */
+    public function removeAdditionalType(CrmContact $contact, \Artwork\Modules\Crm\Models\CrmContactType $type): void
+    {
+        \Illuminate\Support\Facades\DB::transaction(function () use ($contact, $type): void {
+            $contact->additionalTypes()->detach($type->id);
+            $contact->unsetRelation('additionalTypes');
+
+            $keptPropertyIds = $this->propertyIdsOfTypes(
+                $contact->additionalTypes()->pluck('crm_contact_types.id')
+                    ->push($contact->crm_contact_type_id)
+                    ->all()
+            );
+
+            $droppedPropertyIds = $contact->propertyValues()
+                ->whereNotIn('crm_property_id', $keptPropertyIds)
+                ->pluck('crm_property_id')
+                ->all();
+            $fileService = app(CrmPropertyFileService::class);
+            $droppedFiles = $fileService->collectPathsOfProperties($droppedPropertyIds, (int) $contact->id);
+
+            $contact->propertyValues()->whereNotIn('crm_property_id', $keptPropertyIds)->delete();
+
+            \Illuminate\Support\Facades\DB::afterCommit(static fn () => $fileService->deleteMany($droppedFiles));
+        });
+    }
+
+    /**
+     * @param array<int, int|null> $typeIds
+     * @return array<int, int>
+     */
+    private function propertyIdsOfTypes(array $typeIds): array
+    {
+        return \Illuminate\Support\Facades\DB::table('crm_contact_type_property')
+            ->whereIn('crm_contact_type_id', array_filter($typeIds))
+            ->pluck('crm_property_id')
+            ->unique()
+            ->values()
+            ->all();
     }
 
     /**

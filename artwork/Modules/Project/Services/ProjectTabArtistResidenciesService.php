@@ -4,6 +4,7 @@ namespace Artwork\Modules\Project\Services;
 
 use Artwork\Modules\Accommodation\Models\Accommodation;
 use Artwork\Modules\ArtistResidency\Models\Artist;
+use Artwork\Modules\ArtistResidency\Services\ArtistResidencyContactTypeService;
 use Artwork\Modules\Crm\Enums\CrmSystemContactTypeEnum;
 use Artwork\Modules\Crm\Models\CrmContact;
 use Artwork\Modules\Crm\Models\CrmContactType;
@@ -22,6 +23,7 @@ class ProjectTabArtistResidenciesService
 {
     public function __construct(
         private readonly CrmPropertyGroupService $crmPropertyGroupService,
+        private readonly ArtistResidencyContactTypeService $contactTypeService,
     ) {
     }
 
@@ -32,6 +34,21 @@ class ProjectTabArtistResidenciesService
         $artistType = CrmContactType::where('slug', CrmSystemContactTypeEnum::ARTIST->value)->first();
         $accommodationType = CrmContactType::where('slug', CrmSystemContactTypeEnum::ACCOMMODATION->value)->first();
         $generalSettings = app(GeneralSettings::class);
+        // In den Einstellungen freigeschaltete weitere Kontaktarten: auswählbar, am Aufenthalt nur angezeigt
+        $additionalTypes = CrmContactType::query()
+            ->whereIn('id', $this->contactTypeService->additionalTypeIds())
+            ->orderBy('name')
+            ->get();
+        $propertyPayload = static fn ($p): array => [
+            'id' => $p->id,
+            'name' => $p->name,
+            'type' => $p->type->value,
+            'select_values' => $p->select_values,
+            'multiselect_display' => $p->multiselect_display,
+            'group_name' => $p->group->name,
+            'is_required' => (bool) $p->pivot->is_required,
+            'sort_order' => $p->pivot->sort_order,
+        ];
 
         return [
             'artists' => Artist::all(),
@@ -49,17 +66,32 @@ class ProjectTabArtistResidenciesService
                     ->with('group')
                     ->orderByPivot('sort_order')
                     ->get()
-                    ->map(fn ($p) => [
-                        'id' => $p->id,
-                        'name' => $p->name,
-                        'type' => $p->type->value,
-                        'select_values' => $p->select_values,
-                        'multiselect_display' => $p->multiselect_display,
-                        'group_name' => $p->group->name,
-                        'is_required' => (bool) $p->pivot->is_required,
-                        'sort_order' => $p->pivot->sort_order,
-                    ])
+                    ->map($propertyPayload)
                 : collect(),
+            // Personen aus weiteren Adressbüchern, je Kontaktart mit deren (sichtbaren) Eigenschaften
+            'additional_contact_types' => $additionalTypes
+                ->map(fn (CrmContactType $type): array => [
+                    'id' => $type->id,
+                    'name' => $type->name,
+                    'properties' => $type->properties()
+                        ->whereIn('crm_properties.id', $visiblePropertyIds)
+                        ->with('group')
+                        ->orderByPivot('sort_order')
+                        ->get()
+                        ->map($propertyPayload)
+                        ->values(),
+                    'contacts' => CrmContact::where('crm_contact_type_id', $type->id)
+                        ->with(['propertyValues' => $onlyVisibleValues])
+                        ->orderBy('display_name')
+                        ->get()
+                        ->map(static fn (CrmContact $contact): array => [
+                            'id' => $contact->id,
+                            'display_name' => $contact->display_name,
+                            'property_values' => $contact->propertyValues,
+                        ])
+                        ->values(),
+                ])
+                ->values(),
             'crm_accommodations' => $accommodationType
                 ? CrmContact::where('crm_contact_type_id', $accommodationType->id)
                     ->with('roomTypes')
@@ -71,6 +103,7 @@ class ProjectTabArtistResidenciesService
                     'accommodation.roomTypes',
                     'artist',
                     'artistContact',
+                    'artistContact.contactType:id,name,slug',
                     'artistContact.propertyValues' => $onlyVisibleValues,
                     'accommodationContact',
                     'accommodationContact.roomTypes',

@@ -223,6 +223,27 @@ class AuthServiceProvider extends ServiceProvider
         // Client eine Consent-Abfrage braucht.
         Passport::authorizationView('oauth.authorize');
 
+        // Abgelehnte Prüfungen je Anfrage merken: daraus nennt die 403-Meldung das fehlende Recht
+        // (AccessDenialExplainer). Gibt nichts zurück, ändert also kein Ergebnis.
+        $this->app->scoped(\Artwork\Modules\Permission\Denial\DeniedAbilityRecorder::class);
+        \Illuminate\Support\Facades\Event::listen(
+            \Illuminate\Foundation\Http\Events\RequestHandled::class,
+            static fn () => app(\Artwork\Modules\Permission\Denial\DeniedAbilityRecorder::class)->reset()
+        );
+        // Berechtigungs-Gruppen: über Teams geerbte Rechte je Anfrage merken, danach verwerfen
+        $this->app->scoped(\Artwork\Modules\Permission\Services\TeamPermissionResolver::class);
+        \Illuminate\Support\Facades\Event::listen(
+            \Illuminate\Foundation\Http\Events\RequestHandled::class,
+            static fn () => app(\Artwork\Modules\Permission\Services\TeamPermissionResolver::class)->flush()
+        );
+        Gate::after(function ($user, string $ability, mixed $result, mixed $arguments): void {
+            $allowed = $result instanceof \Illuminate\Auth\Access\Response ? $result->allowed() : $result === true;
+            if (!$allowed) {
+                app(\Artwork\Modules\Permission\Denial\DeniedAbilityRecorder::class)
+                    ->record($ability, is_array($arguments) ? $arguments : []);
+            }
+        });
+
         // Implicitly grant "admin" role all permissions
         // This works in the app by using gate-related functions like auth()->user->can() and @can()
         Gate::before(function ($user) {

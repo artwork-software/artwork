@@ -121,6 +121,13 @@
                         <PropertyIcon v-if="contact.contact_type?.icon" :name="contact.contact_type?.icon" class="mr-1.5 h-4 w-4" />
                         {{ $t(contact.contact_type?.name) }}
                     </span>
+                    <!-- Weitere Kontakttypen neben dem Haupttyp -->
+                    <ContactAdditionalTypes
+                        class="ml-1.5 mt-1 align-middle"
+                        :contact="contact"
+                        :type-options="additionalTypeOptions"
+                        :can-manage="canManageTypes && !editing"
+                    />
                     <p v-if="profileImageError" class="mt-1 text-sm text-danger">{{ profileImageError }}</p>
                 </div>
                 <div class="ml-auto flex items-center gap-2" v-if="!isReadOnly && activeTab === 'info'">
@@ -136,7 +143,7 @@
             </div>
 
             <!-- Tabs (Projekte-Reiter nur, wenn Verknüpfungen existieren) -->
-            <div v-if="linkedProjects.length > 0 || showRentals" class="border-b border-border-subtle mb-6">
+            <div class="border-b border-border-subtle mb-6">
                 <nav class="-mb-px flex gap-x-6">
                     <button
                         type="button"
@@ -160,6 +167,19 @@
                             {{ linkedProjects.length }}
                         </span>
                     </button>
+                    <!-- Organisationen des Kontakts bzw. Kontakte der Organisation -->
+                    <button
+                        type="button"
+                        class="whitespace-nowrap border-b-2 px-1 py-3 text-sm font-medium transition-colors"
+                        :class="activeTab === 'links' ? 'border-accent-600 text-accent-600'
+                            : 'border-transparent text-text-subtle hover:text-text-muted hover:border-border'"
+                        @click="activeTab = 'links'"
+                    >
+                        {{ $t(currentLinks.is_organization ? 'Contacts and organizations' : 'Organizations') }}
+                        <span v-if="linkCount > 0" class="ml-1 rounded-full bg-surface-sunken px-2 py-0.5 text-xs text-text-muted">
+                            {{ linkCount }}
+                        </span>
+                    </button>
                     <!-- Ausleihen aus dem Fundus (nur mit Verleih-Arbeitsplatz und Inventar-Disposition) -->
                     <button
                         v-if="showRentals"
@@ -175,6 +195,13 @@
             </div>
 
             <ContactRentals v-if="activeTab === 'rentals' && showRentals" :contact-id="contact.id" />
+
+            <ContactLinks
+                v-if="activeTab === 'links'"
+                :contact-id="contact.id"
+                :links="currentLinks"
+                @changed="(data) => currentLinks = data"
+            />
 
             <!-- Projects tab -->
             <div v-if="activeTab === 'projects'" class="overflow-hidden shadow ring-1 ring-black ring-opacity-5 md:rounded-lg">
@@ -394,7 +421,7 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { router, Link, usePage } from '@inertiajs/vue3'
 import AppLayout from '@/Layouts/AppLayout.vue'
 import PropertyIcon from '@/Artwork/Icon/PropertyIcon.vue'
@@ -403,6 +430,9 @@ import ChangeContactTypeModal from '@/Pages/CRM/Components/ChangeContactTypeModa
 import InviteExternalModal from '@/Pages/CRM/Components/InviteExternalModal.vue'
 import TicketingCustomerPanel from '@/Pages/CRM/Components/TicketingCustomerPanel.vue'
 import ContactRentals from '@/Pages/CRM/Components/ContactRentals.vue'
+import ContactLinks from '@/Pages/CRM/Components/ContactLinks.vue'
+import ContactAdditionalTypes from '@/Pages/CRM/Components/ContactAdditionalTypes.vue'
+import { contactTypesOf, mergedTypeProperties } from '@/Pages/CRM/contactTypeProperties.js'
 import { usePermission } from '@/Composeables/Permission.js'
 import {
     IconArrowLeft, IconEdit, IconCheck, IconInfoCircle, IconTrash, IconCirclePlus, IconX,
@@ -424,11 +454,19 @@ const props = defineProps({
     accommodationUrl: { type: String, default: null },
     contactTypes: { type: Array, default: () => [] },
     canChangeType: { type: Boolean, default: false },
+    canManageTypes: { type: Boolean, default: false },
+    additionalTypeOptions: { type: Array, default: () => [] },
+    contactLinks: { type: Object, default: () => ({ is_organization: false, organizations: [], members: [], label_suggestions: [] }) },
 })
 
 const $t = useTranslation()
 
 const activeTab = ref('info')
+
+// Verknüpfungen mit Organisationen: der Reiter ändert sie ohne Seitenwechsel
+const currentLinks = ref(props.contactLinks)
+watch(() => props.contactLinks, (value) => { currentLinks.value = value })
+const linkCount = computed(() => (currentLinks.value.organizations?.length ?? 0) + (currentLinks.value.members?.length ?? 0))
 
 // Externe Zugänge: Einladen nur mit Recht UND instanzweit freigeschaltetem Feature
 const { can: canPermission, hasAdminRole: isAdminForRentals } = usePermission(usePage().props)
@@ -526,10 +564,13 @@ const toggleEditing = () => {
 
 const isReadOnly = computed(() => isMirroredContactType(props.contact.contact_type?.slug))
 
+// Eigenschaften des Haupttyps und aller weiteren Typen des Kontakts
+const allTypeProperties = computed(() => mergedTypeProperties(contactTypesOf(props.contact)))
+
 // Build pivot map from contact type properties (contains is_required etc.)
 const contactTypePivotMap = computed(() => {
     const map = {}
-    for (const p of (props.contact.contact_type?.properties ?? [])) {
+    for (const p of allTypeProperties.value) {
         map[p.id] = p.pivot ?? {}
     }
     return map
@@ -538,7 +579,7 @@ const contactTypePivotMap = computed(() => {
 // Filter groups to only show those that have properties assigned to this contact type,
 // ordered by the type's own group order (pivot sort_order via contact_type.properties)
 const visibleGroups = computed(() => {
-    const typeProperties = props.contact.contact_type?.properties ?? []
+    const typeProperties = allTypeProperties.value
     const typePropertyIds = new Set(typeProperties.map(p => p.id))
 
     const groupOrder = new Map()

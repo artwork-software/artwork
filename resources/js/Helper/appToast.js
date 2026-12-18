@@ -69,6 +69,33 @@ export function messageForFailedRequest(status) {
 }
 
 /**
+ * Erklärung einer 403-Antwort vom Server (Handler::renderAccessDenial): fehlendes Recht,
+ * abgeschaltetes Modul oder Meldung des Codes, jeweils mit Ansprechweg. Null, wenn die Antwort
+ * keine Erklärung trägt (z. B. Maschinen-API).
+ *
+ * @param {{status?: number, data?: any}|null|undefined} response axios- oder Inertia-Antwort
+ * @returns {string|null}
+ */
+export function accessDenialMessage(response) {
+    if (response?.status !== 403) {
+        return null
+    }
+    const message = response?.data?.denial?.message
+    return typeof message === 'string' && message !== '' ? message : null
+}
+
+/**
+ * Globale Meldung für eine fehlgeschlagene Antwort: die Erklärung des Servers bei 403, sonst die
+ * allgemeine Meldung zum Status. Bereits übersetzt.
+ *
+ * @param {{status?: number, data?: any}|null|undefined} response
+ * @returns {string}
+ */
+export function toastMessageForResponse(response) {
+    return accessDenialMessage(response) ?? t(messageForFailedRequest(response?.status))
+}
+
+/**
  * Meldung für einen Request, dessen Fehler ein Dialog selbst anzeigt (skipErrorToast):
  * erste Validierungsmeldung, sonst Servermeldung, sonst dieselbe Meldung wie der globale
  * Toast (Netzwerk, 403, 404, 5xx), sonst der übersetzte Fallback.

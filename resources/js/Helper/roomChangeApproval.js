@@ -13,10 +13,11 @@
  *     start: string|null|undefined,
  *     end: string|null|undefined,
  *     canBookDirectly: boolean,
+ *     canChangeTimeDirectly?: boolean, Recht „Name, Termintyp und Uhrzeit von Terminen ändern“
  * }} input start/end/approvedBooking als ISO-Zeitpunkte
  * @returns {boolean}
  */
-export function changeNeedsApproval({approvedBooking, roomId, start, end, canBookDirectly}) {
+export function changeNeedsApproval({approvedBooking, roomId, start, end, canBookDirectly, canChangeTimeDirectly = false}) {
     if (canBookDirectly || !approvedBooking || roomId === null || roomId === undefined) {
         return false
     }
@@ -31,7 +32,23 @@ export function changeNeedsApproval({approvedBooking, roomId, start, end, canBoo
         return false
     }
 
-    return startMs < Date.parse(approvedBooking.start) || endMs > Date.parse(approvedBooking.end)
+    const approvedStartMs = Date.parse(approvedBooking.start)
+    const approvedEndMs = Date.parse(approvedBooking.end)
+    // Mit dem Uhrzeit-Recht gilt eine andere Uhrzeit direkt, solange die Tage der bestätigten Belegung bleiben
+    if (canChangeTimeDirectly && sameDay(startMs, approvedStartMs) && sameDay(endMs, approvedEndMs)) {
+        return false
+    }
+
+    return startMs < approvedStartMs || endMs > approvedEndMs
+}
+
+/**
+ * @param {number} a
+ * @param {number} b
+ * @returns {boolean}
+ */
+function sameDay(a, b) {
+    return new Date(a).toDateString() === new Date(b).toDateString()
 }
 
 /**

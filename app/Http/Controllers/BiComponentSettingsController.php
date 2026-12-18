@@ -7,6 +7,7 @@ use Artwork\Modules\BusinessIntelligence\Models\BiEventTypeTag;
 use Artwork\Modules\GeneralSettings\Services\SeasonWindowResolver;
 use Artwork\Modules\ModuleSettings\Services\ModuleSettingsService;
 use Artwork\Modules\Permission\Enums\PermissionEnum;
+use Artwork\Modules\Project\Support\ComponentTextLimit;
 use Artwork\Modules\Project\Enum\ProjectTabComponentEnum;
 use Artwork\Modules\Project\Http\Requests\StoreComponentRequest;
 use Artwork\Modules\Project\Models\Component;
@@ -215,6 +216,7 @@ class BiComponentSettingsController extends Controller
             'name' => ['required', 'string', 'max:255'],
             'type' => ['required', 'string', Rule::in(self::FIELD_TYPES)],
             'data' => ['nullable', 'array'],
+            ...ComponentTextLimit::settingRules(),
             'permission_type' => ['nullable', 'string', Rule::in(StoreComponentRequest::PERMISSION_TYPES)],
             'users' => ['nullable', 'array'],
             'users.*.user_id' => ['required', 'integer', 'exists:users,id'],
@@ -263,6 +265,7 @@ class BiComponentSettingsController extends Controller
         $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'data' => ['nullable', 'array'],
+            ...ComponentTextLimit::settingRules(),
             'permission_type' => ['nullable', 'string', Rule::in(StoreComponentRequest::PERMISSION_TYPES)],
             'users' => ['nullable', 'array'],
             'users.*.user_id' => ['required', 'integer', 'exists:users,id'],

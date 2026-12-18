@@ -49,6 +49,7 @@ class WorkerShiftPlanPdfExportRequest extends FormRequest
             'paperSize' => ['required', Rule::in(['a3', 'a4'])],
             'paperOrientation' => ['required', Rule::in(['landscape', 'portrait'])],
             'dpi' => ['required', 'integer', 'between:72,300'],
+            'largeFont' => ['sometimes', 'boolean'],
         ];
     }
 

@@ -20,9 +20,17 @@
                     :class="inSidebar ? '!w-80' : 'w-full'"
                     :id="'component-' + data.id"
                     no-margin-top
+                    :maxlength="maxLength ?? undefined"
                     @focusout="updateTextData()"
                     v-model="text"
                 />
+            </div>
+            <div
+                v-if="counter && canEditComponent"
+                class="mt-1 text-xs text-end"
+                :class="counter.exceeded ? 'text-danger' : (inSidebar ? 'text-white/70' : 'text-text-muted')"
+            >
+                {{ counter.label }}
             </div>
             <!-- Nur-Lesen: Text anzeigen -->
             <div
@@ -44,6 +52,7 @@ import { createComponentTextSave } from "@/Composeables/componentTextSave.js";
 
 import InfoButtonComponent from "@/Pages/Projects/Tab/Components/InfoButtonComponent.vue";
 import BaseTextarea from "@/Artwork/Inputs/BaseTextarea.vue";
+import { componentTextCounter, componentTextLimit } from "@/Helper/componentTextLimit.js";
 
 defineOptions({ name: "TextArea" });
 
@@ -68,6 +77,10 @@ const text = ref(
         ? props.data.project_value.text_without_html
         : props.data.data.text
 );
+// Zeichenbegrenzung der Komponente (Einstellung je Komponente)
+const maxLength = computed(() => componentTextLimit(props.data.data));
+const counter = computed(() => componentTextCounter(text.value, props.data.data));
+
 // Während getippt wird, überschreiben Live-Updates (Broadcast) die ungespeicherte Eingabe nicht
 const isFocused = ref(false);
 

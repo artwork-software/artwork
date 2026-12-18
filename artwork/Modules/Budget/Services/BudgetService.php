@@ -31,6 +31,9 @@ use Illuminate\Support\Facades\DB;
 
 class BudgetService
 {
+    /** Anzeige von Sachkonto und Kostenstelle je Person: Nummer – Name, nur Nummer oder nur Name. */
+    public const ACCOUNT_DISPLAY_MODES = ['both', 'number', 'name'];
+
     public function __construct(
         private readonly ColumnService $columnService,
         private readonly MainPositionService $mainPositionService,
@@ -233,6 +236,9 @@ class BudgetService
             $this->budgetCacheService->setBudgetPayload($project->id, $cachedPayload);
         }
 
+        // Der Cache gilt für alle; die Anzeige von Sachkonto und Kostenstelle ist persönlich
+        $this->applyAccountDisplayValues($cachedPayload['table']);
+
         $viewer = Auth::user();
         // Wie im Frontend (hasBudgetAccess): Admin, globaler Budgetzugriff oder access_budget im Team.
         $hasBudgetAccess = EnsureUserCanAccessProjectBudget::canAccessProjectBudget($viewer, $project);
@@ -393,6 +399,7 @@ class BudgetService
 
         /** @var Table $freshTable */
         $freshTable = $payload['table'];
+        $this->applyAccountDisplayValues($freshTable);
 
         $patch = [
             'rowCells' => [],
@@ -423,6 +430,7 @@ class BudgetService
                             'verified_value' => $cell->verified_value,
                             'commented' => $cell->commented,
                             'display_value' => $cell->getAttribute('display_value'),
+                            'account_title' => $cell->getAttribute('account_title'),
                             'sage_value' => $cell->getAttribute('sage_value'),
                             'current_value' => $cell->getAttribute('current_value'),
                         ];
@@ -878,9 +886,10 @@ class BudgetService
      * Attribut `display_value` an.
      */
     /**
-     * Bei aktiver Kontenverwaltung: KTO-/KST-Zellen bekommen `display_value` gemäß der instanzweiten
-     * Anzeige-Einstellung (Nummer – Name, nur Name oder nur Nummer; siehe formatAccountDisplayValue).
-     * Ohne hinterlegtes Konto bleibt display_value null → Frontend zeigt die Rohnummer.
+     * Bei aktiver Kontenverwaltung: KTO-/KST-Zellen bekommen den hinterlegten Namen als `account_title`
+     * (null ohne hinterlegtes Konto). Das ist für alle gleich und liegt deshalb im Payload-Cache; die
+     * persönliche Anzeige (`display_value`) setzt applyAccountDisplayValues je Anfrage. Mit
+     * `account_title` kann das Frontend die Anzeige außerdem ohne Neuladen umstellen.
      */
     private function enrichAccountManagementDisplayValues(?Table $table): void
     {
@@ -949,16 +958,40 @@ class BudgetService
                         }
 
                         if ((int) $cell->column_id === (int) $ktoColumnId) {
-                            $cell->setAttribute(
-                                'display_value',
-                                self::formatAccountDisplayValue($rawValue, $accountTitlesByNumber->get($rawValue))
-                            );
+                            $title = $accountTitlesByNumber->get($rawValue);
                         } elseif ((int) $cell->column_id === (int) $kstColumnId) {
-                            $cell->setAttribute(
-                                'display_value',
-                                self::formatAccountDisplayValue($rawValue, $costUnitTitlesByNumber->get($rawValue))
-                            );
+                            $title = $costUnitTitlesByNumber->get($rawValue);
+                        } else {
+                            continue;
                         }
+
+                        $cell->setAttribute('account_title', $title);
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Setzt `display_value` der KTO-/KST-Zellen gemäß der persönlichen Einstellung der angemeldeten
+     * Person. Läuft nach dem Lesen aus dem Payload-Cache, weil der Cache für alle gilt.
+     * Ohne hinterlegtes Konto bleibt display_value null → Frontend zeigt die Rohnummer.
+     */
+    private function applyAccountDisplayValues(?Table $table): void
+    {
+        foreach ($table?->mainPositions ?? [] as $mainPosition) {
+            foreach ($mainPosition->subPositions ?? [] as $subPosition) {
+                foreach ($subPosition->subPositionRows ?? [] as $row) {
+                    foreach ($row->cells ?? [] as $cell) {
+                        $attributes = $cell->getAttributes();
+                        if (!array_key_exists('account_title', $attributes)) {
+                            continue;
+                        }
+
+                        $cell->setAttribute('display_value', self::formatAccountDisplayValue(
+                            trim((string) ($cell->value ?? '')),
+                            $attributes['account_title']
+                        ));
                     }
                 }
             }
@@ -967,12 +1000,15 @@ class BudgetService
 
     /**
      * Einheitliche Darstellung von KTO/KST (Tabelle, Suche und Excel-Export nutzen dasselbe Format),
-     * gemäß instanzweiter Einstellung: „Nummer – Name“ (both), nur Name (name) oder nur Nummer
-     * (number). null bedeutet: Rohnummer anzeigen (auch ohne hinterlegten Namen).
+     * gemäß der persönlichen Einstellung der angemeldeten Person: „Nummer – Name“ (both), nur Name
+     * (name) oder nur Nummer (number). null bedeutet: Rohnummer anzeigen (auch ohne hinterlegten Namen).
      */
     public static function formatAccountDisplayValue(string $number, ?string $title, ?string $mode = null): ?string
     {
-        $mode ??= app(GeneralSettings::class)->budget_account_display;
+        $mode ??= Auth::user()?->budget_account_display;
+        if (!in_array($mode, self::ACCOUNT_DISPLAY_MODES, true)) {
+            $mode = self::ACCOUNT_DISPLAY_MODES[0];
+        }
 
         if ($mode === 'number' || $title === null || trim($title) === '') {
             return null;

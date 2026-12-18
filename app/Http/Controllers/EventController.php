@@ -52,6 +52,7 @@ use Artwork\Modules\Event\Services\SeriesEventsService;
 use Artwork\Modules\Event\Models\EventProperty;
 use Artwork\Modules\Event\Services\EventPropertyService;
 use Artwork\Modules\Notification\Services\NotificationDialogDataService;
+use Artwork\Modules\Onboarding\Services\DashboardOnboardingService;
 use Artwork\Modules\EventType\Http\Resources\EventTypeResource;
 use Artwork\Modules\EventType\Models\EventType;
 use Artwork\Modules\Filter\Services\FilterService;
@@ -1337,7 +1338,8 @@ class EventController extends Controller
     public function showDashboardPage(
         GlobalNotificationService $globalNotificationService,
         CarbonService $carbonService,
-        EventPropertyService $eventPropertyService
+        EventPropertyService $eventPropertyService,
+        DashboardOnboardingService $dashboardOnboardingService
     ): Response {
         $tasks = Task::query()
             ->where('done', false)
@@ -1492,7 +1494,12 @@ class EventController extends Controller
                 ->getFirstProjectTabWithTypeIdOrFirstProjectTabId(ProjectTabComponentEnum::BUDGET),
             'first_project_calendar_tab_id' => $this->projectTabService
                 ->getFirstProjectTabWithTypeIdOrFirstProjectTabId(ProjectTabComponentEnum::CALENDAR),
-            'event_properties' => $eventPropertyService->getAll()
+            'event_properties' => $eventPropertyService->getAll(),
+            // Einstieg: Einrichtung des Hauses für Admins, erste Schritte für neue Personen
+            'onboarding' => [
+                'setupChecklist' => $dashboardOnboardingService->setupChecklist($user),
+                'firstSteps' => $dashboardOnboardingService->firstSteps($user),
+            ],
         ]);
     }
 
@@ -1685,7 +1692,7 @@ class EventController extends Controller
                     ]);
                 }
 
-                abort(403);
+                abort(403, __('You are not allowed to create events without a room.'));
             }
 
             return $isOption;
@@ -1702,7 +1709,9 @@ class EventController extends Controller
 
         if (!$isOption && !$canBookDirectly) {
             if (!$canRequest) {
-                abort(403);
+                abort(403, __(
+                    'To create events you need a calendar permission or a role as room admin or requester in this room.'
+                ));
             }
 
             $isOption = true;
@@ -1710,7 +1719,7 @@ class EventController extends Controller
 
         // Request booking (isOption=true): must have global request permission or room-specific can_request
         if ($isOption && !$canRequest) {
-            abort(403);
+            abort(403, __('You are not allowed to request this room.'));
         }
 
         return $isOption;
@@ -1932,7 +1941,12 @@ class EventController extends Controller
         EventUpdateRequest $request,
         Event $event
     ): ?JsonResponse {
-        $this->authorize('update', $event);
+        // Ohne volles Bearbeiten-Recht reicht „Name, Termintyp und Uhrzeit von Terminen ändern“: dann zählen nur
+        // diese Felder, alles andere aus der Anfrage wird verworfen, bevor irgendetwas davon gelesen wird.
+        if ($request->user()->cannot('update', $event)) {
+            $this->authorize('updateBasics', $event);
+            $request->restrictToBasics($event);
+        }
 
         $shouldAcceptRoomRequest = $event->occupancy_option &&
             $request->has('isOption') &&
@@ -4854,6 +4868,8 @@ class EventController extends Controller
         return new JsonResponse([
             'description' => $event->description,
             'can_update' => $this->authManager->user()?->can('update', $event) ?? false,
+            // Nur Terminname, Termintyp und Uhrzeit: der Dialog sperrt dann alle übrigen Bereiche
+            'can_update_basics' => $this->authManager->user()?->can('updateBasics', $event) ?? false,
             // schaltet den Papierkorb-Knopf im Dialog nach derselben Policy wie das Löschen
             'can_delete' => $this->authManager->user()?->can('delete', $event) ?? false,
             // blendet Zusagen/optional zusagen und den Kommentar der Raumverwaltung für Anfragende aus
@@ -5362,6 +5378,88 @@ class EventController extends Controller
         return response()->json([
             'moved' => count($movedEvents),
             'rooms' => collect($movedEvents)->pluck('room_id')->filter()->unique()->values(),
+        ]);
+    }
+
+    /**
+     * Tagesansicht: ein Termin wird per Drag & Drop auf eine andere Uhrzeit, einen anderen Tag oder in einen
+     * anderen Raum gezogen. Die Dauer bleibt erhalten. Es gelten dieselben Regeln wie im Terminfenster: die
+     * Uhrzeit am selben Tag ändert, wer die Eckdaten bearbeiten darf; Tag oder Raum nur, wer den Termin
+     * bearbeiten darf, ein Raumwechsel braucht dazu das Buchungs- oder Anfragerecht im Zielraum. Ohne
+     * Direktbuchrecht wird der verschobene Termin zur Raumanfrage. Schichten sind eigenständig und bleiben stehen.
+     */
+    public function moveInDailyView(Request $request, Event $event): JsonResponse
+    {
+        // Mindestens die Eckdaten ändern dürfen; Tag oder Raum verlangen unten das volle Bearbeiten-Recht
+        $this->authorize('updateBasics', $event);
+        $validated = $request->validate([
+            'start' => ['required', 'date_format:Y-m-d H:i'],
+            'room_id' => ['nullable', 'integer', Rule::exists('rooms', 'id')->whereNull('deleted_at')],
+        ]);
+
+        $oldStart = Carbon::parse($event->getAttribute('start_time'));
+        $oldEnd = Carbon::parse($event->getAttribute('end_time'));
+        $newStart = Carbon::createFromFormat('Y-m-d H:i', $validated['start'])->startOfMinute();
+        // Termine ohne Raum bleiben ohne Raum, solange kein Zielraum mitkommt
+        $currentRoomId = $event->getAttribute('room_id') !== null ? (int) $event->getAttribute('room_id') : null;
+        $targetRoomId = isset($validated['room_id']) ? (int) $validated['room_id'] : $currentRoomId;
+        $changesRoom = $targetRoomId !== $currentRoomId;
+        $changesDay = !$oldStart->isSameDay($newStart);
+
+        $this->authorize($changesRoom || $changesDay ? 'update' : 'updateBasics', $event);
+
+        // Ganztägige und mehrtägige Termine wandern nur um ganze Tage oder in einen anderen Raum (Kalender-Raster)
+        $spansDays = $event->getAttribute('allDay') || !$oldStart->isSameDay($oldEnd);
+        if ($spansDays && $newStart->format('H:i') !== $oldStart->format('H:i')) {
+            throw ValidationException::withMessages([
+                'start' => __('All-day events and events over several days can only be moved by whole days.'),
+            ]);
+        }
+
+        if ($changesRoom) {
+            /** @var User $user */
+            $user = $this->authManager->user();
+            abort_unless(
+                app(EventRoomBookingService::class)->mayMoveInto(
+                    $user,
+                    (bool) $event->getAttribute('is_planning'),
+                    Room::query()->findOrFail($targetRoomId)
+                ),
+                403
+            );
+        }
+
+        if ($newStart->equalTo($oldStart) && !$changesRoom) {
+            return response()->json(['moved' => false, 'became_room_request' => false]);
+        }
+
+        $wasRoomRequest = (bool) $event->getAttribute('occupancy_option');
+        DB::transaction(function () use ($event, $oldStart, $oldEnd, $newStart, $targetRoomId): void {
+            $approvalBefore = $this->changeApprovalService->snapshot($event);
+            $event->setAttribute('room_id', $targetRoomId);
+            $event->setAttribute('start_time', $newStart);
+            $event->setAttribute('end_time', $newStart->copy()->addSeconds($oldStart->diffInSeconds($oldEnd)));
+            if ($event->getAttribute('is_series')) {
+                // Einzeln verschobener Serientermin: beim Neu-Ausrollen der Serie schützen
+                $event->setAttribute('is_series_exception', true);
+            }
+            $event->save();
+            $this->changeApprovalService->applyAfterChange($this->authManager->user(), $event, $approvalBefore);
+        }, attempts: 3);
+
+        if ($event->getAttribute('occupancy_option') && !$event->getAttribute('is_planning')) {
+            try {
+                $event->unsetRelation('room');
+                $this->roomRequestNotificationService->notifyRoomAdmins($event);
+            } catch (Throwable $exception) {
+                report($exception);
+            }
+        }
+        $this->broadcastCreatedEventsAfterResponse([$event]);
+
+        return response()->json([
+            'moved' => true,
+            'became_room_request' => !$wasRoomRequest && (bool) $event->getAttribute('occupancy_option'),
         ]);
     }
 

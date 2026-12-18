@@ -12,6 +12,7 @@
                 'The rules apply to the whole instance. Every switch on this tab is saved immediately.',
             ]"
         />
+        <ReadOnlyNotice v-if="!canEdit" class="mb-4" permission="Project settings" />
 
         <div class="space-y-4 pb-8">
             <SettingsCard
@@ -66,6 +67,7 @@ import {router, usePage} from '@inertiajs/vue3'
 import {useI18n} from 'vue-i18n'
 import ProjectSettingsHeader from '@/Pages/Settings/Components/ProjectSettingsHeader.vue'
 import SettingsGuideBanner from '@/Artwork/Guide/SettingsGuideBanner.vue'
+import ReadOnlyNotice from '@/Artwork/Feedback/ReadOnlyNotice.vue'
 import SettingsCard from '@/Artwork/Settings/SettingsCard.vue'
 import ArtworkBaseToggle from '@/Artwork/Toggles/ArtworkBaseToggle.vue'
 import {usePermission} from '@/Composeables/Permission.js'

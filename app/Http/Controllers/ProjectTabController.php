@@ -74,6 +74,14 @@ class ProjectTabController extends Controller
                         /** @var \Illuminate\Database\Eloquent\Builder $q */
                         $q->select('departments.id', 'departments.name', 'departments.svg_name');
                     },
+                    'editingUsers' => function ($q): void {
+                        /** @var \Illuminate\Database\Eloquent\Builder $q */
+                        $q->select('users.id', 'users.first_name', 'users.last_name');
+                    },
+                    'editingDepartments' => function ($q): void {
+                        /** @var \Illuminate\Database\Eloquent\Builder $q */
+                        $q->select('departments.id', 'departments.name', 'departments.svg_name');
+                    },
 
                     // Haupt-Komponenten im Tab
                     'components' => function ($query): void {
@@ -242,7 +250,8 @@ class ProjectTabController extends Controller
      * doppeltem Namen (Altbestand, Vorlagen) lassen sich weiter bearbeiten.
      *
      * @return array{name: string, visible_for_all: bool, visible_user_ids?: array<int, int>,
-     *     visible_department_ids?: array<int, int>}
+     *     visible_department_ids?: array<int, int>, editing_user_ids?: array<int, int>,
+     *     editing_department_ids?: array<int, int>}
      */
     private function validatedTab(Request $request, ?ProjectTab $projectTab = null): array
     {
@@ -253,6 +262,10 @@ class ProjectTabController extends Controller
             'visible_user_ids.*' => ['integer', 'exists:users,id'],
             'visible_department_ids' => ['array'],
             'visible_department_ids.*' => ['integer', 'exists:departments,id'],
+            'editing_user_ids' => ['array'],
+            'editing_user_ids.*' => ['integer', 'exists:users,id'],
+            'editing_department_ids' => ['array'],
+            'editing_department_ids.*' => ['integer', 'exists:departments,id'],
         ]);
 
         $data['name'] = trim($data['name']);
@@ -279,9 +292,27 @@ class ProjectTabController extends Controller
      */
     private function syncTabVisibility(ProjectTab $projectTab, array $data): void
     {
+        // Bearbeiten-Rechte werden nur geändert, wenn die Anfrage sie mitschickt
+        $editingUserIds = array_key_exists('editing_user_ids', $data)
+            ? $data['editing_user_ids']
+            : $projectTab->editingUsers()->pluck('users.id')->all();
+        $editingDepartmentIds = array_key_exists('editing_department_ids', $data)
+            ? $data['editing_department_ids']
+            : $projectTab->editingDepartments()->pluck('departments.id')->all();
+        $projectTab->editingUsers()->sync($editingUserIds);
+        $projectTab->editingDepartments()->sync($editingDepartmentIds);
+
         if (!$data['visible_for_all']) {
-            $projectTab->visibleUsers()->sync($data['visible_user_ids'] ?? []);
-            $projectTab->visibleDepartments()->sync($data['visible_department_ids'] ?? []);
+            // Wer den Reiter bearbeiten darf, muss ihn auch sehen
+            $projectTab->visibleUsers()->sync(
+                array_values(array_unique(array_merge($data['visible_user_ids'] ?? [], $editingUserIds)))
+            );
+            $projectTab->visibleDepartments()->sync(
+                array_values(array_unique(array_merge(
+                    $data['visible_department_ids'] ?? [],
+                    $editingDepartmentIds
+                )))
+            );
 
             return;
         }

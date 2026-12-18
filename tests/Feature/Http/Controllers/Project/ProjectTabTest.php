@@ -111,4 +111,19 @@ final class ProjectTabTest extends FeatureTestCase
             'projectTab' => $tab->id,
         ]))->assertNotFound();
     }
+
+    #[Test]
+    public function reloading_a_project_page_after_losing_access_shows_the_error_page_instead_of_looping(): void
+    {
+        $project = Project::factory()->create();
+        $tab = ProjectTab::factory()->create();
+        $this->actingAs(User::factory()->create());
+        $url = route('projects.tab', ['project' => $project->id, 'projectTab' => $tab->id]);
+
+        // von einer anderen Seite kommend: wie bisher zurück dorthin
+        $this->from(route('dashboard'))->get($url)->assertRedirect(route('dashboard'));
+
+        // die gesperrte Seite selbst ist die vorherige Seite: keine Weiterleitung auf sich selbst
+        $this->from($url)->get($url)->assertForbidden();
+    }
 }

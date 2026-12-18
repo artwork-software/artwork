@@ -24,6 +24,8 @@
             ]"
         />
 
+        <ReadOnlyNotice v-if="!canEdit" class="mb-4" permission="Project settings" />
+
         <SettingsCard
             :title="$t('Project roles')"
             :description="$t('The order of this list is the order in which the roles are offered in the project team. Drag a role to move it.')"
@@ -103,7 +105,7 @@
         <SettingsCard
             class="mt-4"
             :title="$t('Assign document requests automatically')"
-            :description="$t('If nobody is chosen in a new document request and exactly one person in the project team holds this role, the request is assigned to that person. With no or several such persons it stays unassigned.')"
+            :description="$t('If exactly one person in the project team holds this role, a new document request for the project suggests that person under &quot;Assign to user&quot;. The suggestion can be changed or removed there. With no or several such persons the field stays empty.')"
         >
             <div class="max-w-md">
                 <BaseCombobox
@@ -148,6 +150,7 @@ import {useI18n} from 'vue-i18n'
 import draggable from 'vuedraggable'
 import ProjectSettingsHeader from '@/Pages/Settings/Components/ProjectSettingsHeader.vue'
 import SettingsGuideBanner from '@/Artwork/Guide/SettingsGuideBanner.vue'
+import ReadOnlyNotice from '@/Artwork/Feedback/ReadOnlyNotice.vue'
 import SettingsCard from '@/Artwork/Settings/SettingsCard.vue'
 import SettingsRow from '@/Artwork/Settings/SettingsRow.vue'
 import SettingsRowAction from '@/Artwork/Settings/SettingsRowAction.vue'

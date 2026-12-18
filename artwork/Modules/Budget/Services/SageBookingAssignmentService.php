@@ -17,8 +17,11 @@ use Illuminate\Support\Collection;
 /**
  * Findet zu einer Sage-Buchung die Budgetzeile (KTO + KST) und ordnet sie dort zu.
  *
- * Soll-Buchungen suchen wie bisher in der ganzen Budgettabelle, Haben-Buchungen nur in der
- * Einnahmen-Tabelle. Beim KTO zählen führende Nullen nicht.
+ * Haben-Buchungen suchen nur in der Einnahmen-Tabelle. Soll-Buchungen gehören in die Ausgaben-Tabelle:
+ * passt dort eine Zeile, zählen Zeilen der Einnahmen-Tabelle nicht mit. So kann dasselbe Konto je eine
+ * Ausgaben- und eine Einnahmenzeile haben. Nur wenn in den Ausgaben nichts passt, sucht eine Soll-Buchung
+ * wie bisher auch in den Einnahmen (Buchungen ohne erkanntes Buchungskonto gelten als Soll).
+ * Beim KTO zählen führende Nullen nicht.
  */
 class SageBookingAssignmentService
 {
@@ -114,18 +117,39 @@ class SageBookingAssignmentService
      */
     public function findMatchingRows(Project $project, string $account, string $kst, string $bookingType): Collection
     {
+        if ($bookingType === SageBookingTypeEnum::Credit->value) {
+            return $this->findMatchingRowsInPositions($project, $account, $kst, true);
+        }
+
+        $costRows = $this->findMatchingRowsInPositions($project, $account, $kst, false);
+
+        return $costRows->isNotEmpty()
+            ? $costRows
+            : $this->findMatchingRowsInPositions($project, $account, $kst, true);
+    }
+
+    /**
+     * Passende Zeilen nur in der Einnahmen-Tabelle ($earnings) oder nur in der Ausgaben-Tabelle.
+     *
+     * @return Collection<int, SubPositionRow>
+     */
+    private function findMatchingRowsInPositions(
+        Project $project,
+        string $account,
+        string $kst,
+        bool $earnings
+    ): Collection {
         $rows = Collection::make();
         $normalizedAccount = SageBookingAccountResolver::normalizeAccountNumber($account);
         $kst = trim($kst);
-        $onlyEarnings = $bookingType === SageBookingTypeEnum::Credit->value;
 
         if ($normalizedAccount === '' || $kst === '') {
             return $rows;
         }
 
         $project->table?->mainPositions->each(
-            function (MainPosition $mainPosition) use ($rows, $normalizedAccount, $kst, $onlyEarnings): void {
-                if ($onlyEarnings && !$this->isEarningsPosition($mainPosition)) {
+            function (MainPosition $mainPosition) use ($rows, $normalizedAccount, $kst, $earnings): void {
+                if ($this->isEarningsPosition($mainPosition) !== $earnings) {
                     return;
                 }
 

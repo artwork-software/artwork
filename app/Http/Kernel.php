@@ -79,6 +79,7 @@ class Kernel extends HttpKernel
             HandleInertiaRequests::class,
             SetDeveloperEnvironment::class,
             UpdateUserStatus::class,
+            \Artwork\Modules\Permission\Denial\ForgetDeniedAbilities::class,
         ],
 
         'api' => [

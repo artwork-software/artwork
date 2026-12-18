@@ -3,10 +3,12 @@
 namespace Artwork\Modules\ArtistResidency\Http\Requests;
 
 use Artwork\Modules\Project\Models\Project;
+use Artwork\Modules\ArtistResidency\Services\ArtistResidencyContactTypeService;
 use Artwork\Modules\Crm\Enums\CrmSystemContactTypeEnum;
 use Artwork\Modules\Crm\Models\CrmContact;
 use Artwork\Modules\Crm\Rules\SafeCrmLinkValue;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class ArtistResidencyCreateRequest extends FormRequest
 {
@@ -46,7 +48,11 @@ class ArtistResidencyCreateRequest extends FormRequest
             'artist_crm_contact_id' => [
                 'nullable',
                 'integer',
-                CrmContact::existsOfTypeRule(CrmSystemContactTypeEnum::ARTIST),
+                // Künstler*innen und die in den Einstellungen freigeschalteten Kontaktarten
+                Rule::exists('crm_contacts', 'id')->whereIn(
+                    'crm_contact_type_id',
+                    app(ArtistResidencyContactTypeService::class)->allowedTypeIds()
+                ),
             ],
             'crm_property_values' => 'nullable|array',
             'crm_property_values.*' => ['nullable', 'string', new SafeCrmLinkValue()],
@@ -65,7 +71,7 @@ class ArtistResidencyCreateRequest extends FormRequest
             'type_of_room' => 'nullable|integer|exists:accommodation_room_types,id',
             'cost_per_night' => 'required|numeric|min:0',
             'daily_allowance' => 'required|numeric|min:0',
-            'additional_daily_allowance' => 'nullable|numeric|min:0',
+            'additional_daily_allowance' => 'nullable|numeric|min:0|multiple_of:0.5',
             'description' => 'nullable|string|max:65535',
             'breakfast_count' => 'nullable|integer|min:0',
             'breakfast_deduction_per_day' => 'nullable|numeric|min:0',

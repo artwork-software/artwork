@@ -10,9 +10,18 @@
             rows="6"
             :placeholder="schema.placeholder"
             :disabled="!editable"
+            :maxlength="maxLength ?? undefined"
             class="block w-full rounded-lg border border-border bg-white px-3 py-2 text-base sm:text-sm focus:border-accent-600 focus:outline-none focus:ring-1 focus:ring-accent-600 disabled:bg-surface-sunken disabled:text-text-subtle"
             @blur="saveIfChanged"
         />
+
+        <p
+            v-if="counter && editable"
+            class="mt-1 text-xs text-end"
+            :class="counter.exceeded ? 'text-danger' : 'text-text-muted'"
+        >
+            {{ counter.label }}
+        </p>
 
         <p v-if="status === 'saved'" class="mt-1 text-xs text-success">{{ $t('Saved') }}</p>
         <p v-if="status === 'error'" class="mt-1 text-xs text-danger">{{ $t('Could not save. Try again.') }}</p>
@@ -22,6 +31,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { useExternalComponentSave } from '../useExternalComponentSave.js'
+import { componentTextCounter, componentTextLimit } from '@/Helper/componentTextLimit.js'
 
 const props = defineProps({
     component: { type: Object, required: true },
@@ -44,6 +54,9 @@ function fromStored(value) {
 const initial = fromStored(props.component.value?.text ?? schema.value.text)
 const text = ref(initial)
 const lastSaved = ref(initial)
+
+const maxLength = computed(() => componentTextLimit(props.component.data_schema))
+const counter = computed(() => componentTextCounter(text.value, props.component.data_schema))
 
 const { status, save } = useExternalComponentSave(props.projectId, props.tabId, props.component.component_id)
 

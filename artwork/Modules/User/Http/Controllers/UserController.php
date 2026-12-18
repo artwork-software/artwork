@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use Spatie\Activitylog\Models\Activity;
 use Artwork\Core\Http\Requests\SearchRequest;
 use Artwork\Core\Localization\SupportedLocales;
+use Artwork\Modules\Budget\Services\BudgetService;
 use Artwork\Modules\Calendar\Services\CalendarService;
 use Artwork\Modules\Craft\Models\Craft;
 use Artwork\Modules\Craft\Services\CraftService;
@@ -686,7 +687,11 @@ class UserController extends Controller
 
     public function showUserWorkTimes(User $user): Response|ResponseFactory
     {
-        abort_unless(WorkTimeAccounting::isEnabled(), 403);
+        abort_unless(
+            WorkTimeAccounting::isEnabled(),
+            403,
+            __('Working time accounts are switched off for this house.')
+        );
 
         $startInput = request()->input('start');
         $endInput = request()->input('end');
@@ -856,7 +861,11 @@ class UserController extends Controller
 
     public function shiftUserInfoWorktimes(User $user): JsonResponse
     {
-        abort_unless(WorkTimeAccounting::isEnabled(), 403);
+        abort_unless(
+            WorkTimeAccounting::isEnabled(),
+            403,
+            __('Working time accounts are switched off for this house.')
+        );
         $this->authorizeHourAccountAccess($user);
         $start = $this->parseDateOrDefault(request()->input('start'), Carbon::now()->startOfMonth())->startOfDay();
         $end = $this->parseDateOrDefault(request()->input('end'), $start->copy()->endOfMonth())->startOfDay();
@@ -1138,7 +1147,11 @@ class UserController extends Controller
 
     public function shiftUserInfoOvertime(User $user): JsonResponse
     {
-        abort_unless(WorkTimeAccounting::isEnabled(), 403);
+        abort_unless(
+            WorkTimeAccounting::isEnabled(),
+            403,
+            __('Working time accounts are switched off for this house.')
+        );
         $this->authorizeHourAccountAccess($user);
 
         return response()->json($this->buildOvertimePayload($user));
@@ -1168,7 +1181,11 @@ class UserController extends Controller
 
     public function editUserOvertime(User $user): Response|ResponseFactory
     {
-        abort_unless(WorkTimeAccounting::isEnabled(), 403);
+        abort_unless(
+            WorkTimeAccounting::isEnabled(),
+            403,
+            __('Working time accounts are switched off for this house.')
+        );
 
         return inertia('Users/UserOvertime', [
             'userToEdit' => new UserShowResource($user),
@@ -1179,7 +1196,11 @@ class UserController extends Controller
 
     public function payOutOvertime(Request $request, User $user, OvertimeService $service): JsonResponse
     {
-        abort_unless(WorkTimeAccounting::isEnabled(), 403);
+        abort_unless(
+            WorkTimeAccounting::isEnabled(),
+            403,
+            __('Working time accounts are switched off for this house.')
+        );
 
         $validated = $request->validate([
             'minutes' => 'required|integer|min:1',
@@ -1656,7 +1677,7 @@ class UserController extends Controller
             ]);
         }
 
-        $roomAdminTeamLocked = false;
+        $teamLockedMessage = null;
         $ownTeamsLocked = false;
         if (Auth::user()->canAny([PermissionEnum::TEAM_UPDATE->value, PermissionEnum::MA_MANAGER->value])) {
             $requestedIds = collect($request->departments)->map(fn ($department) => (int) $department['id']);
@@ -1670,15 +1691,19 @@ class UserController extends Controller
                 $requestedIds = $currentIds;
             }
 
-            // Teams mit Raumadmin-Zugriff nur mit dem Recht, Räume zu bearbeiten (DepartmentPolicy) –
-            // ohne bleibt die Mitgliedschaft in diesen Teams unverändert
+            // Teams mit Raumadmin-Zugriff nur mit dem Recht, Räume zu bearbeiten, Teams mit eigenen Rechten
+            // nur, wer diese Rechte selbst hat (DepartmentPolicy). Sonst bleibt die Mitgliedschaft dort unverändert.
             $lockedIds = Department::query()
                 ->whereIn('id', $requestedIds->diff($currentIds)->merge($currentIds->diff($requestedIds))->all())
                 ->get()
-                ->filter(fn (Department $department) => Gate::denies('changeRoomAdminMembers', $department))
+                ->filter(function (Department $department) use (&$teamLockedMessage): bool {
+                    $message = app(DepartmentPolicy::class)->membersLockedMessage(Auth::user(), $department);
+                    $teamLockedMessage ??= $message;
+
+                    return $message !== null;
+                })
                 ->modelKeys();
             if ($lockedIds !== []) {
-                $roomAdminTeamLocked = true;
                 $requestedIds = $requestedIds->reject(fn (int $id) => in_array($id, $lockedIds, true))
                     ->merge($currentIds->intersect($lockedIds));
             }
@@ -1694,8 +1719,8 @@ class UserController extends Controller
             return Redirect::back()->with('error', __(DepartmentPolicy::OWN_TEAMS_LOCKED_MESSAGE));
         }
 
-        if ($roomAdminTeamLocked) {
-            return Redirect::back()->with('error', __(DepartmentPolicy::ROOM_ADMIN_TEAM_LOCKED_MESSAGE));
+        if ($teamLockedMessage !== null) {
+            return Redirect::back()->with('error', __($teamLockedMessage));
         }
 
         return Redirect::back();
@@ -2461,6 +2486,18 @@ class UserController extends Controller
         $this->authorize('updateOwnPreferences', $user);
 
         $user->update($request->only('shift_period_on_start_date_change'));
+    }
+
+    /**
+     * Persönliche Anzeige von Sachkonto und Kostenstelle in der Budgettabelle und im Budget-Export.
+     */
+    public function updateBudgetAccountDisplay(User $user, Request $request): void
+    {
+        $this->authorize('updateOwnPreferences', $user);
+
+        $user->update($request->validate([
+            'budget_account_display' => ['required', 'string', Rule::in(BudgetService::ACCOUNT_DISPLAY_MODES)],
+        ]));
     }
 
     /**

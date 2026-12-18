@@ -32,11 +32,6 @@ class GeneralSettings extends Settings
 
     public bool $budget_account_management_global;
 
-    /** Anzeige von Sachkonto und Kostenstelle im Budget: both (Nummer – Name), number oder name. */
-    public string $budget_account_display = 'both';
-
-    public const BUDGET_ACCOUNT_DISPLAY_MODES = ['both', 'number', 'name'];
-
     public array $allowed_project_file_mimetypes;
     public array $allowed_room_file_mimetypes;
     public array $allowed_branding_file_mimetypes;
@@ -77,6 +72,14 @@ class GeneralSettings extends Settings
         ['key' => 'last_name', 'enabled' => false],
     ];
 
+    /**
+     * Kontaktarten (Adressbücher), aus denen sich neben Künstler*innen Personen einem Aufenthalt zuweisen
+     * lassen. Leer = nur Künstler*innen.
+     *
+     * @var list<int>
+     */
+    public array $artist_residency_contact_type_ids = [];
+
     public string $letterhead_name = '';
     public string $letterhead_street = '';
     public string $letterhead_zip_code = '';
@@ -97,6 +100,10 @@ class GeneralSettings extends Settings
     // true: Artikelbilder bleiben wie hochgeladen; false: neue und vorhandene Bilder werden verkleinert
     // und verdichtet, das Original wird dabei ersetzt.
     public bool $inventory_article_image_keep_original = true;
+
+    // Ansprechweg bei fehlenden Rechten (z. B. "IT-Support, Tel. 123"); steht in jeder Ablehnungsmeldung.
+    // Leer: allgemeiner Hinweis auf Personen mit Admin-Rechten.
+    public string $permission_contact_hint = '';
 
     public static function group(): string
     {

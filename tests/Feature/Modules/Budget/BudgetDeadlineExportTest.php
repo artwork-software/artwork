@@ -230,13 +230,20 @@ final class BudgetDeadlineExportTest extends FeatureTestCase
         $this->assertContains('Ist Kosten', $headings);
         $this->assertContains('Ist Ergebnis', $headings);
         $this->assertContains('Vorschau Ergebnis', $headings);
-        $this->assertNotContains('Varianz Kosten', $headings);
+        $this->assertContains('Varianz Kosten', $headings);
 
         $forecastRow = array_combine($headings, $this->cells($html, 'td', 0));
         $sageRow = array_combine($headings, $this->cells($html, 'td', 1));
         $this->assertSame('', $forecastRow['Buchungstext']);
         $this->assertSame('Rechnung Tischlerei Nord', $sageRow['Buchungstext']);
         $this->assertEquals(250.5, $sageRow['Ist Kosten']);
+        // Varianz = Ist − Vorschau steht auf der Budgetzeile, wie im aggregierten Export; die
+        // Buchungszeile bleibt leer, damit die Spaltensumme stimmt
+        $this->assertEquals(-749.5, $forecastRow['Varianz Kosten']);
+        $this->assertEquals(0, $forecastRow['Varianz Erlöse']);
+        $this->assertEquals(749.5, $forecastRow['Varianz Ergebnis']);
+        $this->assertSame('', $sageRow['Varianz Kosten']);
+        $this->assertSame('', $sageRow['Varianz Ergebnis']);
     }
 
     #[Test]

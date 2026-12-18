@@ -12,7 +12,6 @@ use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Redirect;
-use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 
 class GeneralSettingsController extends Controller
@@ -30,24 +29,6 @@ class GeneralSettingsController extends Controller
         $this->authorize('updateBudgetAccountManagementGlobal', GeneralSettings::class);
 
         $this->generalSettingsService->updateBudgetAccountManagementGlobalFromRequest($request);
-
-        return Redirect::back()->with('success', __('flash-messages.budget-general-setting.success.update'));
-    }
-
-    /**
-     * Instanzweit: ob Sachkonto und Kostenstelle im Budget als Nummer, Name oder beides erscheinen.
-     *
-     * @throws AuthorizationException
-     */
-    public function updateBudgetAccountDisplay(Request $request): RedirectResponse
-    {
-        $this->authorize('updateBudgetAccountManagementGlobal', GeneralSettings::class);
-
-        $validated = $request->validate([
-            'mode' => ['required', 'string', Rule::in(GeneralSettings::BUDGET_ACCOUNT_DISPLAY_MODES)],
-        ]);
-
-        $this->generalSettingsService->updateBudgetAccountDisplay($validated['mode']);
 
         return Redirect::back()->with('success', __('flash-messages.budget-general-setting.success.update'));
     }

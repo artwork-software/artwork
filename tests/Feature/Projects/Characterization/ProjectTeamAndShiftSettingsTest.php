@@ -252,6 +252,31 @@ final class ProjectTeamAndShiftSettingsTest extends FeatureTestCase
     }
 
     #[Test]
+    public function global_write_permission_alone_does_not_allow_duplicating(): void
+    {
+        $this->actingAsUserWith(PermissionEnum::WRITE_PROJECTS->value);
+        $project = Project::factory()->create(['name' => 'Nur Schreibrecht']);
+
+        $this->post(route('projects.duplicate', $project))->assertForbidden();
+
+        $this->assertSame(1, Project::query()->where('name', 'like', '%Nur Schreibrecht%')->count());
+    }
+
+    #[Test]
+    public function global_write_permission_with_create_permission_allows_duplicating(): void
+    {
+        $this->actingAsUserWith([
+            PermissionEnum::WRITE_PROJECTS->value,
+            PermissionEnum::ADD_EDIT_OWN_PROJECT->value,
+        ]);
+        $project = Project::factory()->create(['name' => 'Schreiben und Anlegen']);
+
+        $this->post(route('projects.duplicate', $project))->assertRedirect();
+
+        $this->assertSame(2, Project::query()->where('name', 'like', '%Schreiben und Anlegen%')->count());
+    }
+
+    #[Test]
     public function a_team_member_with_create_permission_can_duplicate_the_project(): void
     {
         $user = $this->actingAsUserWith(PermissionEnum::ADD_EDIT_OWN_PROJECT->value);

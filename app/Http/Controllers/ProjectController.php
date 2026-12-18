@@ -6,6 +6,7 @@ use Artwork\Core\FileHandling\Upload\SafeUploadFile;
 use App\Settings\EventSettings;
 use Artwork\Core\FileHandling\Naming\StoredFileName;
 use Artwork\Core\Http\Requests\SearchRequest;
+use Artwork\Modules\ArtistResidency\Services\ArtistResidencyContactTypeService;
 use Artwork\Modules\Area\Services\AreaService;
 use Artwork\Modules\Budget\Enums\BudgetTypeEnum;
 use Artwork\Modules\Budget\Exports\BudgetExport;
@@ -63,6 +64,7 @@ use Artwork\Modules\Inventory\Services\InventoryUserFilterShareService;
 use Artwork\Modules\BusinessIntelligence\Services\BiProjectMetricsService;
 use Artwork\Modules\Notification\Services\DatabaseNotificationService;
 use Artwork\Modules\Department\Models\Department;
+use Artwork\Modules\DocumentRequest\Services\DocumentRequestAutoAssignService;
 use Artwork\Modules\Event\Models\Event;
 use Artwork\Modules\Event\Models\EventStatus;
 use Artwork\Modules\Event\Services\EventService;
@@ -102,6 +104,7 @@ use Artwork\Modules\Project\Models\ProjectRole;
 use Artwork\Modules\Project\Models\ProjectComponentValue;
 use Artwork\Modules\Project\Models\ProjectState;
 use Artwork\Modules\Project\Services\ProjectComponentContentCopyService;
+use Artwork\Modules\Project\Services\ProjectComponentEditGrantService;
 use Artwork\Modules\Project\Services\ProjectComponentVisibilityService;
 use Artwork\Modules\Project\Services\CommentService;
 use Artwork\Modules\Project\Services\ProjectFileService;
@@ -249,9 +252,27 @@ class ProjectController extends Controller
             [
                 'sort_by' => $sortEnum?->name,
                 'project_state_ids' => $projectStateIds->toArray(),
-                'project_filters' => $projectFilters->toArray()
+                'project_filters' => $projectFilters->toArray(),
+                'project_category_ids' => $request->collect('project_category_ids')->map(fn ($id) => (int) $id)->all(),
+                'project_genre_ids' => $request->collect('project_genre_ids')->map(fn ($id) => (int) $id)->all(),
+                'project_sector_ids' => $request->collect('project_sector_ids')->map(fn ($id) => (int) $id)->all(),
             ]
         );
+    }
+
+    /**
+     * Gespeicherte Filter nach Kategorie, Genre und Bereich in der Form, die ProjectService erwartet.
+     *
+     * @param array<string, mixed> $settings
+     * @return array{category_ids: array<int, int>, genre_ids: array<int, int>, sector_ids: array<int, int>}
+     */
+    private function classificationFiltersOf(array $settings): array
+    {
+        return [
+            'category_ids' => $settings['project_category_ids'] ?? [],
+            'genre_ids' => $settings['project_genre_ids'] ?? [],
+            'sector_ids' => $settings['project_sector_ids'] ?? [],
+        ];
     }
 
     /**
@@ -306,6 +327,7 @@ class ProjectController extends Controller
             ($settings['sort_by'] ?? null) ? ProjectSortEnum::from($settings['sort_by']) : null,
             Collection::make($settings['project_state_ids'] ?? []),
             Collection::make($settings['project_filters'] ?? []),
+            $this->classificationFiltersOf($settings),
         ));
     }
 
@@ -326,7 +348,8 @@ class ProjectController extends Controller
                  ? ProjectSortEnum::from($userProjectManagementSetting['sort_by'])
                  : null,
             Collection::make($userProjectManagementSetting['project_state_ids']),
-            Collection::make($userProjectManagementSetting['project_filters'])
+            Collection::make($userProjectManagementSetting['project_filters']),
+            $this->classificationFiltersOf($userProjectManagementSetting)
         );
 
         $components = $this->projectManagementBuilderService
@@ -748,8 +771,10 @@ class ProjectController extends Controller
         return Redirect::back();
     }
 
-    public function updateArtistResidencySettings(Request $request): RedirectResponse
-    {
+    public function updateArtistResidencySettings(
+        Request $request,
+        ArtistResidencyContactTypeService $contactTypeService
+    ): RedirectResponse {
         $validated = $request->validate([
             'breakfast_deduction_per_day' => 'required|numeric|min:0',
             'artist_residency_do_not_save_default' => 'required|boolean',
@@ -757,6 +782,11 @@ class ProjectController extends Controller
             'artist_residency_name_columns' => 'required|array',
             'artist_residency_name_columns.*.key' => 'required|string|in:name,first_name,last_name',
             'artist_residency_name_columns.*.enabled' => 'required|boolean',
+            'artist_residency_contact_type_ids' => 'sometimes|array',
+            'artist_residency_contact_type_ids.*' => [
+                'integer',
+                Rule::in($contactTypeService->selectableTypes()->pluck('id')->all()),
+            ],
         ]);
 
         $settings = app(\Artwork\Modules\GeneralSettings\Models\GeneralSettings::class);
@@ -771,6 +801,11 @@ class ProjectController extends Controller
             ],
             $validated['artist_residency_name_columns']
         );
+        if (array_key_exists('artist_residency_contact_type_ids', $validated)) {
+            $settings->artist_residency_contact_type_ids = array_values(array_unique(
+                array_map('intval', $validated['artist_residency_contact_type_ids'])
+            ));
+        }
         $settings->save();
 
         return Redirect::back()->with('success', __('Default values saved'));
@@ -844,6 +879,9 @@ class ProjectController extends Controller
             'budget_deadline' => $budgetDeadline,
             // Ein Termin eines Stichtag-Termintyps gibt den Stichtag vor: Feld gesperrt
             'budget_deadline_locked' => app(ProjectBudgetDeadlineService::class)->isDeterminedByEvents($project),
+            // Vorschlag für „Person zuweisen“ einer neuen Dokumentenanfrage (Projektrollen-Einstellung)
+            'document_request_default_assignee' => app(DocumentRequestAutoAssignService::class)
+                ->suggestionFor($project),
         ]);
     }
 
@@ -3168,6 +3206,11 @@ class ProjectController extends Controller
         // Eine Quelle für "darf in diesem Projekt schreiben" (ProjectPolicy::update); die
         // Komponenten-Einstellungen im Frontend können das nur weiter einschränken.
         $headerObject->canWriteProject = $authUser->can('update', $project);
+        $headerObject->canDuplicateProject = $authUser->can('duplicate', $project);
+        // Komponenten, die die Person auch ohne Schreibrecht im Projekt bearbeiten darf (Bearbeiten-Recht am
+        // Reiter, Option an der Komponente): hält canEditComponent() im Frontend deckungsgleich zur Policy.
+        $headerObject->directEditComponentIds = app(ProjectComponentEditGrantService::class)
+            ->directlyEditableComponentIds($authUser);
 
         $headerObject->projectCategoryIds = $project->categories()->pluck('category_id');
         $headerObject->projectGenreIds    = $project->genres()->pluck('genre_id');
@@ -4303,13 +4346,7 @@ class ProjectController extends Controller
         Project $project,
         Request $request
     ): JsonResponse|RedirectResponse {
-        // Duplizieren = Quelle sehen dürfen + Projekte anlegen dürfen oder im Projekt Leitung/Budgetzugriff
-        // haben (vorher reichte "eigene Projekte anlegen" für jedes fremde Projekt, auch ohne Sichtrecht)
-        $mayDuplicate = Gate::allows('create', Project::class)
-            || Auth::user()->can(PermissionEnum::WRITE_PROJECTS->value)
-            || $project->access_budget->contains(Auth::id())
-            || $project->managerUsers->contains(Auth::id());
-        if (Gate::denies('view', $project) || !$mayDuplicate) {
+        if (Gate::denies('duplicate', $project)) {
             return response()->json(['error' => 'Not authorized to duplicate this project.'], 403);
         }
 

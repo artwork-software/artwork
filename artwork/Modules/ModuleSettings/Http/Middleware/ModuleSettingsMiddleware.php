@@ -2,12 +2,12 @@
 
 namespace Artwork\Modules\ModuleSettings\Http\Middleware;
 
+use Artwork\Modules\ModuleSettings\Exceptions\ModuleDisabledException;
 use Artwork\Modules\ModuleSettings\Services\ModuleSettingsService;
 use Artwork\Modules\Role\Enums\RoleEnum;
 use Artwork\Modules\User\Services\UserService;
 use Closure;
 use Illuminate\Http\Request;
-use Spatie\Permission\Exceptions\UnauthorizedException;
 
 class ModuleSettingsMiddleware
 {
@@ -51,7 +51,7 @@ class ModuleSettingsMiddleware
 
     /**
      * Endpunkte unterhalb eines Modul-Präfixes, die andere Module brauchen und deshalb auch bei
-     * abgeschaltetem Modul erreichbar bleiben (sonst 401 im Budget, Projekt-Tab oder Projektteam).
+     * abgeschaltetem Modul erreichbar bleiben (sonst 403 im Budget, Projekt-Tab oder Projektteam).
      */
     private const CROSS_MODULE_PATTERNS = [
         '#^/money_sources/search(/|$)#',            // Finanzierungsquellen-Suche in Budget-Zellen
@@ -95,7 +95,8 @@ class ModuleSettingsMiddleware
             return $next($request);
         }
 
-        throw new UnauthorizedException(401);
+        // 403 mit Modulnamen: ein 401 hielt die Oberfläche für eine abgelaufene Sitzung.
+        throw new ModuleDisabledException($setting);
     }
 
     public static function resolveSetting(string $path): ?string

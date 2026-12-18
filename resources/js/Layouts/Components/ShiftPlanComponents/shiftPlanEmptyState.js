@@ -52,6 +52,25 @@ export const shiftPlanFilteredReasons = ({filtersActive = false, onlyNotFullySta
 };
 
 /**
+ * Übersetzungsschlüssel der Ursachen, warum die Listenansicht trotz vorhandener Schichten leer sein kann.
+ * Die Listenansicht blendet voll besetzte Schichten aus, solange "Show fully staffed shifts" aus ist.
+ *
+ * @param {{filtersActive?: boolean, showFullyStaffedShifts?: boolean}} causes
+ * @returns {string[]}
+ */
+export const shiftListEmptyReasons = ({filtersActive = false, showFullyStaffedShifts = false}) => {
+    const reasons = [];
+    if (!showFullyStaffedShifts) {
+        reasons.push('"Show fully staffed shifts" is off in the display settings: fully staffed shifts are hidden.');
+    }
+    if (filtersActive) {
+        reasons.push('A filter is active — shifts outside the filter are not shown.');
+    }
+
+    return reasons;
+};
+
+/**
  * Bricht bei der ersten sichtbaren Schicht ab — im Normalfall (Schichten sichtbar) also nach
  * wenigen Zellen. `getShifts` ist die bereits gefilterte (und gecachte) Zell-Abfrage der Ansicht.
  *

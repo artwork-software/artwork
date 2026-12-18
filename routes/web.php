@@ -925,6 +925,12 @@ Route::group(['middleware' => ['auth']], function (): void {
     Route::patch('/departments/{department}', [DepartmentController::class, 'update'])->name('departments.edit');
     Route::patch('/departments/{department}/remove/members', [DepartmentController::class, 'removeAllMembers'])
         ->name('departments.remove.members');
+    // Berechtigungs-Gruppen: Rechte des Teams (nur Admins) und Hinweis, was ein Mitglied beim Entfernen verliert
+    Route::patch('/departments/{department}/permissions', [DepartmentController::class, 'updatePermissions'])
+        ->middleware('role:artwork admin')
+        ->name('departments.permissions.update');
+    Route::get('/departments/{department}/members/{user}/removal-impact', [DepartmentController::class, 'removalImpact'])
+        ->name('departments.members.removal-impact');
     Route::delete('/departments/{department}', [DepartmentController::class, 'destroy'])->name('departments.destroy');
 
     //Projects
@@ -1592,6 +1598,9 @@ Route::group(['middleware' => ['auth']], function (): void {
         ->name('events.multi-cell.duplicate');
     Route::post('/events/multi-cell/move', [EventController::class, 'moveEventsToCell'])
         ->name('events.multi-cell.move');
+    // Tagesansicht: Termin per Drag & Drop auf andere Uhrzeit, anderen Tag oder Raum ziehen
+    Route::patch('/events/{event}/daily-view/move', [EventController::class, 'moveInDailyView'])
+        ->name('events.daily-view.move');
 
     // event.bulk.delete
     Route::delete('/events/bulk/delete', [EventController::class, 'bulkDeleteEvent'])
@@ -2065,6 +2074,11 @@ Route::group(['middleware' => ['auth']], function (): void {
         [UserController::class, 'updateShiftPeriodOnStartDateChange']
     )->name('user.update.shift_period_on_start_date_change');
 
+    Route::patch(
+        '/user/{user}/update/budget-account-display',
+        [UserController::class, 'updateBudgetAccountDisplay']
+    )->name('user.update.budget_account_display');
+
     Route::resource(
         'user.commentedBudgetItemsSettings',
         UserCommentedBudgetItemsSettingController::class
@@ -2509,11 +2523,6 @@ Route::group(['middleware' => ['auth']], function (): void {
             ]
         )->middleware('can:change budget settings')
             ->name('budget-settings.account-management.updateBudgetAccountManagementGlobal');
-        Route::patch(
-            '/account-management/display',
-            [GeneralSettingsController::class, 'updateBudgetAccountDisplay']
-        )->middleware('can:change budget settings')
-            ->name('budget-settings.account-management.updateDisplay');
         Route::post(
             '/account-management/account',
             [
@@ -3829,6 +3838,29 @@ Route::group(['middleware' => ['auth']], function (): void {
             'mergeAll',
         ])
             ->middleware('can:crm manager')->name('crm.duplicates.merge-all');
+
+        // Verknüpfungen eines Kontakts mit Organisationen bzw. einer Organisation mit ihren Kontakten
+        Route::get('/contacts/{crmContact}/links', [
+            \Artwork\Modules\Crm\Http\Controllers\CrmContactLinkController::class,
+            'index',
+        ])->middleware('can:can view crm')->name('crm.contacts.links.index');
+        Route::post('/contacts/{crmContact}/links', [
+            \Artwork\Modules\Crm\Http\Controllers\CrmContactLinkController::class,
+            'store',
+        ])->middleware('can:can view crm')->name('crm.contacts.links.store');
+        Route::patch('/contacts/{crmContact}/links/{crmContactLink}', [
+            \Artwork\Modules\Crm\Http\Controllers\CrmContactLinkController::class,
+            'update',
+        ])->middleware('can:can view crm')->name('crm.contacts.links.update');
+        Route::delete('/contacts/{crmContact}/links/{crmContactLink}', [
+            \Artwork\Modules\Crm\Http\Controllers\CrmContactLinkController::class,
+            'destroy',
+        ])->middleware('can:can view crm')->name('crm.contacts.links.destroy');
+        // Weitere Kontakttypen eines Kontakts
+        Route::post('/contacts/{crmContact}/types', [CrmContactController::class, 'addType'])
+            ->middleware('can:crm manager')->name('crm.contacts.types.add');
+        Route::delete('/contacts/{crmContact}/types/{crmContactType}', [CrmContactController::class, 'removeType'])
+            ->middleware('can:crm manager')->name('crm.contacts.types.remove');
 
         // Lookups werden auch außerhalb des CRM genutzt → Gate crm.contacts.lookup (AuthServiceProvider)
         Route::get('/contacts-search', [CrmContactController::class, 'search'])

@@ -82,7 +82,7 @@
                 'artwork admins can do everything. For everyone else, a permission only takes effect when its module is enabled in the system settings.',
                 'Permissions are grouped by module in the order of the main menu. Levels build on each other: a higher level always includes the lower ones.',
                 'Some permissions need another permission, a setting or an interface to take effect – the page shows this next to the permission.',
-                'Access to a single project is granted in the project team; component settings can only restrict that further, never extend it.'
+                'Access to a single project is granted in the project team. Component settings restrict this further. Editing beyond the project team is only possible through the edit right on a tab or a component that names its editors for all projects (project settings).'
             ]"
         />
 
@@ -125,6 +125,7 @@
             :granted="effectiveSet.has(openDefinition.name)"
             :editable="!readonly && !rowState[openDefinition.name]?.implied"
             :usage-count="usageOf(openDefinition.name)"
+            :sources="sourcesOf(openDefinition.name)"
             @close="openName = null"
             @toggle="toggle(openDefinition.name); openName = null"
             @jump="openName = null; jumpTo($event)"
@@ -179,6 +180,13 @@ const props = defineProps({
     /** kompakt: einspaltig, Karten eingeklappt (Einladung) */
     compact: { type: Boolean, default: false },
     showExplainer: { type: Boolean, default: true },
+    /**
+     * Berechtigungs-Gruppen: über Teams geerbte Rechte der Person, Rechtename => [{ id, name }].
+     * Nur Anzeige: v-model bleibt die Liste der eigenen Rechte.
+     */
+    inherited: { type: Object, default: () => ({}) },
+    /** Herkunft je Recht anzeigen (individuell, Team …) */
+    showSources: { type: Boolean, default: false },
     /** Link zu den Modul-Einstellungen (für deaktivierte Module) */
     moduleSettingsUrl: { type: String, default: null },
 })
@@ -186,9 +194,9 @@ const emit = defineEmits(['update:modelValue', 'change'])
 
 const selected = computed(() => props.modelValue)
 const {
-    modules, definitions, effectiveSet, requirementsFor, hardMissing, statusOf, supersededBy,
+    modules, definitions, effectiveSet, heldSet, requirementsFor, hardMissing, statusOf, supersededBy,
     activeSupersetsOf, withGranted, withRevoked, dependentsOf, visibleDefinitions, moduleSummary,
-} = usePermissionCatalog(computed(() => props.catalog), selected)
+} = usePermissionCatalog(computed(() => props.catalog), selected, computed(() => Object.keys(props.inherited ?? {})))
 
 const query = ref('')
 const onlyGranted = ref(false)
@@ -217,6 +225,17 @@ const usageOf = (name) => {
     return usage[name] ?? 0
 }
 
+const teamsOf = (name) => props.inherited?.[name] ?? []
+/** Alle Quellen eines Rechts für die Detailkarte: individuell, über eine höhere Stufe, über Teams */
+const sourcesOf = (name) => {
+    if (!props.showSources) return null
+    return {
+        individual: selected.value.includes(name),
+        supersets: selected.value.includes(name) ? [] : activeSupersetsOf(name),
+        teams: teamsOf(name),
+    }
+}
+
 const rowState = computed(() => {
     const state = {}
     for (const def of Object.values(definitions.value)) {
@@ -226,9 +245,11 @@ const rowState = computed(() => {
             implied: status === 'implied' || (!selected.value.includes(def.name) && effectiveSet.value.has(def.name)),
             supersets: activeSupersetsOf(def.name),
             status,
-            missing: effectiveSet.value.has(def.name) ? hardMissing(def).filter((r) => r.type !== 'module') : [],
+            missing: heldSet.value.has(def.name) ? hardMissing(def).filter((r) => r.type !== 'module') : [],
             // Instanz-Einstellung, die das Recht derzeit außer Kraft setzt (z. B. "Termine immer direkt buchbar")
             superseded: supersededBy(def),
+            teams: teamsOf(def.name),
+            showSources: props.showSources,
         }
     }
     return state
@@ -256,7 +277,7 @@ function matchesQuery(def) {
 
 function passesFilters(def) {
     if (def.hidden) return false
-    if (onlyGranted.value && !effectiveSet.value.has(def.name)) return false
+    if (onlyGranted.value && !heldSet.value.has(def.name)) return false
     return matchesQuery(def)
 }
 

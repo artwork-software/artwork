@@ -3,42 +3,47 @@
 <head>
     <meta charset="utf-8">
     <title>{{ $title }}</title>
+    @php
+        // Modus „große Schrift“ des Exports: alle Schriftgrößen wachsen um denselben Faktor
+        $fontScale = (float) ($fontScale ?? 1);
+        $fs = static fn (float $px): string => round($px * $fontScale, 1) . 'px';
+    @endphp
     <style>
         @page { margin: 8mm; }
         * { box-sizing: border-box; }
-        body { margin: 0; color: #18181b; font-family: DejaVu Sans, sans-serif; font-size: 7px; }
+        body { margin: 0; color: #18181b; font-family: DejaVu Sans, sans-serif; font-size: {{ $fs(7) }}; }
         .page { page-break-after: always; }
         .page:last-child { page-break-after: auto; }
         .header { border-bottom: 1px solid #18181b; margin-bottom: 5px; padding-bottom: 4px; }
         .header-table { width: 100%; border-collapse: collapse; }
         .header-table td { border: 0; padding: 0; vertical-align: top; }
-        .title { font-size: 13px; font-weight: 700; }
-        .meta { color: #52525b; font-size: 7px; margin-top: 2px; }
-        .week { font-size: 11px; font-weight: 700; text-align: right; }
+        .title { font-size: {{ $fs(13) }}; font-weight: 700; }
+        .meta { color: #52525b; font-size: {{ $fs(7) }}; margin-top: 2px; }
+        .week { font-size: {{ $fs(11) }}; font-weight: 700; text-align: right; }
         table.matrix { border-collapse: collapse; table-layout: fixed; width: 100%; }
         .matrix th, .matrix td { border: 0.5px solid #a1a1aa; padding: 3px; vertical-align: top; }
         .matrix thead { display: table-header-group; }
         .matrix tr { page-break-inside: avoid; }
-        .matrix th { background: #27272a; color: #fff; font-size: 7px; text-align: left; }
+        .matrix th { background: #27272a; color: #fff; font-size: {{ $fs(7) }}; text-align: left; }
         .matrix th.worker, .matrix td.worker { width: 34mm; }
         .matrix th.day { text-align: center; }
         .matrix th.weekend { background: #3f3f46; }
-        .worker-name { font-size: 8px; font-weight: 700; }
-        .worker-meta { color: #71717a; font-size: 6px; margin-top: 1px; }
+        .worker-name { font-size: {{ $fs(8) }}; font-weight: 700; }
+        .worker-meta { color: #71717a; font-size: {{ $fs(6) }}; margin-top: 1px; }
         .day-cell { min-height: 19px; }
         .day-cell.weekend { background: #fafafa; }
         .entry { border-left: 2px solid #52525b; margin-bottom: 2px; padding: 1px 2px; }
         .entry:last-child { margin-bottom: 0; }
         .entry-time { font-weight: 700; white-space: nowrap; }
         .entry-room { font-weight: 700; }
-        .entry-meta { color: #52525b; font-size: 6px; }
-        .entry-description { color: #71717a; font-size: 6px; font-style: italic; }
+        .entry-meta { color: #52525b; font-size: {{ $fs(6) }}; }
+        .entry-description { color: #71717a; font-size: {{ $fs(6) }}; font-style: italic; }
         .individual { background: #f4f4f5; border-left-color: #a1a1aa; }
         .service { border-left-width: 3px; }
-        .status { float: right; font-size: 6px; }
+        .status { float: right; font-size: {{ $fs(6) }}; }
         .empty { color: #a1a1aa; text-align: center; }
-        .holiday { color: #fca5a5; display: block; font-size: 6px; font-weight: 400; margin-top: 1px; }
-        .legend { color: #52525b; font-size: 6px; margin-top: 4px; }
+        .holiday { color: #fca5a5; display: block; font-size: {{ $fs(6) }}; font-weight: 400; margin-top: 1px; }
+        .legend { color: #52525b; font-size: {{ $fs(6) }}; margin-top: 4px; }
     </style>
 </head>
 <body>

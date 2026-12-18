@@ -74,10 +74,28 @@ final class ProjectLifecycleTest extends FeatureTestCase
         $this->assertSame('Gastspiel', $copy->cost_center_description);
     }
 
+    /**
+     * Seit 12/2026: Duplizieren verlangt das Recht, Projekte anzulegen. Budgetzugriff oder Leitung im
+     * Projekt reichen allein nicht mehr.
+     */
     #[Test]
-    public function budget_access_member_can_duplicate_project(): void
+    public function budget_access_or_manager_alone_cannot_duplicate_project(): void
     {
         $user = User::factory()->create();
+        $this->actingAs($user);
+        $project = Project::factory()->create(['name' => 'Budgetprojekt']);
+        $project->users()->attach($user->id, ['access_budget' => true, 'is_manager' => true]);
+
+        $this->postJson(route('projects.duplicate', $project))->assertForbidden();
+
+        $this->assertDatabaseMissing('projects', ['name' => __('(Copy)') . ' Budgetprojekt']);
+    }
+
+    #[Test]
+    public function budget_access_member_with_create_permission_can_duplicate_project(): void
+    {
+        $user = User::factory()->create();
+        $user->givePermissionTo(PermissionEnum::ADD_EDIT_OWN_PROJECT->value);
         $this->actingAs($user);
         $project = Project::factory()->create(['name' => 'Budgetprojekt']);
         $project->users()->attach($user->id, ['access_budget' => true]);

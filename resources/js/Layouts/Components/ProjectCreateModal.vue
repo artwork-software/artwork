@@ -1,5 +1,5 @@
 <template>
-    <ArtworkBaseModal @close="$emit('closeCreateProjectModal')" :title="project ? t('Edit basic data') : createProjectGroup ? t('New project group') : t('New project')" :description="t('Please fill in the following fields to create a new project.')" modal-size="max-w-3xl">
+    <ArtworkBaseModal @close="requestClose" :title="project ? t('Edit basic data') : createProjectGroup ? t('New project group') : t('New project')" :description="t('Please fill in the following fields to create a new project.')" modal-size="max-w-3xl">
             <div class="">
 
                 <div class="px-6 my-5 flex items-center justify-between"  v-if="!project">
@@ -50,6 +50,24 @@
                     @confirm="changeProjectType"
                     @close="showProjectTypeChangeConfirm = false"
                 />
+                <!-- Rückfrage beim Schließen mit ungespeicherten Eingaben (Kundenwunsch: Klick neben das Fenster verwarf alles) -->
+                <ArtworkBaseModal
+                    v-if="showDiscardConfirmation"
+                    @close="showDiscardConfirmation = false"
+                    modal-size="sm:max-w-md"
+                    z-index="110"
+                    :title="project ? 'Unsaved changes' : 'Project not saved yet'"
+                >
+                    <p class="text-sm text-text">
+                        {{ project
+                            ? t('You have unsaved changes. Close without saving?')
+                            : t('The project has not been saved yet. Do you really want to leave and discard your entries?') }}
+                    </p>
+                    <div class="flex justify-end gap-3 mt-5">
+                        <BaseUIButton label="No, continue editing" use-translation variant="secondary" icon="IconPencil" @click="showDiscardConfirmation = false"/>
+                        <BaseUIButton label="Discard" use-translation variant="danger" icon="IconTrash" @click="confirmDiscard"/>
+                    </div>
+                </ArtworkBaseModal>
                 <div v-if="!createProjectGroup">
                     <div>
                         <div>
@@ -75,7 +93,7 @@
                                     <div class="mt-2">
                                         <CrmArtistLinkManager
                                             :project-id="project?.id"
-                                            @update:contact-ids="createProjectForm.crm_artist_contact_ids = $event"
+                                            @update:contact-ids="setCrmArtistContactIds"
                                         />
                                     </div>
                                 </div>
@@ -367,6 +385,7 @@ import ProjectTypeChangeConfirmModal from "@/Layouts/Components/ProjectTypeChang
 import ProjectStateSelect from "@/Layouts/Components/ProjectStateSelect.vue";
 import ProjectSimilarNamesHint from "@/Layouts/Components/ProjectSimilarNamesHint.vue";
 import { planningStateChangePrompt } from "@/Layouts/Components/projectPlanningStateChange.js";
+import { projectCreateFormSnapshot } from "@/Layouts/Components/projectCreateFormSnapshot.js";
 
 // Define props
 const props = defineProps({
@@ -470,9 +489,11 @@ const groupProjectsKnown = ref(!props.project?.is_group || Array.isArray(props.p
 if (!groupProjectsKnown.value) {
     axios.get(route('project.groupProjectNames', props.project.id))
         .then(({ data }) => {
-            const addedMeanwhile = projectGroupProjects.value.filter((p) => !data.some((d) => d.id === p.id));
-            projectGroupProjects.value = [...data, ...addedMeanwhile];
-            groupProjectsKnown.value = true;
+            keepUnsavedBaseline(() => {
+                const addedMeanwhile = projectGroupProjects.value.filter((p) => !data.some((d) => d.id === p.id));
+                projectGroupProjects.value = [...data, ...addedMeanwhile];
+                groupProjectsKnown.value = true;
+            });
         })
         .catch(() => {});
 }
@@ -499,6 +520,55 @@ watch(selectedState, (state) => {
 const hasProperties = computed(() => {
     return (props.genres?.length > 0 || props.categories?.length > 0 || props.sectors?.length > 0);
 });
+
+// Ungespeicherte Eingaben: Schließen (Klick neben das Fenster, X) fragt erst nach
+const currentSnapshot = () => projectCreateFormSnapshot({
+    form: createProjectForm,
+    assignedUsers: assignedUsers.value,
+    selectedState: selectedState.value,
+    projectGroupProjects: projectGroupProjects.value,
+    addToProjectGroup: addToProjectGroup.value,
+    createProjectGroup: createProjectGroup.value,
+});
+let savedSnapshot = currentSnapshot();
+const hasUnsavedInput = () => currentSnapshot() !== savedSnapshot;
+const showDiscardConfirmation = ref(false);
+
+/** Nachgeladene Ausgangswerte sind keine Eingabe: der Vergleichsstand zieht mit, solange nichts getippt wurde */
+const keepUnsavedBaseline = (applyLoadedValues) => {
+    const hadUnsavedInput = hasUnsavedInput();
+    applyLoadedValues();
+    if (!hadUnsavedInput) {
+        savedSnapshot = currentSnapshot();
+    }
+};
+
+// Die erste Meldung der Verknüpfungen ist der geladene Stand, jede weitere eine Eingabe
+let crmArtistContactsLoaded = false;
+const setCrmArtistContactIds = (contactIds) => {
+    if (crmArtistContactsLoaded) {
+        createProjectForm.crm_artist_contact_ids = contactIds;
+        return;
+    }
+    crmArtistContactsLoaded = true;
+    keepUnsavedBaseline(() => createProjectForm.crm_artist_contact_ids = contactIds);
+};
+
+const requestClose = () => {
+    if (createProjectForm.processing) {
+        return;
+    }
+    if (hasUnsavedInput()) {
+        showDiscardConfirmation.value = true;
+        return;
+    }
+    emit('closeCreateProjectModal');
+};
+
+const confirmDiscard = () => {
+    showDiscardConfirmation.value = false;
+    emit('closeCreateProjectModal');
+};
 
 // Computed properties
 const tabs = computed(() => {

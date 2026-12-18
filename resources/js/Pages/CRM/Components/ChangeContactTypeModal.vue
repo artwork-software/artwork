@@ -85,7 +85,12 @@ const readableValue = (propertyValue) => {
 
 const lostValues = computed(() => {
     if (!selectedType.value) return []
-    const keptIds = new Set((selectedType.value.properties ?? []).map(p => p.id))
+    // Werte der weiteren Typen des Kontakts bleiben erhalten
+    const keptIds = new Set(
+        [selectedType.value, ...(props.contact.additional_types ?? [])]
+            .flatMap(type => type.properties ?? [])
+            .map(p => p.id)
+    )
 
     return (props.contact.property_values ?? [])
         .filter(v => v.value !== null && String(v.value).trim() !== '' && !keptIds.has(v.crm_property_id))

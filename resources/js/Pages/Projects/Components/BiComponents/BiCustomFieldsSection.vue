@@ -13,7 +13,14 @@
                         :label="field.name"
                         without-translation
                         :disabled="!canEdit"
+                        :maxlength="componentTextLimit(field.data) ?? undefined"
                     />
+                    <div
+                        v-if="canEdit && componentTextCounter(getTextValue(field.id), field.data)"
+                        class="mt-1 text-xs text-end text-text-muted"
+                    >
+                        {{ componentTextCounter(getTextValue(field.id), field.data).label }}
+                    </div>
                 </div>
 
                 <!-- TextArea -->
@@ -26,6 +33,8 @@
                         :label="field.name"
                         :rows="3"
                         :disabled="!canEdit"
+                        :maxlength="componentTextLimit(field.data) ?? undefined"
+                        show-counter
                     />
                 </div>
 
@@ -67,6 +76,7 @@ import BaseTextarea from '@/Artwork/Inputs/BaseTextarea.vue';
 import ArtworkBaseListbox from '@/Artwork/Listbox/ArtworkBaseListbox.vue';
 import { useBiSaveFeedback, BI_REQUEST_CONFIG } from '@/Composeables/BiSaveFeedback.js';
 import { allowsMultipleSelection, selectedValues } from '@/Helper/ComponentSelection.js';
+import { componentTextCounter, componentTextLimit } from '@/Helper/componentTextLimit.js';
 
 const props = defineProps({
     fields: { type: Array, default: () => [] },

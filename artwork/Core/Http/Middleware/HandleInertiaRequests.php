@@ -305,6 +305,7 @@ class HandleInertiaRequests extends Middleware
                 'emailFooter' => $generalSettings->email_footer,
                 'invitationEmail' => $generalSettings->invitation_email,
                 'businessEmail' => $generalSettings->business_email,
+                'permissionContactHint' => $generalSettings->permission_contact_hint,
                 'playingTimeWindowStart' => $generalSettings->playing_time_window_start,
                 'playingTimeWindowEnd' => $generalSettings->playing_time_window_end,
                 'letterheadName' => $generalSettings->letterhead_name,
@@ -313,7 +314,6 @@ class HandleInertiaRequests extends Middleware
                 'letterheadCity' => $generalSettings->letterhead_city,
                 'letterheadEmail' => $generalSettings->letterhead_email,
                 'budgetAccountManagementGlobal' => $generalSettings->budget_account_management_global,
-                'budgetAccountDisplay' => $generalSettings->budget_account_display,
                 'inventoryDetailedArticlesAlwaysQuantityOne' =>
                     $generalSettings->inventory_detailed_articles_always_quantity_one,
                 'inventoryShowInventoryNumberAsName' => $generalSettings->inventory_show_inventory_number_as_name,

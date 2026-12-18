@@ -191,6 +191,34 @@
                         </div>
                     </div>
 
+                    <!-- Zeichenbegrenzung (Textfeld, Textbereich) -->
+                    <div v-if="'max_length' in textData">
+                        <div class="flex items-center gap-x-1.5">
+                            <label for="max_length" class="text-xs text-text-subtle">
+                                {{ $t('Character limit') }}
+                            </label>
+                            <ToolTipComponent
+                                direction="right"
+                                :tooltip-text="$t(fieldTooltips.max_length)"
+                                icon="IconInfoCircle"
+                                icon-size="h-4 w-4"
+                            />
+                        </div>
+                        <BaseInput
+                            id="max_length"
+                            class="mt-2"
+                            type="number"
+                            label="Character limit"
+                            :show-label="false"
+                            :min="1"
+                            :max="65000"
+                            :placeholder="$t('No limit')"
+                            :model-value="textData.max_length"
+                            :error="saveErrors['data.max_length'] ?? saveErrors['data.text'] ?? ''"
+                            @update:model-value="textData.max_length = toNumberOrNull($event)"
+                        />
+                    </div>
+
                     <!-- Placeholder Label -->
                     <div v-if="'placeholder_label' in textData" class="flex items-end gap-x-2">
                         <BaseInput class="grow" :label="$t('Placeholder label')" v-model="textData.placeholder_label" id="placeholder_label" />
@@ -562,10 +590,11 @@
 
                     <SettingsGuideBanner
                         variant="static"
-                        title="Component permissions can only restrict"
+                        title="How component permissions work"
                         class="mb-4"
                         :paragraphs="[
-                            'Seeing a component always requires access to the project, editing always requires write permission in the project (project team or global write permission). The settings here can narrow this circle further, but never extend it.',
+                            'Seeing a component always requires access to the project, editing requires write permission in the project (project team or global write permission). The settings here narrow this circle further.',
+                            'Two exceptions extend editing beyond the project team: the edit right on a tab (tab settings) and the option below for the people and teams named here.',
                             'Admins always see every component. “Write permissions for all projects” only lifts the editing restriction of components a person can see – it does not override “Only the following may see”.'
                         ]"
                     />
@@ -761,6 +790,21 @@
                             </div>
                         </div>
                     </div>
+
+                    <!-- Genannte Bearbeiter:innen brauchen kein Schreibrecht im einzelnen Projekt -->
+                    <div
+                        v-if="modulePermissions.permission_type !== 'allSeeAndEdit'"
+                        class="mt-4 rounded-lg border border-border-subtle bg-surface-sunken px-3 py-2"
+                    >
+                        <BaseCheckbox
+                            id="component-edit_without_project_write"
+                            v-model="modulePermissions.edit_without_project_write"
+                            :label="$t('The people and teams named for editing may edit this component in every project they can see, even without write permission in the project')"
+                        />
+                        <p class="mt-1 text-xs text-text-subtle">
+                            {{ $t('Without this option, they additionally need write permission in the project (project team or global write permission).') }}
+                        </p>
+                    </div>
                 </div>
 
                 <!-- Hinweis, wenn keine Permissions konfigurierbar -->
@@ -866,6 +910,7 @@ const textData = reactive({})
 /* Permissions */
 const modulePermissions = reactive({
     permission_type: 'allSeeAndEdit',
+    edit_without_project_write: false,
     users: [],
     departments: []
 })
@@ -903,6 +948,7 @@ onMounted(async () => {
             initialName.value = componentName.value
             textDataResetTo({ ...(FIELD_DEFAULTS_BY_TYPE[data.type] ?? {}), ...(data.data ?? {}) })
             modulePermissions.permission_type = data.permission_type ?? 'allSeeAndEdit'
+            modulePermissions.edit_without_project_write = Boolean(data.edit_without_project_write)
             modulePermissions.users = deepClone(data.users ?? [])
             modulePermissions.departments = deepClone(data.departments ?? [])
         } catch (error) {
@@ -916,6 +962,7 @@ onMounted(async () => {
         initialName.value = componentName.value
         textDataResetTo({ ...(FIELD_DEFAULTS_BY_TYPE[props.componentToEdit.type] ?? {}), ...(props.componentToEdit.data ?? {}) })
         modulePermissions.permission_type = props.componentToEdit.permission_type ?? 'allSeeAndEdit'
+        modulePermissions.edit_without_project_write = Boolean(props.componentToEdit.edit_without_project_write)
         modulePermissions.users = deepClone(props.componentToEdit.users ?? [])
         modulePermissions.departments = deepClone(props.componentToEdit.departments ?? [])
     }
@@ -949,6 +996,7 @@ const fieldTooltips = computed(() => {
         placeholder: 'The placeholder is displayed as long as the field is empty, as a hint what to enter (optional).',
         placeholder_label: 'Hint text for the display name field of a link as long as it is empty.',
         placeholder_url: 'Hint text for the URL field of a link as long as it is empty.',
+        max_length: 'Maximum number of characters that can be entered in the project. A counter below the field shows how many are used. Leave empty for no limit.',
         max_items: type === 'PositionTable'
             ? 'Maximum number of positions that can be added in the project.'
             : 'Maximum number of links that can be added in the project.',
@@ -1049,6 +1097,8 @@ const barColorSwatches = ['#EB7A3D', '#27233C', '#FFB6E1', '#BFE3F5', '#C8EBC9',
 /* Felder, die ältere Komponenten eines Typs noch nicht in data haben (Bearbeiten zeigt sie trotzdem an) */
 const FIELD_DEFAULTS_BY_TYPE = {
     Title: { subtitle: '', bar_color: '' },
+    TextField: { max_length: null },
+    TextArea: { max_length: null },
     DropDown: { multiple: false },
     CrmContactListComponent: { roles_enabled: false },
 }
@@ -1081,7 +1131,7 @@ watch(componentName, () => {
 })
 
 /* Felder, deren Fehler direkt am Feld stehen; alle übrigen Meldungen sammelt die Liste über der Fußzeile */
-const ERRORS_SHOWN_AT_FIELD = ['name', 'type', 'data.multiple', 'data.max_items', 'data.max_contacts']
+const ERRORS_SHOWN_AT_FIELD = ['name', 'type', 'data.multiple', 'data.max_items', 'data.max_contacts', 'data.max_length', 'data.text']
 const otherErrors = computed(() => Object.entries(saveErrors.value)
     .filter(([field]) => !ERRORS_SHOWN_AT_FIELD.includes(field))
     .map(([, message]) => (Array.isArray(message) ? message[0] : message))
@@ -1153,6 +1203,9 @@ function updateOrSaveComponent() {
         name: componentName.value.trim(),
         data: deepClone(textData),
         permission_type: qualified ? modulePermissions.permission_type : null,
+        edit_without_project_write: qualified
+            && modulePermissions.permission_type !== 'allSeeAndEdit'
+            && Boolean(modulePermissions.edit_without_project_write),
         users: [],
         departments: []
     }

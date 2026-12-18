@@ -90,6 +90,28 @@
                                     </div>
                                 </div>
 
+                                <!-- Kategorie, Genre, Bereich: jeder Filter für sich, kombinierbar -->
+                                <div v-for="group in classificationFilterGroups" :key="group.key" class="border-t border-border-subtle pt-2">
+                                    <button
+                                        type="button"
+                                        class="w-full flex items-center justify-between text-sm text-text-muted "
+                                        @click="group.open = !group.open"
+                                    >
+                                        <span>
+                                            {{ $t(group.label) }}
+                                            <span v-if="group.selected.length" class="text-xs text-text-subtle">({{ group.selected.length }})</span>
+                                        </span>
+                                        <IconChevronDown v-if="!group.open" class="h-5 w-5 text-text-subtle" />
+                                        <IconChevronUp v-else class="h-5 w-5 text-text-subtle" />
+                                    </button>
+                                    <div v-if="group.open" class="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                        <label v-for="option in group.options" :key="option.id" class="flex items-center gap-3 rounded-xl border border-border-subtle px-3 py-2">
+                                            <input v-model="group.selected" :value="option.id" type="checkbox" class="size-4 accent-success" />
+                                            <span class="text-sm text-text-muted truncate">{{ option.name }}</span>
+                                        </label>
+                                    </div>
+                                </div>
+
                                 <div class="flex items-center justify-end">
                                     <button
                                         class="text-xs font-semibold text-accent-600 hover:text-accent-700 cursor-pointer transition"
@@ -246,6 +268,18 @@
                             v-memo="[project.id, project.updated_at, project.title, selectionMode, selectedProjectIds.includes(project.id)]"
                         />
                     </div>
+
+                    <!-- Leere Liste: sagen, warum nichts da ist, und den nächsten Schritt anbieten -->
+                    <EmptyState
+                        v-if="showEmptyState"
+                        class="m-4"
+                        icon="IconGeometry"
+                        data-testid="projects-empty-state"
+                        :title="isNarrowed ? $t('No projects match your search or filters.') : $t('There are no projects yet.')"
+                        :description="emptyStateDescription"
+                        :action-label="emptyStateActionLabel"
+                        @action="onEmptyStateAction"
+                    />
                 </div>
             </div>
 
@@ -388,7 +422,7 @@ import ArtworkBaseModal from "@/Artwork/Modals/ArtworkBaseModal.vue";
 import ToolTipComponent from "@/Components/ToolTips/ToolTipComponent.vue";
 import { usePermission } from "@/Composeables/Permission.js";
 import { MenuItem, Switch, SwitchGroup } from "@headlessui/vue";
-import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { useSortEnumTranslation } from "@/Composeables/SortEnumTranslation.js";
 import BasePaginator from "@/Components/Paginate/BasePaginator.vue";
 import ProjectHistoryComponent from "@/Layouts/Components/ProjectHistoryComponent.vue";
@@ -404,8 +438,11 @@ import BaseInput from "@/Artwork/Inputs/BaseInput.vue";
 import BaseMenu from "@/Components/Menu/BaseMenu.vue";
 import ToolbarHeader from "@/Artwork/Toolbar/ToolbarHeader.vue";
 import BaseUIButton from "@/Artwork/Buttons/BaseUIButton.vue";
+import EmptyState from "@/Artwork/Feedback/EmptyState.vue";
+import { useI18n } from "vue-i18n";
 
 const { can, role, canSeeComponent } = usePermission(usePage().props);
+const { t } = useI18n();
 const { getSortEnumTranslation } = useSortEnumTranslation();
 const exportTabEnums = useExportTabEnums();
 
@@ -532,6 +569,49 @@ const sortBy = ref(userProjectManagementSetting?.sort_by === null ? undefined : 
 
 const showProjectStateFilter = ref(true);
 
+// Filter nach Kategorie, Genre und Bereich: Auswahl je Gruppe, am Konto gespeichert
+const classificationFilterGroups = reactive(
+    [
+        {key: 'project_category_ids', label: 'Categories', options: props.categories},
+        {key: 'project_genre_ids', label: 'Genres', options: props.genres},
+        {key: 'project_sector_ids', label: 'Sectors', options: props.sectors},
+    ].map((group) => {
+        const selected = [...(userProjectManagementSetting?.[group.key] ?? [])];
+        return {...group, options: Object.values(group.options ?? {}), selected, open: selected.length > 0};
+    })
+);
+const classificationFilterPayload = () =>
+    Object.fromEntries(classificationFilterGroups.map((group) => [group.key, group.selected]));
+
+// Leerzustand der Liste: mit Suche/Filter "nichts gefunden" samt Zurücksetzen, sonst Erklärung und Anlegen
+const canCreateProject = computed(() => can('create and edit own project') || role('artwork admin'));
+const isNarrowed = computed(() => hasActiveFilters.value || Boolean(project_search.value));
+const showEmptyState = computed(() => !isLoading.value
+    && Object.keys(props.projectComponents ?? {}).length === 0
+    && Object.keys(props.pinnedProjects ?? {}).length === 0);
+const emptyStateDescription = computed(() => {
+    if (isNarrowed.value) {
+        return t('Change the search term or the filters to see more projects.');
+    }
+    const explanation = t('A project bundles events, team, budget and documents of a production.');
+    return canCreateProject.value
+        ? explanation
+        : `${explanation} ${t('Creating projects needs the permission "{permission}".', {permission: t('Create own projects')})}`;
+});
+const emptyStateActionLabel = computed(() => {
+    if (isNarrowed.value) {
+        return project_search.value ? t('Reset search') : '';
+    }
+    return canCreateProject.value ? t('New project') : '';
+});
+const onEmptyStateAction = () => {
+    if (isNarrowed.value) {
+        project_search.value = "";
+        return;
+    }
+    openCreateProjectModal();
+};
+
 const hasActiveFilters = computed(() => {
     return !!showOnlyMyProjects.value
         || !!showProjectGroups.value
@@ -541,7 +621,8 @@ const hasActiveFilters = computed(() => {
         || !!hideProjectsWithoutEvents.value
         || !!showOnlyProjectsWithoutGroup.value
         || !!showOnlyWithBiData.value
-        || props.states.some((s) => s.clicked);
+        || props.states.some((s) => s.clicked)
+        || classificationFilterGroups.some((group) => group.selected.length > 0);
 });
 
 // Grid wird 1x berechnet und an Zeilen weitergegeben → weniger Recalcs
@@ -607,6 +688,7 @@ const saveFilterAndReload = async (payload, resetPage) => {
 const applyFiltersAndSort = (resetPage = true) => {
     saveFilterAndReload({
         project_state_ids: props.states.filter((s) => s.clicked).map((s) => s.id),
+        ...classificationFilterPayload(),
         project_filters: {
             showOnlyMyProjects: getTruthyOrUndefined(showOnlyMyProjects.value),
             showProjectGroups: getTruthyOrUndefined(showProjectGroups.value),
@@ -632,6 +714,7 @@ const resetFilter = () => {
     showOnlyWithBiData.value = false;
 
     props.states.forEach((s) => (s.clicked = false));
+    classificationFilterGroups.forEach((group) => (group.selected = []));
 
     saveFilterAndReload({sort: sortBy.value}, true);
 };

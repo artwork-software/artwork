@@ -35,6 +35,9 @@ export const detailedColumns = {
     sage: 'Actual costs',
     sage_revenue: 'Actual earnings',
     sage_result: 'Actual outcome',
+    variance_costs: 'Variance costs',
+    variance_earnings: 'Variance earnings',
+    variance_outcome: 'Variance outcome',
     source: 'Source (column name in budget)',
     booking_text: 'Booking text',
 };

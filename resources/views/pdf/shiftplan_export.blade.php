@@ -30,12 +30,17 @@
             return $value;
         };
     @endphp
+    @php
+        // Modus „große Schrift“ des Exports: alle Schriftgrößen wachsen um denselben Faktor
+        $fontScale = (float) ($fontScale ?? 1);
+        $fs = static fn (float $px): string => round($px * $fontScale, 1) . 'px';
+    @endphp
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; }
 
         body {
             font-family: system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
-            font-size: 8px;
+            font-size: {{ $fs(8) }};
             color: #111;
             -webkit-font-smoothing: antialiased;
         }
@@ -54,18 +59,18 @@
             padding-bottom: 5px;
         }
         .header .title {
-            font-size: 14px;
+            font-size: {{ $fs(14) }};
             font-weight: 700;
             line-height: 1.1;
         }
         .header .kw {
-            font-size: 12px;
+            font-size: {{ $fs(12) }};
             font-weight: 700;
             color: #1d4ed8;
         }
         .header .meta {
             margin-top: 2px;
-            font-size: 7.5px;
+            font-size: {{ $fs(7.5) }};
             color: #444;
             line-height: 1.4;
         }
@@ -84,7 +89,7 @@
         table.grid thead th {
             background: #18181b;
             color: #fff;
-            font-size: 8px;
+            font-size: {{ $fs(8) }};
             font-weight: 600;
             padding: 3px 4px;
             text-align: left;
@@ -97,7 +102,7 @@
             width: 90px;
             background: #f4f4f5;
             font-weight: 600;
-            font-size: 8px;
+            font-size: {{ $fs(8) }};
             padding: 4px;
             color: #18181b;
         }
@@ -114,10 +119,10 @@
             border-radius: 2px;
             padding: 1.5px 3px;
             margin-bottom: 2px;
-            font-size: 7px;
+            font-size: {{ $fs(7) }};
             line-height: 1.25;
         }
-        .event .ev-time { color: #555; font-weight: 600; font-size: 6.5px; }
+        .event .ev-time { color: #555; font-weight: 600; font-size: {{ $fs(6.5) }}; }
         .event .ev-name { font-weight: 600; color: #18181b; }
 
         /* SHIFTS (head line + workers as flowing text) ---------------- */
@@ -128,11 +133,11 @@
             margin-bottom: 2px;
         }
         .shift .sh-head { display: block; }
-        .shift .sh-craft { font-size: 7.5px; font-weight: 700; color: #18181b; }
-        .shift .sh-time { font-size: 6.5px; color: #555; }
+        .shift .sh-craft { font-size: {{ $fs(7.5) }}; font-weight: 700; color: #18181b; }
+        .shift .sh-time { font-size: {{ $fs(6.5) }}; color: #555; }
         .shift .sh-badge {
             float: right;
-            font-size: 6.5px;
+            font-size: {{ $fs(6.5) }};
             font-weight: 700;
             padding: 0 3px;
             border-radius: 6px;
@@ -142,12 +147,12 @@
         .shift .sh-badge.full { background: #dcfce7; color: #15803d; }
         .shift .sh-badge.open { background: #fee2e2; color: #b91c1c; }
         .shift .sh-workers {
-            font-size: 7px;
+            font-size: {{ $fs(7) }};
             line-height: 1.3;
             color: #27272a;
         }
         .shift .sh-workers .open-slots { color: #b91c1c; font-style: italic; }
-        .shift .sh-desc { font-size: 6.5px; color: #71717a; font-style: italic; }
+        .shift .sh-desc { font-size: {{ $fs(6.5) }}; color: #71717a; font-style: italic; }
         .committed-dot {
             display: inline-block;
             width: 5px; height: 5px;
@@ -156,7 +161,7 @@
             margin-left: 2px;
         }
 
-        .empty-cell { color: #d4d4d8; font-size: 7px; text-align: center; padding-top: 6px; }
+        .empty-cell { color: #d4d4d8; font-size: {{ $fs(7) }}; text-align: center; padding-top: 6px; }
 
         /* PROJECT MODE HIGHLIGHTING ---------------------------------- */
         .proj-highlight {
@@ -170,7 +175,7 @@
         .legend {
             display: inline-block;
             margin-top: 2px;
-            font-size: 7px;
+            font-size: {{ $fs(7) }};
             color: #be185d;
             font-weight: 600;
         }

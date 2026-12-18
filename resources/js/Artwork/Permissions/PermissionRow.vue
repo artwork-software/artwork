@@ -17,7 +17,9 @@
                 readonly
                     ? (tierIndex !== null ? 'grid-cols-[22px_1fr]' : 'grid-cols-[1fr]')
                     : (tierIndex !== null ? 'grid-cols-[18px_22px_1fr]' : 'grid-cols-[18px_1fr]'),
-                highlighted ? 'ring-2 ring-accent-300 bg-accent-50/60' : 'hover:bg-surface-sunken',
+                highlighted
+                    ? 'ring-2 ring-accent-300 bg-accent-50/60'
+                    : (held ? 'bg-accent-50/70 ring-1 ring-accent-100' : 'hover:bg-surface-sunken'),
             ]"
         >
             <div v-if="!readonly" class="pt-[3px]">
@@ -27,20 +29,23 @@
                     :checked="checked || implied"
                     :disabled="readonly || implied"
                     :aria-label="$t(definition.title)"
+                    :title="showSources ? $t('Ticked = granted to this person individually') : undefined"
                     @change="$emit('toggle')"
                 />
             </div>
             <span
                 v-if="tierIndex !== null"
                 class="mt-0.5 inline-flex size-5 items-center justify-center rounded-full text-[11px] font-semibold"
-                :class="checked || implied ? 'bg-accent-600 text-white' : 'bg-surface-sunken text-text-muted ring-1 ring-border-subtle'"
+                :class="checked || implied
+                    ? 'bg-accent-600 text-white'
+                    : (held ? 'bg-accent-100 text-accent-700 ring-1 ring-accent-300' : 'bg-surface-sunken text-text-muted ring-1 ring-border-subtle')"
             >{{ tierIndex + 1 }}</span>
             <div class="min-w-0">
                 <div class="flex items-center gap-1.5">
                     <button
                         type="button"
                         class="text-left text-sm font-medium underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-300 rounded"
-                        :class="checked || implied ? 'text-text' : 'text-text-muted'"
+                        :class="checked || implied || teams.length ? 'text-text' : 'text-text-muted'"
                         @click="$emit('open')"
                     >
                         {{ $t(definition.title) }}
@@ -51,6 +56,21 @@
                 <p class="mt-0.5 text-xs text-text-subtle">
                     <template v-if="tierIndex">{{ $t('Includes level {level}', { level: tierIndex }) }} · </template>{{ $t(definition.effect) }}
                 </p>
+                <!-- Berechtigungs-Gruppen: woher die Person das Recht hat -->
+                <div v-if="showSources && (teams.length || checked)" class="mt-1 flex flex-wrap items-center gap-1.5">
+                    <span v-if="checked" class="inline-flex items-center gap-1 rounded-md bg-surface-sunken px-2 py-0.5 text-[11px] font-medium text-text-muted ring-1 ring-border-subtle">
+                        <PropertyIcon name="IconUser" class="size-3.5" />
+                        {{ $t('Individual') }}
+                    </span>
+                    <span
+                        v-if="teams.length"
+                        data-testid="permission-inherited-tag"
+                        class="inline-flex items-center gap-1 rounded-md bg-accent-100 px-2 py-0.5 text-[11px] font-medium text-accent-700"
+                    >
+                        <PropertyIcon name="IconUsersGroup" class="size-3.5 shrink-0" />
+                        {{ $t('Permission inherited from {teams}', { teams: teams.map((team) => team.name).join(', ') }) }}
+                    </span>
+                </div>
                 <div v-if="implied && supersets.length" class="mt-1 inline-flex items-center gap-1.5 rounded-md bg-accent-50 px-2 py-0.5 text-[11px] font-medium text-accent-700">
                     <PropertyIcon name="IconArrowMerge" class="size-3.5" />
                     {{ $t('Included in {permission}', { permission: supersets.map((n) => $t(titles[n] ?? n)).join(', ') }) }}
@@ -82,10 +102,11 @@
 </template>
 
 <script setup>
+import { computed } from 'vue'
 import PropertyIcon from '@/Artwork/Icon/PropertyIcon.vue'
 import ToolTipDefault from '@/Components/ToolTips/ToolTipDefault.vue'
 
-defineProps({
+const props = defineProps({
     definition: { type: Object, required: true },
     /** 0-basierter Index in der Stufenleiter, null für Zusatz-/Feinrechte */
     tierIndex: { type: Number, default: null },
@@ -101,8 +122,15 @@ defineProps({
     titles: { type: Object, default: () => ({}) },
     readonly: { type: Boolean, default: false },
     highlighted: { type: Boolean, default: false },
+    /** Teams, über die die Person das Recht erbt ({ id, name }) */
+    teams: { type: Array, default: () => [] },
+    /** Herkunft je Recht anzeigen (Rechteseite einer Person) */
+    showSources: { type: Boolean, default: false },
     /** Verbindungslinie zur vorherigen Stufe zeichnen */
     showConnector: { type: Boolean, default: true },
 })
 defineEmits(['toggle', 'open', 'jump'])
+
+/** Auf der Rechteseite einer Person: das Recht wirkt, egal ob individuell, enthalten oder über ein Team */
+const held = computed(() => props.showSources && (props.checked || props.implied || props.teams.length > 0))
 </script>

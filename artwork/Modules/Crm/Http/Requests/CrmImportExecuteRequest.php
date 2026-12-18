@@ -26,6 +26,11 @@ class CrmImportExecuteRequest extends FormRequest
             'type_mappings.*.properties' => ['nullable', 'array'],
             'type_mappings.*.properties.*' => ['integer'],
 
+            'relations' => ['nullable', 'array'],
+            'relations.organization' => ['nullable', 'integer', 'min:0'],
+            'relations.organization_label' => ['nullable', 'integer', 'min:0'],
+            'relations.additional_types' => ['nullable', 'integer', 'min:0'],
+
             'duplicates' => ['nullable', 'array'],
             'duplicates.enabled' => ['boolean'],
             'duplicates.match_by' => ['nullable', 'string', 'regex:/^(display_name|prop_\d+)$/'],

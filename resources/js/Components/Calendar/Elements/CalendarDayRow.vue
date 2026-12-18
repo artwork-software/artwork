@@ -41,6 +41,7 @@
                         :style="[cellStyle, cellSeparatorStyle]"
                         :id="`scroll_container-${day.withoutFormat}`"
                         :data-room-id="room.roomId ?? room.id"
+                        :data-dnd-day="day.withoutFormat"
                         :class="[
                             'group/container relative',
                             multiEdit ? 'cursor-pointer' : '',
@@ -107,6 +108,7 @@
                                                 (settings.expand_days && !!item.data.allDay) ? 'flex-1 min-h-0' : ''
                                             ]"
                                             :id="`event_scroll-${idx}-day-${day.withoutFormat}-room-${(room.roomId ?? room.id)}`"
+                                            @pointerdown="onEventPointerDown(item.data, $event)"
                                             @click="onEventClick(item.data, $event)"
                                         >
                                             <AsyncSingleEventInCalendar
@@ -170,6 +172,7 @@
 <script setup>
 import { holidayStripes, isSingleDayHoliday, pickDayHolidays, withAlpha } from '@/Helper/holidayTint.js';
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from "vue";
+import { useEventDragMove } from "@/Composeables/useEventDragMove.js";
 import { usePage } from "@inertiajs/vue3";
 import { IconCirclePlus } from "@tabler/icons-vue";
 import { useCalendarZoom } from "@/Composeables/useCalendarZoom.js";
@@ -345,6 +348,15 @@ const isCellSelected = (room) => !!props.selectedCells?.has(cellKey(props.day, r
 const onShiftItemClick = (event) => {
     if (!props.multiEdit) event.stopPropagation();
 };
+
+// Drag & Drop: Termin in eine andere Zelle (Tag × Raum) ziehen, die Uhrzeit bleibt. Geprüft wird erst beim
+// Greifen, damit die tausenden Kacheln des Rasters nichts zusätzlich berechnen.
+const { startGridDrag, stopGridDrag } = useEventDragMove(() => props.rooms);
+const onEventPointerDown = (evt, pointerEvent) => {
+    if (props.multiEdit) return;
+    startGridDrag(evt, props.day.withoutFormat, pointerEvent);
+};
+onBeforeUnmount(stopGridDrag);
 
 // Multi-Edit: Klick auf einen Termin toggelt seine Auswahl
 const onEventClick = (evt, e) => {

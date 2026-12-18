@@ -4,6 +4,8 @@ namespace Artwork\Modules\User\Models;
 
 use Artwork\Core\Database\Models\Model;
 use Artwork\Core\Localization\SupportedLocales;
+use Artwork\Modules\Permission\Services\TeamPermissionResolver;
+use Spatie\Permission\Contracts\Permission as SpatiePermissionContract;
 use Artwork\Modules\Availability\Models\Available;
 use Artwork\Modules\Availability\Models\HasAvailability;
 use Artwork\Modules\Chat\Models\Chat;
@@ -208,7 +210,11 @@ class User extends Model implements
     use HasApiTokens;
     use HasFactory;
     use HasRoles;
-    use HasPermissions;
+    use HasPermissions {
+        HasPermissions::hasPermissionTo as protected hasOwnPermissionTo;
+        HasPermissions::getAllPermissions as protected getOwnPermissions;
+        HasPermissions::scopePermission as protected scopeOwnPermission;
+    }
     //use HasProfilePhoto;
     use Notifiable;
     use TwoFactorAuthenticatable;
@@ -304,6 +310,7 @@ class User extends Model implements
         'show_description_in_bulk',
         'group_event_chains_in_bulk',
         'shift_period_on_start_date_change',
+        'budget_account_display',
         'show_project_team_names',
         'use_chat',
         'work_time_balance',
@@ -896,6 +903,89 @@ class User extends Model implements
     }
 
     /**
+     * Berechtigungs-Gruppen: zusätzlich zu den eigenen Rechten (direkt und über Rollen) zählt, was die Teams der
+     * Person vergeben. Damit greifen geerbte Rechte an jeder Stelle, die can() oder hasPermissionTo() fragt.
+     */
+    public function hasPermissionTo(
+        string|int|SpatiePermissionContract|\BackedEnum $permission,
+        ?string $guardName = null
+    ): bool {
+        if ($this->hasOwnPermissionTo($permission, $guardName)) {
+            return true;
+        }
+
+        $inherited = app(TeamPermissionResolver::class)->permissionNamesFor($this);
+        if ($inherited === []) {
+            return false;
+        }
+
+        return in_array($this->filterPermission($permission, $guardName)->name, $inherited, true);
+    }
+
+    /**
+     * Eigene Rechte (direkt und über Rollen) plus die über Teams geerbten.
+     *
+     * @return \Illuminate\Support\Collection<int, \Spatie\Permission\Contracts\Permission>
+     */
+    public function getAllPermissions(): \Illuminate\Support\Collection
+    {
+        $permissions = $this->getOwnPermissions();
+        $inherited = app(TeamPermissionResolver::class)->permissionNamesFor($this);
+        if ($inherited === []) {
+            return $permissions;
+        }
+
+        return $permissions
+            ->merge(\Artwork\Modules\Permission\Models\Permission::query()->whereIn('name', $inherited)->get())
+            ->unique('id')
+            ->sort()
+            ->values();
+    }
+
+    /**
+     * Personen mit einem Recht finden (User::permission(...)): auch die, die es nur über ein Team haben.
+     *
+     * @param Builder<User> $query
+     * @param array<int, mixed>|\Illuminate\Support\Collection<int, mixed>|mixed $permissions
+     * @return Builder<User>
+     */
+    public function scopePermission(
+        Builder $query,
+        string|int|array|SpatiePermissionContract|\Illuminate\Support\Collection|\BackedEnum $permissions,
+        bool $without = false
+    ): Builder {
+        $permissionIds = array_map(
+            static fn ($permission): int => (int) $permission->getKey(),
+            $this->convertToPermissionModels($permissions)
+        );
+        $viaTeam = static fn ($sub) => $sub
+            ->select('department_user.user_id')
+            ->from('department_user')
+            ->join('department_permission', 'department_permission.department_id', '=', 'department_user.department_id')
+            ->whereIn('department_permission.permission_id', $permissionIds);
+        $userKey = $this->qualifyColumn($this->getKeyName());
+
+        if ($without) {
+            return $this->scopeOwnPermission($query, $permissions, true)->whereNotIn($userKey, $viaTeam);
+        }
+
+        return $query->where(function (Builder $either) use ($permissions, $viaTeam, $userKey): void {
+            $this->scopeOwnPermission($either, $permissions)->orWhereIn($userKey, $viaTeam);
+        });
+    }
+
+    /**
+     * Eigene Rechte der Person (direkt und über Rollen), ohne die über Teams geerbten: die Liste, die auf der
+     * Rechteseite der Person gesetzt und gespeichert wird.
+     *
+     * @return list<string>
+     */
+    public function ownPermissionNames(): array
+    {
+        return $this->getOwnPermissions()->pluck('name')->values()->all();
+    }
+
+    /**
      * @return string[]
      */
     public function allPermissions(): array
@@ -937,6 +1027,8 @@ class User extends Model implements
      */
     public static function forgetCachedShareDataForIds(iterable $userIds): void
     {
+        // Über Teams geerbte Rechte gelten ab sofort neu (Mitgliedschaft oder Team-Rechte geändert)
+        app(TeamPermissionResolver::class)->flush();
         foreach ($userIds as $userId) {
             \Illuminate\Support\Facades\Cache::forget("user:{$userId}:roles_permissions");
             \Illuminate\Support\Facades\Cache::forget("user:{$userId}:can_see_incoming_requests");

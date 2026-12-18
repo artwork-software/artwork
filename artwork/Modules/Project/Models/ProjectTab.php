@@ -69,6 +69,37 @@ class ProjectTab extends Model
         );
     }
 
+    /**
+     * Personen mit Bearbeiten-Recht am Reiter: sie dürfen alle Komponenten des Reiters bearbeiten, auch ohne
+     * Schreibrecht im Projekt (ProjectComponentEditGrantService).
+     *
+     * @return BelongsToMany<User, $this>
+     */
+    public function editingUsers(): BelongsToMany
+    {
+        return $this->belongsToMany(
+            User::class,
+            'project_tab_editing_users',
+            'project_tab_id',
+            'user_id'
+        );
+    }
+
+    /**
+     * Teams mit Bearbeiten-Recht am Reiter.
+     *
+     * @return BelongsToMany<Department, $this>
+     */
+    public function editingDepartments(): BelongsToMany
+    {
+        return $this->belongsToMany(
+            Department::class,
+            'project_tab_editing_departments',
+            'project_tab_id',
+            'department_id'
+        );
+    }
+
     public function visibleForUser(?User $user): bool
     {
         if ($user->hasRole(RoleEnum::ARTWORK_ADMIN->value)) {

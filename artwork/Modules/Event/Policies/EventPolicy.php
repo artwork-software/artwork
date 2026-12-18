@@ -132,6 +132,19 @@ class EventPolicy
             $event->creator?->id === $user->id;
     }
 
+    /**
+     * Kleine Anpassungen ohne volles Bearbeiten-Recht: nur Terminname, Termintyp und Uhrzeit (nicht das Datum).
+     * Der Controller verwirft in diesem Fall alle übrigen Felder (EventUpdateRequest::restrictToBasics).
+     */
+    public function updateBasics(User $user, Event $event): bool
+    {
+        if ($this->update($user, $event)) {
+            return true;
+        }
+
+        return $user->can(PermissionEnum::CAN_EDIT_EVENT_BASICS->value) && $this->view($user, $event);
+    }
+
     public function answerRoomRequest(User $user, Event $event): bool
     {
         // Geplante Termine sind nie Raumanfragen – sie werden über die Verifizierung bestätigt.

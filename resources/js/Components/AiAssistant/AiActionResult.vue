@@ -32,7 +32,7 @@
                     :disabled="status === 'reverting'"
                     @click="askingForConfirmation = true"
                 >
-                    {{ $t('Undo (:time left)', { time: remainingText }) }}
+                    {{ $t('Undo ({time} left)', { time: remainingText }) }}
                 </button>
 
                 <template v-else>

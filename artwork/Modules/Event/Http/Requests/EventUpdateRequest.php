@@ -2,7 +2,9 @@
 
 namespace Artwork\Modules\Event\Http\Requests;
 
+use Artwork\Modules\Event\Models\Event;
 use Carbon\Carbon;
+use Illuminate\Validation\ValidationException;
 
 class EventUpdateRequest extends EventStoreOrUpdateRequest
 {
@@ -70,5 +72,48 @@ class EventUpdateRequest extends EventStoreOrUpdateRequest
         }
 
         return $eventData[$key] ?? $default;
+    }
+
+    /**
+     * Beschränkt die Anfrage auf Terminname, Termintyp und Uhrzeit (Recht „Name, Termintyp und Uhrzeit von
+     * Terminen ändern“). Alle übrigen Felder werden verworfen und bleiben dadurch unverändert; das Datum von
+     * Start und Ende muss dem gespeicherten entsprechen, bei ganztägigen Terminen bleibt auch die Uhrzeit.
+     *
+     * @throws ValidationException
+     */
+    public function restrictToBasics(Event $event): void
+    {
+        $timezone = config('app.timezone');
+        $storedStart = Carbon::parse($event->start_time);
+        $storedEnd = Carbon::parse($event->end_time);
+        $requestedStart = Carbon::create($this->get('start'))->setTimezone($timezone);
+        $requestedEnd = Carbon::create($this->get('end'))->setTimezone($timezone);
+
+        if (!$requestedStart->isSameDay($storedStart) || !$requestedEnd->isSameDay($storedEnd)) {
+            throw ValidationException::withMessages([
+                'start' => __('With your permission you can change the time of this event, but not the date.'),
+            ]);
+        }
+
+        if ($event->allDay) {
+            $requestedStart = $storedStart;
+            $requestedEnd = $storedEnd;
+        }
+
+        $basics = [
+            'start' => $requestedStart->format('Y-m-d H:i:s'),
+            'end' => $requestedEnd->format('Y-m-d H:i:s'),
+            'eventTypeId' => $this->get('eventTypeId'),
+            'seriesScope' => 'single',
+        ];
+        if ($this->has('eventName')) {
+            $basics['eventName'] = $this->get('eventName');
+        }
+
+        // Alle Eingabequellen ersetzen: get() liest den Request-Bag und den Query-String, has()/input() den
+        // JSON-Body. Bliebe eine davon stehen, kämen verworfene Felder (z. B. projectName, roomId) doch an.
+        $this->query->replace([]);
+        $this->request->replace($basics);
+        $this->replace($basics);
     }
 }

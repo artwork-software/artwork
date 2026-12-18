@@ -35,7 +35,12 @@ class UpdateCrmContactRequest extends ExistingCrmContactRequest
 
         $contactType = $this->contact()->contactType;
         if ($propertyValues !== [] && $contactType !== null) {
-            app(CrmPropertyValueValidator::class)->validate($contactType, $propertyValues);
+            app(CrmPropertyValueValidator::class)->validate(
+                $contactType,
+                $propertyValues,
+                null,
+                $this->contact()->additionalTypes
+            );
         }
     }
 }

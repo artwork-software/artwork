@@ -86,6 +86,14 @@ export function usePermission(pageProps) {
             return canSeeComponent(component);
         }
 
+        // Bearbeiten-Recht am Reiter oder Nennung an der Komponente mit der Option "auch ohne Schreibrecht
+        // im Projekt": der Server liefert die Liste (ProjectComponentEditGrantService), sie gilt unabhängig
+        // vom Schreibrecht im Projekt und hebt die Bearbeiten-Einschränkung der Komponente auf.
+        const directEditIds = pageProps?.headerObject?.directEditComponentIds;
+        if (Array.isArray(directEditIds) && directEditIds.some((id) => idsEqual(id, component.id))) {
+            return canSeeComponent(component);
+        }
+
         if (!(pageProps?.headerObject?.canWriteProject ?? false)) {
             return false;
         }

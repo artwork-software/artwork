@@ -114,9 +114,15 @@ final class MinFreeSundaysPerSeasonHalfCheckTest extends TestCase
 
         // Produktentscheidung: ohne Spielzeit-Einstellung gilt das Kalenderjahr – die Prüfung läuft
         // (keine Exception) und beurteilt das ganze Jahr verbindlich.
-        $covered = $this->check->getCoveredRange($this->rule(3), $today->copy(), $today->copy()->addDays(14));
+        $windowEnd = $today->copy()->addDays(14);
+        $covered = $this->check->getCoveredRange($this->rule(3), $today->copy(), $windowEnd->copy());
         $this->assertSame($today->copy()->startOfYear()->toDateString(), $covered[0]->toDateString());
-        $this->assertSame($today->copy()->endOfYear()->toDateString(), $covered[1]->toDateString());
+        // Abgedeckt ist die Spielzeit und zusätzlich das geprüfte Fenster: ab Mitte Dezember reicht
+        // das Fenster über den Jahreswechsel hinaus und bestimmt dann das Ende
+        $this->assertSame(
+            $today->copy()->endOfYear()->startOfDay()->max($windowEnd->copy()->startOfDay())->toDateString(),
+            $covered[1]->toDateString()
+        );
 
         $violations = $this->check->check($this->rule(3), $user, $today->copy(), $today->copy()->addDays(14));
         foreach ($violations as $violation) {

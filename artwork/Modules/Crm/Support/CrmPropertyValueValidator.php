@@ -24,14 +24,27 @@ final class CrmPropertyValueValidator
      * @param array<int, int>|null $requireFilledAmong Beim Anlegen: Eigenschaften, deren Pflicht-Kennzeichen auch
      *                                                 ohne übermittelten Wert gilt (die für die Person
      *                                                 bearbeitbaren). Null = nur übermittelte Werte prüfen.
+     * @param iterable<int, CrmContactType> $furtherTypes Weitere Kontakttypen des Kontakts: ihre Pflichtfelder
+     *                                                    gelten wie die des Haupttyps
      * @throws ValidationException
      */
     public function validate(
         CrmContactType $contactType,
         array $propertyValues,
-        ?array $requireFilledAmong = null
+        ?array $requireFilledAmong = null,
+        iterable $furtherTypes = []
     ): void {
         $typeProperties = $contactType->properties()->get()->keyBy('id');
+        foreach ($furtherTypes as $furtherType) {
+            foreach ($furtherType->properties()->get() as $property) {
+                $known = $typeProperties->get($property->id);
+                // Steht eine Eigenschaft in mehreren Typen, genügt die Pflicht in einem davon
+                if ($known === null || (!$known->getRelationValue('pivot')?->is_required
+                    && $property->getRelationValue('pivot')?->is_required)) {
+                    $typeProperties->put($property->id, $property);
+                }
+            }
+        }
         // Eigenschaften außerhalb des Typs (Altbestand) werden nur auf ihr Format geprüft
         $otherProperties = CrmProperty::query()
             ->whereKey(array_diff(array_map('intval', array_keys($propertyValues)), $typeProperties->keys()->all()))

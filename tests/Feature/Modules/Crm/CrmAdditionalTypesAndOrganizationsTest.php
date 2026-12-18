@@ -170,6 +170,25 @@ final class CrmAdditionalTypesAndOrganizationsTest extends FeatureTestCase
     }
 
     #[Test]
+    public function mandatory_fields_of_a_further_type_cannot_be_saved_empty(): void
+    {
+        $this->actingAsAdmin();
+        $this->teacherType->properties()->updateExistingPivot($this->subject->id, ['is_required' => true]);
+        $contact = $this->contact($this->artistType, 'Ada Lund');
+        $contact->additionalTypes()->attach($this->teacherType->id);
+
+        $this->patch(route('crm.contacts.update', $contact), [
+            'display_name' => 'Ada Lund',
+            'property_values' => [$this->subject->id => ''],
+        ])->assertSessionHasErrors('property_values.' . $this->subject->id);
+
+        $this->patch(route('crm.contacts.update', $contact), [
+            'display_name' => 'Ada Lund',
+            'property_values' => [$this->subject->id => 'Tanz'],
+        ])->assertSessionHasNoErrors();
+    }
+
+    #[Test]
     public function removing_a_further_type_drops_only_the_values_of_that_type(): void
     {
         $this->actingAsUserWith(PermissionEnum::CRM_MANAGER->value);

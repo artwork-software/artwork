@@ -61,6 +61,35 @@ final class EventDailyViewMoveTest extends FeatureTestCase
     }
 
     #[Test]
+    public function an_event_without_room_moves_in_time_and_stays_without_room(): void
+    {
+        $this->actingAsAdmin();
+        $event = $this->event(['room_id' => null]);
+
+        $this->patchJson(route('events.daily-view.move', $event), ['start' => '2027-03-10 14:15'])
+            ->assertOk()
+            ->assertJson(['moved' => true]);
+
+        $this->assertTimes($event, '2027-03-10 14:15', '2027-03-10 16:45');
+        $this->assertNull($event->room_id);
+    }
+
+    #[Test]
+    public function an_event_without_room_can_be_dragged_into_a_room(): void
+    {
+        $this->actingAsAdmin();
+        $event = $this->event(['room_id' => null]);
+        $room = Room::factory()->create();
+
+        $this->patchJson(route('events.daily-view.move', $event), [
+            'start' => '2027-03-10 10:00',
+            'room_id' => $room->id,
+        ])->assertOk()->assertJson(['moved' => true]);
+
+        $this->assertSame($room->id, $event->refresh()->room_id);
+    }
+
+    #[Test]
     public function moving_to_another_room_and_day_changes_both(): void
     {
         $this->actingAsAdmin();
